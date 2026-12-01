@@ -4,6 +4,10 @@ set local search_path = public, extensions;
 
 select no_plan();
 
+-- These people have accepted each other; requests have their own test.
+create function pg_temp.accept_everyone() returns trigger language plpgsql as $$ begin new.accepted := true; return new; end $$;
+create trigger accept_everyone before insert on private.conversation_members for each row execute function pg_temp.accept_everyone();
+
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-00000000000a', 'da@example.com', now()),
   ('00000000-0000-0000-0000-00000000000b', 'db@example.com', now()),
