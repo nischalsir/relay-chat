@@ -1,0 +1,306 @@
+package com.talkora.core.calling
+
+import android.content.Context
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
+import org.webrtc.RtpReceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoCapturer
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
+import java.nio.ByteBuffer
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+@Serializable
+internal data class IceServerInfo(val urls: List<String>, val username: String? = null, val credential: String? = null)
+
+@Serializable
+internal data class CandidateInfo(val mid: String, val line: Int, val sdp: String)
+
+internal val callJson = Json { ignoreUnknownKeys = true }
+
+internal sealed interface RtcEvent {
+    data class Candidate(val value: CandidateInfo) : RtcEvent
+    data class Connection(val state: PeerConnection.PeerConnectionState) : RtcEvent
+    data class RemoteCamera(val on: Boolean) : RtcEvent
+}
+
+/** The WebRTC engine, once per process. */
+internal class Rtc(private val context: Context) {
+    val egl: EglBase by lazy { EglBase.create() }
+
+    val factory: PeerConnectionFactory by lazy {
+        PeerConnectionFactory.initialize(
+            PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions(),
+        )
+        val audio = JavaAudioDeviceModule.builder(context).createAudioDeviceModule()
+        PeerConnectionFactory.builder()
+            .setAudioDeviceModule(audio)
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+            .createPeerConnectionFactory()
+            .also { audio.release() } // The factory holds its own reference.
+    }
+
+    /** The front camera, or any camera, or none. */
+    fun camera(): VideoCapturer? {
+        val cameras = Camera2Enumerator(context)
+        val names = cameras.deviceNames.toList()
+        val name = names.firstOrNull(cameras::isFrontFacing) ?: names.firstOrNull() ?: return null
+        return cameras.createCapturer(name, null)
+    }
+
+    fun session(servers: List<IceServerInfo>, video: Boolean, relayOnly: Boolean = false, camera: () -> VideoCapturer? = ::camera) =
+        RtcSession(context, this, servers, if (video) camera() else null, video, relayOnly)
+}
+
+/** One connection to one person. */
+internal class RtcSession(
+    context: Context,
+    private val rtc: Rtc,
+    servers: List<IceServerInfo>,
+    private val capturer: VideoCapturer?,
+    video: Boolean,
+    relayOnly: Boolean,
+) {
+    val events = Channel<RtcEvent>(Channel.UNLIMITED)
+
+    private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
+    val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo
+    val localVideo: VideoTrack?
+    var frontCamera = true
+        private set
+
+    private val lock = Mutex()
+    private val early = mutableListOf<CandidateInfo>()
+    private var closed = false
+    private var capturing = false
+    private var cameraOn = false
+    private val helper: SurfaceTextureHelper?
+    private val videoSource: VideoSource?
+    private val audioSource = rtc.factory.createAudioSource(MediaConstraints())
+    private val audioTrack: AudioTrack = rtc.factory.createAudioTrack("audio", audioSource)
+    private val connection: PeerConnection
+    private val state: DataChannel
+
+    init {
+        val config = PeerConnection.RTCConfiguration(
+            servers.map {
+                PeerConnection.IceServer.builder(it.urls).apply {
+                    it.username?.let(::setUsername)
+                    it.credential?.let(::setPassword)
+                }.createIceServer()
+            },
+        ).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+        }
+        connection = checkNotNull(rtc.factory.createPeerConnection(config, Observer())) { "no connection" }
+        connection.addTrack(audioTrack, listOf("talkora"))
+
+        if (video) {
+            val source = rtc.factory.createVideoSource(false)
+            val track = rtc.factory.createVideoTrack("video", source)
+            videoSource = source
+            localVideo = track
+            helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
+            capturer?.initialize(helper, context, source.capturerObserver)
+            val sender = connection.addTrack(track, listOf("talkora"))
+            sender.parameters = sender.parameters.apply {
+                degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+                encodings.forEach { it.maxBitrateBps = 1_700_000 }
+            }
+        } else {
+            videoSource = null
+            localVideo = null
+            helper = null
+        }
+        // Both sides create it, so nobody waits for the other to announce it.
+        state = connection.createDataChannel("state", DataChannel.Init().apply { negotiated = true; id = 0 })
+        state.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previous: Long) = Unit
+            override fun onStateChange() {
+                if (state.state() == DataChannel.State.OPEN) announceCamera()
+            }
+
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                val bytes = ByteArray(buffer.data.remaining().coerceAtMost(100)).also { buffer.data.get(it) }
+                when (String(bytes)) {
+                    "camera:on" -> events.trySend(RtcEvent.RemoteCamera(true))
+                    "camera:off" -> events.trySend(RtcEvent.RemoteCamera(false))
+                }
+            }
+        })
+    }
+
+    suspend fun offer(restart: Boolean): String = lock.withLock {
+        val constraints = MediaConstraints().apply {
+            if (restart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+        }
+        val sdp = describe { connection.createOffer(it, constraints) }
+        apply { connection.setLocalDescription(it, sdp) }
+        sdp.description
+    }
+
+    suspend fun answer(offer: String): String = lock.withLock {
+        apply { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offer)) }
+        addEarly()
+        val sdp = describe { connection.createAnswer(it, MediaConstraints()) }
+        apply { connection.setLocalDescription(it, sdp) }
+        sdp.description
+    }
+
+    suspend fun answered(answer: String) = lock.withLock {
+        // A repeated answer is not an error.
+        if (connection.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return@withLock
+        apply { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
+        addEarly()
+    }
+
+    suspend fun candidates(list: List<CandidateInfo>) = lock.withLock {
+        early += list
+        if (connection.remoteDescription != null) addEarly()
+    }
+
+    private fun addEarly() {
+        early.forEach { connection.addIceCandidate(IceCandidate(it.mid, it.line, it.sdp)) }
+        early.clear()
+    }
+
+    fun setMic(on: Boolean) {
+        if (!closed) audioTrack.setEnabled(on)
+    }
+
+    /** Off means the camera itself is released, not just hidden. */
+    @Synchronized
+    fun setCamera(on: Boolean) {
+        cameraOn = on
+        if (closed || capturer == null) return
+        if (on && !capturing) capturer.startCapture(1280, 720, 30)
+        if (!on && capturing) {
+            try {
+                capturer.stopCapture()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        capturing = on
+        localVideo?.setEnabled(on)
+        announceCamera()
+    }
+
+    fun switchCamera(done: (front: Boolean) -> Unit) {
+        (capturer as? CameraVideoCapturer)?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(front: Boolean) {
+                frontCamera = front
+                done(front)
+            }
+
+            override fun onCameraSwitchError(error: String?) = Unit
+        })
+    }
+
+    private fun announceCamera() {
+        if (closed || state.state() != DataChannel.State.OPEN) return
+        val on = cameraOn && capturer != null
+        state.send(DataChannel.Buffer(ByteBuffer.wrap((if (on) "camera:on" else "camera:off").toByteArray()), false))
+    }
+
+    /** Total bytes of sound and picture received. */
+    suspend fun received(): Map<String, Long> = suspendCancellableCoroutine { waiting ->
+        connection.getStats { report ->
+            waiting.resume(
+                report.statsMap.values.filter { it.type == "inbound-rtp" }.associate {
+                    it.members["kind"].toString() to (it.members["bytesReceived"] as? Number)?.toLong().let { n -> n ?: 0L }
+                },
+            )
+        }
+    }
+
+    /** Must not be called from a WebRTC callback. */
+    @Synchronized
+    fun close() {
+        if (closed) return
+        setCamera(false)
+        closed = true
+        _remoteVideo.value = null
+        state.unregisterObserver()
+        connection.close()
+        state.dispose()
+        connection.dispose()
+        capturer?.dispose()
+        localVideo?.dispose()
+        videoSource?.dispose()
+        helper?.dispose()
+        audioTrack.dispose()
+        audioSource.dispose()
+        events.close()
+    }
+
+    private suspend fun describe(start: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { waiting ->
+        start(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) = waiting.resume(sdp)
+            override fun onCreateFailure(error: String?) = waiting.resumeWithException(IllegalStateException(error))
+            override fun onSetSuccess() = Unit
+            override fun onSetFailure(error: String?) = Unit
+        })
+    }
+
+    private suspend fun apply(start: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { waiting ->
+        start(object : SdpObserver {
+            override fun onSetSuccess() = waiting.resume(Unit)
+            override fun onSetFailure(error: String?) = waiting.resumeWithException(IllegalStateException(error))
+            override fun onCreateSuccess(sdp: SessionDescription?) = Unit
+            override fun onCreateFailure(error: String?) = Unit
+        })
+    }
+
+    private inner class Observer : PeerConnection.Observer {
+        override fun onIceCandidate(candidate: IceCandidate) {
+            events.trySend(RtcEvent.Candidate(CandidateInfo(candidate.sdpMid.orEmpty(), candidate.sdpMLineIndex, candidate.sdp)))
+        }
+
+        override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+            events.trySend(RtcEvent.Connection(newState))
+        }
+
+        override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
+            (receiver.track() as? VideoTrack)?.let { _remoteVideo.value = it }
+        }
+
+        override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
+        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+        override fun onAddStream(stream: MediaStream?) = Unit
+        override fun onRemoveStream(stream: MediaStream?) = Unit
+        override fun onDataChannel(channel: DataChannel?) = Unit
+        override fun onRenegotiationNeeded() = Unit
+    }
+}

@@ -1,0 +1,567 @@
+package com.talkora.core.calling
+
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.AudioRoute
+import com.talkora.core.contracts.CallId
+import com.talkora.core.contracts.CallManager
+import com.talkora.core.contracts.CallOutcome
+import com.talkora.core.contracts.CallPhase
+import com.talkora.core.contracts.CallRecord
+import com.talkora.core.contracts.CallState
+import com.talkora.core.contracts.UserId
+import com.talkora.core.data.attempt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
+import org.webrtc.PeerConnection
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/** Sound: routes, focus and ringing. */
+internal interface CallAudio {
+    data class Routes(val current: AudioRoute, val available: List<AudioRoute>)
+
+    val routes: StateFlow<Routes>
+
+    /** Asks to mute while a phone call has the microphone. */
+    val interrupted: StateFlow<Boolean>
+    fun start(video: Boolean)
+    fun stop()
+    fun select(route: AudioRoute)
+    fun ring()
+    fun ringback()
+    fun quiet()
+}
+
+/** What the rest of the phone sees of a call. */
+internal interface CallPlatform {
+    /** Whether the app is on screen. */
+    val visible: Flow<Boolean>
+    fun missingPermission(video: Boolean): String?
+
+    /** An active call: keeps the microphone while the app is not on screen. */
+    fun show(call: CallState)
+    fun showIncoming(call: CallState)
+    fun showMissed(call: CallState)
+    fun clear()
+}
+
+/**
+ * One call at a time. Everything runs on one thread, so a state never changes halfway through a step;
+ * only suspending calls let another step in, and each re-checks that its call is still current.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class CallController(
+    private val server: CallServer,
+    hints: Flow<CallHint>,
+    me: Flow<UserId?>,
+    private val newSession: (List<IceServerInfo>, Boolean) -> RtcSession,
+    private val audio: CallAudio,
+    private val platform: CallPlatform,
+    private val scope: CoroutineScope,
+) : CallManager {
+    /** This run of the app. After a restart a call can't be picked up again. */
+    private val device = UUID.randomUUID().toString()
+    private val thread = Dispatchers.Default.limitedParallelism(1)
+
+    private val _current = MutableStateFlow<CallState?>(null)
+    override val current: StateFlow<CallState?> = _current
+
+    private val _session = MutableStateFlow<RtcSession?>(null)
+
+    /** For the video views. */
+    val session: StateFlow<RtcSession?> = _session
+
+    private val history = MutableStateFlow(emptyList<CallRecord>())
+    private var myId: String? = null
+    private var active: Active? = null
+
+    private inner class Active(val id: CallId, val outgoing: Boolean, val video: Boolean, parent: Job) {
+        val job = SupervisorJob(parent)
+        val scope = CoroutineScope(thread + job)
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        var checkCard = false
+        var accepted = false
+        var session: RtcSession? = null
+        var lastSignal = 0L
+        var lastAlive = 0L
+        var micMuted = false
+        var cameraOn = video
+        var recovery: Job? = null
+        var connecting: Job? = null
+        var over = false
+    }
+
+    init {
+        scope.launch(thread) {
+            me.distinctUntilChanged().collectLatest { user ->
+                active?.let { finish(it, CallOutcome.COMPLETED, tell = true) }
+                myId = user?.value
+                history.value = emptyList()
+                if (user != null) {
+                    look()
+                    hints.collect { hint ->
+                        val call = active
+                        if (hint == CallHint.CALL) call?.checkCard = true
+                        call?.wake?.trySend(Unit)
+                        if (hint == CallHint.CALL && call == null) launch { look() }
+                    }
+                }
+            }
+        }
+        scope.launch(thread) {
+            audio.routes.collect { routes ->
+                _current.update { it?.copy(audioRoute = routes.current, availableRoutes = routes.available) }
+            }
+        }
+        scope.launch(thread) { audio.interrupted.collect { active?.let(::applyMic) } }
+        scope.launch(thread) {
+            platform.visible.distinctUntilChanged().collect { visible ->
+                val call = active ?: return@collect
+                applyCamera(call, visible)
+                if (visible && _current.value?.phase == CallPhase.INCOMING_RINGING) platform.clear()
+            }
+        }
+    }
+
+    // What the app asks for --------------------------------------------------------------------------
+
+    override suspend fun start(userId: UserId, video: Boolean): AppResult<CallId> = withContext(thread) {
+        val my = myId ?: return@withContext AppResult.Failure(AppError.NotSignedIn)
+        if (active != null) return@withContext AppResult.Failure(AppError.PermissionDenied)
+        platform.missingPermission(video)?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
+        val id = CallId(UUID.randomUUID().toString())
+        val call = Active(id, true, video, scope.coroutineContext.job)
+        active = call // Nothing else may start meanwhile.
+        val card = when (val result = attempt { server.start(id.value, userId.value, video, device) }) {
+            is AppResult.Success -> result.value
+            is AppResult.Failure -> {
+                if (active === call) active = null
+                call.job.cancel()
+                return@withContext result
+            }
+        }
+        if (active !== call) return@withContext AppResult.Failure(AppError.NotSignedIn)
+        if (card.callerId != my) {
+            // They were already calling.
+            active = null
+            call.job.cancel()
+            incoming(card, my)
+            accept(CallId(card.id))
+            return@withContext AppResult.Success(CallId(card.id))
+        }
+        put(call, card, my, CallPhase.OUTGOING_RINGING)
+        if (card.ended) {
+            finish(call, outcome(card), tell = false)
+            return@withContext AppResult.Success(id)
+        }
+        audio.start(video)
+        audio.ringback()
+        _current.value?.let(platform::show)
+        call.scope.launch { watch(call) }
+        call.scope.launch { connect(call) }
+        AppResult.Success(id)
+    }
+
+    override suspend fun accept(id: CallId): AppResult<Unit> = withContext(thread) {
+        val call = active?.takeIf { it.id == id && !it.outgoing && !it.over }
+            ?: return@withContext AppResult.Failure(AppError.NotFound)
+        if (call.accepted) return@withContext AppResult.Success(Unit)
+        // Still ringing: the person can allow it and try again.
+        platform.missingPermission(call.video)?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
+        call.accepted = true
+        audio.quiet()
+        platform.clear()
+        audio.start(call.video)
+        change(call) { it.copy(phase = CallPhase.CONNECTING, cameraOn = call.video) }
+        _current.value?.let(platform::show)
+        when (val result = attempt { server.accept(id.value, device) }) {
+            is AppResult.Success -> {
+                if (call.over) return@withContext AppResult.Failure(AppError.NotFound)
+                startConnecting(call)
+                call.scope.launch { connect(call) }
+                AppResult.Success(Unit)
+            }
+            is AppResult.Failure -> {
+                finish(call, CallOutcome.FAILED, tell = false)
+                result
+            }
+        }
+    }
+
+    override suspend fun decline(id: CallId): AppResult<Unit> = end(id)
+
+    override suspend fun end(id: CallId): AppResult<Unit> = withContext(thread) {
+        val call = active?.takeIf { it.id == id } ?: return@withContext AppResult.Success(Unit)
+        val outcome = when {
+            _current.value?.connectedAt != null || call.accepted -> CallOutcome.COMPLETED
+            call.outgoing -> CallOutcome.CANCELLED
+            else -> CallOutcome.DECLINED
+        }
+        finish(call, outcome, tell = true)
+        AppResult.Success(Unit)
+    }
+
+    override fun setMicMuted(muted: Boolean) = onCall { call ->
+        call.micMuted = muted
+        applyMic(call)
+        change(call) { it.copy(micMuted = muted) }
+    }
+
+    override fun setCameraOn(on: Boolean) = onCall { call ->
+        if (!call.video) return@onCall
+        call.cameraOn = on
+        withContext(Dispatchers.IO) { call.session?.setCamera(on) }
+        change(call) { it.copy(cameraOn = on) }
+    }
+
+    override fun switchCamera() = onCall { call ->
+        call.session?.switchCamera { front -> scope.launch(thread) { change(call) { it.copy(frontCamera = front) } } }
+    }
+
+    override fun setAudioRoute(route: AudioRoute) = audio.select(route)
+
+    override fun observeHistory(): Flow<List<CallRecord>> = history.onStart { scope.launch(thread) { refreshHistory() } }
+
+    /** A push or the app opening: is somebody calling? */
+    fun nudge() {
+        scope.launch(thread) {
+            active?.let {
+                it.checkCard = true
+                it.wake.trySend(Unit)
+            } ?: look()
+        }
+    }
+
+    private fun onCall(block: suspend (Active) -> Unit) {
+        scope.launch(thread) { active?.takeIf { !it.over }?.let { block(it) } }
+    }
+
+    // Incoming ---------------------------------------------------------------------------------------
+
+    private suspend fun look() {
+        val my = myId ?: return
+        val card = (attempt { server.live() } as? AppResult.Success)?.value ?: return
+        if (active == null && myId == my && card.ringing && card.calleeId == my) incoming(card, my)
+    }
+
+    private suspend fun incoming(card: CallCard, my: String) {
+        val call = Active(CallId(card.id), false, card.video, scope.coroutineContext.job)
+        active = call
+        put(call, card, my, CallPhase.INCOMING_RINGING)
+        audio.ring()
+        val visible = withTimeoutOrNull(200) { first(platform.visible) } ?: false
+        if (!visible) _current.value?.let(platform::showIncoming)
+        call.scope.launch {
+            // Leaving the app while it rings moves the ringing to a notification.
+            platform.visible.distinctUntilChanged().collect { shown ->
+                val state = _current.value
+                if (!shown && state?.id == call.id && state.phase == CallPhase.INCOMING_RINGING) platform.showIncoming(state)
+            }
+        }
+        call.scope.launch { watch(call) }
+    }
+
+    private suspend fun first(flow: Flow<Boolean>): Boolean {
+        var value = false
+        withTimeoutOrNull(150) { flow.collectLatest { value = it; throw Found() } }.also { }
+        return value
+    }
+
+    private class Found : kotlinx.coroutines.CancellationException()
+
+    // Keeping in step with the server ------------------------------------------------------------------
+
+    private suspend fun watch(call: Active) {
+        while (!call.over) {
+            val connected = _current.value?.phase == CallPhase.ACTIVE
+            if (withTimeoutOrNull(if (connected) ALIVE_MS else POLL_MS) { call.wake.receive() } == null) call.checkCard = true
+            if (call.checkCard) {
+                call.checkCard = false
+                check(call)
+            }
+            if (!call.over && call.session != null) pull(call)
+        }
+    }
+
+    private suspend fun check(call: Active) {
+        val keepAlive = call.accepted && System.currentTimeMillis() - call.lastAlive > ALIVE_MS / 2
+        val result = attempt { if (keepAlive) server.alive(call.id.value) else server.get(call.id.value) }
+        if (call.over || result !is AppResult.Success) return // Offline: the connection itself decides.
+        if (keepAlive) call.lastAlive = System.currentTimeMillis()
+        val card = result.value ?: return
+        when {
+            card.ended -> finish(call, outcome(card), tell = false)
+            card.accepted && call.outgoing && !call.accepted -> {
+                call.accepted = true
+                audio.quiet()
+                startConnecting(call)
+                change(call) { if (it.phase == CallPhase.OUTGOING_RINGING) it.copy(phase = CallPhase.CONNECTING) else it }
+            }
+            // Answered on another device.
+            card.accepted && !call.outgoing && card.calleeDevice != device -> finish(call, null, tell = false)
+        }
+    }
+
+    private suspend fun pull(call: Active) {
+        while (!call.over) {
+            val signals = (attempt { server.signals(call.id.value, call.lastSignal) } as? AppResult.Success)?.value ?: return
+            if (signals.isEmpty()) return
+            for (signal in signals) {
+                if (signal.id <= call.lastSignal) continue
+                val session = call.session ?: return
+                // A broken signal must not end a call that works.
+                attempt { receive(call, session, signal) }
+                call.lastSignal = signal.id
+            }
+        }
+    }
+
+    private suspend fun receive(call: Active, session: RtcSession, signal: Signal) {
+        when (signal.kind) {
+            "offer" -> if (!call.outgoing) sendUntilDone(call, "answer", session.answer(signal.payload))
+            "answer" -> if (call.outgoing) session.answered(signal.payload)
+            "candidate" -> session.candidates(callJson.decodeFromString(ListSerializer(CandidateInfo.serializer()), signal.payload))
+            "restart" -> if (call.outgoing) sendUntilDone(call, "offer", session.offer(restart = true))
+        }
+    }
+
+    private suspend fun sendUntilDone(call: Active, kind: String, payload: String) {
+        while (!call.over) {
+            val result = attempt { server.send(call.id.value, kind, payload) }
+            if (result is AppResult.Success || (result as AppResult.Failure).error != AppError.Offline) return
+            delay(1_000)
+        }
+    }
+
+    // The connection -----------------------------------------------------------------------------------
+
+    private suspend fun connect(call: Active) {
+        val servers = server.iceServers()
+        if (call.over) return
+        val session = try {
+            withContext(Dispatchers.IO) { newSession(servers, call.video) }
+        } catch (_: RuntimeException) {
+            finish(call, CallOutcome.FAILED, tell = true)
+            return
+        }
+        if (call.over) {
+            withContext(NonCancellable + Dispatchers.IO) { session.close() }
+            return
+        }
+        call.session = session
+        _session.value = session
+        applyMic(call)
+        if (call.video) withContext(Dispatchers.IO) { session.setCamera(call.cameraOn) }
+        call.scope.launch { listen(call, session) }
+        if (call.outgoing) {
+            when (val offer = attempt { session.offer(restart = false) }) {
+                is AppResult.Success -> sendUntilDone(call, "offer", offer.value)
+                is AppResult.Failure -> finish(call, CallOutcome.FAILED, tell = true)
+            }
+        }
+        call.wake.trySend(Unit)
+    }
+
+    private suspend fun listen(call: Active, session: RtcSession) {
+        for (event in session.events) {
+            when (event) {
+                is RtcEvent.Candidate -> {
+                    // Those that come together travel together.
+                    delay(50)
+                    val batch = mutableListOf(event.value)
+                    val later = mutableListOf<RtcEvent>()
+                    while (true) {
+                        when (val next = session.events.tryReceive().getOrNull() ?: break) {
+                            is RtcEvent.Candidate -> batch += next.value
+                            else -> later += next
+                        }
+                    }
+                    call.scope.launch {
+                        sendUntilDone(
+                            call, "candidate", callJson.encodeToString(ListSerializer(CandidateInfo.serializer()), batch),
+                        )
+                    }
+                    later.forEach { handle(call, session, it) }
+                }
+                else -> handle(call, session, event)
+            }
+        }
+    }
+
+    private fun handle(call: Active, session: RtcSession, event: RtcEvent) {
+        when (event) {
+            is RtcEvent.RemoteCamera -> change(call) { it.copy(remoteVideoOn = event.on) }
+            is RtcEvent.Connection -> when (event.state) {
+                PeerConnection.PeerConnectionState.CONNECTED -> {
+                    call.recovery?.cancel()
+                    call.connecting?.cancel()
+                    call.accepted = true
+                    audio.quiet()
+                    change(call) { it.copy(phase = CallPhase.ACTIVE, connectedAt = it.connectedAt ?: Instant.now()) }
+                    _current.value?.let(platform::show)
+                }
+                PeerConnection.PeerConnectionState.DISCONNECTED -> recover(call, session, wait = 3_000)
+                PeerConnection.PeerConnectionState.FAILED -> recover(call, session, wait = 0)
+                else -> Unit
+            }
+            is RtcEvent.Candidate -> Unit
+        }
+    }
+
+    /** The caller makes every restart offer, so the two sides never collide. */
+    private fun recover(call: Active, session: RtcSession, wait: Long) {
+        if (call.recovery?.isActive == true && wait > 0) return
+        val started = _current.value?.phase == CallPhase.ACTIVE || _current.value?.phase == CallPhase.RECONNECTING
+        call.recovery?.cancel()
+        call.recovery = call.scope.launch {
+            if (started) change(call) { it.copy(phase = CallPhase.RECONNECTING) }
+            delay(wait)
+            val gaveUp = withTimeoutOrNull(RECOVER_MS) {
+                while (true) {
+                    if (call.outgoing) {
+                        val offer = attempt { session.offer(restart = true) }
+                        if (offer is AppResult.Success) sendUntilDone(call, "offer", offer.value)
+                    } else {
+                        sendUntilDone(call, "restart", "{}")
+                    }
+                    delay(8_000)
+                }
+            } == null
+            if (gaveUp && !call.over) finish(call, CallOutcome.FAILED, tell = true)
+        }
+    }
+
+    private fun startConnecting(call: Active) {
+        if (call.connecting != null) return
+        call.connecting = call.scope.launch {
+            delay(CONNECT_MS)
+            if (_current.value?.connectedAt == null) finish(call, CallOutcome.FAILED, tell = true)
+        }
+    }
+
+    // Ending -------------------------------------------------------------------------------------------
+
+    /** [outcome] null: it goes on elsewhere, so nothing is shown. */
+    private fun finish(call: Active, outcome: CallOutcome?, tell: Boolean) {
+        if (call.over) return
+        call.over = true
+        val wasIncoming = _current.value?.phase == CallPhase.INCOMING_RINGING
+        audio.quiet()
+        audio.stop()
+        platform.clear()
+        val session = call.session
+        call.session = null
+        _session.value = null
+        change(call, evenIfOver = true) {
+            it.copy(phase = CallPhase.ENDED, outcome = outcome, cameraOn = false, remoteVideoOn = false)
+        }
+        if (wasIncoming && (outcome == CallOutcome.MISSED || outcome == CallOutcome.CANCELLED)) {
+            _current.value?.let(platform::showMissed)
+        }
+        // Cancelled last: this may be running inside it.
+        scope.launch(thread) {
+            call.job.cancelAndJoin()
+            withContext(NonCancellable + Dispatchers.IO) {
+                delay(VIEW_RELEASE_MS) // Views let go of the tracks first.
+                session?.close()
+            }
+        }
+        if (tell) scope.launch(thread) {
+            repeat(5) {
+                val result = attempt { server.end(call.id.value, outcome == CallOutcome.FAILED) }
+                if (result is AppResult.Success || (result as AppResult.Failure).error != AppError.Offline) return@launch
+                delay(2_000)
+            }
+        }
+        scope.launch(thread) {
+            if (outcome != null) delay(SHOW_END_MS)
+            if (active === call) {
+                active = null
+                _current.value = null
+                refreshHistory()
+                look()
+            }
+        }
+    }
+
+    private suspend fun refreshHistory() {
+        val my = myId ?: return
+        val cards = (attempt { server.history() } as? AppResult.Success)?.value ?: return
+        if (myId == my) history.value = cards.map { it.toRecord(my) }
+    }
+
+    // State --------------------------------------------------------------------------------------------
+
+    private fun put(call: Active, card: CallCard, my: String, phase: CallPhase) {
+        val routes = audio.routes.value
+        _current.value = CallState(
+            id = call.id, peer = card.peer(my), video = call.video, outgoing = call.outgoing, phase = phase, outcome = null,
+            connectedAt = null, micMuted = false, cameraOn = call.video && call.outgoing, frontCamera = true,
+            remoteVideoOn = false, audioRoute = routes.current, availableRoutes = routes.available,
+        )
+    }
+
+    private fun change(call: Active, evenIfOver: Boolean = false, block: (CallState) -> CallState) {
+        if (call.over && !evenIfOver) return
+        _current.update { if (it?.id == call.id) block(it) else it }
+    }
+
+    private fun applyMic(call: Active) {
+        call.session?.setMic(!call.micMuted && !audio.interrupted.value)
+    }
+
+    /** A phone in a pocket should not film. */
+    private suspend fun applyCamera(call: Active, visible: Boolean) {
+        val session = call.session ?: return
+        if (call.video) withContext(Dispatchers.IO) { session.setCamera(visible && call.cameraOn) }
+    }
+
+    companion object {
+        private const val POLL_MS = 2_500L
+        private const val ALIVE_MS = 20_000L
+        private const val CONNECT_MS = 30_000L
+        private const val RECOVER_MS = 30_000L
+        private const val SHOW_END_MS = 1_800L
+        private const val VIEW_RELEASE_MS = 300L
+
+        fun outcome(card: CallCard): CallOutcome =
+            CallOutcome.entries.firstOrNull { it.name.equals(card.outcome, ignoreCase = true) } ?: CallOutcome.FAILED
+
+        fun CallCard.toRecord(my: String): CallRecord {
+            val outgoing = callerId == my
+            val result = outcome(this)
+            return CallRecord(
+                id = CallId(id), peer = peer(my), video = video, outgoing = outgoing,
+                // Someone who hung up before an answer, or found you busy, is a missed call here.
+                outcome = if (!outgoing && (result == CallOutcome.CANCELLED || result == CallOutcome.BUSY)) CallOutcome.MISSED else result,
+                startedAt = instant(createdAt),
+                durationSeconds = if (acceptedAt != null && endedAt != null) {
+                    Duration.between(instant(acceptedAt), instant(endedAt)).seconds.toInt().coerceAtLeast(0)
+                } else {
+                    0
+                },
+            )
+        }
+    }
+}
