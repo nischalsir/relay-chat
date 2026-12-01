@@ -3,6 +3,8 @@ package com.talkora.core.data
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
@@ -57,6 +59,8 @@ internal class SyncEngine(
                     if (me == null) return@collectLatest
                     takeOwnership(me)
                     ready.value = me
+                    // What is on the phone shows already; the rest waits for the sign-in to be renewed.
+                    client.auth.sessionStatus.first { it !is SessionStatus.Initializing }
                     coroutineScope {
                         launch { listen(me) }
                         launch { send(dao.observeNextText()) { attempt { remote.send(it).toRow() } } }
@@ -75,6 +79,16 @@ internal class SyncEngine(
     }
 
     /** Asks for a sync soon. */
+    override suspend fun delivered(conversation: String, seq: Long) {
+        for (pause in listOf(0L, 1_500, 4_000)) {
+            delay(pause)
+            if (attempt { remote.markDelivered(conversation, seq) } is AppResult.Success) {
+                dao.deliveredSent(conversation, seq)
+                return
+            }
+        }
+    }
+
     override fun nudge() {
         wake.trySend(Unit)
     }

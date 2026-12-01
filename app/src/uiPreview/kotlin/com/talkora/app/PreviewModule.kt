@@ -49,6 +49,9 @@ object PreviewModule {
     fun stickers(): StickerRepository = InMemoryStickers()
 
     @Provides @Singleton
+    fun sounds(): SoundRepository = InMemorySounds()
+
+    @Provides @Singleton
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton

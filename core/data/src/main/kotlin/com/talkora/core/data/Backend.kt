@@ -6,12 +6,18 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.auth.SessionManager
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
 /** [key] is the publishable key. */
@@ -32,6 +38,25 @@ internal fun createClient(config: BackendConfig, sessions: SessionManager): Supa
         install(Storage)
         install(Functions)
         install(Realtime) { keepTrying() }
+    }
+}
+
+/**
+ * Waits while a stored sign-in is being renewed; until then the server would take this for a stranger.
+ * Gives up after a while, so that being offline shows as being offline.
+ */
+suspend fun SupabaseClient.awaitSession(timeoutMs: Long = 12_000) {
+    withTimeoutOrNull(timeoutMs) { auth.sessionStatus.first { it !is SessionStatus.Initializing } }
+}
+
+/** Joins, and joins again after a refusal or a lost connection, for as long as this runs. */
+internal suspend fun RealtimeChannel.stayJoined(client: SupabaseClient): Nothing {
+    var wait = 3_000L
+    while (true) {
+        client.awaitSession()
+        if (status.value == RealtimeChannel.Status.UNSUBSCRIBED) attempt { subscribe() }
+        delay(wait)
+        wait = if (status.value == RealtimeChannel.Status.SUBSCRIBED) 10_000 else (wait * 2).coerceAtMost(60_000)
     }
 }
 

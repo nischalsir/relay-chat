@@ -83,6 +83,12 @@ class MessagingTest {
         devices.map { it.installation }.distinct().forEach { context.deleteDatabase(it.database) }
     }
 
+    private suspend fun SecureStore.expireSession() {
+        val name = "session"
+        val session = checkNotNull(get(name)) { "no stored session" }
+        put(name, session.replace(Regex("\"expiresAt\":\"[^\"]+\""), "\"expiresAt\":\"2020-01-01T00:00:00Z\"").also { check(it != session || "2020-01-01" in it) { it.take(200).replace(Regex("ey[A-Za-z0-9_.-]+"), "*") } })
+    }
+
     /** What stays on a phone when the app restarts. */
     private class Installation {
         val database = "test-${UUID.randomUUID()}.db"
@@ -119,7 +125,7 @@ class MessagingTest {
         private val preparer = MediaPreparer(context)
         val files = StoredFiles(context, client, File(context.cacheDir, installation.database))
         private val outbox = MediaOutbox(client, remote, preparer, files)
-        private val engine = SyncEngine(client, remote, database, account, outbox, visible, scope)
+        val engine = SyncEngine(client, remote, database, account, outbox, visible, scope)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
         )
@@ -695,6 +701,62 @@ class MessagingTest {
         assertTrue("removes only stickers", File(context.cacheDir, "keep.txt").exists())
         stickers.remove(own)
         assertEquals(before, stickers.observe().first().size)
+    }
+
+    /** The sign-in must be renewed over the network, which is slow or gone. */
+    @Test
+    fun opensAtOnceWhileTheSignInIsRenewed() = runBlocking {
+        val p = pair()
+        p.a.say(p.c, "already here")
+        p.b.page(p.c, "arrives") { it.size == 1 }
+        p.b.close()
+        p.b.installation.store.expireSession()
+        for (address in listOf("http://10.255.255.1:9", url)) {
+            val d = Device(p.b.installation, address = address)
+            val started = System.currentTimeMillis()
+            d.ready()
+            assertEquals(listOf("already here"), d.page(p.c, "history shows") { it.isNotEmpty() }.texts())
+            val took = System.currentTimeMillis() - started
+            assertTrue("took $took ms", took < 2_000)
+            if (address == url) {
+                p.a.say(p.c, "while away")
+                d.page(p.c, "then it catches up") { it.size == 2 }
+                d.say(p.c, "and sends")
+                p.a.page(p.c, "sent") { it.size == 3 }
+            }
+            d.close()
+            p.b.installation.store.expireSession()
+        }
+    }
+
+    /** What a push does in an app that was closed. */
+    @Test
+    fun aPushConfirmsDeliveryWithoutOpeningTheApp() = runBlocking {
+        val p = pair()
+        p.b.close()
+        p.b.installation.store.expireSession()
+        val id = p.a.say(p.c, "are you there?")
+        p.a.page(p.c, "sent") { it.single().status == MessageStatus.SENT }
+        val woken = Device(p.b.installation)
+        woken.visible.value = false
+        woken.ready()
+        val seq = p.a.database.chats().message(id.value)!!.seq!!
+        woken.engine.delivered(p.c.value, seq)
+        p.a.page(p.c, "delivered") { it.single().status == MessageStatus.DELIVERED }
+        assertEquals("but not online", true, withTimeout(10_000) { p.a.presence.observe(p.idB).first { it !is Presence.Online } } !is Presence.Online)
+    }
+
+    @Test
+    fun onlineOnlyWhileTheAppIsOpen() = runBlocking {
+        val p = pair()
+        withTimeout(30_000) { p.a.presence.observe(p.idB).first { it is Presence.Online } }
+        p.b.visible.value = false
+        withTimeout(20_000) { p.a.presence.observe(p.idB).first { it !is Presence.Online } }
+        p.b.visible.value = true
+        withTimeout(30_000) { p.a.presence.observe(p.idB).first { it is Presence.Online } }
+        p.b.close() // Swiped away.
+        withTimeout(60_000) { p.a.presence.observe(p.idB).first { it is Presence.LastSeen } }
+        Unit
     }
 
     @Test

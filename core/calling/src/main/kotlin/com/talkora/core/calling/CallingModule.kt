@@ -6,6 +6,7 @@ import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallVideoSurfaces
 import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.SoundRepository
 import com.talkora.core.data.Avatars
 import com.talkora.core.data.CallHints
 import com.talkora.core.data.CallWaker
@@ -33,13 +34,13 @@ internal object CallingModule {
     @Provides @Singleton
     fun controller(
         @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
-        avatars: Avatars,
+        avatars: Avatars, sounds: SoundRepository,
     ) = CallController(
         server = CallServer(client),
         hints = hints.calls,
         me = auth.session.map { (it as? SessionState.Ready)?.userId },
         newSession = { servers, video -> rtc.session(servers, video) },
-        audio = AndroidCallAudio(context),
+        audio = AndroidCallAudio(context, sounds),
         platform = AndroidCallPlatform(context, avatars, scope),
         scope = scope,
     )

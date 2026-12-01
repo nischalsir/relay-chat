@@ -423,6 +423,10 @@ fun NotificationSettingsScreen(
 
         Spacer(Modifier.height(18.dp))
 
+        SoundSettings()
+
+        Spacer(Modifier.height(18.dp))
+
         SettingsSectionCard(title = "Android system channels") {
             SettingsRow(
                 icon = TalkoraIcons.Bell,

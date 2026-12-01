@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioAttributes
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,23 +17,44 @@ import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.talkora.core.contracts.AppSounds
 import com.talkora.core.contracts.LaunchExtras
 import com.talkora.core.contracts.NotificationChannels
+import com.talkora.core.contracts.SoundRepository
 
 /** One notification per chat, holding its unread messages. */
-internal class MessageNotifications(private val context: Context) {
+internal class MessageNotifications(private val context: Context, private val sounds: SoundRepository) {
     private val manager = NotificationManagerCompat.from(context)
     private val system = context.getSystemService(NotificationManager::class.java)
 
     init {
         manager.createNotificationChannelsCompat(
             listOf(
-                NotificationChannelCompat.Builder(NotificationChannels.MESSAGES, NotificationManagerCompat.IMPORTANCE_HIGH)
-                    .setName("Messages").setVibrationEnabled(true).build(),
                 NotificationChannelCompat.Builder(NotificationChannels.CALLS_MISSED, NotificationManagerCompat.IMPORTANCE_DEFAULT)
                     .setName("Missed calls").build(),
             ),
         )
+    }
+
+    /** Android never changes a channel's sound, so each sound has its own channel and only the chosen one exists. */
+    @Synchronized
+    fun channel(): String {
+        val sound = AppSounds.message(sounds.message.value)
+        val id = NotificationChannels.MESSAGES + "_" + sound.id
+        if (manager.getNotificationChannelCompat(id) == null) {
+            val channel = NotificationChannelCompat.Builder(id, NotificationManagerCompat.IMPORTANCE_HIGH)
+                .setName("Messages").setVibrationEnabled(true)
+            val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            when {
+                sound.id == AppSounds.SILENT -> channel.setSound(null, null)
+                sound.res != null -> channel.setSound(AppSounds.uri(context, sound), attributes)
+            }
+            manager.createNotificationChannel(channel.build())
+        }
+        manager.notificationChannelsCompat.map { it.id }
+            .filter { it.startsWith(NotificationChannels.MESSAGES) && it != id }.forEach(manager::deleteNotificationChannel)
+        return id
     }
 
     data class Incoming(
@@ -133,9 +155,10 @@ internal class MessageNotifications(private val context: Context) {
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
-        val hidden = NotificationCompat.Builder(context, NotificationChannels.MESSAGES)
+        val channel = channel()
+        val hidden = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_message).setContentTitle("Talkora").setContentText("New message").build()
-        val notification: Notification = NotificationCompat.Builder(context, NotificationChannels.MESSAGES)
+        val notification: Notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_message)
             .setColor(0xFF0A84FF.toInt())
             .setStyle(style)

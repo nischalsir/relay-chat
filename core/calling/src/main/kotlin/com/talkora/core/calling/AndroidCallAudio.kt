@@ -15,13 +15,15 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import com.talkora.core.contracts.AppSounds
 import com.talkora.core.contracts.AudioRoute
+import com.talkora.core.contracts.SoundRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Runs everything on the main thread: audio callbacks arrive there. */
 @Suppress("DEPRECATION") // The older calls serve Android 11 and below.
-internal class AndroidCallAudio(private val context: Context) : CallAudio {
+internal class AndroidCallAudio(private val context: Context, private val sounds: SoundRepository) : CallAudio {
     private val manager = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -102,7 +104,12 @@ internal class AndroidCallAudio(private val context: Context) : CallAudio {
         stopSounds()
         val mode = manager.ringerMode
         if (mode == AudioManager.RINGER_MODE_NORMAL) {
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
+            val sound = AppSounds.ringtone(sounds.ringtone.value)
+            val uri = when {
+                sound.id == AppSounds.SILENT -> null
+                sound.res != null -> AppSounds.uri(context, sound)
+                else -> RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
+            }
             ringtone = uri?.let { RingtoneManager.getRingtone(context, it) }?.apply {
                 audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
                 if (Build.VERSION.SDK_INT >= 28) isLooping = true

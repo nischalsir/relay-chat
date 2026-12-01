@@ -3,9 +3,12 @@ package com.talkora.core.data
 import com.talkora.core.contracts.ConversationId
 import kotlinx.coroutines.flow.StateFlow
 
-/** Fetch what is new. */
-fun interface PushSync {
+interface PushSync {
+    /** Fetch what is new. */
     fun nudge()
+
+    /** Tells the sender that this phone has the message. Keeps trying for a few seconds. */
+    suspend fun delivered(conversation: String, seq: Long)
 }
 
 /** See who is calling. */

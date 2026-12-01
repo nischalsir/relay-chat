@@ -3,6 +3,7 @@ package com.talkora.core.calling
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.UserId
+import com.talkora.core.data.awaitSession
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.postgrest
@@ -108,8 +109,10 @@ internal class CallServer(private val client: SupabaseClient) {
         STUN
     }
 
-    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult =
-        client.postgrest.rpc(name, buildJsonObject(arguments))
+    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
+        client.awaitSession()
+        return client.postgrest.rpc(name, buildJsonObject(arguments))
+    }
 
     private companion object {
         val STUN = listOf(IceServerInfo(listOf("stun:stun.cloudflare.com:3478")))

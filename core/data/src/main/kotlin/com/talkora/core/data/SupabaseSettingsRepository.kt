@@ -62,6 +62,7 @@ internal class SupabaseSettingsRepository(
         val row = with(settings) {
             SettingsRow(messageNotifications, callNotifications, showPreview, shareLastSeen, shareReadReceipts)
         }
+        client.awaitSession()
         client.postgrest.rpc("update_settings", json.encodeToJsonElement(row).jsonObject)
         account.userId?.let { id -> keep(id, row) }
     }

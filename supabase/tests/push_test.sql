@@ -59,6 +59,7 @@ select is((select count(*)::int from waiting), 1, 'one push for one message, eve
 select is((select recipient_id from waiting), pg_temp.u('b'), 'to the other person only');
 select is((select payload ->> 'preview' from waiting), 'hello b', 'with a preview');
 select is((select payload ->> 'senderName' from waiting), 'User a', 'and the sender''s name');
+select is((select payload ->> 'seq' from waiting), (select seq::text from private.messages where id = pg_temp.m(2)), 'and its number');
 
 -- Claiming -----------------------------------------------------------------------------------------
 set local role service_role;

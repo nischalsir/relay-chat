@@ -16,6 +16,7 @@ import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.PresenceRepository
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.SettingsRepository
+import com.talkora.core.contracts.SoundRepository
 import com.talkora.core.contracts.StickerRepository
 import com.talkora.core.contracts.VoicePlayer
 import com.talkora.core.contracts.VoiceRecorder
@@ -126,6 +127,9 @@ internal object DataModule {
     @Provides @Singleton
     fun stickers(@ApplicationContext context: Context, files: StoredFiles, preparer: MediaPreparer) =
         DeviceStickers(context, files, preparer)
+
+    @Provides @Singleton
+    fun sounds(@ApplicationContext context: Context): SoundRepository = DeviceSounds(context)
 
     @Provides
     fun stickerRepository(stickers: DeviceStickers): StickerRepository = stickers

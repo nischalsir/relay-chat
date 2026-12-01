@@ -15,12 +15,12 @@ import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
@@ -54,9 +54,17 @@ internal class SupabasePresenceRepository(
                         }
                     }
                     send(lastSeen(userId))
-                    // Refused by the server when this person cannot be seen.
-                    attempt { channel.subscribe() }
-                    awaitCancellation()
+                    launch {
+                        // Without a connection nobody can be said to be online.
+                        channel.status.collectLatest {
+                            if (it != RealtimeChannel.Status.SUBSCRIBED) {
+                                delay(10_000)
+                                send(lastSeen(userId))
+                            }
+                        }
+                    }
+                    // Refused by the server while this person cannot be seen.
+                    channel.stayJoined(client)
                 }
             } finally {
                 withContext(NonCancellable) { attempt { client.realtime.removeChannel(channel) } }
@@ -95,8 +103,7 @@ internal class SupabasePresenceRepository(
                             if (event.user != account.userId) send(event)
                         }
                     }
-                    attempt { channel.subscribe() }
-                    awaitCancellation()
+                    channel.stayJoined(client)
                 }
             } finally {
                 open = null

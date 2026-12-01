@@ -195,6 +195,8 @@ internal class ChatRemote(private val client: SupabaseClient) {
     suspend fun lastSeen(userId: String): Instant? =
         rpc("get_last_seen") { put("user_id", userId) }.decodeAs<String?>()?.let { Instant.ofEpochMilli(millis(it)) }
 
-    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult =
-        client.postgrest.rpc(name, buildJsonObject(arguments))
+    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
+        client.awaitSession()
+        return client.postgrest.rpc(name, buildJsonObject(arguments))
+    }
 }

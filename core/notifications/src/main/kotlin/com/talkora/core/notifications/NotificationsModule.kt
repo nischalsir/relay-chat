@@ -7,6 +7,7 @@ import com.talkora.core.contracts.AppStartup
 import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.SoundRepository
 import com.talkora.core.data.BeforeSignOut
 import com.talkora.core.data.OpenChat
 import dagger.Module
@@ -32,7 +33,7 @@ internal object NotificationsModule {
     private val lifecycle get() = ProcessLifecycleOwner.get().lifecycle
 
     @Provides @Singleton
-    fun notifications(@ApplicationContext context: Context) = MessageNotifications(context)
+    fun notifications(@ApplicationContext context: Context, sounds: SoundRepository) = MessageNotifications(context, sounds)
 
     @Provides @Singleton
     fun registrar(
@@ -49,8 +50,11 @@ internal object NotificationsModule {
     fun beforeSignOut(registrar: PushRegistrar) = BeforeSignOut { registrar.forget() }
 
     @Provides @IntoSet
-    fun startup(registrar: PushRegistrar, openChat: OpenChat, notifications: MessageNotifications) = AppStartup {
+    fun startup(
+        registrar: PushRegistrar, openChat: OpenChat, notifications: MessageNotifications, sounds: SoundRepository,
+    ) = AppStartup {
         registrar.start()
+        scope.launch { sounds.message.collect { notifications.channel() } }
         // A chat on screen needs no notification.
         scope.launch {
             combine(openChat.id, AppWindow.focused) { id, focused -> id.takeIf { focused } }

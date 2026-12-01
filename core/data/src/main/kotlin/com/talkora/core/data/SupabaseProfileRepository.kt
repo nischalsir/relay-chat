@@ -137,6 +137,8 @@ internal class SupabaseProfileRepository(
         blocked.update { it + (me to list) }
     }
 
-    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult =
-        client.postgrest.rpc(name, buildJsonObject(arguments))
+    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
+        client.awaitSession()
+        return client.postgrest.rpc(name, buildJsonObject(arguments))
+    }
 }

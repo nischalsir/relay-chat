@@ -9,6 +9,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.UserId
 import com.talkora.core.data.attempt
+import com.talkora.core.data.awaitSession
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,7 @@ internal class PushRegistrar(
         scope.launch {
             me.distinctUntilChanged().collectLatest { user ->
                 if (user == null) return@collectLatest
+                client.awaitSession()
                 FirebaseMessaging.getInstance().register()
                 // Allowing or refusing notifications in Settings is noticed on coming back.
                 combine(installation, visible) { id, _ -> id to NotificationManagerCompat.from(context).areNotificationsEnabled() }
@@ -71,6 +73,7 @@ internal class PushRegistrar(
     private suspend fun send(id: String, enabled: Boolean) {
         var wait = 2_000L
         while (true) {
+            client.awaitSession()
             val result = attempt {
                 client.postgrest.rpc("register_device", buildJsonObject {
                     put("fid", id)

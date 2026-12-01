@@ -83,6 +83,7 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient,
         val part = File.createTempFile("part", null, folder)
         _transfers.update { it + (path to TransferState.InProgress(0f)) }
         try {
+            client.awaitSession()
             coroutineScope {
                 val channel = ByteChannel()
                 val bytes = async {

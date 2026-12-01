@@ -59,7 +59,8 @@ internal class Account(
         scope.launch {
             client.auth.sessionStatus.map { status ->
                 when (status) {
-                    SessionStatus.Initializing -> null
+                    // A stored sign-in is being renewed over the network. The person is known already, so nobody waits.
+                    SessionStatus.Initializing -> storedUserId().ifEmpty { null }
                     is SessionStatus.NotAuthenticated -> ""
                     is SessionStatus.Authenticated -> status.session.user?.id ?: storedUserId()
                     // The network failed, not the session: stay signed in.
@@ -79,6 +80,7 @@ internal class Account(
 
     private suspend fun follow(id: String) {
         _state.value = AccountState.SignedIn(id, cached(id))
+        client.awaitSession()
         var wait = 1_000L
         while (attempt { refresh() } !is AppResult.Success) {
             delay(wait)

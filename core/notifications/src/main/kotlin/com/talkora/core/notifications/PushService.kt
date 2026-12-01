@@ -12,6 +12,8 @@ import com.talkora.core.data.CallWaker
 import com.talkora.core.data.OpenChat
 import com.talkora.core.data.PushSync
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -45,19 +47,22 @@ internal class PushHandler @Inject constructor(
         if (me == null || data["account"] != me.userId.value) return
         val conversation = data["conversationId"].orEmpty()
         when (data["kind"]) {
-            "message" -> {
+            "message" -> coroutineScope {
                 sync.nudge()
-                if (AppWindow.focused.value && openChat.id.value?.value == conversation) return
+                // At once, and whatever else happens: the sender should see that it arrived.
+                val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(9_000) { sync.delivered(conversation, seq) } } }
+                if (AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
                 val request = data["request"] == "true"
                 notifications.add(
                     MessageNotifications.Incoming(
-                        conversation, data["messageId"] ?: return, data["senderId"].orEmpty(), data["senderName"].orEmpty(),
+                        conversation, data["messageId"] ?: return@coroutineScope, data["senderId"].orEmpty(), data["senderName"].orEmpty(),
                         if (request) "Wants to send you a message" else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
                         avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request,
                     ),
                 )
-                delay(2_000) // Long enough to fetch it, so opening the chat is instant and it counts as delivered.
+                confirming?.await()
+                delay(1_000) // Long enough to fetch it, so opening the chat is instant.
             }
             "unsent" -> {
                 notifications.remove(conversation, data["messageId"] ?: return)
