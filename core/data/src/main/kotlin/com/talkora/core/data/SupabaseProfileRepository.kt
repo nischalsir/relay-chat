@@ -1,0 +1,135 @@
+package com.talkora.core.data
+
+import android.net.Uri
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.MessageId
+import com.talkora.core.contracts.Profile
+import com.talkora.core.contracts.ProfileRepository
+import com.talkora.core.contracts.UserId
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.result.PostgrestResult
+import io.github.jan.supabase.storage.storage
+import io.ktor.http.ContentType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+
+/** Turns a picked image into a small WebP. */
+internal fun interface PhotoEncoder {
+    suspend fun encode(source: Uri): AppResult<ByteArray>
+}
+
+internal class SupabaseProfileRepository(
+    private val client: SupabaseClient,
+    private val account: Account,
+    private val photos: PhotoEncoder,
+) : ProfileRepository {
+    /** People seen by the current account, keyed by viewer so accounts never share them. */
+    private val known = MutableStateFlow(emptyMap<Pair<String?, String>, Profile?>())
+    private val blocked = MutableStateFlow(emptyMap<String, List<Profile>>())
+
+    override fun observeMe(): Flow<Profile?> =
+        account.state.map { (it as? AccountState.SignedIn)?.profile?.toProfile() }.distinctUntilChanged()
+
+    override fun observe(userId: UserId): Flow<Profile?> {
+        if (userId.value == account.userId) return observeMe()
+        return flow {
+            load(userId.value)
+            val key = account.userId to userId.value
+            emitAll(known.map { it[key] }.distinctUntilChanged())
+        }
+    }
+
+    override suspend fun claimUsername(username: String): AppResult<Unit> = attempt {
+        rpc("claim_username") { put("username", username) }
+        account.refresh()
+    }
+
+    override suspend fun update(displayName: String, bio: String): AppResult<Unit> = attempt {
+        rpc("update_profile") {
+            put("display_name", displayName)
+            put("bio", bio)
+        }
+        account.refresh()
+    }
+
+    override suspend fun setPhoto(source: Uri): AppResult<Unit> {
+        val me = account.userId ?: return fail(AppError.NotSignedIn)
+        val bytes = when (val encoded = photos.encode(source)) {
+            is AppResult.Success -> encoded.value
+            is AppResult.Failure -> return encoded
+        }
+        return attempt {
+            val path = "$me/${UUID.randomUUID()}.webp"
+            client.storage.from("avatars").upload(path, bytes) { contentType = ContentType("image", "webp") }
+            rpc("set_avatar") { put("path", path) }
+            account.refresh()
+        }
+    }
+
+    override suspend fun removePhoto(): AppResult<Unit> = attempt {
+        rpc("set_avatar") { put("path", JsonNull) }
+        account.refresh()
+    }
+
+    override suspend fun search(usernamePrefix: String): AppResult<List<Profile>> = attempt {
+        rpc("search_users") { put("prefix", usernamePrefix) }.decodeList<ProfileRow>().map { it.toProfile() }
+    }
+
+    override fun observeBlocked(): Flow<List<Profile>> = flow {
+        attempt { loadBlocked() }
+        emitAll(
+            combine(blocked, account.state) { lists, _ -> account.userId?.let { lists[it] }.orEmpty() }
+                .distinctUntilChanged(),
+        )
+    }
+
+    override suspend fun block(userId: UserId): AppResult<Unit> = attempt {
+        rpc("block_user") { put("user_id", userId.value) }
+        known.update { it + ((account.userId to userId.value) to null) }
+        loadBlocked()
+    }
+
+    override suspend fun unblock(userId: UserId): AppResult<Unit> = attempt {
+        rpc("unblock_user") { put("user_id", userId.value) }
+        loadBlocked()
+        load(userId.value)
+    }
+
+    /** Message reports arrive with messaging; until then only the person is reported. */
+    override suspend fun report(userId: UserId, messageId: MessageId?, reason: String): AppResult<Unit> = attempt {
+        rpc("report_user") {
+            put("user_id", userId.value)
+            put("reason", reason)
+        }
+    }
+
+    private suspend fun load(id: String) {
+        val key = account.userId to id
+        val result = attempt {
+            rpc("get_profile") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
+        }
+        if (result is AppResult.Success) known.update { it + (key to result.value) }
+    }
+
+    private suspend fun loadBlocked() {
+        val me = account.userId ?: return
+        val list = rpc("get_blocked").decodeList<ProfileRow>().map { it.toProfile() }
+        blocked.update { it + (me to list) }
+    }
+
+    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult =
+        client.postgrest.rpc(name, buildJsonObject(arguments))
+}

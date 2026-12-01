@@ -1,0 +1,107 @@
+package com.talkora.core.data
+
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.Profile
+import com.talkora.core.contracts.UserId
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+@Serializable
+internal data class ProfileRow(
+    val id: String,
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String = "",
+    val bio: String = "",
+    @SerialName("avatar_path") val avatarPath: String? = null,
+) {
+    fun toProfile() =
+        Profile(UserId(id), username.orEmpty(), displayName, bio, avatarPath?.let { MediaRef("avatars/$it") })
+}
+
+internal sealed interface AccountState {
+    data object Loading : AccountState
+    data object SignedOut : AccountState
+
+    /** [profile] is null until it is known. */
+    data class SignedIn(val userId: String, val profile: ProfileRow?) : AccountState
+}
+
+/** Who is signed in, and their own profile. The profile is kept on the device so the app starts offline. */
+internal class Account(
+    private val client: SupabaseClient,
+    private val store: SecureStore,
+    private val sessions: StoredSessionManager,
+    scope: CoroutineScope,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val _state = MutableStateFlow<AccountState>(AccountState.Loading)
+    val state: StateFlow<AccountState> = _state.asStateFlow()
+
+    val userId: String? get() = (_state.value as? AccountState.SignedIn)?.userId
+
+    init {
+        scope.launch {
+            client.auth.sessionStatus.map { status ->
+                when (status) {
+                    SessionStatus.Initializing -> null
+                    is SessionStatus.NotAuthenticated -> ""
+                    is SessionStatus.Authenticated -> status.session.user?.id ?: storedUserId()
+                    // The network failed, not the session: stay signed in.
+                    is SessionStatus.RefreshFailure -> storedUserId()
+                }
+            }.distinctUntilChanged().collectLatest { id ->
+                when (id) {
+                    null -> _state.value = AccountState.Loading
+                    "" -> _state.value = AccountState.SignedOut
+                    else -> follow(id)
+                }
+            }
+        }
+    }
+
+    private suspend fun storedUserId(): String = sessions.loadSessionOrNull()?.user?.id.orEmpty()
+
+    private suspend fun follow(id: String) {
+        _state.value = AccountState.SignedIn(id, cached(id))
+        var wait = 1_000L
+        while (attempt { refresh() } !is AppResult.Success) {
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(60_000)
+        }
+    }
+
+    /** Reads my profile from the server. */
+    suspend fun refresh() {
+        val id = userId ?: return
+        val row = client.from("profiles").select { filter { eq("id", id) } }.decodeSingle<ProfileRow>()
+        if (userId != id) return
+        store.put(PROFILE, json.encodeToString(ProfileRow.serializer(), row))
+        _state.value = AccountState.SignedIn(id, row)
+    }
+
+    private suspend fun cached(id: String): ProfileRow? = try {
+        store.get(PROFILE)?.let { json.decodeFromString(ProfileRow.serializer(), it) }?.takeIf { it.id == id }
+    } catch (_: SerializationException) {
+        null
+    }
+
+    private companion object {
+        const val PROFILE = "profile"
+    }
+}

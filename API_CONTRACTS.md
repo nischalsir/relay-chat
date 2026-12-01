@@ -327,3 +327,5 @@ Do not add to `:ui`: Supabase, Firebase, Room, WebRTC, FCM, permissions in the m
   messages are available offline; `observe` functions read the local copy, so first load shows saved history.
   `MediaLimits.videoBytes` is 50 MB. No other contract changed.
 - v0.3 (2026-12-01): written as Kotlin. Call video is `CallVideoSurfaces` views, so contracts need no Compose.
+- Notes (no code change): after `resetPassword` the user is signed out everywhere and must sign in. Choosing the old
+  password again returns `InvalidInput("password")`. `register` succeeds for an existing email, so never say "email in use".

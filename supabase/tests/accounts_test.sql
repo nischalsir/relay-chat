@@ -20,8 +20,8 @@ end $$;
 grant execute on function pg_temp.act_as(text) to public;
 
 -- New accounts -------------------------------------------------------------------------------------
-select is((select count(*)::int from profiles), 4, 'a profile is created for each new user');
-select is((select count(*)::int from user_settings), 4, 'settings are created for each new user');
+select is((select count(*)::int from profiles where id::text like '00000000-0000-0000-0000-00000000000_'), 4, 'a profile is created for each new user');
+select is((select count(*)::int from user_settings where user_id::text like '00000000-0000-0000-0000-00000000000_'), 4, 'settings are created for each new user');
 
 -- Structure ----------------------------------------------------------------------------------------
 select is_empty(
@@ -173,7 +173,7 @@ select throws_ok(
   '42501', null, 'another user''s folder is not writable');
 reset role;
 select pg_temp.act_as('c');
-select is((select count(*)::int from storage.objects where bucket_id = 'avatars'), 1, 'a current photo is readable by others');
+select is((select count(*)::int from storage.objects where bucket_id = 'avatars' and name like '00000000-%'), 1, 'a current photo is readable by others');
 reset role;
 select is((select public from storage.buckets where id = 'avatars'), false, 'the bucket is private');
 

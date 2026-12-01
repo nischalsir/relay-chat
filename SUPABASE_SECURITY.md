@@ -57,7 +57,7 @@ Declared file types are not proof of content. Received files open only in Androi
 - Confirmation and reset use **6-digit codes typed in the app**, which avoids link hijacking and needing a
   web domain. This needs a customised email template, which on the Free plan needs custom SMTP.
   [Source](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
-- Reset does not reveal whether an email is registered. Sign-up behaviour is verified in Phase 2.
+- Reset does not reveal whether an email is registered. Sign-up hides it too (tested), provided SMS confirmation is on.
 - Tokens are stored in the app's private storage, encrypted with an Android Keystore key, and excluded from
   backup.
 - Sign-out is `local` by default; "sign out everywhere" uses `global`. An access token already issued

@@ -1,14 +1,14 @@
 # Implementation Status
 
-Updated 2026-12-01. **The Android scaffold and contracts exist. No backend feature is implemented or deployed.**
+Updated 2026-12-01. **Accounts work against local Supabase. Nothing is deployed to the cloud.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
 | Phase | State | Needs |
 |---|---|---|
-| 1. Inspection and architecture | v2 (Supabase) drafted | Explicit owner approval of the backend design |
-| 2. Supabase configuration and authentication | In progress: scaffold tested; backend not started | Docker running, CLI decision, folder location |
-| 3. Profiles and conversations | Not started | Phase 2 |
+| 1. Inspection and architecture | v2 (Supabase) drafted | Approved by owner 2026-12-01 |
+| 2. Supabase configuration and authentication | Accounts tested locally; deletion not built; not deployed | Supabase cloud project (account is at the 2-project Free limit) |
+| 3. Profiles and conversations | Profiles, search, blocking, settings tested locally; conversations not started | |
 | 4. Real-time messaging | Not started | Phase 3 |
 | 5. Photo, video and voice | Not started | Phase 4 |
 | 6. Notifications | Not started | Firebase project, FCM service account, hosted Supabase |
@@ -18,6 +18,29 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 
 Phase 2 was "Firebase configuration" in the brief. Phases 2-5 can be built and tested on a local Supabase
 stack; local email goes to a test inbox.
+
+## Accounts detail
+
+| Feature | State |
+|---|---|
+| Register, email code, sign in, reset, change password, sign out (here / everywhere) | Tested, local |
+| Username, profile edit, search, block, report a person, settings | Tested, local |
+| Start offline while signed in; encrypted session on device | Tested |
+| Photo processing (512 px WebP, metadata removed) | Tested on emulator |
+| Photo upload | Built; access rules tested, the upload call itself is not |
+| Photo display (Coil fetcher) | Not started |
+| Delete account | Not started; returns an error |
+| Device list, FCM registration | Phase 6 |
+
+Other service interfaces have no real implementation, so the debug app will not compile once a screen injects them.
+
+## Cloud checklist
+
+`supabase link`, then `supabase db push --remote` after review. Auth settings to match `supabase/config.jsonc`:
+confirm email on; password minimum 10; token expiry 1800; secure password change on; **SMS confirmation on even
+though SMS is off** (otherwise sign-up reveals which emails have accounts, found by test); templates from
+`supabase/templates` (needs custom SMTP on Free). Expose only `public`. Keep default rate limits; the high ones in
+the config are for local tests. Re-run the tests that matter against the cloud project.
 
 ## Phase 1 detail
 
@@ -45,3 +68,17 @@ Commits use the GitHub no-reply address, set for this repository only.
 | Sample data in APK | Absent from debug and release; present in uiPreview |
 | uiPreview launch, API 35 emulator (read-only session) | Starts without a crash and shows the placeholder |
 | Temporary ViewModel injecting all 12 interfaces (removed) | uiPreview builds; debug fails with a missing binding, as intended |
+
+2026-12-01, accounts (Supabase CLI 3.4.0, Postgres 17, supabase-kt 3.9.0):
+
+| Check | Result |
+|---|---|
+| `supabase test db` | 70 tests pass. Four deliberate security breaks were each caught |
+| `supabase db advisors` | No issues |
+| `:core:data:testDebugUnitTest` against local Supabase | 13 tests pass |
+| `:core:data:connectedDebugAndroidTest`, API 35 emulator | 5 tests pass |
+| debug, release, uiPreview builds | Success; no secret key in any APK; sample data only in uiPreview |
+| Create cloud project | Refused by Supabase: 2 active Free projects. Nothing created |
+
+Local ports are 55320-55329 because Windows reserves 54240-54339 here. Integration tests read
+`TALKORA_TEST_URL`, `TALKORA_TEST_KEY` and `TALKORA_TEST_MAIL`, and are skipped without them.

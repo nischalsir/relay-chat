@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+}
+
+// Cloud or local Supabase. The publishable key is safe to ship; never put a secret key here.
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -14,6 +21,8 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"${localProperties.getProperty("talkora.supabaseKey", "")}\"")
     }
     buildTypes {
         // Runs the UI on in-memory sample data. Installs beside the real app; has no backend.
@@ -28,7 +37,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    // The real backend: every build type except uiPreview.
+    sourceSets {
+        getByName("debug").kotlin.directories += "src/live/kotlin"
+        getByName("release").kotlin.directories += "src/live/kotlin"
+    }
 }
 
 dependencies {
@@ -39,5 +56,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    debugImplementation(project(":core:data"))
+    releaseImplementation(project(":core:data"))
     "uiPreviewImplementation"(project(":core:testing"))
 }

@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Talkora"
-include(":app", ":ui", ":core:contracts", ":core:testing")
+include(":app", ":ui", ":core:contracts", ":core:data", ":core:testing")
