@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -60,7 +61,9 @@ internal class SupabasePresenceRepository(
             } finally {
                 withContext(NonCancellable) { attempt { client.realtime.removeChannel(channel) } }
             }
-        }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)
+        }.onStart { emit(Presence.Hidden) } // Screens wait for a first value.
+            .distinctUntilChanged()
+            .shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)
     }
 
     override fun observeTyping(id: ConversationId): Flow<List<UserId>> = room(id).typing
@@ -105,7 +108,9 @@ internal class SupabasePresenceRepository(
                 delay(EXPIRES_MS) // The other device may have vanished mid-word.
             }
             emit(emptyList())
-        }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)
+        }.onStart { emit(emptyList()) } // Screens wait for a first value.
+            .distinctUntilChanged()
+            .shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)
 
         fun set(typing: Boolean) {
             val channel = open?.takeIf { it.status.value == RealtimeChannel.Status.SUBSCRIBED } ?: return

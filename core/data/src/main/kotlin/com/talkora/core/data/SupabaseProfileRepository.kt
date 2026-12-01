@@ -14,12 +14,12 @@ import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -45,10 +45,11 @@ internal class SupabaseProfileRepository(
 
     override fun observe(userId: UserId): Flow<Profile?> {
         if (userId.value == account.userId) return observeMe()
-        return flow {
-            load(userId.value)
+        // What is known now, then whatever the server says. Never waits for the network.
+        return channelFlow {
+            launch { load(userId.value) }
             val key = account.userId to userId.value
-            emitAll(known.map { it[key] }.distinctUntilChanged())
+            known.map { it[key] }.distinctUntilChanged().collect { send(it) }
         }
     }
 
@@ -90,12 +91,11 @@ internal class SupabaseProfileRepository(
         rpc("search_users") { put("prefix", usernamePrefix) }.decodeList<ProfileRow>().map { it.toProfile() }
     }
 
-    override fun observeBlocked(): Flow<List<Profile>> = flow {
-        attempt { loadBlocked() }
-        emitAll(
-            combine(blocked, account.state) { lists, _ -> account.userId?.let { lists[it] }.orEmpty() }
-                .distinctUntilChanged(),
-        )
+    override fun observeBlocked(): Flow<List<Profile>> = channelFlow {
+        launch { attempt { loadBlocked() } }
+        combine(blocked, account.state) { lists, _ -> account.userId?.let { lists[it] }.orEmpty() }
+            .distinctUntilChanged()
+            .collect { send(it) }
     }
 
     override suspend fun block(userId: UserId): AppResult<Unit> = attempt {

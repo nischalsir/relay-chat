@@ -125,6 +125,6 @@ internal object DataModule {
         SupabaseProfileRepository(client, account, BitmapPhotoEncoder(context))
 
     @Provides @Singleton
-    fun settings(client: SupabaseClient, account: Account): SettingsRepository =
-        SupabaseSettingsRepository(client, account)
+    fun settings(client: SupabaseClient, account: Account, store: SecureStore): SettingsRepository =
+        SupabaseSettingsRepository(client, account, store)
 }

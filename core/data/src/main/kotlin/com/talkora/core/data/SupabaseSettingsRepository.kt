@@ -9,16 +9,17 @@ import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -34,10 +35,11 @@ internal data class SettingsRow(
     fun toSettings() = UserSettings(messages, calls, preview, lastSeen, receipts)
 }
 
-/** Emits once settings have been read from the server. */
+/** Emits the last known settings at once, then the server's. */
 internal class SupabaseSettingsRepository(
     private val client: SupabaseClient,
     private val account: Account,
+    private val store: SecureStore,
 ) : SettingsRepository {
     private val json = Json { ignoreUnknownKeys = true }
     private val byUser = MutableStateFlow(emptyMap<String, UserSettings>())
@@ -48,9 +50,10 @@ internal class SupabaseSettingsRepository(
             if (id == null) {
                 emptyFlow()
             } else {
-                flow {
-                    attempt { load(id) }
-                    emitAll(byUser.mapNotNull { it[id] }.distinctUntilChanged())
+                channelFlow {
+                    if (id !in byUser.value) byUser.update { it + (id to stored(id)) }
+                    launch { attempt { load(id) } }
+                    byUser.mapNotNull { it[id] }.distinctUntilChanged().collect { send(it) }
                 }
             }
         }
@@ -60,11 +63,22 @@ internal class SupabaseSettingsRepository(
             SettingsRow(messageNotifications, callNotifications, showPreview, shareLastSeen, shareReadReceipts)
         }
         client.postgrest.rpc("update_settings", json.encodeToJsonElement(row).jsonObject)
-        account.userId?.let { id -> byUser.update { it + (id to settings) } }
+        account.userId?.let { id -> keep(id, row) }
     }
 
     private suspend fun load(id: String) {
         val row = client.from("user_settings").select { filter { eq("user_id", id) } }.decodeSingle<SettingsRow>()
+        keep(id, row)
+    }
+
+    private suspend fun keep(id: String, row: SettingsRow) {
+        store.put("settings.$id", json.encodeToString(SettingsRow.serializer(), row))
         byUser.update { it + (id to row.toSettings()) }
     }
+
+    private suspend fun stored(id: String): UserSettings = try {
+        store.get("settings.$id")?.let { json.decodeFromString(SettingsRow.serializer(), it).toSettings() }
+    } catch (_: SerializationException) {
+        null
+    } ?: UserSettings(true, true, true, true, true)
 }

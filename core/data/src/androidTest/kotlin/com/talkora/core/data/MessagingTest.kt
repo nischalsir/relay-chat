@@ -104,7 +104,7 @@ class MessagingTest {
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
         )
         val profiles = SupabaseProfileRepository(client, account) { fail(AppError.Unknown) }
-        val settings = SupabaseSettingsRepository(client, account)
+        val settings = SupabaseSettingsRepository(client, account, installation.store)
         val chats = SupabaseConversationRepository(remote, database.chats(), engine, account)
         val messages = SupabaseMessageRepository(remote, database.chats(), engine, account)
         val presence = SupabasePresenceRepository(client, remote, account, scope)
@@ -390,6 +390,32 @@ class MessagingTest {
         Device(p.b.installation).ready()
         p.a.page(p.c, "reported after reconnecting") { it.single().status == MessageStatus.READ }
         Unit
+    }
+
+    /** Screens combine these, so one silent stream would leave the whole screen empty. */
+    @Test
+    fun everyStreamAnswersAtOnceEvenOffline() = runBlocking {
+        val p = pair()
+        p.a.say(p.c, "hello")
+        p.b.page(p.c, "arrives") { it.size == 1 }
+        p.b.close()
+        for (d in listOf(Device(p.b.installation, address = "http://10.255.255.1:9"), Device(p.b.installation))) {
+            d.ready()
+            suspend fun <T> quick(what: String, flow: kotlinx.coroutines.flow.Flow<T>): T =
+                kotlinx.coroutines.withTimeoutOrNull(2_000) { listOf(flow.first()) }?.single() ?: throw AssertionError("$what is silent")
+            quick("inbox", d.chats.observeInbox())
+            quick("unread", d.chats.observeTotalUnread())
+            quick("conversation", d.chats.observe(p.c))
+            quick("messages", d.messages.observe(p.c))
+            quick("gallery", d.messages.observeGallery(p.c))
+            quick("presence", d.presence.observe(p.idA))
+            quick("typing", d.presence.observeTyping(p.c))
+            quick("blocked", d.profiles.observeBlocked())
+            quick("settings", d.settings.observe())
+            quick("me", d.profiles.observeMe())
+            kotlinx.coroutines.withTimeoutOrNull(2_000) { d.profiles.observe(p.idA).first(); true } ?: throw AssertionError("profile is silent")
+            d.close()
+        }
     }
 
     @Test
