@@ -168,7 +168,7 @@ fun UnreadCountBadge(
         Text(
             text = label,
             color = colors.onAccent,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
         )

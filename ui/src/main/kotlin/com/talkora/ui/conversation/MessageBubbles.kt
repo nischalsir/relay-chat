@@ -186,7 +186,7 @@ fun MessageItemRow(
                                 )
                                 Text(
                                     text = "Forwarded",
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontStyle = FontStyle.Italic,
                                     color = metaColor,
                                 )
@@ -293,7 +293,7 @@ fun MessageItemRow(
                             if (message.edited) {
                                 Text(
                                     text = "Edited",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     color = metaColor,
                                 )
                             }
@@ -302,7 +302,7 @@ fun MessageItemRow(
                             }
                             Text(
                                 text = message.sentAt.formatMessageClock(),
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = if (message.content is MessageContent.Deleted) {
                                     colors.textMuted
                                 } else {
@@ -339,7 +339,7 @@ fun MessageItemRow(
                                     if (users.size > 1) {
                                         Text(
                                             text = users.size.toString(),
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (mine) colors.accent else colors.textSecondary,
                                         )
@@ -514,7 +514,7 @@ private fun MediaThumbnailCard(
                 ) {
                     Text(
                         text = formatDurationMs(dur),
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
@@ -698,7 +698,7 @@ private fun VoiceBubbleContent(
             ) {
                 Text(
                     text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = subColor,
                 )
                 if (isThisActive) {
@@ -714,7 +714,7 @@ private fun VoiceBubbleContent(
                         }
                         Text(
                             text = speedLabel,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (onBlue) Color.White else colors.accent,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
