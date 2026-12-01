@@ -48,5 +48,13 @@ value class MediaRef(val path: String)
 /** Where a notification tap should land. */
 sealed interface StartTarget {
     data class Conversation(val id: ConversationId, val message: MessageId?) : StartTarget
-    data class Call(val id: CallId) : StartTarget
+    /** [answer]: "Answer" was pressed on the notification. */
+    data class Call(val id: CallId, val answer: Boolean = false) : StartTarget
+}
+
+/** Extras on the app's launch intent. */
+object LaunchExtras {
+    const val CALL_ID = "talkora.call"
+    const val ANSWER = "talkora.answer"
+    const val CONVERSATION_ID = "talkora.conversation"
 }

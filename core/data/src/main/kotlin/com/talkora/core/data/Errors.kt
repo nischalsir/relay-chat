@@ -15,7 +15,7 @@ internal val done: AppResult<Unit> = AppResult.Success(Unit)
 internal fun fail(error: AppError): AppResult<Nothing> = AppResult.Failure(error)
 
 /** Runs [block] and turns every failure into a value. */
-internal suspend fun <T> attempt(block: suspend () -> T): AppResult<T> = try {
+suspend fun <T> attempt(block: suspend () -> T): AppResult<T> = try {
     AppResult.Success(block())
 } catch (e: CancellationException) {
     throw e
@@ -58,9 +58,9 @@ private fun serverCode(code: String): AppError = when (code) {
     "rate_limited" -> AppError.RateLimited(null)
     "requires_recent_login" -> AppError.RequiresRecentLogin
     "username_taken" -> AppError.UsernameTaken
-    "not_found" -> AppError.NotFound
+    "not_found", "call_over" -> AppError.NotFound
     "blocked" -> AppError.Blocked
-    "not_allowed", "invalid_message", "invalid_media" -> AppError.PermissionDenied
+    "not_allowed", "invalid_message", "invalid_media", "invalid_call", "in_call" -> AppError.PermissionDenied
     "invalid_text" -> AppError.InvalidInput("text")
     "invalid_reply" -> AppError.InvalidInput("replyTo")
     "invalid_emoji" -> AppError.InvalidInput("emoji")

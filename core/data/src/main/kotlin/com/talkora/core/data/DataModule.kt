@@ -8,8 +8,6 @@ import coil3.SingletonImageLoader
 import com.talkora.core.contracts.ActiveConversation
 import com.talkora.core.contracts.AppStartup
 import com.talkora.core.contracts.AuthRepository
-import com.talkora.core.contracts.CallManager
-import com.talkora.core.contracts.CallVideoSurfaces
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.Features
 import com.talkora.core.contracts.MediaRepository
@@ -119,7 +117,7 @@ internal object DataModule {
     }
 
     @Provides
-    fun features() = Features(media = true, voice = false, calls = false)
+    fun features() = Features(media = true, voice = false, calls = true)
 
     @Provides @Singleton
     fun media(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): MediaRepository =
@@ -131,11 +129,8 @@ internal object DataModule {
     @Provides @Singleton
     fun player(): VoicePlayer = NoVoicePlayer()
 
-    @Provides @Singleton
-    fun calls(): CallManager = NoCalls()
-
-    @Provides @Singleton
-    fun video(): CallVideoSurfaces = NoCallVideo()
+    @Provides
+    fun callHints(engine: SyncEngine): CallHints = engine
 
     @Provides @Singleton
     fun profiles(client: SupabaseClient, account: Account, @ApplicationContext context: Context): ProfileRepository =

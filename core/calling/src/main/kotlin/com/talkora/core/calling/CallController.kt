@@ -10,6 +10,7 @@ import com.talkora.core.contracts.CallPhase
 import com.talkora.core.contracts.CallRecord
 import com.talkora.core.contracts.CallState
 import com.talkora.core.contracts.UserId
+import com.talkora.core.data.CallHint
 import com.talkora.core.data.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -270,8 +271,6 @@ internal class CallController(
         active = call
         put(call, card, my, CallPhase.INCOMING_RINGING)
         audio.ring()
-        val visible = withTimeoutOrNull(200) { first(platform.visible) } ?: false
-        if (!visible) _current.value?.let(platform::showIncoming)
         call.scope.launch {
             // Leaving the app while it rings moves the ringing to a notification.
             platform.visible.distinctUntilChanged().collect { shown ->
@@ -281,14 +280,6 @@ internal class CallController(
         }
         call.scope.launch { watch(call) }
     }
-
-    private suspend fun first(flow: Flow<Boolean>): Boolean {
-        var value = false
-        withTimeoutOrNull(150) { flow.collectLatest { value = it; throw Found() } }.also { }
-        return value
-    }
-
-    private class Found : kotlinx.coroutines.CancellationException()
 
     // Keeping in step with the server ------------------------------------------------------------------
 
@@ -431,9 +422,8 @@ internal class CallController(
 
     /** The caller makes every restart offer, so the two sides never collide. */
     private fun recover(call: Active, session: RtcSession, wait: Long) {
-        if (call.recovery?.isActive == true && wait > 0) return
+        if (call.recovery?.isActive == true) return
         val started = _current.value?.phase == CallPhase.ACTIVE || _current.value?.phase == CallPhase.RECONNECTING
-        call.recovery?.cancel()
         call.recovery = call.scope.launch {
             if (started) change(call) { it.copy(phase = CallPhase.RECONNECTING) }
             delay(wait)

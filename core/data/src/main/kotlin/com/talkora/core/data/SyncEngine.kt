@@ -13,6 +13,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -39,7 +40,9 @@ internal class SyncEngine(
     /** Whether the app is on screen. */
     private val foreground: Flow<Boolean>,
     scope: CoroutineScope,
-) {
+) : CallHints {
+    private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
+    override val calls: Flow<CallHint> = callHints
     private val dao = database.chats()
     private val inboxLock = Mutex()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -91,7 +94,12 @@ internal class SyncEngine(
                 nudge()
             }
         }
-        launch { foreground.distinctUntilChanged().filter { it }.collect { nudge() } }
+        launch {
+            foreground.distinctUntilChanged().filter { it }.collect {
+                nudge()
+                callHints.emit(CallHint.CALL)
+            }
+        }
         var wait = 1_000L
         while (isActive) {
             wake.receive()
@@ -184,9 +192,14 @@ internal class SyncEngine(
                         merge(channel.broadcastFlow<JsonObject>("message"), channel.broadcastFlow<JsonObject>("receipt"))
                             .collect { nudge() }
                     }
+                    launch { channel.broadcastFlow<JsonObject>("call").collect { callHints.emit(CallHint.CALL) } }
+                    launch { channel.broadcastFlow<JsonObject>("signal").collect { callHints.emit(CallHint.SIGNAL) } }
                     launch {
                         // Catch up on whatever happened while disconnected.
-                        channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }.collect { nudge() }
+                        channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }.collect {
+                            nudge()
+                            callHints.emit(CallHint.CALL)
+                        }
                     }
                     attempt { channel.subscribe() }
                     waitUntilLost(channel)

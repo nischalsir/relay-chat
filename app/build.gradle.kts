@@ -37,7 +37,11 @@ android {
         }
     }
     buildTypes {
-        getByName("release") { signingConfig = signingConfigs.findByName("release") }
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+            // Phones. Emulators use the debug build.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
         // Runs the UI on in-memory sample data. Installs beside the real app; has no backend.
         create("uiPreview") {
             initWith(getByName("debug"))
@@ -71,5 +75,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     debugImplementation(project(":core:data"))
     releaseImplementation(project(":core:data"))
+    debugImplementation(project(":core:calling"))
+    releaseImplementation(project(":core:calling"))
     "uiPreviewImplementation"(project(":core:testing"))
 }
