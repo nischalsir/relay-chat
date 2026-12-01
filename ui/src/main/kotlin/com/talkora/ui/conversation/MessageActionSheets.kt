@@ -63,6 +63,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.MediaRef
@@ -338,13 +346,18 @@ fun ReportDialog(
  */
 @Composable
 fun MediaPreSendPreviewDialog(
-    draft: PendingMediaDraft,
+    drafts: List<PendingMediaDraft>,
+    to: String,
+    onRemove: (PendingMediaDraft) -> Unit,
     onDismiss: () -> Unit,
     onSend: (caption: String, hd: Boolean, once: Boolean) -> Unit,
 ) {
     var caption by remember { mutableStateOf("") }
     var hd by rememberSaveable { mutableStateOf(false) }
     var once by rememberSaveable { mutableStateOf(false) }
+    val pager = rememberPagerState { drafts.size }
+    val scope = rememberCoroutineScope()
+    val draft = drafts[pager.currentPage.coerceIn(drafts.indices)]
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -373,11 +386,7 @@ fun MediaPreSendPreviewDialog(
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    text = when (draft.kind) {
-                        MessageKind.IMAGE -> "Photo preview"
-                        MessageKind.VIDEO -> "Video preview"
-                        else -> "Document"
-                    },
+                    text = if (drafts.size > 1) "${pager.currentPage + 1} of ${drafts.size}" else if (draft.kind == MessageKind.FILE) "Document" else "",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
                     modifier = Modifier.weight(1f),
@@ -385,10 +394,11 @@ fun MediaPreSendPreviewDialog(
                 if (draft.kind != MessageKind.FILE) QualityToggle(hd) { hd = !hd }
             }
 
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { drafts.getOrNull(it)?.uri ?: it }) { page ->
+            val draft = drafts.getOrNull(page) ?: return@HorizontalPager
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -435,6 +445,35 @@ fun MediaPreSendPreviewDialog(
                     }
                 }
             }
+            }
+
+            if (drafts.size > 1) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    itemsIndexed(drafts, key = { _, d -> d.uri }) { index, item ->
+                        val here = index == pager.currentPage
+                        Box(
+                            Modifier
+                                .animateItem()
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(if (here) 2.dp else 0.dp, if (here) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
+                                .clickable { if (here) onRemove(item) else scope.launch { pager.animateScrollToPage(index) } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(item.uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.1f)))
+                            if (item.kind == MessageKind.VIDEO) Icon(TalkoraIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            if (here) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                                Icon(TalkoraIcons.Trash, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
 
             Row(
                 modifier = Modifier
@@ -468,11 +507,21 @@ fun MediaPreSendPreviewDialog(
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    to, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 9.dp),
+                )
+                Spacer(Modifier.weight(1f))
                 Surface(
                     onClick = { onSend(caption, hd, once) },
                     shape = CircleShape,
                     color = TalkoraTheme.colors.accent,
-                    modifier = Modifier.size(50.dp),
+                    modifier = Modifier.popOn(drafts.size, from = 0.8f, onFirst = false).size(56.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

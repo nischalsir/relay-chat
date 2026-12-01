@@ -24,6 +24,8 @@ import com.talkora.core.contracts.TransferState
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.VoiceRecording
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -234,25 +236,47 @@ internal class SupabaseMessageRepository(
     ): AppResult<List<MessageId>> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (dao.conversation(id.value) == null) return fail(AppError.NotFound)
-        val sent = mutableListOf<MessageId>()
         for (item in items) {
             if (item.kind !in setOf(MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE)) return fail(AppError.InvalidInput("kind"))
             if (item.caption.length > MAX_TEXT) return fail(AppError.InvalidInput("caption"))
-            val messageId = newMessageId(now())
-            val picked = when (val copy = preparer.copy(item.source, messageId, item.kind)) {
-                is AppResult.Success -> copy.value
-                is AppResult.Failure -> return copy
-            }
-            val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
-            val info = MediaInfo(mimeType = picked.mimeType, sizeBytes = picked.file.length(), fileName = picked.name, hd = item.hd && item.kind != MessageKind.FILE,
-                sticker = item.sticker && item.kind == MessageKind.IMAGE, once = item.once && item.kind != MessageKind.FILE)
-            dao.put(
-                waiting(messageId, id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply, false).copy(
-                    media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = picked.file.path,
-                ),
-            )
-            sent += MessageId(messageId)
         }
+        val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
+        // All of them are in the chat before the first is copied.
+        val rows = items.mapIndexed { index, item ->
+            val info = MediaInfo(
+                hd = item.hd && item.kind != MessageKind.FILE, sticker = item.sticker && item.kind == MessageKind.IMAGE,
+                once = item.once && item.kind != MessageKind.FILE,
+            )
+            waiting(newMessageId(now()), id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply.takeIf { index == 0 }, false).copy(
+                media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = item.source.toString(),
+                state = MessageRow.PREPARING, sentAt = now() + index,
+            )
+        }
+        dao.putAll(rows)
+        val sent = mutableListOf<MessageId>()
+        var problem: AppResult<Nothing>? = null
+        // Leaving the chat must not lose what was sent.
+        withContext(NonCancellable) {
+            for ((row, item) in rows.zip(items)) {
+                when (val copy = preparer.copy(item.source, row.id, item.kind)) {
+                    is AppResult.Success -> {
+                        val info = mediaJson.decodeFromString(MediaInfo.serializer(), row.media!!)
+                            .copy(mimeType = copy.value.mimeType, sizeBytes = copy.value.file.length(), fileName = copy.value.name)
+                        val ready = row.copy(
+                            media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = copy.value.file.path, state = MessageRow.SENDING,
+                        )
+                        // Cancelled meanwhile?
+                        if (dao.message(row.id) == null) preparer.discard(row.id) else dao.put(ready)
+                        sent += MessageId(row.id)
+                    }
+                    is AppResult.Failure -> {
+                        dao.deleteWaiting(row.id)
+                        problem = copy as AppResult<Nothing>
+                    }
+                }
+            }
+        }
+        problem?.let { return it }
         return AppResult.Success(sent)
     }
 
@@ -397,7 +421,7 @@ internal class SupabaseMessageRepository(
         return Attachment(
             // A view-once picture is reached only by opening it.
             ref = if (stored && !info.once) MediaRef("${MediaOutbox.BUCKET}/${info.path}") else null,
-            localPreview = row.localPath?.takeIf { !info.once || !mine }?.let { Uri.fromFile(File(it)) },
+            localPreview = row.localPath?.takeIf { !info.once || !mine }?.let { if ("://" in it) Uri.parse(it) else Uri.fromFile(File(it)) },
             thumbnail = info.thumbPath?.let { MediaRef("${MediaOutbox.BUCKET}/$it") },
             fileName = info.fileName,
             mimeType = info.mimeType,
@@ -410,7 +434,7 @@ internal class SupabaseMessageRepository(
             once = info.once,
             opened = info.opened,
             transfer = when (row.state) {
-                MessageRow.SENDING -> TransferState.InProgress(progress[row.id] ?: 0f)
+                MessageRow.SENDING, MessageRow.PREPARING -> TransferState.InProgress(progress[row.id] ?: 0f)
                 MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)
                 // Pictures load by themselves; a document is fetched when wanted.
                 else -> if (row.type == "file") outbox.transfer("${MediaOutbox.BUCKET}/${info.path}") else TransferState.Ready
@@ -448,7 +472,7 @@ internal class SupabaseMessageRepository(
             edited = row.edited,
             status = if (mine) statusOf(row.state, row.seq, conversation) else null,
             canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
-            canDeleteForEveryone = mine && !row.unsent && row.state != MessageRow.SENDING,
+            canDeleteForEveryone = mine && !row.unsent && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
         )
     }
 

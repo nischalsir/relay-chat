@@ -760,6 +760,37 @@ class MessagingTest {
     }
 
     @Test
+    fun severalPhotosShowAtOnceAndArriveInOrder() = runBlocking {
+        val p = pair()
+        val photos = List(3) { bigPhoto() }
+        val sending = async {
+            p.a.messages.sendMedia(p.c, photos.mapIndexed { i, f -> OutgoingMedia(Uri.fromFile(f), MessageKind.IMAGE, "n$i") }, null)
+        }
+        val started = System.currentTimeMillis()
+        val shown = p.a.page(p.c, "all three are in the chat") { it.size == 3 }
+        assertTrue("took ${System.currentTimeMillis() - started} ms", System.currentTimeMillis() - started < 1_500)
+        assertTrue(shown.all { it.attachment().localPreview != null || it.status!! >= MessageStatus.SENT })
+        assertTrue(sending.await() is AppResult.Success)
+        val got = p.b.page(p.c, "all arrive") { it.size == 3 && it.all { m -> m.content is MessageContent.Image } }
+        assertEquals(listOf("n2", "n1", "n0"), got.map { (it.content as MessageContent.Image).caption })
+    }
+
+    @Test
+    fun viewOnceIsFetchedBeforeItIsOpened() = runBlocking {
+        val p = pair()
+        p.a.messages.sendMedia(p.c, listOf(OutgoingMedia(Uri.fromFile(bigPhoto()), MessageKind.IMAGE, once = true)), null)
+        val got = p.b.page(p.c, "arrives") { it.size == 1 && it[0].content is MessageContent.Image }.single()
+        val path = MediaOutbox.BUCKET + "/" + mediaJson.decodeFromString(MediaInfo.serializer(), p.b.database.chats().message(got.id.value)!!.media!!).path
+        withTimeout(10_000) { while (p.b.files.kept(path) == null) delay(50) }
+        val started = System.currentTimeMillis()
+        val opened = (p.b.messages.openOnce(p.c, got.id) as AppResult.Success).value
+        assertTrue("opening took ${System.currentTimeMillis() - started} ms", System.currentTimeMillis() - started < 1_500)
+        assertNull("and the copy fetched ahead is gone", p.b.files.kept(path))
+        p.b.messages.closeOnce(opened)
+        assertNull("nothing was fetched on the sender's phone", p.a.files.kept(path))
+    }
+
+    @Test
     fun badFilesAreRefused() = runBlocking {
         val p = pair()
         assertTrue((p.a.sendFile(p.c, temp("note.txt", "hi".toByteArray()), MessageKind.IMAGE) as AppResult.Failure).error is AppError.UnsupportedType)

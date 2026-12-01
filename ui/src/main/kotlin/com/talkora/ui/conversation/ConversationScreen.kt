@@ -126,6 +126,8 @@ import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.ChatLook
 import com.talkora.core.contracts.MessageStatus
+import com.talkora.ui.capture.AttachSheet
+import com.talkora.ui.capture.CameraScreen
 import com.talkora.ui.chats.ChoiceButton
 import com.talkora.ui.theme.Bounce
 import com.talkora.ui.theme.ChatBackdropView
@@ -168,6 +170,8 @@ fun ConversationScreen(
     onForwardTo: (List<com.talkora.core.contracts.ConversationId>) -> Unit,
     onCreateCaptureUri: (MessageKind) -> Uri,
     onStageMedia: (Uri, MessageKind, String) -> Unit,
+    onStageAll: (List<PendingMediaDraft>) -> Unit,
+    onUnstage: (PendingMediaDraft) -> Unit,
     onDismissPendingMedia: () -> Unit,
     onSendPendingMedia: (String, Boolean, Boolean) -> Unit,
     onSendSticker: (Uri) -> Unit,
@@ -209,7 +213,6 @@ fun ConversationScreen(
     var showReportDialog by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
     var touchedId by remember { mutableStateOf<MessageId?>(null) }
-    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
     var permissionRationale by remember { mutableStateOf<PendingPermission?>(null) }
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
@@ -233,26 +236,7 @@ fun ConversationScreen(
         }
     }
 
-    val videoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CaptureVideo(),
-    ) { done ->
-        val uri = pendingCaptureUri
-        if (done && uri != null) onStageMedia(uri, MessageKind.VIDEO, "Recorded video")
-    }
-    val videoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) pendingCaptureUri?.let { runCatching { videoLauncher.launch(it) } }
-    }
-
-    fun recordVideo() {
-        val uri = onCreateCaptureUri(MessageKind.VIDEO)
-        if (uri == Uri.EMPTY) return
-        pendingCaptureUri = uri
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            runCatching { videoLauncher.launch(uri) }
-        } else {
-            videoPermission.launch(Manifest.permission.CAMERA)
-        }
-    }
+    var camera by remember { mutableStateOf<Boolean?>(null) } // true: starts with video
 
     // One number the person picks; needs no access to the rest of the contacts.
     val contactPicker = rememberLauncherForActivityResult(PickPhoneNumber) { uri ->
@@ -270,15 +254,6 @@ fun ConversationScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onStageMedia(uri, MessageKind.FILE, documentName(context, uri)) }
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture(),
-    ) { success ->
-        val uri = pendingCaptureUri
-        if (success && uri != null && uri != Uri.EMPTY) {
-            onStageMedia(uri, MessageKind.IMAGE, "Captured photo")
-        }
-    }
-
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -294,20 +269,6 @@ fun ConversationScreen(
             (!wantVideo || grants[Manifest.permission.CAMERA] == true)
         ) {
             onStartCall(wantVideo)
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            val uri = onCreateCaptureUri(MessageKind.IMAGE)
-            if (uri != Uri.EMPTY) {
-                pendingCaptureUri = uri
-                cameraLauncher.launch(uri)
-            } else {
-                galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
         }
     }
 
@@ -360,21 +321,6 @@ fun ConversationScreen(
         }
     }
 
-    fun requestCameraOrPhoto() {
-        val uri = onCreateCaptureUri(MessageKind.IMAGE)
-        if (uri == Uri.EMPTY) {
-            galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            return
-        }
-        val camOk = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-        if (camOk) {
-            pendingCaptureUri = uri
-            cameraLauncher.launch(uri)
-        } else {
-            permissionRationale = PendingPermission.Camera
-        }
-    }
 
     fun openDocument(message: Message) {
         val document = (message.content as? MessageContent.File)?.media ?: return
@@ -445,7 +391,7 @@ fun ConversationScreen(
                     canCall = uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
-                    onCameraCapture = { requestCameraOrPhoto() },
+                    onCameraCapture = { camera = false },
                     onTogglePin = onTogglePin,
                     onToggleMute = onToggleMute,
                     onReport = {
@@ -763,25 +709,22 @@ fun ConversationScreen(
                                         panel = panel,
                                         canAttach = canAttach,
                                         onPanel = { panel = it },
-                                        onCamera = { requestCameraOrPhoto() },
+                                        onCamera = { camera = false },
                                     )
                                 }
                             }
                         }
 
                         AnimatedVisibility(
-                            visible = panel != ComposerPanel.NONE && canAttach,
+                            visible = panel == ComposerPanel.STICKERS && canAttach,
                             enter = expandVertically(Bounce.soft()) + fadeIn(tween(140)),
                             exit = shrinkVertically(tween(160, easing = TalkoraMotion.EaseOut)) + fadeOut(tween(110)),
                         ) {
-                            var shown by remember { mutableStateOf(panel) }
-                            if (panel != ComposerPanel.NONE) shown = panel // Keeps its content while closing.
                             Surface(
                                 shape = RoundedCornerShape(26.dp),
                                 color = colors.surfaceSubtle,
                                 modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp),
                             ) {
-                            if (shown == ComposerPanel.STICKERS) {
                                 StickerPanel(
                                     mine = myStickers,
                                     onSticker = onSendSticker,
@@ -789,19 +732,6 @@ fun ConversationScreen(
                                     onCreate = { stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
                                     onRemove = stickersVm::remove,
                                 )
-                            } else {
-                                AttachPanel(
-                                    onGallery = {
-                                        panel = ComposerPanel.NONE
-                                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                    },
-                                    onCamera = { panel = ComposerPanel.NONE; requestCameraOrPhoto() },
-                                    onVideo = { panel = ComposerPanel.NONE; recordVideo() },
-                                    onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
-                                    onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
-                                    onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
-                                )
-                            }
                             }
                         }
                     }
@@ -854,26 +784,63 @@ fun ConversationScreen(
         )
     }
 
-    if (uiState.pendingMedia != null) {
+    if (uiState.pendingMedia.isNotEmpty()) {
         MediaPreSendPreviewDialog(
-            draft = uiState.pendingMedia,
+            drafts = uiState.pendingMedia,
+            to = peerName,
+            onRemove = onUnstage,
             onDismiss = onDismissPendingMedia,
             onSend = onSendPendingMedia,
         )
     }
 
+    if (panel == ComposerPanel.ATTACH) {
+        AttachSheet(
+            choices = {
+                                AttachPanel(
+                                    onGallery = {
+                                        panel = ComposerPanel.NONE
+                                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    },
+                                    onCamera = { panel = ComposerPanel.NONE; camera = false },
+                                    onVideo = { panel = ComposerPanel.NONE; camera = true },
+                                    onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
+                                    onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
+                                    onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
+                                )
+            },
+            onDismiss = { panel = ComposerPanel.NONE },
+            onSend = { chosen ->
+                panel = ComposerPanel.NONE
+                onStageAll(chosen.map { PendingMediaDraft(it.uri, it.kind, "") })
+            },
+        )
+    }
+    camera?.let { video ->
+        CameraScreen(
+            newFile = onCreateCaptureUri,
+            startWithVideo = video,
+            onClose = { camera = null },
+            onCaptured = { uri, kind -> camera = null; onStageMedia(uri, kind, "") },
+        )
+    }
+
     askOnce?.let { message ->
         AlertDialog(
-            onDismissRequest = { askOnce = null },
+            onDismissRequest = { if (!uiState.openingOnce) askOnce = null },
             containerColor = colors.surfaceElevated,
             title = { Text("View once", color = colors.textPrimary) },
             text = { Text("You can open this a single time. After you close it, it is gone for both of you.", color = colors.textSecondary) },
             confirmButton = {
-                TextButton(onClick = { askOnce = null; onOpenOnce(message) }) { Text("Open", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+                TextButton(enabled = !uiState.openingOnce, onClick = { onOpenOnce(message) }) {
+                    if (uiState.openingOnce) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    else Text("Open", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
             },
             dismissButton = { TextButton(onClick = { askOnce = null }) { Text("Not now", color = colors.textSecondary) } },
         )
     }
+    LaunchedEffect(uiState.openedOnce, uiState.error) { if (uiState.openedOnce != null || uiState.error != null) askOnce = null }
     uiState.openedOnce?.let { OnceViewer(it, onCloseOnce) }
 
     if (uiState.viewingMessage != null) {
@@ -905,16 +872,6 @@ fun ConversationScreen(
                 },
                 onDismiss = { permissionRationale = null },
             )
-            PendingPermission.Camera -> PermissionRationaleDialog(
-                icon = TalkoraIcons.Camera,
-                title = "Camera access",
-                message = "Allow camera access to capture and share photos in this chat.",
-                onConfirm = {
-                    permissionRationale = null
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                },
-                onDismiss = { permissionRationale = null },
-            )
             is PendingPermission.Call -> PermissionRationaleDialog(
                 icon = if (pending.video) TalkoraIcons.Video else TalkoraIcons.Phone,
                 title = if (pending.video) "Camera & microphone" else "Microphone access",
@@ -939,7 +896,6 @@ fun ConversationScreen(
 
 private sealed interface PendingPermission {
     data object Microphone : PendingPermission
-    data object Camera : PendingPermission
     data class Call(val video: Boolean) : PendingPermission
 }
 

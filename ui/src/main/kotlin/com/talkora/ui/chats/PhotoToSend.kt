@@ -1,12 +1,6 @@
 package com.talkora.ui.chats
 
-import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,11 +19,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -37,6 +30,7 @@ import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.MediaRepository
 import com.talkora.core.contracts.MessageKind
+import com.talkora.ui.capture.CameraScreen
 import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -44,38 +38,27 @@ import javax.inject.Inject
 
 @HiltViewModel
 class CameraViewModel @Inject constructor(private val media: MediaRepository) : ViewModel() {
-    fun newPhoto(): Uri = media.createCaptureUri(MessageKind.IMAGE)
+    fun newFile(kind: MessageKind): Uri = media.createCaptureUri(kind)
 }
 
-/** Takes a photo, then asks who it is for. */
+/** Takes a photo or video, then asks who it is for. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun rememberPhotoToSend(chats: List<ConversationSummary>, onChosen: (ConversationId, Uri) -> Unit): () -> Unit {
-    val context = LocalContext.current
+fun rememberPhotoToSend(chats: List<ConversationSummary>, onChosen: (ConversationId, Uri, MessageKind) -> Unit): () -> Unit {
     val camera: CameraViewModel = hiltViewModel()
     val colors = TalkoraTheme.colors
-    // The camera app may push this one out of memory meanwhile.
-    var taking by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var taken by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val capture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) taken = taking
-        taking = null
-    }
-    fun start() {
-        val target = camera.newPhoto()
-        taking = target
-        try {
-            capture.launch(target)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "No camera app was found.", Toast.LENGTH_SHORT).show()
-        }
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) start()
-        else Toast.makeText(context, "Allow the camera in Profile > App permissions.", Toast.LENGTH_LONG).show()
+    var open by remember { mutableStateOf(false) }
+    var taken by remember { mutableStateOf<Pair<Uri, MessageKind>?>(null) }
+
+    if (open) {
+        CameraScreen(
+            newFile = camera::newFile,
+            onClose = { open = false },
+            onCaptured = { uri, kind -> open = false; taken = uri to kind },
+        )
     }
 
-    taken?.let { photo ->
+    taken?.let { (media, kind) ->
         ModalBottomSheet(
             onDismissRequest = { taken = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -83,7 +66,7 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onChosen: (Conversatio
         ) {
             Column(Modifier.padding(bottom = 24.dp)) {
                 Text(
-                    "Send photo to", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary,
+                    if (kind == MessageKind.VIDEO) "Send video to" else "Send photo to", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
                 if (chats.isEmpty()) {
@@ -94,7 +77,7 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onChosen: (Conversatio
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { taken = null; onChosen(chat.id, photo) }
+                                .clickable { taken = null; onChosen(chat.id, media, kind) }
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -108,8 +91,5 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onChosen: (Conversatio
         }
     }
 
-    return {
-        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) start()
-        else permission.launch(Manifest.permission.CAMERA)
-    }
+    return { open = true }
 }

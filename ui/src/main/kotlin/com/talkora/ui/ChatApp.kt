@@ -327,8 +327,8 @@ private fun AuthenticatedAppShell(
                 val profileState by profileVm.uiState.collectAsStateWithLifecycle()
                 val requestsVm: RequestsViewModel = hiltViewModel()
                 val requests by requestsVm.requests.collectAsStateWithLifecycle()
-                val takePhoto = rememberPhotoToSend(chatsState.conversations) { id, photo ->
-                    SharedPhoto.give(id, photo)
+                val takePhoto = rememberPhotoToSend(chatsState.conversations) { id, media, kind ->
+                    SharedPhoto.give(id, media, kind)
                     navController.navigate(Routes.conversation(id.value))
                 }
                 val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
@@ -548,6 +548,8 @@ private fun AuthenticatedAppShell(
                     onForwardTo = vm::forwardTo,
                     onCreateCaptureUri = vm::createCaptureUri,
                     onStageMedia = vm::stageMedia,
+                    onStageAll = vm::stageAll,
+                    onUnstage = vm::unstage,
                     onDismissPendingMedia = vm::dismissPendingMedia,
                     onSendPendingMedia = vm::sendPendingMedia,
                     onSendSticker = vm::sendSticker,

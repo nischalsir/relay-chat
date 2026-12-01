@@ -81,6 +81,9 @@ internal data class MessageRow(
         const val STORED = 0
         const val SENDING = 1
         const val FAILED = 2
+
+        /** Shown already; the picked file is still being copied in. */
+        const val PREPARING = 3
     }
 }
 
@@ -160,6 +163,10 @@ internal interface ChatDao {
     /** Changes a waiting message only if it is still in [from]. */
     @Query("UPDATE messages SET state = :to WHERE id = :id AND state = :from")
     suspend fun moveState(id: String, from: Int, to: Int): Int
+
+    /** The app was closed while copying: there is nothing to send. */
+    @Query("DELETE FROM messages WHERE state = 3")
+    suspend fun dropPreparing()
 
     @Query("DELETE FROM messages WHERE id = :id AND state != 0")
     suspend fun deleteWaiting(id: String): Int

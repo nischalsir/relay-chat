@@ -41,7 +41,7 @@ internal class SyncEngine(
     private val media: MediaOutbox,
     /** Whether the app is on screen. */
     private val foreground: Flow<Boolean>,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) : CallHints, PushSync {
     private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
     override val calls: Flow<CallHint> = callHints
@@ -51,6 +51,7 @@ internal class SyncEngine(
     private val ready = MutableStateFlow<String?>(null)
 
     init {
+        scope.launch { dao.dropPreparing() }
         scope.launch {
             account.state.map { (it as? AccountState.SignedIn)?.takeIf { s -> s.profile?.username != null }?.userId }
                 .distinctUntilChanged()
@@ -147,6 +148,7 @@ internal class SyncEngine(
         if (row.syncedChange == 0L) {
             val page = remote.page(row.id, null, PAGE)
             dao.storeFirstPage(row.id, page.map { it.toRow() }, row.changeCounter, more = page.size == PAGE)
+            fetchAhead(page)
             return
         }
         var after = row.syncedChange
@@ -158,9 +160,17 @@ internal class SyncEngine(
             val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last
             changes.filter { it.deletedAt != null || it.hidden }.forEach { gone -> dao.message(gone.id)?.let(media::forget) }
             dao.storeChanges(row.id, changes.map { it.toRow() }, complete)
+            fetchAhead(changes)
             if (changes.size < SYNC_ROWS) break
             after = complete
         }
+    }
+
+    /** A view-once picture is fetched before it is opened, so that opening it does not wait. */
+    private fun fetchAhead(cards: List<MessageCard>) {
+        val me = account.userId ?: return
+        cards.filter { it.flag("once") && !it.flag("opened") && it.senderId != me && !it.hidden && it.deletedAt == null }
+            .forEach { card -> scope.launch { attempt { media.fetchAhead(card.toRow()) } } }
     }
 
     private suspend fun confirmDelivery(id: String, me: String) {

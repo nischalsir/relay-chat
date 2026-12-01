@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, stickers, view once, requests, private names, notifications, calls. Release 0.5.0.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, stickers, view once, requests, private names, notifications, calls. Release 0.6.0 (in-app camera with CameraX 1.7.0, photo grid, sounds).**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 

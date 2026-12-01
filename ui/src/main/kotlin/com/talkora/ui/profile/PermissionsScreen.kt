@@ -56,6 +56,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.talkora.ui.capture.MediaAccess
 import com.talkora.ui.components.DeviceChecks
 import com.talkora.ui.components.SettingsSectionCard
 import com.talkora.ui.icons.TalkoraIcons
@@ -93,6 +94,13 @@ private fun permissions(): List<AppPermission> = buildList {
         ),
     )
     add(AppPermission(TalkoraIcons.Camera, "Camera", "Take photos and make video calls", Manifest.permission.CAMERA, holds(Manifest.permission.CAMERA)))
+    add(
+        AppPermission(
+            TalkoraIcons.Image, "Photos and videos", "Show your newest ones when you attach",
+            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE,
+            { MediaAccess.any(it) },
+        ),
+    )
     add(AppPermission(TalkoraIcons.Mic, "Microphone", "Record voice messages and make calls", Manifest.permission.RECORD_AUDIO, holds(Manifest.permission.RECORD_AUDIO)))
     if (Build.VERSION.SDK_INT >= 31) {
         add(
@@ -209,7 +217,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "Photos are chosen with Android's photo picker, which needs no permission.",
+            text = "Without access to photos you can still pick them with Gallery, which needs no permission.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textMuted,
             modifier = Modifier.padding(horizontal = 4.dp),

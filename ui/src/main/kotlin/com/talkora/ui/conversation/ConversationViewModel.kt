@@ -48,13 +48,14 @@ import javax.inject.Inject
 
 /** Carries a photo from the camera on the chat list into the chat chosen for it. */
 object SharedPhoto {
-    private var waiting: Pair<ConversationId, Uri>? = null
+    private var waiting: Triple<ConversationId, Uri, MessageKind>? = null
 
-    fun give(id: ConversationId, photo: Uri) {
-        waiting = id to photo
+    fun give(id: ConversationId, media: Uri, kind: MessageKind) {
+        waiting = Triple(id, media, kind)
     }
 
-    fun take(id: ConversationId): Uri? = waiting?.takeIf { it.first == id }?.second?.also { waiting = null }
+    fun take(id: ConversationId): Pair<Uri, MessageKind>? =
+        waiting?.takeIf { it.first == id }?.let { it.second to it.third }?.also { waiting = null }
 }
 
 data class PendingMediaDraft(
@@ -83,7 +84,9 @@ data class ConversationUiState(
     val replyingTo: Message? = null,
     val editingMessage: Message? = null,
     val selectedMessageIds: Set<MessageId> = emptySet(),
-    val pendingMedia: PendingMediaDraft? = null,
+    val pendingMedia: List<PendingMediaDraft> = emptyList(),
+    /** Being fetched to be looked at once. */
+    val openingOnce: Boolean = false,
     val viewingMessage: Message? = null,
     val openedOnce: OpenedOnce? = null,
     val forwardingMessage: Message? = null,
@@ -119,7 +122,8 @@ class ConversationViewModel @Inject constructor(
         val replyingTo: Message? = null,
         val editingMessage: Message? = null,
         val selectedIds: Set<MessageId> = emptySet(),
-        val pendingMedia: PendingMediaDraft? = null,
+        val pendingMedia: List<PendingMediaDraft> = emptyList(),
+        val openingOnce: Boolean = false,
         val viewingMessage: Message? = null,
         val openedOnce: OpenedOnce? = null,
         val forwardingMessage: Message? = null,
@@ -143,7 +147,7 @@ class ConversationViewModel @Inject constructor(
     init {
         activeConversation.set(conversationId)
         // A photo taken from the chat list, on its way to this chat.
-        SharedPhoto.take(conversationId)?.let { stageMedia(it, MessageKind.IMAGE, "Captured photo") }
+        SharedPhoto.take(conversationId)?.let { (uri, kind) -> stageMedia(uri, kind, "") }
     }
 
     override fun onCleared() {
@@ -213,6 +217,7 @@ class ConversationViewModel @Inject constructor(
             pendingMedia = local.pendingMedia,
             viewingMessage = local.viewingMessage,
             openedOnce = local.openedOnce,
+            openingOnce = local.openingOnce,
             forwardingMessage = local.forwardingMessage,
             showAttachmentBar = local.showAttachmentBar,
             snackbarMessage = local.snackbar,
@@ -406,11 +411,19 @@ class ConversationViewModel @Inject constructor(
     fun createCaptureUri(kind: MessageKind): Uri = mediaRepository.createCaptureUri(kind)
 
     fun stageMedia(uri: Uri, kind: MessageKind, label: String) {
-        localState.update { it.copy(pendingMedia = PendingMediaDraft(uri, kind, label)) }
+        localState.update { it.copy(pendingMedia = listOf(PendingMediaDraft(uri, kind, label))) }
+    }
+
+    fun stageAll(drafts: List<PendingMediaDraft>) {
+        localState.update { it.copy(pendingMedia = drafts) }
+    }
+
+    fun unstage(draft: PendingMediaDraft) {
+        localState.update { it.copy(pendingMedia = it.pendingMedia - draft) }
     }
 
     fun dismissPendingMedia() {
-        localState.update { it.copy(pendingMedia = null) }
+        localState.update { it.copy(pendingMedia = emptyList()) }
     }
 
     fun acceptRequest() = act { conversationRepository.accept(conversationId) }
@@ -454,10 +467,12 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun openOnce(message: Message) {
+        if (localState.value.openingOnce) return
+        localState.update { it.copy(openingOnce = true) }
         viewModelScope.launch {
             when (val opened = messageRepository.openOnce(conversationId, message.id)) {
-                is AppResult.Success -> localState.update { it.copy(openedOnce = opened.value) }
-                is AppResult.Failure -> localState.update { it.copy(error = opened.error.toUserMessage()) }
+                is AppResult.Success -> localState.update { it.copy(openedOnce = opened.value, openingOnce = false) }
+                is AppResult.Failure -> localState.update { it.copy(error = opened.error.toUserMessage(), openingOnce = false) }
             }
         }
     }
@@ -468,13 +483,13 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun sendPendingMedia(caption: String, hd: Boolean = false, once: Boolean = false) {
-        val draft = localState.value.pendingMedia ?: return
+        val drafts = localState.value.pendingMedia.ifEmpty { return }
         val replyId = localState.value.replyingTo?.id
-        localState.update { it.copy(pendingMedia = null, replyingTo = null) }
+        localState.update { it.copy(pendingMedia = emptyList(), replyingTo = null) }
         viewModelScope.launch {
             val res = messageRepository.sendMedia(
                 id = conversationId,
-                items = listOf(OutgoingMedia(draft.uri, draft.kind, caption.trim(), hd, once)),
+                items = drafts.mapIndexed { i, draft -> OutgoingMedia(draft.uri, draft.kind, if (i == 0) caption.trim() else "", hd, once) },
                 replyTo = replyId,
             )
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }

@@ -1,0 +1,369 @@
+package com.talkora.ui.capture
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileDescriptorOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.camera.view.video.AudioConfig
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.talkora.core.contracts.MessageKind
+import com.talkora.ui.components.formatDurationSeconds
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.Bounce
+import com.talkora.ui.theme.TalkoraTheme
+import com.talkora.ui.theme.popOn
+import com.talkora.ui.theme.pressScale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+/** The camera, inside the app. [newFile] makes somewhere to put a photo or video; [onCaptured] gets it. */
+@Composable
+fun CameraScreen(
+    newFile: (MessageKind) -> Uri,
+    startWithVideo: Boolean = false,
+    onClose: () -> Unit,
+    onCaptured: (Uri, MessageKind) -> Unit,
+) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(context.has(Manifest.permission.CAMERA)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (allowed) {
+                Viewfinder(newFile, startWithVideo, onClose, onCaptured)
+            } else {
+                Column(
+                    Modifier.align(Alignment.Center).padding(36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(TalkoraIcons.Camera, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
+                    Text(
+                        "Allow the camera to take photos and videos here.", color = Color.White,
+                        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                    )
+                    Surface(onClick = { ask.launch(Manifest.permission.CAMERA) }, shape = CircleShape, color = Color.White) {
+                        Text("Allow camera", color = Color.Black, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
+                    }
+                }
+                RoundButton(TalkoraIcons.Close, "Close camera", Modifier.statusBarsPadding().padding(16.dp), onClose)
+            }
+        }
+    }
+}
+
+@SuppressLint("MissingPermission") // Sound is recorded only when the microphone is allowed.
+@Composable
+private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, onClose: () -> Unit, onCaptured: (Uri, MessageKind) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val main = remember { ContextCompat.getMainExecutor(context) }
+    var video by remember { mutableStateOf(startWithVideo) }
+    var front by remember { mutableStateOf(false) }
+    var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
+    var recording by remember { mutableStateOf<Recording?>(null) }
+    var seconds by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val blink = remember { Animatable(0f) }
+    val turn = remember { Animatable(0f) }
+
+    val controller = remember {
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.VIDEO_CAPTURE)
+            videoCaptureQualitySelector = QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD))
+            isPinchToZoomEnabled = true
+            isTapToFocusEnabled = true
+        }
+    }
+    DisposableEffect(owner) {
+        runCatching { controller.bindToLifecycle(owner) }.onFailure { problem = "The camera could not be opened." }
+        onDispose {
+            recording?.stop()
+            controller.unbind()
+        }
+    }
+    LaunchedEffect(front) {
+        val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        runCatching { if (controller.hasCamera(wanted)) controller.cameraSelector = wanted }
+    }
+    LaunchedEffect(flash) { controller.imageCaptureFlashMode = flash }
+    LaunchedEffect(recording) {
+        seconds = 0
+        while (recording != null) {
+            delay(1_000)
+            seconds++
+        }
+    }
+
+    fun photo() {
+        if (busy) return
+        val target = newFile(MessageKind.IMAGE)
+        val stream = runCatching { context.contentResolver.openOutputStream(target) }.getOrNull() ?: return
+        busy = true
+        scope.launch {
+            blink.snapTo(0.85f)
+            blink.animateTo(0f, tween(220))
+        }
+        controller.takePicture(
+            ImageCapture.OutputFileOptions.Builder(stream).build(), main,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+                    runCatching { stream.close() }
+                    busy = false
+                    onCaptured(target, MessageKind.IMAGE)
+                }
+
+                override fun onError(error: ImageCaptureException) {
+                    runCatching { stream.close() }
+                    busy = false
+                    problem = "The photo could not be taken."
+                }
+            },
+        )
+    }
+
+    fun record() {
+        recording?.let {
+            it.stop()
+            return
+        }
+        val target = newFile(MessageKind.VIDEO)
+        val file: ParcelFileDescriptor = runCatching { context.contentResolver.openFileDescriptor(target, "rw") }.getOrNull() ?: return
+        controller.enableTorch(flash == ImageCapture.FLASH_MODE_ON)
+        recording = runCatching {
+            controller.startRecording(
+                FileDescriptorOutputOptions.Builder(file).build(), AudioConfig.create(context.has(Manifest.permission.RECORD_AUDIO)), main,
+            ) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    recording = null
+                    controller.enableTorch(false)
+                    runCatching { file.close() }
+                    if (event.hasError() && event.error != VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE) problem = "The video could not be recorded."
+                    else onCaptured(target, MessageKind.VIDEO)
+                }
+            }
+        }.onFailure { problem = "The video could not be recorded." }.getOrNull()
+    }
+    val askSound = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { record() }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val isVideo = context.contentResolver.getType(uri)?.startsWith("video/") == true
+            onCaptured(uri, if (isVideo) MessageKind.VIDEO else MessageKind.IMAGE)
+        }
+    }
+    val recent: RecentMediaViewModel = hiltViewModel()
+    val strip by recent.items.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { recent.load() }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = {
+                PreviewView(it).apply {
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    this.controller = controller
+                }
+            },
+            onRelease = { it.controller = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = blink.value }.background(Color.Black))
+
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundButton(TalkoraIcons.Close, "Close camera", Modifier, onClose)
+            if (recording != null) {
+                Surface(shape = CircleShape, color = Color(0xFFE5383B)) {
+                    Text(
+                        formatDurationSeconds(seconds), color = Color.White, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
+            val on = flash == ImageCapture.FLASH_MODE_ON
+            RoundButton(
+                if (on) TalkoraIcons.FlashOn else TalkoraIcons.FlashOff, if (on) "Flash on" else "Flash off", Modifier.popOn(on, 0.7f, onFirst = false),
+            ) { flash = if (on) ImageCapture.FLASH_MODE_OFF else ImageCapture.FLASH_MODE_ON }
+        }
+
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
+                .navigationBarsPadding()
+                .padding(top = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            problem?.let {
+                Text(it, color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 8.dp))
+                Spacer(Modifier.height(10.dp))
+            }
+            if (recording == null && strip.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                    modifier = Modifier.fillMaxWidth().height(70.dp),
+                ) {
+                    items(strip.take(40), key = { it.id }) { item ->
+                        MediaThumb(
+                            item,
+                            Modifier.size(70.dp).clip(RoundedCornerShape(8.dp)).clickable { onCaptured(item.uri, item.kind) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 30.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton(TalkoraIcons.Image, "Gallery", Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }) {
+                    if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                }
+                Shutter(video, recording != null) {
+                    if (!video) photo()
+                    else if (recording != null || context.has(Manifest.permission.RECORD_AUDIO)) record()
+                    else askSound.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                RoundButton(
+                    TalkoraIcons.CameraSwitch, "Switch camera",
+                    Modifier.graphicsLayer { rotationZ = turn.value; alpha = if (recording == null) 1f else 0f },
+                ) {
+                    if (recording == null) {
+                        front = !front
+                        scope.launch {
+                            turn.snapTo(0f)
+                            turn.animateTo(180f, Bounce.soft())
+                        }
+                    }
+                }
+            }
+            Row(Modifier.padding(vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(true to "Video", false to "Photo").forEach { (mode, label) ->
+                    val chosen = video == mode
+                    val interaction = remember { MutableInteractionSource() }
+                    val fill by animateColorAsState(if (chosen) Color.White.copy(alpha = 0.24f) else Color.Transparent, tween(160), label = "mode")
+                    Surface(
+                        onClick = { if (recording == null) video = mode }, interactionSource = interaction, shape = CircleShape,
+                        color = fill, modifier = Modifier.pressScale(interaction, 0.92f),
+                    ) {
+                        Text(
+                            label, color = Color.White, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shutter(video: Boolean, recording: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val inner by animateDpAsState(if (recording) 30.dp else 60.dp, Bounce.lively(), label = "shutter")
+    val round by animateDpAsState(if (recording) 8.dp else 30.dp, label = "shutterRound")
+    val color by animateColorAsState(if (video) Color(0xFFE5383B) else Color.White, tween(180), label = "shutterColor")
+    Box(
+        Modifier
+            .size(78.dp)
+            .pressScale(interaction, 0.88f)
+            .border(4.dp, Color.White, CircleShape)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics { contentDescription = if (recording) "Stop" else if (video) "Record" else "Take photo" },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(inner).clip(RoundedCornerShape(round)).background(color)) }
+}
+
+@Composable
+private fun RoundButton(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick, interactionSource = interaction, shape = CircleShape, color = Color.Black.copy(alpha = 0.42f),
+        modifier = modifier.pressScale(interaction, 0.88f).size(50.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(23.dp)) }
+    }
+}

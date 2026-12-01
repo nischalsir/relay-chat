@@ -10,6 +10,8 @@ import io.github.jan.supabase.storage.storage
 import io.github.jan.supabase.storage.uploadAsFlow
 import io.ktor.http.ContentType
 import com.talkora.core.contracts.TransferState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -66,8 +68,10 @@ internal class MediaOutbox(
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
             val path = "$folder/" + when (kind) { MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; else -> "file" }
             val thumbPath = media.thumbnail?.let { "$folder/thumb.jpg" }
-            media.thumbnail?.let { upload(thumbPath!!, it, "image/jpeg") {} }
-            upload(path, media.file, media.mimeType) { done -> _progress.update { it + (row.id to done) } }
+            coroutineScope {
+                media.thumbnail?.let { launch { upload(thumbPath!!, it, "image/jpeg") {} } }
+                upload(path, media.file, media.mimeType) { done -> _progress.update { it + (row.id to done) } }
+            }
             val card = remote.sendMedia(
                 row,
                 MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs, info.hd,
@@ -89,6 +93,11 @@ internal class MediaOutbox(
         } finally {
             _progress.update { it - row.id }
         }
+    }
+
+    suspend fun fetchAhead(row: MessageRow) {
+        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return
+        if (info.path.isNotEmpty() && info.sizeBytes <= AHEAD_BYTES) files.get("$BUCKET/${info.path}")
     }
 
     suspend fun takeOnce(path: String, extension: String): File = files.takeOnce(path, extension)
@@ -131,5 +140,6 @@ internal class MediaOutbox(
 
     companion object {
         const val BUCKET = "chat-media"
+        private const val AHEAD_BYTES = 12L * 1024 * 1024
     }
 }

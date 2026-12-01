@@ -25,6 +25,7 @@ internal fun VideoPlayer(uri: Uri, modifier: Modifier = Modifier, play: Boolean 
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
             playWhenReady = play
+            if (!play) seekTo(1) // Shows its first picture.
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }

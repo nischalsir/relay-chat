@@ -69,6 +69,8 @@ object TalkoraIcons {
     val Once: ImageVector by lazy {
         lined("Once", "M12 3a9 9 0 0 1 9 9", "M21 12a9 9 0 0 1-9 9", "M12 21a9 9 0 0 1-9-9", "M3 12a9 9 0 0 1 2.2-5.9", "M7.6 4.2A9 9 0 0 1 9 3.5", "M10.5 9.5 12.5 8v8")
     }
+    val FlashOn: ImageVector by lazy { lined("FlashOn", "M13 2 4 14h7l-1 8 9-12h-7z") }
+    val FlashOff: ImageVector by lazy { lined("FlashOff", "M10.5 5.3 13 2l-0.8 6", "M15.5 10H19l-2.7 3.6", "M13.6 17.2 10 22l1-8H4l3.6-4.8", "M3 3l18 18") }
     val Document: ImageVector by lazy {
         lined("Document", "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M8 13h8", "M8 17h5")
     }
