@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -54,11 +56,14 @@ internal data class InboxCard(
     val pinned: Boolean = false,
     val archived: Boolean = false,
     @SerialName("muted_until") val mutedUntil: String? = null,
+    val accepted: Boolean = true,
+    @SerialName("other_accepted") val otherAccepted: Boolean = true,
+    val nickname: String? = null,
 ) {
     fun toRow() = ConversationRow(
         id = id,
         otherUserId = otherUserId,
-        title = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty(),
+        title = nickname ?: ownName,
         avatarPath = otherAvatarPath?.let { "avatars/$it" },
         otherDelivered = otherDelivered,
         otherRead = otherRead,
@@ -69,11 +74,18 @@ internal data class InboxCard(
         lastSeq = last?.seq ?: 0,
         lastSenderId = last?.senderId,
         lastType = last?.type,
-        lastText = last?.text,
+        // A document is listed by its name.
+        lastText = last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,
+        accepted = accepted,
+        otherAccepted = otherAccepted,
+        nickname = nickname,
+        realName = ownName,
     )
+
+    private val ownName get() = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty()
 }
 
 /** Postgres timestamps, with or without a zone offset. */
@@ -150,6 +162,21 @@ internal class ChatRemote(private val client: SupabaseClient) {
             put("pinned", pinned)
             put("archived", archived)
             put("muted_until", mutedUntil?.let { Instant.ofEpochMilli(it).toString() })
+        }
+    }
+
+    suspend fun accept(id: String) {
+        rpc("accept_request") { put("conversation_id", id) }
+    }
+
+    suspend fun decline(id: String) {
+        rpc("decline_request") { put("conversation_id", id) }
+    }
+
+    suspend fun setNickname(id: String, name: String?) {
+        rpc("set_nickname") {
+            put("conversation_id", id)
+            put("nickname", name)
         }
     }
 

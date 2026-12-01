@@ -208,13 +208,23 @@ class CallTest {
         return Phone(client, UserId(client.auth.currentUserOrNull()!!.id)).also { delay(500) } // Connected, as an open app is.
     }
 
+    /** Two people who accepted each other, and a third for the first two when needed. */
+    private suspend fun friends(count: Int = 2): List<Phone> = kotlinx.coroutines.coroutineScope {
+        val all = (1..count).map { async { join() } }.awaitAll()
+        for (i in all.indices) for (j in i + 1 until all.size) {
+            val c = all[i].client.postgrest.rpc("open_direct_conversation", buildJsonObject { put("user_id", all[j].id.value) }).decodeAs<String>()
+            all[j].client.postgrest.rpc("accept_request", buildJsonObject { put("conversation_id", c) })
+        }
+        all
+    }
+
     private fun <T> AppResult<T>.ok(): T = (this as? AppResult.Success)?.value ?: throw AssertionError(toString())
 
     private suspend fun received(phone: Phone): Map<String, Long> = phone.controller.session.value!!.received().also { android.util.Log.i("CallTest", "received $it") }
 
     @Test
     fun audioCallConnectsAndSoundArrivesBothWays() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         val id = a.controller.start(b.id, video = false).ok()
         assertEquals("ringback", a.audio.sound)
         assertEquals(CallPhase.OUTGOING_RINGING, a.controller.current.value!!.phase)
@@ -253,7 +263,7 @@ class CallTest {
 
     @Test
     fun videoCallShowsBothPicturesAndTheCameraTurnsOff() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         a.controller.start(b.id, video = true).ok()
         assertFalse("not filming before answering", b.phase(CallPhase.INCOMING_RINGING).cameraOn)
         assertEquals(0, b.camera.starts.get())
@@ -288,7 +298,7 @@ class CallTest {
 
     @Test
     fun declineCancelAndMiss() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         a.controller.start(b.id, video = false).ok()
         b.controller.decline(b.phase(CallPhase.INCOMING_RINGING).id)
         assertEquals(CallOutcome.DECLINED, a.phase(CallPhase.ENDED).outcome)
@@ -312,7 +322,7 @@ class CallTest {
 
     @Test
     fun busyPeopleAreNotRung() = runBlocking {
-        val (a, b, c) = listOf(async { join() }, async { join() }, async { join() }).awaitAll()
+        val (a, b, c) = friends(3)
         a.controller.start(b.id, video = false).ok()
         b.answer()
         a.phase(CallPhase.ACTIVE)
@@ -324,7 +334,7 @@ class CallTest {
 
     @Test
     fun callingEachOtherAtOnceMakesOneCall() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         val both = listOf(async { a.controller.start(b.id, false) }, async { b.controller.start(a.id, false) }).awaitAll()
         assertTrue(both.toString(), both.any { it is AppResult.Success })
         if (both.any { it is AppResult.Failure }) {
@@ -338,7 +348,7 @@ class CallTest {
 
     @Test
     fun anotherPhoneOfTheSamePersonStopsRinging() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         val tablet = Phone(b.client, b.id)
         a.controller.start(b.id, video = false).ok()
         tablet.hints.emit(CallHint.CALL)
@@ -354,7 +364,7 @@ class CallTest {
 
     @Test
     fun withoutPermissionNothingStartsButItKeepsRinging() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         a.platform.missing = Manifest.permission.RECORD_AUDIO
         assertEquals(AppResult.Failure(AppError.PermissionMissing(Manifest.permission.RECORD_AUDIO)), a.controller.start(b.id, false))
         a.platform.missing = null
@@ -371,7 +381,7 @@ class CallTest {
 
     @Test
     fun theOtherPhoneVanishingEndsTheCall() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         a.controller.start(b.id, video = false).ok()
         b.answer()
         a.phase(CallPhase.ACTIVE)
@@ -389,7 +399,7 @@ class CallTest {
 
     @Test
     fun aConnectionIsRepairedByAnIceRestart() = runBlocking {
-        val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        val (a, b) = friends()
         a.controller.start(b.id, video = false).ok()
         b.answer()
         a.phase(CallPhase.ACTIVE)
@@ -405,8 +415,16 @@ class CallTest {
     }
 
     @Test
-    fun signingOutHangsUp() = runBlocking {
+    fun aStrangerCannotCall() = runBlocking {
         val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
+        assertEquals(AppResult.Failure(AppError.NotAccepted), a.controller.start(b.id, video = false))
+        delay(1_500)
+        assertNull(b.controller.current.value)
+    }
+
+    @Test
+    fun signingOutHangsUp() = runBlocking {
+        val (a, b) = friends()
         a.controller.start(b.id, video = false).ok()
         b.answer()
         a.phase(CallPhase.ACTIVE)

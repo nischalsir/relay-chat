@@ -117,13 +117,13 @@ class MessagingTest {
         val database = Room.databaseBuilder(context, LocalDatabase::class.java, installation.database).build()
         val remote = ChatRemote(client)
         private val preparer = MediaPreparer(context)
-        val files = StoredFiles(context, client)
+        val files = StoredFiles(context, client, File(context.cacheDir, installation.database))
         private val outbox = MediaOutbox(client, remote, preparer, files)
         private val engine = SyncEngine(client, remote, database, account, outbox, visible, scope)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
         )
-        val profiles = SupabaseProfileRepository(client, account) { fail(AppError.Unknown) }
+        val profiles = SupabaseProfileRepository(client, account, database.chats()::nickname) { fail(AppError.Unknown) }
         val settings = SupabaseSettingsRepository(client, account, installation.store)
         val chats = SupabaseConversationRepository(remote, database.chats(), engine, account)
         val messages = SupabaseMessageRepository(remote, database.chats(), engine, account, preparer, outbox)
@@ -196,12 +196,87 @@ class MessagingTest {
 
     private inner class Pair(val a: Device, val b: Device, val idA: UserId, val idB: UserId, val c: ConversationId)
 
-    private suspend fun pair(): Pair {
+    private suspend fun strangers(): Pair {
         val a = Device()
         val b = Device()
         val idA = a.join()
         val idB = b.join()
         return Pair(a, b, idA, idB, (a.chats.openDirect(idB) as AppResult.Success).value)
+    }
+
+    private suspend fun pair(): Pair = strangers().also { p ->
+        assertEquals(done, p.b.chats.accept(p.c))
+        p.a.inbox("accepted") { it.single().otherAccepted }
+    }
+
+    @Test
+    fun aRequestWaitsAndThenBecomesAChat() = runBlocking {
+        val p = strangers()
+        p.a.say(p.c, "hello stranger")
+        val request = withTimeout(20_000) { p.b.chats.observeRequests().first { it.isNotEmpty() } }.single()
+        assertEquals("hello stranger", request.lastMessage!!.text)
+        assertFalse(request.accepted)
+        assertTrue(p.b.inbox("not in the inbox") { true }.isEmpty())
+        assertEquals(0, p.b.chats.observeTotalUnread().first())
+        val id = p.b.page(p.c, "it can be read") { it.size == 1 }.single().id
+        p.b.messages.markRead(p.c, id)
+        delay(2_000)
+        assertEquals(MessageStatus.SENT, p.a.page(p.c, "the sender is told nothing") { it.size == 1 }.single().status)
+        assertTrue(p.a.sendFile(p.c, temp("doc.txt", "x".toByteArray()), MessageKind.FILE) is AppResult.Success)
+        p.a.page(p.c, "no documents yet") { l -> l.any { it.status == MessageStatus.FAILED } }
+        assertEquals(done, p.b.chats.accept(p.c))
+        assertTrue(p.b.inbox("now a chat") { it.size == 1 }.single().accepted)
+        assertTrue(p.b.chats.observeRequests().first().isEmpty())
+        p.a.inbox("the sender can go on") { it.single().otherAccepted }
+        p.a.page(p.c, "and sees it was read") { l -> l.any { it.id == id && it.status == MessageStatus.READ } }
+        p.b.say(p.c, "hi")
+        p.a.page(p.c, "the answer arrives") { it.size == 3 }
+        Unit
+    }
+
+    @Test
+    fun aDeclinedRequestGoesAwayQuietly() = runBlocking {
+        val p = strangers()
+        p.a.say(p.c, "buy now")
+        withTimeout(20_000) { p.b.chats.observeRequests().first { it.isNotEmpty() } }
+        assertEquals(done, p.b.chats.decline(p.c))
+        p.a.say(p.c, "buy now!!")
+        p.a.page(p.c, "sent as far as they know") { l -> l.size == 2 && l.all { it.status == MessageStatus.SENT } }
+        delay(2_000)
+        assertTrue(p.b.chats.observeRequests().first().isEmpty())
+        assertFalse(p.a.inbox("a cannot tell") { true }.single().otherAccepted)
+    }
+
+    @Test
+    fun aNicknameIsOnlyMine() = runBlocking {
+        val p = pair()
+        val real = p.a.inbox("start") { it.isNotEmpty() }.single().title
+        assertEquals(done, p.a.chats.setNickname(p.c, "  Bestie "))
+        assertEquals(real, p.a.inbox("renamed") { it.single().title == "Bestie" }.single().realName)
+        assertEquals("Bestie", withTimeout(10_000) { p.a.profiles.observe(p.idB).first { it?.displayName == "Bestie" } }!!.displayName)
+        val second = Device()
+        assertEquals(done, second.auth.signIn(emails[p.idA]!!, PASSWORD))
+        second.ready()
+        second.inbox("my other phone knows") { l -> l.any { it.title == "Bestie" } }
+        assertNull(p.b.inbox("b knows nothing") { it.isNotEmpty() }.single().nickname)
+        assertEquals(done, p.a.chats.setNickname(p.c, " "))
+        p.a.inbox("back to the real name") { it.single().title == real }
+        assertEquals(fail(AppError.InvalidInput("nickname")), p.a.chats.setNickname(p.c, "x".repeat(51)))
+    }
+
+    @Test
+    fun aDocumentIsNamedAndDownloadedOnce() = runBlocking {
+        val p = pair()
+        assertTrue(p.a.sendFile(p.c, temp("Report 2026.pdf", ByteArray(5000) { 1 }), MessageKind.FILE) is AppResult.Success)
+        val got = p.b.page(p.c, "arrives") { it.size == 1 }.single()
+        assertEquals("Report 2026.pdf", got.attachment().fileName)
+        assertEquals(TransferState.NotDownloaded, got.attachment().transfer)
+        assertEquals("Report 2026.pdf", p.b.inbox("the list names it") { it.single().lastMessage != null }.single().lastMessage!!.text)
+        assertTrue(p.b.media.download(got.attachment().ref!!).toString(), runCatching { p.b.files.get(got.attachment().ref!!.path) }.isSuccess)
+        p.b.page(p.c, "no longer offered for download") { it.single().attachment().transfer == TransferState.Ready }
+        p.a.page(p.c, "never offered to its sender") { it.single().attachment().transfer == TransferState.Ready }
+        p.b.say(p.c, "thanks", replyTo = got.id)
+        assertEquals("Report 2026.pdf", p.a.page(p.c, "the reply names it") { it.size == 2 }.first().replyTo!!.text)
     }
 
     @Test
@@ -457,8 +532,8 @@ class MessagingTest {
         return out
     }
 
-    private suspend fun Device.sendFile(c: ConversationId, file: File, kind: MessageKind, caption: String = "") =
-        messages.sendMedia(c, listOf(OutgoingMedia(Uri.fromFile(file), kind, caption)), null)
+    private suspend fun Device.sendFile(c: ConversationId, file: File, kind: MessageKind, caption: String = "", hd: Boolean = false) =
+        messages.sendMedia(c, listOf(OutgoingMedia(Uri.fromFile(file), kind, caption, hd)), null)
 
     private fun Message.attachment() = when (val c = content) {
         is MessageContent.Image -> c.media
@@ -493,6 +568,13 @@ class MessagingTest {
         assertArrayEquals("a document is not changed", photo.readBytes(), p.b.bytes(document))
         p.a.page(p.c, "sender sees it sent") { l -> l.all { it.status!! >= MessageStatus.SENT && it.attachment().transfer == TransferState.Ready } }
         assertEquals(1, p.b.messages.observeGallery(p.c).first { it.isNotEmpty() }.size)
+
+        assertTrue(p.a.sendFile(p.c, photo, MessageKind.IMAGE, hd = true) is AppResult.Success)
+        val sharp = p.b.page(p.c, "HD photo arrives") { it.size == 3 && it[0].content is MessageContent.Image }.first().attachment()
+        assertTrue(sharp.hd)
+        assertFalse(got.attachment().hd)
+        assertEquals("all its detail", 3000 to 4000, sharp.width to sharp.height)
+        assertTrue("sharper and larger", p.b.bytes(sharp).size > sent.size * 3)
         assertEquals(done, p.b.media.saveToDevice(document.ref!!, "../../saved.jpg"))
     }
 
@@ -509,8 +591,13 @@ class MessagingTest {
         assertTrue("length kept: ${got.durationMs}", got.durationMs!! in 2_500..3_500)
         assertTrue(got.thumbnail != null)
 
+        assertTrue(p.a.sendFile(p.c, video, MessageKind.VIDEO, hd = true) is AppResult.Success)
+        val sharp = p.b.page(p.c, "HD video arrives") { it.size == 2 && it[0].content is MessageContent.Video }.first().attachment()
+        assertEquals(1080, minOf(sharp.width!!, sharp.height!!))
+        assertTrue(sharp.hd)
+
         assertTrue(p.a.sendFile(p.c, video, MessageKind.FILE) is AppResult.Success)
-        val document = p.b.page(p.c, "document arrives") { it.size == 2 && it[0].content is MessageContent.File }.first().attachment()
+        val document = p.b.page(p.c, "document arrives") { it.size == 3 && it[0].content is MessageContent.File }.first().attachment()
         assertArrayEquals("a document is not changed", video.readBytes(), p.b.bytes(document))
     }
 
@@ -577,9 +664,12 @@ class MessagingTest {
                 "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'android%' AND name NOT LIKE 'sqlite%' AND name NOT LIKE 'room%'",
             ).use { while (it.moveToNext()) found += it.getString(0) }
             db.close()
-            found.map { it.replace(", `media` TEXT, `localPath` TEXT", "") }
+            found.map {
+                it.replace(", `media` TEXT, `localPath` TEXT", "")
+                    .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL", "")
+            }
         }
-        assertTrue(sql.none { "localPath" in it })
+        assertTrue(sql.none { "localPath" in it || "nickname" in it })
         context.deleteDatabase(name)
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
             sql.forEach(old::execSQL)
@@ -589,7 +679,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

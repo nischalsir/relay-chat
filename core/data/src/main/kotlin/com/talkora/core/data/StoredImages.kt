@@ -36,14 +36,19 @@ import java.util.concurrent.ConcurrentHashMap
  * Stored files on the device, fetched with the signed-in user's own access. A path is never reused for
  * different content, so a kept file never goes stale.
  */
-internal class StoredFiles(context: Context, private val client: SupabaseClient) {
-    private val folder = File(context.cacheDir, "stored")
-    private val shared = File(context.cacheDir, "shared")
-    private val captures = File(context.cacheDir, "capture")
+internal class StoredFiles(context: Context, private val client: SupabaseClient, root: File = context.cacheDir) {
+    private val folder = File(root, "stored")
+    private val shared = File(root, "shared")
+    private val captures = File(root, "capture")
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val _transfers = MutableStateFlow(emptyMap<String, TransferState>())
 
-    /** Downloads in progress or failed, by path. */
+    private val _version = MutableStateFlow(0)
+
+    /** Changes whenever a file arrives or goes. */
+    val version: StateFlow<Int> = _version
+
+    /** Downloads in progress, by path. */
     val transfers: StateFlow<Map<String, TransferState>> = _transfers
 
     fun kept(path: String): File? = fileFor(path).takeIf { it.exists() }
@@ -52,12 +57,14 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient)
         runCatching {
             folder.mkdirs()
             source.copyTo(fileFor(path), overwrite = true)
+            _version.update { it + 1 }
         }
     }
 
     fun remove(path: String) {
         fileFor(path).delete()
         sharedFolder(path).deleteRecursively()
+        _version.update { it + 1 }
     }
 
     /** Copies under their own names, for other apps. */
@@ -73,6 +80,7 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient)
     private suspend fun download(path: String): File {
         folder.mkdirs()
         val part = File.createTempFile("part", null, folder)
+        _transfers.update { it + (path to TransferState.InProgress(0f)) }
         try {
             coroutineScope {
                 val channel = ByteChannel()
@@ -95,11 +103,13 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient)
             }
             val file = fileFor(path)
             if (!part.renameTo(file)) throw IOException("rename")
-            _transfers.update { it - path }
+            _version.update { it + 1 }
             return file
         } catch (e: Throwable) {
             part.delete()
             throw e
+        } finally {
+            _transfers.update { it - path }
         }
     }
 
@@ -107,6 +117,7 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient)
     suspend fun clear() = withContext(Dispatchers.IO) {
         listOf(folder, shared, captures).forEach { it.deleteRecursively() }
         _transfers.value = emptyMap()
+        _version.update { it + 1 }
     }
 
     private fun fileFor(path: String): File = File(

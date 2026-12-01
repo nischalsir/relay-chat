@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.CallId
 import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallPhase
@@ -45,6 +46,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         targetOf(intent)?.let { target = it }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        AppWindow.focused.value = hasFocus
+    }
+
+    override fun onStop() {
+        AppWindow.focused.value = false
+        super.onStop()
     }
 
     private fun hasCall(phase: CallPhase?) = phase != null && phase != CallPhase.ENDED

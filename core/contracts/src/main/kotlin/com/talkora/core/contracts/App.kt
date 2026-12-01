@@ -7,3 +7,8 @@ data class Features(val media: Boolean, val voice: Boolean, val calls: Boolean)
 fun interface AppStartup {
     fun start()
 }
+
+/** Whether the person is really looking at the app. A floating window in the corner is on screen but not focused. */
+object AppWindow {
+    val focused = kotlinx.coroutines.flow.MutableStateFlow(false)
+}

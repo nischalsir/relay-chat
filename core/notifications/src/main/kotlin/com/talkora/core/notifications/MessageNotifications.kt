@@ -6,11 +6,16 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.content.LocusIdCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.talkora.core.contracts.LaunchExtras
 import com.talkora.core.contracts.NotificationChannels
 
@@ -32,7 +37,9 @@ internal class MessageNotifications(private val context: Context) {
 
     data class Incoming(
         val conversationId: String, val messageId: String, val senderId: String, val senderName: String,
-        val text: String, val sentAt: Long,
+        val text: String, val sentAt: Long, val picture: Bitmap? = null,
+        /** Someone new: there is nothing to reply to before accepting. */
+        val request: Boolean = false,
     )
 
     @Synchronized
@@ -40,13 +47,15 @@ internal class MessageNotifications(private val context: Context) {
         val old = styleOf(message.conversationId)
         // Pushes may be repeated.
         if (old?.messages?.any { it.extras.getString(MESSAGE) == message.messageId } == true) return
-        val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Talkora" }).build()
+        val icon = message.picture?.let(IconCompat::createWithBitmap)
+        val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Talkora" }).setIcon(icon).build()
+        if (!message.request) remember(message.conversationId, sender)
         val style = copyOf(old)
         style.addMessage(
             NotificationCompat.MessagingStyle.Message(message.text, message.sentAt, sender)
                 .apply { extras.putString(MESSAGE, message.messageId) },
         )
-        show(message.conversationId, style, message.messageId, quiet = false)
+        show(message.conversationId, style, message.messageId, quiet = false, message.picture, message.request)
     }
 
     /** An answer typed in the notification. */
@@ -72,10 +81,16 @@ internal class MessageNotifications(private val context: Context) {
     fun clear(conversationId: String) = manager.cancel(conversationId, ID)
 
     /** Part of signing out. */
-    fun clearAll() = manager.cancelAll()
+    fun clearAll() {
+        manager.cancelAll()
+        runCatching {
+            ShortcutManagerCompat.removeLongLivedShortcuts(context, ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
+            ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+        }
+    }
 
     @SuppressLint("MissingPermission")
-    fun missedCall(callId: String, conversationId: String, name: String, video: Boolean) {
+    fun missedCall(callId: String, conversationId: String, name: String, video: Boolean, picture: Bitmap?) {
         val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
             .setSmallIcon(R.drawable.ic_message)
             .setContentTitle(name.ifBlank { "Talkora" })
@@ -83,6 +98,7 @@ internal class MessageNotifications(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setContentIntent(open(conversationId))
             .setOnlyAlertOnce(true)
+            .apply { picture?.let(::setLargeIcon) }
             .setAutoCancel(true)
             .build()
         manager.notify(callId.hashCode(), notification)
@@ -99,7 +115,10 @@ internal class MessageNotifications(private val context: Context) {
     private fun me() = Person.Builder().setName("You").setKey("me").build()
 
     @SuppressLint("MissingPermission") // Without it nothing is shown, which is what was chosen.
-    private fun show(conversationId: String, style: NotificationCompat.MessagingStyle, lastMessage: String, quiet: Boolean) {
+    private fun show(
+        conversationId: String, style: NotificationCompat.MessagingStyle, lastMessage: String, quiet: Boolean,
+        picture: Bitmap? = null, request: Boolean = false,
+    ) {
         val reply = NotificationCompat.Action.Builder(
             R.drawable.ic_message, "Reply", action(MessageActionReceiver.REPLY, conversationId, lastMessage, mutable = true),
         )
@@ -128,16 +147,39 @@ internal class MessageNotifications(private val context: Context) {
             .setContentIntent(open(conversationId))
             .setAutoCancel(true)
             .setSilent(quiet)
-            .addAction(reply)
-            .addAction(read)
+            .apply {
+                picture?.let(::setLargeIcon)
+                if (!request) {
+                    setShortcutId(conversationId)
+                    setLocusId(LocusIdCompat(conversationId))
+                    addAction(reply)
+                    addAction(read)
+                }
+            }
             .build()
         manager.notify(conversationId, ID, notification)
     }
 
-    private fun open(conversationId: String): PendingIntent {
-        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+    /** Android shows a chat with its picture, and groups it with other conversations, only if it knows it as one. */
+    private fun remember(conversationId: String, person: Person) {
+        val shortcut = ShortcutInfoCompat.Builder(context, conversationId)
+            .setShortLabel(person.name ?: "Talkora")
+            .setLongLived(true)
+            .setPerson(person)
+            .setLocusId(LocusIdCompat(conversationId))
+            .setIntent(openIntent(conversationId).setAction(Intent.ACTION_VIEW))
+            .apply { person.icon?.let(::setIcon) }
+            .build()
+        runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
+    }
+
+    private fun openIntent(conversationId: String): Intent =
+        checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
             .putExtra(LaunchExtras.CONVERSATION_ID, conversationId)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    private fun open(conversationId: String): PendingIntent {
+        val intent = openIntent(conversationId)
         return PendingIntent.getActivity(context, conversationId.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 

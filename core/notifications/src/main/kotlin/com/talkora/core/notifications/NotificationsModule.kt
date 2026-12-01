@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.talkora.core.contracts.AppStartup
+import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.data.BeforeSignOut
@@ -33,9 +34,6 @@ internal object NotificationsModule {
     @Provides @Singleton
     fun notifications(@ApplicationContext context: Context) = MessageNotifications(context)
 
-    @Provides
-    fun screen() = Screen { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
-
     @Provides @Singleton
     fun registrar(
         @ApplicationContext context: Context, config: PushConfig, client: SupabaseClient, auth: Provider<AuthRepository>,
@@ -55,7 +53,7 @@ internal object NotificationsModule {
         registrar.start()
         // A chat on screen needs no notification.
         scope.launch {
-            combine(openChat.id, lifecycle.currentStateFlow) { id, state -> id.takeIf { state.isAtLeast(Lifecycle.State.STARTED) } }
+            combine(openChat.id, AppWindow.focused) { id, focused -> id.takeIf { focused } }
                 .collect { it?.let { id -> notifications.clear(id.value) } }
         }
     }

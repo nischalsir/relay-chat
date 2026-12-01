@@ -103,6 +103,17 @@ select lives_ok($$ select start_call('60000000-0000-0000-0000-000000000001', pg_
 select end_call('60000000-0000-0000-0000-000000000001');
 reset role;
 
+-- HD -----------------------------------------------------------------------------------------------
+reset role;
+insert into storage.objects (bucket_id, name, metadata) select 'chat-media', pg_temp.c() || '/' || pg_temp.u('a') || '/' || pg_temp.m(60 + n) || '/photo',
+  jsonb_build_object('mimetype', 'image/jpeg', 'size', 1000) from generate_series(1, 2) n;
+select pg_temp.act_as('a');
+select is((select media -> 'hd' from send_media_message(pg_temp.m(61), pg_temp.c(), 'image', jsonb_build_object(
+  'path', pg_temp.c() || '/' || pg_temp.u('a') || '/' || pg_temp.m(61) || '/photo', 'hd', true))), 'true'::jsonb, 'an HD photo says so');
+select is((select media ? 'hd' from send_media_message(pg_temp.m(62), pg_temp.c(), 'image', jsonb_build_object(
+  'path', pg_temp.c() || '/' || pg_temp.u('a') || '/' || pg_temp.m(62) || '/photo', 'hd', 'evil'))), false, 'nothing else gets in that way');
+reset role;
+
 -- Private names ------------------------------------------------------------------------------------
 select pg_temp.act_as('b');
 select lives_ok($$ select set_nickname(pg_temp.c(), E'  Best\n Friend ') $$, 'b names a');

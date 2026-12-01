@@ -12,7 +12,7 @@ import java.time.Instant
 
 class InMemoryConversationRepository(private val b: InMemoryBackend) : ConversationRepository {
     override fun observeInbox(archived: Boolean): Flow<List<ConversationSummary>> = b.conversations.map { list ->
-        list.filter { it.archived == archived }.sortedWith(
+        list.filter { it.archived == archived && it.accepted }.sortedWith(
             compareByDescending<ConversationSummary> { it.pinned }
                 .thenByDescending { it.lastMessage?.sentAt ?: Instant.EPOCH },
         )
@@ -21,7 +21,25 @@ class InMemoryConversationRepository(private val b: InMemoryBackend) : Conversat
     override fun observe(id: ConversationId): Flow<ConversationSummary?> =
         b.conversations.map { list -> list.firstOrNull { it.id == id } }
 
-    override fun observeTotalUnread(): Flow<Int> = b.conversations.map { list -> list.sumOf { it.unreadCount } }
+    override fun observeTotalUnread(): Flow<Int> = b.conversations.map { list -> list.filter { it.accepted }.sumOf { it.unreadCount } }
+
+    override fun observeRequests(): Flow<List<ConversationSummary>> = b.conversations.map { list -> list.filter { !it.accepted } }
+
+    override suspend fun accept(id: ConversationId): AppResult<Unit> {
+        b.changeConversation(id) { it.copy(accepted = true) }
+        return ok
+    }
+
+    override suspend fun decline(id: ConversationId): AppResult<Unit> {
+        b.conversations.update { list -> list.filterNot { it.id == id } }
+        return ok
+    }
+
+    override suspend fun setNickname(id: ConversationId, name: String?): AppResult<Unit> {
+        val wanted = name?.trim()?.ifEmpty { null }
+        b.changeConversation(id) { it.copy(nickname = wanted, title = wanted ?: it.realName) }
+        return ok
+    }
 
     override suspend fun openDirect(userId: UserId): AppResult<ConversationId> {
         if (userId in b.blocked.value) return fail(AppError.Blocked)

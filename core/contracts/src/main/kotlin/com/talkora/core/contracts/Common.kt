@@ -12,6 +12,8 @@ sealed interface AppError {
     /** The server refused the action. */
     data object PermissionDenied : AppError
     data object NotFound : AppError
+    /** They have not accepted the message request yet. */
+    data object NotAccepted : AppError
     data object Blocked : AppError
     data object InvalidCredentials : AppError
     /** Wrong or expired email code. */

@@ -2,10 +2,12 @@ package com.talkora.core.notifications
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallPhase
 import com.talkora.core.contracts.SessionState
+import com.talkora.core.data.Avatars
 import com.talkora.core.data.CallWaker
 import com.talkora.core.data.OpenChat
 import com.talkora.core.data.PushSync
@@ -34,7 +36,7 @@ internal class PushHandler @Inject constructor(
     private val sync: PushSync,
     private val waker: CallWaker,
     private val calls: CallManager,
-    private val screen: Screen,
+    private val avatars: Avatars,
 ) {
     suspend fun handle(data: Map<String, String>) {
         // Someone else may have signed in on this phone since.
@@ -45,12 +47,14 @@ internal class PushHandler @Inject constructor(
         when (data["kind"]) {
             "message" -> {
                 sync.nudge()
-                if (screen.visible && openChat.id.value?.value == conversation) return
+                if (AppWindow.focused.value && openChat.id.value?.value == conversation) return
+                val request = data["request"] == "true"
                 notifications.add(
                     MessageNotifications.Incoming(
                         conversation, data["messageId"] ?: return, data["senderId"].orEmpty(), data["senderName"].orEmpty(),
-                        MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
+                        if (request) "Wants to send you a message" else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
+                        avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request,
                     ),
                 )
                 delay(2_000) // Long enough to fetch it, so opening the chat is instant and it counts as delivered.
@@ -79,16 +83,9 @@ internal class PushHandler @Inject constructor(
         }
     }
 
-    private fun missed(data: Map<String, String>) = notifications.missedCall(
+    private suspend fun missed(data: Map<String, String>) = notifications.missedCall(
         data["callId"].orEmpty(), data["conversationId"].orEmpty(), data["callerName"].orEmpty(), data["video"] == "true",
+        avatars.round("avatars/" + data["callerAvatar"].orEmpty()),
     )
 }
 
-/** Whether the app is on screen. */
-internal fun interface ScreenState {
-    fun isVisible(): Boolean
-}
-
-internal class Screen(private val state: ScreenState) {
-    val visible get() = state.isVisible()
-}

@@ -9,7 +9,10 @@ import io.github.jan.supabase.storage.UploadStatus
 import io.github.jan.supabase.storage.storage
 import io.github.jan.supabase.storage.uploadAsFlow
 import io.ktor.http.ContentType
+import com.talkora.core.contracts.TransferState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
@@ -27,6 +30,7 @@ internal data class MediaInfo(
     val width: Int? = null,
     val height: Int? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
+    val hd: Boolean = false,
 )
 
 internal val mediaJson = Json {
@@ -53,7 +57,7 @@ internal class MediaOutbox(
         return try {
             _progress.update { it + (row.id to 0f) }
             val media = if (info.path.isNotEmpty()) preparer.reused(row, info)
-            else preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind)
+            else preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind, info.hd)
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
             val path = "$folder/" + when (kind) { MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; else -> "file" }
             val thumbPath = media.thumbnail?.let { "$folder/thumb.jpg" }
@@ -61,7 +65,7 @@ internal class MediaOutbox(
             upload(path, media.file, media.mimeType) { done -> _progress.update { it + (row.id to done) } }
             val card = remote.sendMedia(
                 row,
-                MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs),
+                MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs, info.hd),
             )
             // What was just sent need not be downloaded again.
             files.keep("$BUCKET/$path", media.file)
@@ -80,6 +84,15 @@ internal class MediaOutbox(
             _progress.update { it - row.id }
         }
     }
+
+    /** Whether the file is already on this device, or on its way. */
+    fun transfer(path: String): TransferState = when {
+        files.kept(path) != null -> TransferState.Ready
+        else -> files.transfers.value[path] ?: TransferState.NotDownloaded
+    }
+
+    /** Changes whenever [transfer] or [progress] may answer differently. */
+    val changes: Flow<Any> = combine(progress, files.version, files.transfers) { a, b, c -> Triple(a, b, c) }
 
     /** Queues a copy of [from] for another chat. It is not compressed again. */
     suspend fun copyFor(from: MessageRow, id: String): Pair<String, File> {

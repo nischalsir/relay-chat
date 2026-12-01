@@ -60,6 +60,8 @@ private fun serverCode(code: String): AppError = when (code) {
     "username_taken" -> AppError.UsernameTaken
     "not_found", "call_over" -> AppError.NotFound
     "blocked" -> AppError.Blocked
+    "not_accepted" -> AppError.NotAccepted
+    "invalid_nickname" -> AppError.InvalidInput("nickname")
     "not_allowed", "invalid_message", "invalid_media", "invalid_call", "in_call" -> AppError.PermissionDenied
     "invalid_text" -> AppError.InvalidInput("text")
     "invalid_reply" -> AppError.InvalidInput("replyTo")

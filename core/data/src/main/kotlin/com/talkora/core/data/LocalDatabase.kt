@@ -44,6 +44,10 @@ internal data class ConversationRow(
     val deliveredSent: Long = 0,
     val readWanted: Long = 0,
     val readSent: Long = 0,
+    val accepted: Boolean = true,
+    val otherAccepted: Boolean = true,
+    val nickname: String? = null,
+    val realName: String = "",
 )
 
 @Entity(tableName = "messages", indices = [Index("conversationId", "seq"), Index("state")])
@@ -85,7 +89,7 @@ internal data class OwnerRow(@PrimaryKey val key: Int = 0, val userId: String)
 
 @Dao
 internal interface ChatDao {
-    @Query("SELECT * FROM conversations WHERE archived = :archived")
+    @Query("SELECT * FROM conversations WHERE archived = :archived AND accepted = 1")
     fun conversations(archived: Boolean): Flow<List<ConversationRow>>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
@@ -93,6 +97,18 @@ internal interface ChatDao {
 
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun conversation(id: String): ConversationRow?
+
+    @Query("SELECT * FROM conversations WHERE accepted = 0")
+    fun requests(): Flow<List<ConversationRow>>
+
+    @Query("SELECT nickname FROM conversations WHERE otherUserId = :user LIMIT 1")
+    fun nickname(user: String): Flow<String?>
+
+    @Query("UPDATE conversations SET accepted = 1 WHERE id = :id")
+    suspend fun setAccepted(id: String)
+
+    @Query("UPDATE conversations SET nickname = :name, title = CASE WHEN :name IS NULL THEN realName ELSE :name END WHERE id = :id")
+    suspend fun setNickname(id: String, name: String?)
 
     @Query("SELECT * FROM conversations")
     suspend fun allConversations(): List<ConversationRow>
@@ -219,11 +235,21 @@ internal interface ChatDao {
     }
 }
 
-@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 2, exportSchema = false)
+@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 3, exportSchema = false)
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
 
     companion object {
+        /** Adds requests and private names. */
+        val toVersion3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN accepted INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN otherAccepted INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN nickname TEXT")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN realName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Adds media. Messages still waiting to be sent are kept. */
         val toVersion2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

@@ -53,6 +53,9 @@ private fun statusOf(state: Int, seq: Long?, conversation: ConversationRow?): Me
     else -> MessageStatus.SENT
 }
 
+private fun MessageRow.fileName(): String? =
+    media?.takeIf { type == "file" }?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it).fileName }
+
 /** Time-ordered UUID (version 7), so new messages sit together in the server's index. */
 internal fun newMessageId(now: Long = System.currentTimeMillis()): String {
     val random = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -77,6 +80,31 @@ internal class SupabaseConversationRepository(
                     .thenByDescending { it.lastMessage?.sentAt ?: Instant.EPOCH },
             )
         }.distinctUntilChanged()
+
+    override fun observeRequests(): Flow<List<ConversationSummary>> =
+        dao.requests().map { rows -> rows.map { summary(it, null) }.sortedByDescending { it.lastMessage?.sentAt ?: Instant.EPOCH } }
+            .distinctUntilChanged()
+
+    override suspend fun accept(id: ConversationId): AppResult<Unit> = attempt {
+        remote.accept(id.value)
+        dao.setAccepted(id.value)
+        engine.nudge()
+    }
+
+    override suspend fun decline(id: ConversationId): AppResult<Unit> = attempt {
+        remote.decline(id.value)
+        dao.deleteMessagesOf(id.value)
+        dao.deleteConversation(id.value)
+    }
+
+    override suspend fun setNickname(id: ConversationId, name: String?): AppResult<Unit> {
+        val wanted = name?.trim()?.ifEmpty { null }
+        if (wanted != null && wanted.length > 50) return fail(AppError.InvalidInput("nickname"))
+        return attempt {
+            remote.setNickname(id.value, wanted)
+            dao.setNickname(id.value, wanted)
+        }
+    }
 
     override fun observe(id: ConversationId): Flow<ConversationSummary?> =
         combine(dao.observeConversation(id.value), dao.waiting()) { row, waiting ->
@@ -111,7 +139,7 @@ internal class SupabaseConversationRepository(
         val me = account.userId
         val last = when {
             waiting != null -> LastMessage(
-                waiting.text.orEmpty(), kindOf(waiting.type), Instant.ofEpochMilli(waiting.sentAt), true,
+                waiting.text ?: waiting.fileName().orEmpty(), kindOf(waiting.type), Instant.ofEpochMilli(waiting.sentAt), true,
                 statusOf(waiting.state, null, row),
             )
             row.lastSentAt == null -> null
@@ -132,6 +160,10 @@ internal class SupabaseConversationRepository(
             pinned = row.pinned,
             archived = row.archived,
             mutedUntil = row.mutedUntil?.let { Instant.ofEpochMilli(it) },
+            nickname = row.nickname,
+            realName = row.realName.ifEmpty { row.title },
+            accepted = row.accepted,
+            otherAccepted = row.otherAccepted,
         )
     }
 }
@@ -155,8 +187,9 @@ internal class SupabaseMessageRepository(
         return limit.flatMapLatest { count ->
             combine(
                 dao.messages(id.value, count + 1), dao.observeConversation(id.value), loading, errors,
-                combine(account.state, outbox.progress) { _, progress -> progress },
-            ) { rows, conversation, busy, failed, progress ->
+                combine(account.state, outbox.changes) { _, change -> change },
+            ) { rows, conversation, busy, failed, _ ->
+                val progress = outbox.progress.value
                 MessagePage(
                     messages = rows.take(count).map { toMessage(it, conversation, progress) },
                     hasMore = rows.size > count || conversation?.hasOlder == true && conversation.syncedChange > 0,
@@ -201,7 +234,7 @@ internal class SupabaseMessageRepository(
                 is AppResult.Failure -> return copy
             }
             val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
-            val info = MediaInfo(mimeType = picked.mimeType, sizeBytes = picked.file.length(), fileName = picked.name)
+            val info = MediaInfo(mimeType = picked.mimeType, sizeBytes = picked.file.length(), fileName = picked.name, hd = item.hd && item.kind != MessageKind.FILE)
             dao.put(
                 waiting(messageId, id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply, false).copy(
                     media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = picked.file.path,
@@ -310,7 +343,7 @@ internal class SupabaseMessageRepository(
     ) = MessageRow(
         id = messageId, conversationId = id.value, seq = null, changeSeq = 0, senderId = me, type = type,
         text = text, replyToId = reply?.id, replySenderId = reply?.senderId, replyType = reply?.type,
-        replyText = reply?.text?.take(200), forwarded = forwarded, reactions = "{}", sentAt = now(),
+        replyText = (reply?.text ?: reply?.fileName())?.take(200), forwarded = forwarded, reactions = "{}", sentAt = now(),
         edited = false, unsent = false, hidden = false, state = MessageRow.SENDING,
     )
 
@@ -332,10 +365,12 @@ internal class SupabaseMessageRepository(
             width = info.width,
             height = info.height,
             durationMs = info.durationMs,
+            hd = info.hd,
             transfer = when (row.state) {
                 MessageRow.SENDING -> TransferState.InProgress(progress[row.id] ?: 0f)
                 MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)
-                else -> TransferState.Ready
+                // Pictures load by themselves; a document is fetched when wanted.
+                else -> if (row.type == "file") outbox.transfer("${MediaOutbox.BUCKET}/${info.path}") else TransferState.Ready
             },
         )
     }

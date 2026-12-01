@@ -95,11 +95,11 @@ internal class MediaPreparer(private val context: Context) {
         }
     }
 
-    suspend fun prepare(picked: PickedFile, id: String, kind: MessageKind): PreparedMedia = withContext(Dispatchers.IO) {
+    suspend fun prepare(picked: PickedFile, id: String, kind: MessageKind, hd: Boolean = false): PreparedMedia = withContext(Dispatchers.IO) {
         val folder = File(outbox, id)
         when (kind) {
-            MessageKind.IMAGE -> image(picked, folder)
-            MessageKind.VIDEO -> video(picked, folder)
+            MessageKind.IMAGE -> image(picked, folder, if (hd) HD_PHOTO_SIDE else PHOTO_SIDE, if (hd) 90 else PHOTO_QUALITY)
+            MessageKind.VIDEO -> video(picked, folder, hd)
             else -> PreparedMedia(picked.file, picked.mimeType, picked.name, null, null, null, null)
         }
     }
@@ -117,6 +117,25 @@ internal class MediaPreparer(private val context: Context) {
         File(outbox, row.id + "/thumb.jpg").takeIf { it.exists() }, info.width, info.height, info.durationMs,
     )
 
+    /** A picked photo as a chat background, or null if it is not a picture. */
+    suspend fun background(source: Uri, folder: File): File? = withContext(Dispatchers.IO) {
+        val id = "background"
+        try {
+            val picked = (copy(source, id, MessageKind.IMAGE) as? AppResult.Success)?.value ?: return@withContext null
+            val small = image(picked.copy(mimeType = "image/jpeg"), picked.file.parentFile!!).file
+            folder.mkdirs()
+            small.copyTo(File(folder, java.util.UUID.randomUUID().toString() + ".jpg"))
+        } catch (_: MediaFailure) {
+            null
+        } catch (_: IOException) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        } finally {
+            discard(id)
+        }
+    }
+
     fun discard(id: String) {
         File(outbox, id).deleteRecursively()
     }
@@ -127,17 +146,17 @@ internal class MediaPreparer(private val context: Context) {
 
     // Photos ---------------------------------------------------------------------------------------
 
-    private fun image(picked: PickedFile, folder: File): PreparedMedia {
+    private fun image(picked: PickedFile, folder: File, side: Int = PHOTO_SIDE, quality: Int = PHOTO_QUALITY): PreparedMedia {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(picked.file.path, bounds)
         if (bounds.outWidth <= 0) throw MediaFailure(AppError.UnsupportedType(picked.mimeType))
         val options = BitmapFactory.Options().apply {
             inSampleSize = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= PHOTO_SIDE) inSampleSize *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= side) inSampleSize *= 2
         }
         val decoded = BitmapFactory.decodeFile(picked.file.path, options)
             ?: throw MediaFailure(AppError.UnsupportedType(picked.mimeType))
-        val photo = decoded.upright(picked.file).fitInside(PHOTO_SIDE)
+        val photo = decoded.upright(picked.file).fitInside(side)
         val thumb = File(folder, "thumb.jpg").also { photo.fitInside(THUMB_SIDE).writeJpeg(it, 70) }
 
         // An animation would stop moving, so a small one is sent as it is.
@@ -145,7 +164,7 @@ internal class MediaPreparer(private val context: Context) {
             return PreparedMedia(picked.file, "image/gif", picked.name, thumb, bounds.outWidth, bounds.outHeight, null)
         }
         // Writing it again also removes metadata such as where it was taken.
-        val out = File(folder, "photo.jpg").also { photo.writeJpeg(it, PHOTO_QUALITY) }
+        val out = File(folder, "photo.jpg").also { photo.writeJpeg(it, quality) }
         return PreparedMedia(out, "image/jpeg", picked.name.withExtension("jpg"), thumb, photo.width, photo.height, null)
     }
 
@@ -188,9 +207,9 @@ internal class MediaPreparer(private val context: Context) {
 
     // Videos ---------------------------------------------------------------------------------------
 
-    private suspend fun video(picked: PickedFile, folder: File): PreparedMedia {
+    private suspend fun video(picked: PickedFile, folder: File, hd: Boolean): PreparedMedia {
         val out = File(folder, "video.mp4")
-        val converted = compress(picked.file, out)
+        val converted = compress(picked.file, out, hd)
         val original = picked.file.length()
         val file = when {
             // Already small: compressing made it bigger.
@@ -227,14 +246,14 @@ internal class MediaPreparer(private val context: Context) {
     }
 
     /** Media3 must be driven from a thread with a looper. */
-    private suspend fun compress(source: File, target: File): Boolean = withContext(Dispatchers.Main) {
+    private suspend fun compress(source: File, target: File, hd: Boolean): Boolean = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { waiting: CancellableContinuation<Boolean> ->
             val transformer = Transformer.Builder(context)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(
                     DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(VIDEO_BITRATE).build())
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(if (hd) HD_VIDEO_BITRATE else VIDEO_BITRATE).build())
                         .build(),
                 )
                 .addListener(object : Transformer.Listener {
@@ -247,7 +266,7 @@ internal class MediaPreparer(private val context: Context) {
                     }
                 })
                 .build()
-            val effects = Effects(emptyList(), listOf(Presentation.createForShortSide(VIDEO_SHORT_SIDE)))
+            val effects = Effects(emptyList(), listOf(Presentation.createForShortSide(if (hd) HD_VIDEO_SHORT_SIDE else VIDEO_SHORT_SIDE)))
             transformer.start(
                 EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source))).setEffects(effects).build(),
                 target.path,
@@ -278,9 +297,12 @@ internal class MediaPreparer(private val context: Context) {
         const val MAX_SOURCE_VIDEO = 500 * MB
         private const val MAX_GIF = 8 * MB
         private const val PHOTO_SIDE = 1600
+        private const val HD_PHOTO_SIDE = 4096
         private const val PHOTO_QUALITY = 80
         private const val THUMB_SIDE = 320
         private const val VIDEO_SHORT_SIDE = 720
         private const val VIDEO_BITRATE = 1_800_000
+        private const val HD_VIDEO_SHORT_SIDE = 1080
+        private const val HD_VIDEO_BITRATE = 6_000_000
     }
 }

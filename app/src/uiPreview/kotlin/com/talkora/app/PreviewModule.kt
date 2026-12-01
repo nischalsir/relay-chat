@@ -43,6 +43,9 @@ object PreviewModule {
     fun active(): ActiveConversation = InMemoryActiveConversation()
 
     @Provides @Singleton
+    fun appearance(): AppearanceRepository = InMemoryAppearance()
+
+    @Provides @Singleton
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton

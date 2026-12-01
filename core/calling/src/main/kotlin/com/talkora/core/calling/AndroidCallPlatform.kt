@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationChannelCompat
@@ -18,6 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.talkora.core.contracts.CallId
@@ -26,6 +28,7 @@ import com.talkora.core.contracts.CallPhase
 import com.talkora.core.contracts.CallState
 import com.talkora.core.contracts.LaunchExtras
 import com.talkora.core.contracts.NotificationChannels
+import com.talkora.core.data.Avatars
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +37,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-internal class AndroidCallPlatform(private val context: Context) : CallPlatform {
+internal class AndroidCallPlatform(
+    private val context: Context,
+    private val avatars: Avatars,
+    private val scope: CoroutineScope,
+) : CallPlatform {
+    /** The current call's picture, once loaded. */
+    private var picture: Pair<CallId, Bitmap>? = null
+
+    @Volatile private var showing: CallId? = null
+    @Volatile private var ongoing = false
     private val notifications = NotificationManagerCompat.from(context)
 
     override val visible: Flow<Boolean> = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
@@ -59,7 +71,20 @@ internal class AndroidCallPlatform(private val context: Context) : CallPlatform 
         listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { video })
             .firstOrNull { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
+    /** Shows at once, then again with the picture. */
+    private fun withPicture(call: CallState, again: (CallState) -> Unit) {
+        showing = call.id
+        if (picture?.first == call.id) return
+        scope.launch {
+            val loaded = avatars.round(call.peer.photo?.path) ?: return@launch
+            picture = call.id to loaded
+            if (showing == call.id) again(call)
+        }
+    }
+
     override fun show(call: CallState) {
+        ongoing = true
+        withPicture(call) { if (ongoing) show(it) }
         val notification = base(call, NotificationChannels.CALLS_ONGOING)
             .setContentText(if (call.connectedAt == null) "Calling" else if (call.video) "Video call" else "Audio call")
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(call), action(call.id, CallActionReceiver.END)))
@@ -77,6 +102,8 @@ internal class AndroidCallPlatform(private val context: Context) : CallPlatform 
     }
 
     override fun showIncoming(call: CallState) {
+        ongoing = false
+        withPicture(call) { if (!ongoing) showIncoming(it) }
         val open = open(call.id, answer = false)
         val notification = base(call, NotificationChannels.CALLS_INCOMING)
             .setContentText(if (call.video) "Incoming video call" else "Incoming audio call")
@@ -94,17 +121,20 @@ internal class AndroidCallPlatform(private val context: Context) : CallPlatform 
     }
 
     override fun showMissed(call: CallState) {
+        showing = null
         val notification = base(call, NotificationChannels.CALLS_MISSED)
             .setContentTitle(call.peer.displayName)
             .setContentText(if (call.video) "Missed video call" else "Missed call")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setAutoCancel(true)
+            .apply { picture?.takeIf { it.first == call.id }?.second?.let(::setLargeIcon) }
             .build()
         notifications.cancel(INCOMING)
         post(call.id.value.hashCode(), notification)
     }
 
     override fun clear() {
+        showing = null
         notifications.cancel(INCOMING)
         CallService.hide(context)
     }
@@ -120,7 +150,8 @@ internal class AndroidCallPlatform(private val context: Context) : CallPlatform 
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setContentIntent(open(call.id, answer = false))
 
-    private fun person(call: CallState) = Person.Builder().setName(call.peer.displayName.ifBlank { "Talkora" }).setImportant(true).build()
+    private fun person(call: CallState) = Person.Builder().setName(call.peer.displayName.ifBlank { "Talkora" }).setImportant(true)
+        .setIcon(picture?.takeIf { it.first == call.id }?.second?.let(IconCompat::createWithBitmap)).build()
 
     private fun open(id: CallId, answer: Boolean): PendingIntent {
         val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))

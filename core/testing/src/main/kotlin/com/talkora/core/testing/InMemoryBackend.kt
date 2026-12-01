@@ -53,6 +53,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
                 message(me.id, MessageContent.Text("This one failed to send"), t.minusSeconds(60), MessageStatus.FAILED),
                 message(ben.id, MessageContent.File(attachment("plan.pdf", "application/pdf")), t.minusSeconds(4000)),
             ),
+            conversationIdFor(people[3].id) to listOf(message(people[3].id, MessageContent.Text("Hi, we met at the trail"), t.minusSeconds(300))),
             conversationIdFor(carla.id) to (1..120).map {
                 val sender = if (it % 3 == 0) me.id else carla.id
                 message(sender, MessageContent.Text("Message number $it"), t.minusSeconds(it * 600L), MessageStatus.DELIVERED)
@@ -62,6 +63,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
             summary(asha, unread = 1, pinned = true),
             summary(ben),
             summary(carla, unread = 100),
+            summary(people[3], unread = 1).copy(accepted = false),
         )
         callHistory.value = listOf(
             CallRecord(CallId("h1"), asha, true, false, CallOutcome.MISSED, t.minusSeconds(7200), 0),

@@ -7,6 +7,7 @@ import androidx.room.Room
 import coil3.SingletonImageLoader
 import com.talkora.core.contracts.ActiveConversation
 import com.talkora.core.contracts.AppStartup
+import com.talkora.core.contracts.AppearanceRepository
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.Features
@@ -51,18 +52,19 @@ internal object DataModule {
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
-        files: StoredFiles, preparer: MediaPreparer, before: Set<@JvmSuppressWildcards BeforeSignOut>,
+        files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, before: Set<@JvmSuppressWildcards BeforeSignOut>,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
             engine.wipe()
             files.clear()
             preparer.discardAll()
+            looks.clear()
         }, scope) { before.forEach { it.run() } }
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3)
             .build()
 
     @Provides
@@ -116,6 +118,15 @@ internal object DataModule {
     fun pushSync(engine: SyncEngine): PushSync = engine
 
     @Provides @Singleton
+    fun looks(@ApplicationContext context: Context, preparer: MediaPreparer) = DeviceAppearance(context, preparer)
+
+    @Provides
+    fun appearance(looks: DeviceAppearance): AppearanceRepository = looks
+
+    @Provides @Singleton
+    fun avatars(files: StoredFiles): Avatars = StoredAvatars(files)
+
+    @Provides @Singleton
     fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)
 
     /** Sync runs from the start of the process, not from the first screen that shows chats. */
@@ -142,8 +153,8 @@ internal object DataModule {
     fun callHints(engine: SyncEngine): CallHints = engine
 
     @Provides @Singleton
-    fun profiles(client: SupabaseClient, account: Account, @ApplicationContext context: Context): ProfileRepository =
-        SupabaseProfileRepository(client, account, BitmapPhotoEncoder(context))
+    fun profiles(client: SupabaseClient, account: Account, dao: ChatDao, @ApplicationContext context: Context): ProfileRepository =
+        SupabaseProfileRepository(client, account, dao::nickname, BitmapPhotoEncoder(context))
 
     @Provides @Singleton
     fun settings(client: SupabaseClient, account: Account, store: SecureStore): SettingsRepository =

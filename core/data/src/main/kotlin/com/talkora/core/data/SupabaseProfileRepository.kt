@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,6 +35,8 @@ internal fun interface PhotoEncoder {
 internal class SupabaseProfileRepository(
     private val client: SupabaseClient,
     private val account: Account,
+    /** What I call someone, by their ID. */
+    private val nicknames: (String) -> Flow<String?> = { flowOf(null) },
     private val photos: PhotoEncoder,
 ) : ProfileRepository {
     /** People seen by the current account, keyed by viewer so accounts never share them. */
@@ -49,7 +52,9 @@ internal class SupabaseProfileRepository(
         return channelFlow {
             launch { load(userId.value) }
             val key = account.userId to userId.value
-            known.map { it[key] }.distinctUntilChanged().collect { send(it) }
+            combine(known.map { it[key] }, nicknames(userId.value)) { profile, name ->
+                if (name == null) profile else profile?.copy(displayName = name)
+            }.distinctUntilChanged().collect { send(it) }
         }
     }
 

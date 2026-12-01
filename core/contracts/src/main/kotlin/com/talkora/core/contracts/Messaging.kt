@@ -16,6 +16,14 @@ data class ConversationSummary(
     val pinned: Boolean,
     val archived: Boolean,
     val mutedUntil: Instant?,
+    /** What I call them. [title] already uses it; only I see it. */
+    val nickname: String? = null,
+    /** Their own name. */
+    val realName: String = title,
+    /** False while this is a request I have not answered. */
+    val accepted: Boolean = true,
+    /** False while they have not answered mine: only a few text messages are allowed. */
+    val otherAccepted: Boolean = true,
 )
 
 data class LastMessage(
@@ -32,9 +40,16 @@ data class LastMessage(
 interface ConversationRepository {
     /** Pinned first, then newest. */
     fun observeInbox(archived: Boolean = false): Flow<List<ConversationSummary>>
+    /** People waiting for an answer. Never part of the inbox or the unread total. */
+    fun observeRequests(): Flow<List<ConversationSummary>>
     fun observe(id: ConversationId): Flow<ConversationSummary?>
     fun observeTotalUnread(): Flow<Int>
     suspend fun openDirect(userId: UserId): AppResult<ConversationId>
+    suspend fun accept(id: ConversationId): AppResult<Unit>
+    /** Removes the request. They are not told. */
+    suspend fun decline(id: ConversationId): AppResult<Unit>
+    /** Null or blank goes back to their own name. They are not told. */
+    suspend fun setNickname(id: ConversationId, name: String?): AppResult<Unit>
     suspend fun setPinned(id: ConversationId, pinned: Boolean): AppResult<Unit>
     suspend fun setArchived(id: ConversationId, archived: Boolean): AppResult<Unit>
     /** Null unmutes. */
@@ -86,6 +101,7 @@ data class Attachment(
     val height: Int?,
     val durationMs: Long?,
     val transfer: TransferState,
+    val hd: Boolean = false,
 )
 
 sealed interface TransferState {
@@ -110,7 +126,8 @@ data class MessagePage(
     val error: AppError?,
 )
 
-data class OutgoingMedia(val source: Uri, val kind: MessageKind, val caption: String = "")
+/** [hd] sends photos and videos larger and sharper. Documents are never changed. */
+data class OutgoingMedia(val source: Uri, val kind: MessageKind, val caption: String = "", val hd: Boolean = false)
 
 interface MessageRepository {
     fun observe(id: ConversationId): Flow<MessagePage>

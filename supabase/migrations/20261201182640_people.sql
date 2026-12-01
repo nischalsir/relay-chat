@@ -239,7 +239,7 @@ begin
         'conversationId', new.conversation_id, 'messageId', new.id, 'senderId', new.sender_id,
         'senderName', coalesce(m.nickname, nullif(sender.display_name, ''), sender.username, ''), 'type', case when s.show_preview and m.accepted then new.type else '' end,
         'request', (not m.accepted)::text, 'senderAvatar', coalesce(sender.avatar_path, ''),
-        'preview', case when s.show_preview and m.accepted then left(coalesce(new.text, ''), 300) else '' end,
+        'preview', case when s.show_preview and m.accepted then left(coalesce(new.text, case when new.type = 'file' then new.media ->> 'file_name' end, ''), 300) else '' end,
         'sentAt', (extract(epoch from new.sent_at) * 1000)::bigint::text),
       'message:' || new.id || ':' || m.user_id
     from private.conversation_members m
@@ -359,3 +359,60 @@ grant execute on function
   private.accept_request(uuid), private.decline_request(uuid), private.set_nickname(uuid, text),
   public.accept_request(uuid), public.decline_request(uuid), public.set_nickname(uuid, text)
 to authenticated;
+
+-- A reply to a document names it.
+create or replace function private.card(m private.messages, uid uuid) returns public.message_card
+language sql stable security definer set search_path = '' as $$
+  select (
+    m.id, m.conversation_id, m.seq, m.change_seq, m.sender_id, m.type,
+    case when h.hidden then null else m.text end,
+    m.reply_to_id, r.sender_id, r.type, case when h.hidden or r.deleted_at is not null or rh.hidden then null else left(coalesce(r.text, case when r.type = 'file' then r.media ->> 'file_name' end), 200) end,
+    m.forwarded,
+    case when h.hidden then '{}'::jsonb else coalesce((
+      select jsonb_object_agg(g.emoji, g.users) from (
+        select x.emoji, jsonb_agg(x.user_id order by x.at) as users
+        from private.message_reactions x where x.message_id = m.id group by x.emoji) g), '{}'::jsonb) end,
+    m.sent_at, m.edited_at, m.deleted_at, h.hidden,
+    case when h.hidden then null else m.media end)::public.message_card
+  from (select exists (select 1 from private.hidden_messages y where y.user_id = uid and y.message_id = m.id) as hidden) h
+  left join private.messages r on r.id = m.reply_to_id
+  left join lateral (
+    select exists (select 1 from private.hidden_messages y where y.user_id = uid and y.message_id = r.id) as hidden) rh on true
+$$;
+
+-- Photos and videos sent in HD say so.
+create or replace function private.check_media(conversation uuid, uid uuid, message uuid, kind text, media jsonb) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  prefix text := conversation || '/' || uid || '/' || message || '/';
+  path text := media ->> 'path';
+  thumb text := media ->> 'thumb_path';
+  stored jsonb;
+  size bigint;
+  mime text;
+begin
+  if jsonb_typeof(media) is distinct from 'object' or path is null or not starts_with(path, prefix)
+    or private.media_conversation(path) is null then raise exception 'invalid_media'; end if;
+  select o.metadata into stored from storage.objects o where o.bucket_id = 'chat-media' and o.name = path;
+  if not found then raise exception 'invalid_media'; end if;
+  size := (stored ->> 'size')::bigint;
+  mime := coalesce(stored ->> 'mimetype', '');
+  if kind = 'image' and (mime not in ('image/jpeg', 'image/png', 'image/webp', 'image/gif') or size > 10 * 1024 * 1024) then
+    raise exception 'invalid_media';
+  end if;
+  if kind = 'video' and mime <> 'video/mp4' then raise exception 'invalid_media'; end if;
+  if thumb is not null then
+    if not starts_with(thumb, prefix) or private.media_conversation(thumb) is null
+      or not exists (
+        select 1 from storage.objects o where o.bucket_id = 'chat-media' and o.name = thumb
+          and o.metadata ->> 'mimetype' in ('image/jpeg', 'image/webp') and (o.metadata ->> 'size')::bigint < 512 * 1024) then
+      raise exception 'invalid_media';
+    end if;
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object(
+    'path', path, 'thumb_path', thumb, 'mime_type', mime, 'size_bytes', size,
+    'file_name', left(coalesce(nullif(btrim(media ->> 'file_name'), ''), 'file'), 200),
+    'width', private.whole(media ->> 'width', 20000), 'height', private.whole(media ->> 'height', 20000),
+    'duration_ms', private.whole(media ->> 'duration_ms', 86400000),
+    'hd', case when kind <> 'file' and media ->> 'hd' = 'true' then true end));
+end $$;
