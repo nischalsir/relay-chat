@@ -1,18 +1,71 @@
 package com.talkora.app
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import com.talkora.core.contracts.CallId
+import com.talkora.core.contracts.CallManager
+import com.talkora.core.contracts.CallPhase
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.LaunchExtras
+import com.talkora.core.contracts.StartTarget
 import com.talkora.ui.ChatApp
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var calls: CallManager
+    private var target by mutableStateOf<StartTarget?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Deep-link targets arrive with notifications (Phase 6).
-        setContent { ChatApp(startTarget = null, onTargetConsumed = {}) }
+        if (savedInstanceState == null) target = targetOf(intent)
+        showOverLock(hasCall(calls.current.value?.phase))
+        // Only a call may be seen over a locked screen, and only while there is one.
+        lifecycleScope.launch {
+            calls.current.map { hasCall(it?.phase) }.distinctUntilChanged().collect(::showOverLock)
+        }
+        setContent { ChatApp(startTarget = target, onTargetConsumed = { target = null }) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        targetOf(intent)?.let { target = it }
+    }
+
+    private fun hasCall(phase: CallPhase?) = phase != null && phase != CallPhase.ENDED
+
+    private fun showOverLock(show: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(show)
+            setTurnScreenOn(show)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (show) window.addFlags(flags) else window.clearFlags(flags)
+        }
+        if (show) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun targetOf(intent: Intent?): StartTarget? {
+        intent?.getStringExtra(LaunchExtras.CALL_ID)?.let {
+            return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
+        }
+        return intent?.getStringExtra(LaunchExtras.CONVERSATION_ID)?.let { StartTarget.Conversation(ConversationId(it), null) }
     }
 }

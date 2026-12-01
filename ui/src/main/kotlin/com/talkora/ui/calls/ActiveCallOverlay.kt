@@ -1,5 +1,6 @@
 package com.talkora.ui.calls
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +121,19 @@ fun ActiveCallOverlay(
             onEnd = onEnd,
         )
         return
+    }
+
+    // An audio call comes down from the top while the phone is in use; a video call takes the screen.
+    val locked = LocalContext.current.isLocked()
+    val neverOpened = !call.outgoing && !call.video && call.connectedAt == null
+    if (!locked && neverOpened && (call.phase == CallPhase.INCOMING_RINGING || call.phase == CallPhase.ENDED)) {
+        IncomingCallBanner(call = call, statusText = statusText, onAccept = onAccept, onDecline = onDecline)
+        return
+    }
+
+    // Back leaves the call running instead of closing the app.
+    BackHandler(enabled = call.phase != CallPhase.ENDED) {
+        if (call.phase != CallPhase.INCOMING_RINGING) onToggleMinimize()
     }
 
     val showVideoLayout = call.video &&
@@ -463,6 +478,64 @@ private fun CallRoundAction(
             color = Color.White.copy(alpha = 0.85f),
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun IncomingCallBanner(call: CallState, statusText: String, onAccept: () -> Unit, onDecline: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xFF141B27),
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TalkoraAvatar(name = call.peer.displayName, photo = call.peer.photo, size = 46.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = call.peer.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
+                if (call.phase == CallPhase.INCOMING_RINGING) {
+                    Spacer(Modifier.width(10.dp))
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.PhoneHangup,
+                        contentDescription = "Decline",
+                        containerColor = TalkoraTheme.colors.destructive,
+                        iconTint = Color.White,
+                        onClick = onDecline,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.Phone,
+                        contentDescription = "Accept",
+                        containerColor = TalkoraTheme.colors.online,
+                        iconTint = Color.White,
+                        onClick = onAccept,
+                    )
+                }
+            }
+        }
     }
 }
 

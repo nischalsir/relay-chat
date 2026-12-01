@@ -224,7 +224,7 @@ fun DeliveryTicks(
 
 enum class MainNavTab(val label: String) {
     CHATS("Chats"),
-    CALLS("Call"),
+    CALLS("Calls"),
     PROFILE("Profile"),
 }
 

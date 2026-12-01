@@ -3,6 +3,7 @@ package com.talkora.ui
 import com.talkora.ui.profile.PermissionsScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -21,8 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -30,6 +33,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.talkora.core.contracts.CallPhase
+import com.talkora.core.contracts.CallState
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.contracts.StartTarget
 import com.talkora.ui.auth.AuthViewModel
@@ -41,6 +46,9 @@ import com.talkora.ui.auth.SplashScreen
 import com.talkora.ui.auth.VerifyEmailScreen
 import com.talkora.ui.auth.WelcomeScreen
 import com.talkora.ui.calls.ActiveCallOverlay
+import com.talkora.ui.calls.AskForNotificationsOnce
+import com.talkora.ui.calls.afterUnlock
+import com.talkora.ui.calls.rememberCallPermission
 import com.talkora.ui.calls.ActiveCallViewModel
 import com.talkora.ui.calls.CallHistoryScreen
 import com.talkora.ui.calls.CallHistoryViewModel
@@ -63,6 +71,8 @@ import com.talkora.ui.profile.ProfileViewModel
 import com.talkora.ui.theme.TalkoraMotion
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private object Routes {
     const val WELCOME = "welcome"
@@ -233,6 +243,18 @@ private fun AuthenticatedAppShell(
     val callViewModel: ActiveCallViewModel = hiltViewModel()
     val activeCall by callViewModel.currentCall.collectAsStateWithLifecycle()
     var callMinimized by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val withCallPermission = rememberCallPermission()
+    fun accept(call: CallState) = withCallPermission(call.video) { callViewModel.accept(call.id) }
+    if (LocalFeatures.current.calls) AskForNotificationsOnce()
+
+    val callError by callViewModel.error.collectAsStateWithLifecycle()
+    LaunchedEffect(callError) {
+        callError?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            callViewModel.clearError()
+        }
+    }
 
     // Reset minimized flag whenever a new call arrives or ends
     LaunchedEffect(activeCall?.id) {
@@ -250,6 +272,11 @@ private fun AuthenticatedAppShell(
             }
             is StartTarget.Call -> {
                 callMinimized = false
+                // The app may have been started by the notification, so the call may still be loading.
+                val call = withTimeoutOrNull(8_000) {
+                    snapshotFlow { activeCall }.first { it?.id == startTarget.id }
+                }
+                if (startTarget.answer && call?.phase == CallPhase.INCOMING_RINGING) accept(call)
                 onTargetConsumed()
             }
             null -> Unit
@@ -310,7 +337,7 @@ private fun AuthenticatedAppShell(
                                 CallHistoryScreen(
                                     uiState = callsState,
                                     onSelectFilter = callsVm::selectFilter,
-                                    onCallUser = callsVm::startCall,
+                                    onCallUser = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
                                     onNewCallClick = { navController.navigate(Routes.NEW_CHAT) },
                                     onDismissError = callsVm::dismissError,
                                 )
@@ -542,8 +569,8 @@ private fun AuthenticatedAppShell(
                     call = call,
                     videoSurfaces = callViewModel.videoSurfaces,
                     minimized = callMinimized,
-                    onToggleMinimize = { callMinimized = !callMinimized },
-                    onAccept = { callViewModel.accept(call.id) },
+                    onToggleMinimize = { if (callMinimized) callMinimized = false else context.afterUnlock { callMinimized = true } },
+                    onAccept = { accept(call) },
                     onDecline = { callViewModel.decline(call.id) },
                     onEnd = { callViewModel.end(call.id) },
                     onToggleMic = callViewModel::toggleMic,
