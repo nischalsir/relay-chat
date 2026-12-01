@@ -104,7 +104,7 @@ fun MessageContent.previewSummary(): String = when (this) {
 
 fun CallOutcome.label(outgoing: Boolean): String = when (this) {
     CallOutcome.COMPLETED -> if (outgoing) "Outgoing" else "Incoming"
-    CallOutcome.MISSED -> "Missed"
+    CallOutcome.MISSED -> if (outgoing) "No answer" else "Missed"
     CallOutcome.DECLINED -> "Declined"
     CallOutcome.CANCELLED -> "Cancelled"
     CallOutcome.BUSY -> "Busy"

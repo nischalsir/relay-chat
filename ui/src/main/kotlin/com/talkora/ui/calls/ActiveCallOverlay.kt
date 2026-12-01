@@ -1,5 +1,6 @@
 package com.talkora.ui.calls
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -33,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,12 +49,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import com.talkora.core.contracts.AudioRoute
 import com.talkora.core.contracts.CallPhase
 import com.talkora.core.contracts.CallState
@@ -139,9 +143,13 @@ fun ActiveCallOverlay(
     val showVideoLayout = call.video &&
         (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.RECONNECTING || call.phase == CallPhase.CONNECTING)
 
+    LightStatusIcons()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // Touches must not reach what is behind the call.
+            .clickable(interactionSource = null, indication = null, onClick = {})
             .background(
                 Brush.verticalGradient(
                     colors = listOf(Color(0xFF0E1624), Color(0xFF0A0D12)),
@@ -478,6 +486,19 @@ private fun CallRoundAction(
             color = Color.White.copy(alpha = 0.85f),
             maxLines = 1,
         )
+    }
+}
+
+/** The call screen is dark. */
+@Composable
+private fun LightStatusIcons() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightStatusBars
+        bars?.isAppearanceLightStatusBars = false
+        onDispose { if (bars != null && before != null) bars.isAppearanceLightStatusBars = before }
     }
 }
 

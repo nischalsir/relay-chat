@@ -7,6 +7,7 @@ import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallVideoSurfaces
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.data.CallHints
+import com.talkora.core.data.CallWaker
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -40,6 +41,9 @@ internal object CallingModule {
         platform = AndroidCallPlatform(context),
         scope = scope,
     )
+
+    @Provides
+    fun waker(controller: CallController) = CallWaker { controller.nudge() }
 
     @Provides
     fun manager(controller: CallController): CallManager = controller

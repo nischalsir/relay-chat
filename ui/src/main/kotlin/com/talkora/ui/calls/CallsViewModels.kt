@@ -48,12 +48,12 @@ class CallHistoryViewModel @Inject constructor(
     ) { selectedFilter, all, err ->
         val filtered = when (selectedFilter) {
             CallHistoryFilter.ALL -> all
-            CallHistoryFilter.MISSED -> all.filter { it.outcome == CallOutcome.MISSED }
+            CallHistoryFilter.MISSED -> all.filter { it.outcome == CallOutcome.MISSED && !it.outgoing }
         }
         CallHistoryUiState(
             filter = selectedFilter,
             records = filtered,
-            missedCount = all.count { it.outcome == CallOutcome.MISSED },
+            missedCount = all.count { it.outcome == CallOutcome.MISSED && !it.outgoing },
             error = err,
         )
     }.stateIn(

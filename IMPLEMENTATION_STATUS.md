@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-01. **Accounts and text messaging are live on Supabase cloud (Mumbai). Release 0.2.0 is installable.**
+Updated 2026-12-02. **Text, photos, videos, documents, notifications and calls are live on Supabase cloud. Release 0.3.0.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -9,10 +9,10 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | 1. Inspection and architecture | v2 (Supabase) drafted | Approved by owner 2026-12-01 |
 | 2. Supabase configuration and authentication | Live and tested, including deletion. Email confirmation is OFF until SMTP is set up (owner decision) | Mailjet secret key |
 | 3. Profiles and conversations | Live and tested | |
-| 4. Real-time messaging | Text: live and tested, with unsend. Media messages are Phase 5 | |
-| 5. Photo, video and voice | Not started | Phase 4 |
-| 6. Notifications | Not started | Firebase project, FCM service account, hosted Supabase |
-| 7. Calls | Not started | TURN account, two physical phones |
+| 4. Real-time messaging | Live and tested, with unsend | |
+| 5. Photo, video and voice | Photos and videos (compressed) and documents (unchanged): tested. Uploads run only while the app process lives. Voice: not started | |
+| 6. Notifications | Real FCM delivery to a closed app tested on an emulator (message, unsend, call). Reply and Mark as read: built, untested. Not yet tested on Xiaomi | Check on the phone |
+| 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed. **Not tested between two phones; no TURN relay. Not production-ready** | TURN secrets, two phones |
 | 8. Security, testing, optimisation | Not started | Distribution decision |
 | 9. Production preparation | Not started | Custom SMTP, plan decision |
 
@@ -32,8 +32,10 @@ stack; local email goes to a test inbox.
 | Delete account | Tested, local and cloud |
 | Device list, FCM registration | Phase 6 |
 
-Media, voice and calls refuse everything and their controls are hidden (`Features`). Push notifications do not exist:
-messages arrive only while the app is running. The permission switches for them already work.
+Voice messages refuse everything and their controls are hidden (`Features`).
+
+Calls use AudioManager, not core-telecom as CALLING_ARCHITECTURE.md planned: a phone call mutes the microphone through
+audio focus, but Talkora calls are not in the system call log. Call history is read online and not stored.
 
 ## Cloud checklist
 

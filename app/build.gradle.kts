@@ -22,6 +22,9 @@ android {
         versionCode = 6
         versionName = "0.3.0"
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
+        for ((name, key) in listOf("APP_ID" to "fcmAppId", "API_KEY" to "fcmApiKey", "PROJECT" to "fcmProject", "SENDER" to "fcmSender")) {
+            buildConfigField("String", "FCM_$name", "\"${localProperties.getProperty("talkora.$key", "")}\"")
+        }
         buildConfigField("String", "SUPABASE_KEY", "\"${localProperties.getProperty("talkora.supabaseKey", "")}\"")
     }
     // The signing key lives outside the project. Losing it means nobody can update the app.
@@ -77,5 +80,7 @@ dependencies {
     releaseImplementation(project(":core:data"))
     debugImplementation(project(":core:calling"))
     releaseImplementation(project(":core:calling"))
+    debugImplementation(project(":core:notifications"))
+    releaseImplementation(project(":core:notifications"))
     "uiPreviewImplementation"(project(":core:testing"))
 }

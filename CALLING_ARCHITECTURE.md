@@ -1,6 +1,6 @@
 # Calling Architecture
 
-Status: proposed (Phase 7). Nothing is built, and no TURN account exists.
+Status: built, see IMPLEMENTATION_STATUS.md. Section 10 is not met: no TURN account, not tested on two phones.
 
 ## 1. Options
 

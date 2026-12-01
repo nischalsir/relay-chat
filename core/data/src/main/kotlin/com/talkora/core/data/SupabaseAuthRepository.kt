@@ -31,6 +31,7 @@ internal class SupabaseAuthRepository(
     /** Removes chats from the device. */
     private val wipe: suspend () -> Unit,
     scope: CoroutineScope,
+    private val before: suspend () -> Unit = {},
 ) : AuthRepository {
     private val unverified = MutableStateFlow<String?>(null)
 
@@ -118,6 +119,7 @@ internal class SupabaseAuthRepository(
     }
 
     override suspend fun signOut(): AppResult<Unit> = withContext(NonCancellable) {
+        attempt { before() }
         // Signing out must work offline, so the device is cleared whatever the server says.
         attempt { client.auth.signOut(SignOutScope.LOCAL) }
         forget()
@@ -127,6 +129,7 @@ internal class SupabaseAuthRepository(
     /** Fails, without signing out here, if the server could not be told. */
     override suspend fun signOutEverywhere(): AppResult<Unit> {
         if (client.auth.currentSessionOrNull() == null) return fail(AppError.Offline)
+        attempt { before() }
         val result = attempt { client.auth.signOut(SignOutScope.GLOBAL) }
         if (result is AppResult.Success) withContext(NonCancellable) { forget() }
         return result

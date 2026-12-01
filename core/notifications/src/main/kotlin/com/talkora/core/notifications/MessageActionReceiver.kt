@@ -1,0 +1,63 @@
+package com.talkora.core.notifications
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.RemoteInput
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.MessageId
+import com.talkora.core.contracts.MessageRepository
+import com.talkora.core.contracts.MessageStatus
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
+
+/** Reply and Mark as read, without opening the app. */
+@AndroidEntryPoint
+internal class MessageActionReceiver : BroadcastReceiver() {
+    @Inject lateinit var messages: MessageRepository
+    @Inject lateinit var notifications: MessageNotifications
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val conversation = ConversationId(intent.getStringExtra(CONVERSATION) ?: return)
+        val last = intent.getStringExtra(MESSAGE) ?: return
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString()?.trim()
+        val waiting = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                // Not fetched yet if the app has just been started for this.
+                withTimeoutOrNull(5_000) { messages.observe(conversation).first { page -> page.messages.any { it.id.value == last } } }
+                messages.markRead(conversation, MessageId(last))
+                if (intent.action == READ) {
+                    notifications.clear(conversation.value)
+                } else if (!text.isNullOrEmpty()) {
+                    val sent = messages.sendText(conversation, text, null)
+                    notifications.addReply(conversation.value, if (sent is AppResult.Success) text else "Not sent: $text", last)
+                    if (sent is AppResult.Success) {
+                        // Otherwise it waits safely and is sent when the app next runs.
+                        withTimeoutOrNull(3_500) {
+                            messages.observe(conversation).first { page ->
+                                page.messages.any { it.id == sent.value && (it.status ?: MessageStatus.SENDING) >= MessageStatus.SENT }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                waiting.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val REPLY = "com.talkora.message.REPLY"
+        const val READ = "com.talkora.message.READ"
+        const val CONVERSATION = "conversation"
+        const val MESSAGE = "message"
+        const val TEXT = "text"
+    }
+}

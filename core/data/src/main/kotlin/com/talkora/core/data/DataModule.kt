@@ -51,13 +51,13 @@ internal object DataModule {
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
-        files: StoredFiles, preparer: MediaPreparer,
+        files: StoredFiles, preparer: MediaPreparer, before: Set<@JvmSuppressWildcards BeforeSignOut>,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
             engine.wipe()
             files.clear()
             preparer.discardAll()
-        }, scope)
+        }, scope) { before.forEach { it.run() } }
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
@@ -104,7 +104,16 @@ internal object DataModule {
         SupabasePresenceRepository(client, remote, account, scope)
 
     @Provides @Singleton
-    fun active(): ActiveConversation = CurrentConversation()
+    fun current() = CurrentConversation()
+
+    @Provides
+    fun active(current: CurrentConversation): ActiveConversation = current
+
+    @Provides
+    fun openChat(current: CurrentConversation): OpenChat = current
+
+    @Provides
+    fun pushSync(engine: SyncEngine): PushSync = engine
 
     @Provides @Singleton
     fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)

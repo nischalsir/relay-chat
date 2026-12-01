@@ -73,7 +73,7 @@ internal class AndroidCallPlatform(private val context: Context) : CallPlatform 
             }
             .build()
         notifications.cancel(INCOMING)
-        CallService.show(context, notification, call.video)
+        CallService.show(context, notification, call.video, ringing = false)
     }
 
     override fun showIncoming(call: CallState) {
@@ -89,7 +89,8 @@ internal class AndroidCallPlatform(private val context: Context) : CallPlatform 
             .setFullScreenIntent(open, true)
             .setOngoing(true)
             .build()
-        post(INCOMING, notification)
+        // As a service the phone may not pause the ringing. A call push allows starting one.
+        if (!CallService.show(context, notification, call.video, ringing = true)) post(INCOMING, notification)
     }
 
     override fun showMissed(call: CallState) {
@@ -173,7 +174,9 @@ internal class CallService : Service() {
             val shown = next ?: NotificationCompat.Builder(this, NotificationChannels.CALLS_ONGOING)
                 .setSmallIcon(R.drawable.ic_call).build()
             var types = 0
-            if (Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT >= 29 && ringing) {
+                types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            } else if (Build.VERSION.SDK_INT >= 30) {
                 types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 if (video && camera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
@@ -199,7 +202,6 @@ internal class CallService : Service() {
     override fun onDestroy() {
         synchronized(lock) {
             started = false
-            starting = false
         }
     }
 
@@ -208,17 +210,19 @@ internal class CallService : Service() {
         private val lock = Any()
         private var notification: Notification? = null
         private var video = false
-        private var starting = false
+        private var ringing = false
         private var started = false
 
-        fun show(context: Context, next: Notification, withVideo: Boolean) = synchronized(lock) {
+        /** False if Android does not allow it now. */
+        fun show(context: Context, next: Notification, withVideo: Boolean, ringing: Boolean): Boolean = synchronized(lock) {
             notification = next
             video = withVideo
+            this.ringing = ringing
             try {
-                starting = true
                 ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
+                true
             } catch (_: RuntimeException) {
-                starting = false
+                false
             }
         }
 

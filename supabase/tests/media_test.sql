@@ -110,6 +110,22 @@ select ok(pg_temp.p('a', 5, 'clip.mp4') not in (select * from files_to_remove(10
 select ok(pg_temp.p('a', 1, 'photo.jpg') in (select * from files_to_remove(100)), 'an unsent one is');
 reset role;
 
+-- Notifications ------------------------------------------------------------------------------------
+select pg_temp.act_as('b');
+select register_device('device-b-0001', 'Phone', '1.0', true);
+reset role;
+select pg_temp.stored(pg_temp.p('a', 11, 'photo'), 'image/jpeg', 1000);
+select pg_temp.stored(pg_temp.p('a', 12, 'photo'), 'image/jpeg', 1000);
+select pg_temp.act_as('a');
+select send_media_message(pg_temp.m(11), (select id from chat), 'image', jsonb_build_object('path', pg_temp.p('a', 11, 'photo')));
+reset role;
+update user_settings set show_preview = false where user_id = pg_temp.u('b');
+select pg_temp.act_as('a');
+select send_media_message(pg_temp.m(12), (select id from chat), 'image', jsonb_build_object('path', pg_temp.p('a', 12, 'photo')), 'secret');
+reset role;
+select is((select payload ->> 'type' from private.push_outbox where dedupe_key like 'message:' || pg_temp.m(11) || '%'), 'image', 'a push says it is a photo');
+select is((select (payload ->> 'type') || (payload ->> 'preview') from private.push_outbox where dedupe_key like 'message:' || pg_temp.m(12) || '%'), '', 'but not with previews off');
+
 -- Blocked ------------------------------------------------------------------------------------------
 select pg_temp.act_as('b');
 select block_user(pg_temp.u('a'));

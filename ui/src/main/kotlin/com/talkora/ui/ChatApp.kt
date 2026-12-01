@@ -26,6 +26,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -48,6 +49,7 @@ import com.talkora.ui.auth.WelcomeScreen
 import com.talkora.ui.calls.ActiveCallOverlay
 import com.talkora.ui.calls.AskForNotificationsOnce
 import com.talkora.ui.calls.afterUnlock
+import com.talkora.ui.calls.isLocked
 import com.talkora.ui.calls.rememberCallPermission
 import com.talkora.ui.calls.ActiveCallViewModel
 import com.talkora.ui.calls.CallHistoryScreen
@@ -284,8 +286,13 @@ private fun AuthenticatedAppShell(
     }
 
     val reducedMotion = rememberReducedMotion()
+    // What is behind a call is not read out either.
+    val behindCall = activeCall?.let { call ->
+        !callMinimized && (call.video || call.outgoing || call.phase != CallPhase.INCOMING_RINGING || context.isLocked())
+    } == true
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
+            modifier = if (behindCall) Modifier.clearAndSetSemantics {} else Modifier,
             navController = navController,
             startDestination = Routes.HOME,
             enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },

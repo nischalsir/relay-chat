@@ -69,6 +69,8 @@ private data class AppPermission(
     val granted: (Context) -> Boolean,
     /** The system screen for it; the app's own page when null. */
     val settings: ((Context) -> Intent)? = null,
+    /** Android cannot tell whether it is on. */
+    val unknown: Boolean = false,
 )
 
 private fun holds(permission: String): (Context) -> Boolean = {
@@ -115,6 +117,26 @@ private fun permissions(): List<AppPermission> = buildList {
             { Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) },
         ),
     )
+    if (Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) {
+        add(
+            AppPermission(
+                TalkoraIcons.Shield, "Autostart", "Xiaomi blocks calls and messages to closed apps unless this is on", null, { false },
+                { Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity") },
+                unknown = true,
+            ),
+        )
+        add(
+            AppPermission(
+                TalkoraIcons.Video, "Lock screen and pop-ups", "Turn on \"Show on Lock screen\" and \"pop-up windows\" for calls", null, { false },
+                {
+                    Intent("miui.intent.action.APP_PERM_EDITOR")
+                        .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                        .putExtra("extra_pkgname", it.packageName)
+                },
+                unknown = true,
+            ),
+        )
+    }
 }
 
 private fun Context.activity(): Activity? {
@@ -228,7 +250,7 @@ private fun PermissionRow(item: AppPermission, granted: Boolean, onClick: () -> 
                 label = "permissionState",
             ) { on ->
                 Text(
-                    text = if (on) "Allowed" else "Allow",
+                    text = if (item.unknown) "Open" else if (on) "Allowed" else "Allow",
                     style = MaterialTheme.typography.labelMedium,
                     color = if (on) colors.online else colors.onAccent,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

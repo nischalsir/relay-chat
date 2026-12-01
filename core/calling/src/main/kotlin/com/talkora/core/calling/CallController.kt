@@ -269,8 +269,8 @@ internal class CallController(
     private suspend fun incoming(card: CallCard, my: String) {
         val call = Active(CallId(card.id), false, card.video, scope.coroutineContext.job)
         active = call
-        put(call, card, my, CallPhase.INCOMING_RINGING)
         audio.ring()
+        put(call, card, my, CallPhase.INCOMING_RINGING)
         call.scope.launch {
             // Leaving the app while it rings moves the ringing to a notification.
             platform.visible.distinctUntilChanged().collect { shown ->

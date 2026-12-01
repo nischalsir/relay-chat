@@ -1,0 +1,94 @@
+package com.talkora.core.notifications
+
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.CallManager
+import com.talkora.core.contracts.CallPhase
+import com.talkora.core.contracts.SessionState
+import com.talkora.core.data.CallWaker
+import com.talkora.core.data.OpenChat
+import com.talkora.core.data.PushSync
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
+
+@AndroidEntryPoint
+internal class PushService : FirebaseMessagingService() {
+    @Inject lateinit var handler: PushHandler
+    @Inject lateinit var registrar: PushRegistrar
+
+    override fun onRegistered(installationId: String) = registrar.registered(installationId)
+
+    /** Android keeps the app awake only until this returns. */
+    override fun onMessageReceived(message: RemoteMessage) = runBlocking { handler.handle(message.data) }
+}
+
+internal class PushHandler @Inject constructor(
+    private val auth: AuthRepository,
+    private val notifications: MessageNotifications,
+    private val openChat: OpenChat,
+    private val sync: PushSync,
+    private val waker: CallWaker,
+    private val calls: CallManager,
+    private val screen: Screen,
+) {
+    suspend fun handle(data: Map<String, String>) {
+        // Someone else may have signed in on this phone since.
+        val me = withTimeoutOrNull(5_000) { auth.session.first { it !is SessionState.Loading } } as? SessionState.Ready
+        // Offline at start the profile may not be known yet; the account in the push is then not provable, so it is dropped.
+        if (me == null || data["account"] != me.userId.value) return
+        val conversation = data["conversationId"].orEmpty()
+        when (data["kind"]) {
+            "message" -> {
+                sync.nudge()
+                if (screen.visible && openChat.id.value?.value == conversation) return
+                notifications.add(
+                    MessageNotifications.Incoming(
+                        conversation, data["messageId"] ?: return, data["senderId"].orEmpty(), data["senderName"].orEmpty(),
+                        MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
+                        data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
+                    ),
+                )
+                delay(2_000) // Long enough to fetch it, so opening the chat is instant and it counts as delivered.
+            }
+            "unsent" -> {
+                notifications.remove(conversation, data["messageId"] ?: return)
+                sync.nudge()
+                delay(2_000)
+            }
+            "read" -> notifications.clear(conversation)
+            "call" -> {
+                if (data["missed"] == "true") return missed(data)
+                if ((data["expiresAt"]?.toLongOrNull() ?: Long.MAX_VALUE) < System.currentTimeMillis()) return
+                waker.look()
+                withTimeoutOrNull(12_000) { calls.current.first { it?.id?.value == data["callId"] } }
+                delay(1_000)
+            }
+            "call_over" -> {
+                val here = calls.current.value
+                waker.look()
+                val ringingHere = here?.id?.value == data["callId"] && here?.phase == CallPhase.INCOMING_RINGING
+                // A phone that was ringing says so by itself.
+                if (!ringingHere && data["outcome"] in setOf("missed", "cancelled")) missed(data)
+                delay(2_000)
+            }
+        }
+    }
+
+    private fun missed(data: Map<String, String>) = notifications.missedCall(
+        data["callId"].orEmpty(), data["conversationId"].orEmpty(), data["callerName"].orEmpty(), data["video"] == "true",
+    )
+}
+
+/** Whether the app is on screen. */
+internal fun interface ScreenState {
+    fun isVisible(): Boolean
+}
+
+internal class Screen(private val state: ScreenState) {
+    val visible get() = state.isVisible()
+}

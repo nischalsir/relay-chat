@@ -25,6 +25,7 @@ import com.talkora.core.contracts.VoiceRecording
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -384,10 +385,9 @@ internal class SupabaseMessageRepository(
     }
 }
 
-/** Read by notifications in Phase 6. */
-internal class CurrentConversation : ActiveConversation {
+internal class CurrentConversation : ActiveConversation, OpenChat {
     private val _id = MutableStateFlow<ConversationId?>(null)
-    val id: Flow<ConversationId?> = _id
+    override val id: StateFlow<ConversationId?> = _id
 
     override fun set(id: ConversationId?) {
         _id.value = id

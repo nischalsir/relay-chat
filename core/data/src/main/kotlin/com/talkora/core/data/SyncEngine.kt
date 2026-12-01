@@ -40,7 +40,7 @@ internal class SyncEngine(
     /** Whether the app is on screen. */
     private val foreground: Flow<Boolean>,
     scope: CoroutineScope,
-) : CallHints {
+) : CallHints, PushSync {
     private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
     override val calls: Flow<CallHint> = callHints
     private val dao = database.chats()
@@ -75,7 +75,7 @@ internal class SyncEngine(
     }
 
     /** Asks for a sync soon. */
-    fun nudge() {
+    override fun nudge() {
         wake.trySend(Unit)
     }
 
