@@ -1,4 +1,4 @@
-# API Contracts (v0.3)
+# API Contracts (v0.5)
 
 The boundary between Antigravity (`:ui`) and Claude (everything below). They are now Kotlin files in
 `:core:contracts`, which win if this document differs. Until v1.0 they may change; changes are listed at the end.
@@ -329,3 +329,6 @@ Do not add to `:ui`: Supabase, Firebase, Room, WebRTC, FCM, permissions in the m
 - v0.3 (2026-12-01): written as Kotlin. Call video is `CallVideoSurfaces` views, so contracts need no Compose.
 - Notes (no code change): after `resetPassword` the user is signed out everywhere and must sign in. Choosing the old
   password again returns `InvalidInput("password")`. `register` succeeds for an existing email, so never say "email in use".
+- v0.4: `AuthRepository.email`; `NotificationChannels`.
+- v0.5: `Features` (hide what a build cannot do); `AppStartup`; `LastMessage.unsent`. `deleteForEveryone` is Unsend.
+  Every `observe` stream emits a first value at once.

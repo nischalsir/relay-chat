@@ -1,15 +1,15 @@
 # Implementation Status
 
-Updated 2026-12-01. **Accounts work against local Supabase. Nothing is deployed to the cloud.**
+Updated 2026-12-01. **Accounts and text messaging are live on Supabase cloud (Mumbai). Release 0.2.0 is installable.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
 | Phase | State | Needs |
 |---|---|---|
 | 1. Inspection and architecture | v2 (Supabase) drafted | Approved by owner 2026-12-01 |
-| 2. Supabase configuration and authentication | Accounts tested locally; deletion not built; not deployed | Supabase cloud project (account is at the 2-project Free limit) |
-| 3. Profiles and conversations | Profiles, search, blocking, settings tested locally; conversations not started | |
-| 4. Real-time messaging | Not started | Phase 3 |
+| 2. Supabase configuration and authentication | Live and tested, including deletion. Email confirmation is OFF until SMTP is set up (owner decision) | Mailjet secret key |
+| 3. Profiles and conversations | Live and tested | |
+| 4. Real-time messaging | Text: live and tested, with unsend. Media messages are Phase 5 | |
 | 5. Photo, video and voice | Not started | Phase 4 |
 | 6. Notifications | Not started | Firebase project, FCM service account, hosted Supabase |
 | 7. Calls | Not started | TURN account, two physical phones |
@@ -28,11 +28,12 @@ stack; local email goes to a test inbox.
 | Start offline while signed in; encrypted session on device | Tested |
 | Photo processing (512 px WebP, metadata removed) | Tested on emulator |
 | Photo upload | Built; access rules tested, the upload call itself is not |
-| Photo display (Coil fetcher) | Not started |
-| Delete account | Not started; returns an error |
+| Photo display | Built, not checked on a screen |
+| Delete account | Tested, local and cloud |
 | Device list, FCM registration | Phase 6 |
 
-Other service interfaces have no real implementation, so the debug app will not compile once a screen injects them.
+Media, voice and calls refuse everything and their controls are hidden (`Features`). Push notifications do not exist:
+messages arrive only while the app is running. The permission switches for them already work.
 
 ## Cloud checklist
 
@@ -82,3 +83,19 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 Local ports are 55320-55329 because Windows reserves 54240-54339 here. Integration tests read
 `TALKORA_TEST_URL`, `TALKORA_TEST_KEY` and `TALKORA_TEST_MAIL`, and are skipped without them.
+
+2026-12-01, messaging, cloud and release 0.2.0:
+
+| Check | Result |
+|---|---|
+| pgTAP | 188 pass; 11 deliberate breaks across both suites each caught; 36 parallel sends kept order |
+| Accounts, JVM against local Supabase | 15 pass |
+| Device tests, API 35 emulator, local Supabase | 19 pass |
+| UI unit tests | 4 pass |
+| Cloud attack script (throwaway accounts, deleted) | 35 checks pass |
+| Release app against cloud, emulator | Register, chat both ways, read, unsend both ways, permission grant |
+| Owner's phone (Android 16) | Installed and opens. Chatting on it not tested |
+
+Known gaps: no push; realtime "public access" is still on in the dashboard (our topics are private); no pruning jobs yet;
+waiting messages send only while the app runs; message reports record the person, not the message. The VyapaarSync
+project was deleted by the owner. The release key is `C:/Users/nisch/.talkora/talkora-release.jks`: back it up.
