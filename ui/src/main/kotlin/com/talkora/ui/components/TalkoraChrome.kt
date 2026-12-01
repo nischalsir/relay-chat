@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.talkora.core.contracts.MessageStatus
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.Bounce
 import com.talkora.ui.theme.TalkoraMotion
+import com.talkora.ui.theme.popOn
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.pressScale
 
@@ -159,6 +161,7 @@ fun UnreadCountBadge(
     val label = formatUnreadCount(count)
     Box(
         modifier = modifier
+            .popOn(count)
             .defaultMinSize(minWidth = 21.dp, minHeight = 21.dp)
             .clip(CircleShape)
             .background(colors.accent)
@@ -240,6 +243,8 @@ fun TalkoraFloatingBottomBar(
     onSelectTab: (MainNavTab) -> Unit,
     onComposeClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Somebody called and was not answered since the Calls tab was last opened. */
+    missedCalls: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     val calls = LocalFeatures.current.calls
@@ -288,7 +293,7 @@ fun TalkoraFloatingBottomBar(
                     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
                     val indicatorOffset by animateDpAsState(
                         targetValue = tabWidth * selectedIndex,
-                        animationSpec = TalkoraMotion.standardSpring(),
+                        animationSpec = Bounce.soft(),
                         label = "navIndicator",
                     )
 
@@ -339,14 +344,15 @@ fun TalkoraFloatingBottomBar(
                                         imageVector = icon,
                                         contentDescription = null,
                                         tint = tint,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(21.dp).popOn(active, from = if (active) 0.7f else 0.92f, onFirst = false),
                                     )
-                                    if (tab == MainNavTab.CHATS && totalUnread > 0 && !active) {
+                                    if (!active && (tab == MainNavTab.CHATS && totalUnread > 0 || tab == MainNavTab.CALLS && missedCalls)) {
                                         Box(
                                             modifier = Modifier
                                                 .size(8.dp)
+                                                .popOn(tab)
                                                 .clip(CircleShape)
-                                                .background(colors.accent),
+                                                .background(if (tab == MainNavTab.CALLS) colors.destructive else colors.accent),
                                         )
                                     }
                                 }

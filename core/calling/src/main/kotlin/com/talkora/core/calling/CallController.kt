@@ -125,7 +125,11 @@ internal class CallController(
                         val call = active
                         if (hint == CallHint.CALL) call?.checkCard = true
                         call?.wake?.trySend(Unit)
-                        if (hint == CallHint.CALL && call == null) launch { look() }
+                        if (hint == CallHint.CALL && call == null) launch {
+                            look()
+                            // Someone may have called and given up before this phone could ring.
+                            refreshHistory()
+                        }
                     }
                 }
             }
@@ -250,7 +254,10 @@ internal class CallController(
             active?.let {
                 it.checkCard = true
                 it.wake.trySend(Unit)
-            } ?: look()
+            } ?: run {
+                look()
+                refreshHistory()
+            }
         }
     }
 

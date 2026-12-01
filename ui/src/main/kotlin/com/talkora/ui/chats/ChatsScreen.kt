@@ -1,5 +1,17 @@
 package com.talkora.ui.chats
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.talkora.ui.components.DeviceChecks
+import com.talkora.ui.theme.Bounce
 import com.talkora.ui.LocalFeatures
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -71,6 +83,10 @@ fun ChatsScreen(
     onConversationClick: (ConversationId) -> Unit,
     onSearchClick: () -> Unit,
     onNewChatClick: () -> Unit,
+    onCamera: () -> Unit,
+    requestCount: Int,
+    onRequests: () -> Unit,
+    onFixDelivery: () -> Unit,
     onSettingsClick: () -> Unit,
     onOpenUserProfile: (ConversationId, UserId) -> Unit,
     onTogglePin: (ConversationSummary) -> Unit,
@@ -107,11 +123,10 @@ fun ChatsScreen(
                     contentDescription = "Search chats and users",
                     onClick = onSearchClick,
                 )
-                // Opens the camera in the mockup; there is no camera until media is built.
                 if (LocalFeatures.current.media) SoftCircleIconButton(
                     icon = TalkoraIcons.Camera,
-                    contentDescription = "New message",
-                    onClick = onNewChatClick,
+                    contentDescription = "Take a photo to send",
+                    onClick = onCamera,
                 )
                 Box {
                     SoftCircleIconButton(
@@ -186,6 +201,11 @@ fun ChatsScreen(
             )
         }
 
+        DeliveryHelp(onFixDelivery)
+        AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+
         when {
             uiState.loading -> TalkoraLoadingListSkeleton()
             uiState.conversations.isEmpty() -> {
@@ -233,7 +253,7 @@ fun ChatsScreen(
                             isOnline = summary.otherUser != null && summary.otherUser in uiState.onlineUsers,
                             onClick = { onConversationClick(summary.id) },
                             onLongClick = { actionTarget = summary },
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem(placementSpec = Bounce.soft()),
                         )
                     }
                 }
@@ -294,6 +314,39 @@ fun ChatsScreen(
                             actionTarget = null
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+/** Shown only while this phone is known to hold messages back, and only until it is put away. */
+@Composable
+private fun DeliveryHelp(onFix: () -> Unit) {
+    val context = LocalContext.current
+    val colors = TalkoraTheme.colors
+    val store = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
+    var show by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        show = !store.getBoolean("delivery", false) && DeviceChecks.needsHelp(context)
+        onPauseOrDispose { }
+    }
+    AnimatedVisibility(show, exit = shrinkVertically() + fadeOut()) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = colors.accentSoft,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Row(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable(onClick = onFix)) {
+                    Text("Messages may arrive late or not at all", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Text(
+                        "Your phone stops Talkora when it is closed. Tap to fix it.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    )
+                }
+                IconButton(onClick = { store.edit().putBoolean("delivery", true).apply(); show = false }) {
+                    Icon(TalkoraIcons.Close, contentDescription = "Dismiss", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
                 }
             }
         }

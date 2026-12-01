@@ -45,6 +45,17 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 
+/** Carries a photo from the camera on the chat list into the chat chosen for it. */
+object SharedPhoto {
+    private var waiting: Pair<ConversationId, Uri>? = null
+
+    fun give(id: ConversationId, photo: Uri) {
+        waiting = id to photo
+    }
+
+    fun take(id: ConversationId): Uri? = waiting?.takeIf { it.first == id }?.second?.also { waiting = null }
+}
+
 data class PendingMediaDraft(
     val uri: Uri,
     val kind: MessageKind,
@@ -53,6 +64,8 @@ data class PendingMediaDraft(
 
 data class ConversationUiState(
     val conversationId: ConversationId,
+    /** False until the chat has been read from the phone. */
+    val loaded: Boolean = false,
     val myUserId: UserId? = null,
     val myProfile: Profile? = null,
     val summary: ConversationSummary? = null,
@@ -126,6 +139,8 @@ class ConversationViewModel @Inject constructor(
 
     init {
         activeConversation.set(conversationId)
+        // A photo taken from the chat list, on its way to this chat.
+        SharedPhoto.take(conversationId)?.let { stageMedia(it, MessageKind.IMAGE, "Captured photo") }
     }
 
     override fun onCleared() {
@@ -174,6 +189,7 @@ class ConversationViewModel @Inject constructor(
         val peerId = core.summary?.otherUser
         ConversationUiState(
             conversationId = conversationId,
+            loaded = true,
             myUserId = core.myUserId,
             myProfile = core.myProfile,
             summary = core.summary,
@@ -392,14 +408,34 @@ class ConversationViewModel @Inject constructor(
         localState.update { it.copy(pendingMedia = null) }
     }
 
-    fun sendPendingMedia(caption: String) {
+    fun acceptRequest() = act { conversationRepository.accept(conversationId) }
+
+    fun declineRequest(then: () -> Unit) = act(then) { conversationRepository.decline(conversationId) }
+
+    fun blockRequest(then: () -> Unit) = act(then) {
+        val blocked = uiState.value.summary?.otherUser?.let { profileRepository.block(it) }
+        if (blocked is AppResult.Failure) blocked else conversationRepository.decline(conversationId)
+    }
+
+    fun setNickname(name: String?) = act { conversationRepository.setNickname(conversationId, name) }
+
+    private fun act(then: () -> Unit = {}, block: suspend () -> AppResult<Unit>) {
+        viewModelScope.launch {
+            when (val result = block()) {
+                is AppResult.Success -> then()
+                is AppResult.Failure -> localState.update { it.copy(error = result.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun sendPendingMedia(caption: String, hd: Boolean = false) {
         val draft = localState.value.pendingMedia ?: return
         val replyId = localState.value.replyingTo?.id
         localState.update { it.copy(pendingMedia = null, replyingTo = null) }
         viewModelScope.launch {
             val res = messageRepository.sendMedia(
                 id = conversationId,
-                items = listOf(OutgoingMedia(draft.uri, draft.kind, caption.trim())),
+                items = listOf(OutgoingMedia(draft.uri, draft.kind, caption.trim(), hd)),
                 replyTo = replyId,
             )
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }

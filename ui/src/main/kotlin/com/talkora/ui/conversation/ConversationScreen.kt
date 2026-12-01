@@ -2,6 +2,18 @@ package com.talkora.ui.conversation
 
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.OpenableColumns
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.talkora.ui.LocalFeatures
 import android.Manifest
 import android.content.ClipData
@@ -96,7 +108,18 @@ import com.talkora.ui.components.formatLabel
 import com.talkora.ui.components.localDate
 import com.talkora.ui.components.previewSummary
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.core.contracts.AppWindow
+import com.talkora.core.contracts.ChatLook
+import com.talkora.core.contracts.MessageStatus
+import com.talkora.ui.chats.ChoiceButton
+import com.talkora.ui.theme.Bounce
+import com.talkora.ui.theme.ChatBackdropView
+import com.talkora.ui.theme.ChatBackdrops
+import com.talkora.ui.theme.SwipeToReply
 import com.talkora.ui.theme.TalkoraMotion
+import com.talkora.ui.theme.bounceIn
+import com.talkora.ui.theme.onBackdrop
+import com.talkora.ui.theme.rememberReducedMotion
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.pressScale
 
@@ -131,7 +154,7 @@ fun ConversationScreen(
     onCreateCaptureUri: (MessageKind) -> Uri,
     onStageMedia: (Uri, MessageKind, String) -> Unit,
     onDismissPendingMedia: () -> Unit,
-    onSendPendingMedia: (String) -> Unit,
+    onSendPendingMedia: (String, Boolean) -> Unit,
     onOpenMediaViewer: (Message) -> Unit,
     onCloseMediaViewer: () -> Unit,
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
@@ -148,6 +171,11 @@ fun ConversationScreen(
     onToggleMute: () -> Unit,
     onTogglePin: () -> Unit,
     onReport: (MessageId?, String) -> Unit,
+    look: ChatLook?,
+    onAcceptRequest: () -> Unit,
+    onDeclineRequest: () -> Unit,
+    onBlockRequest: () -> Unit,
+    onOpenTheme: () -> Unit,
     onDismissFeedback: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -166,7 +194,7 @@ fun ConversationScreen(
     var permissionRationale by remember { mutableStateOf<PendingPermission?>(null) }
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
-    val peerName = uiState.peerProfile?.displayName ?: uiState.summary?.title ?: "Chat"
+    val peerName = uiState.peerProfile?.displayName ?: uiState.summary?.title.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
     val myPhoto = uiState.myProfile?.photo
@@ -182,7 +210,7 @@ fun ConversationScreen(
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) onStageMedia(uri, MessageKind.FILE, uri.lastPathSegment ?: "Document") }
+    ) { uri -> if (uri != null) onStageMedia(uri, MessageKind.FILE, documentName(context, uri)) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
@@ -227,8 +255,10 @@ fun ConversationScreen(
 
     // Mark the newest received message read. My own may still be waiting to be sent.
     val newestReceivedId = uiState.page.messages.firstOrNull { !it.fromMe }?.id
-    LaunchedEffect(newestReceivedId) {
-        if (newestReceivedId != null) onMarkRead(newestReceivedId)
+    // Only when really looked at: a floating window in the corner is not.
+    val focused by AppWindow.focused.collectAsStateWithLifecycle()
+    LaunchedEffect(newestReceivedId, focused) {
+        if (newestReceivedId != null && focused) onMarkRead(newestReceivedId)
     }
 
     // Keep the newest message in view, unless the user is reading further up.
@@ -288,6 +318,30 @@ fun ConversationScreen(
         }
     }
 
+    fun openDocument(message: Message) {
+        val document = (message.content as? MessageContent.File)?.media ?: return
+        val ref = document.ref ?: return
+        onDownloadMedia(ref) { uri ->
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, document.mimeType.ifBlank { "*/*" })
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                context.startActivity(view)
+            } catch (_: ActivityNotFoundException) {
+                onOpenMediaViewer(message) // No app opens it, but it can still be saved.
+            }
+        }
+    }
+
+    // Messages that were here when the chat opened do not bounce in.
+    val seen = remember { mutableSetOf<MessageId>() }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.loaded) {
+        if (uiState.loaded) {
+            delay(400)
+            settled = true
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -328,6 +382,8 @@ fun ConversationScreen(
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
+                    canCall = uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { requestCameraOrPhoto() },
                     onTogglePin = onTogglePin,
@@ -377,7 +433,10 @@ fun ConversationScreen(
 
             // Message list + floating attachment & composer area
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (uiState.page.messages.isEmpty() && !uiState.page.loadingMore) {
+                Crossfade(look?.background ?: ChatBackdrops.NONE, animationSpec = tween(320), label = "backdrop") {
+                    ChatBackdropView(it, Modifier.fillMaxSize())
+                }
+                if (uiState.page.messages.isEmpty() && !uiState.page.loadingMore && uiState.loaded) {
                     TalkoraEmptyState(
                         icon = TalkoraIcons.ChatBubble,
                         title = "Start the conversation",
@@ -417,13 +476,21 @@ fun ConversationScreen(
                             Column(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(TalkoraMotion.STANDARD_MS, easing = TalkoraMotion.EaseOut),
-                                    placementSpec = TalkoraMotion.snappySpring(),
+                                    placementSpec = Bounce.soft(),
                                     fadeOutSpec = tween(TalkoraMotion.FAST_MS),
                                 ),
                             ) {
                                 if (showDateDivider) {
                                     DateSeparator(message.sentAt.formatDateDivider())
                                 }
+                                val isNew = remember(message.id) { settled && index <= 2 && message.id !in seen }
+                                SideEffect { seen += message.id }
+                                SwipeToReply(
+                                    enabled = !selectionMode && uiState.summary?.accepted != false && message.content !is MessageContent.Deleted &&
+                                        message.status != MessageStatus.FAILED && message.status != MessageStatus.SENDING,
+                                    onReply = { onStartReply(message) },
+                                ) {
+                                Box(Modifier.bounceIn(isNew, message.fromMe)) {
                                 MessageItemRow(
                                     message = message,
                                     myUserId = uiState.myUserId,
@@ -443,7 +510,7 @@ fun ConversationScreen(
                                         if (selectionMode) onToggleSelect(message.id)
                                         else contextMenuMessage = message
                                     },
-                                    onMediaClick = { onOpenMediaViewer(message) },
+                                    onMediaClick = { if (message.content is MessageContent.File) openDocument(message) else onOpenMediaViewer(message) },
                                     onVoiceToggle = { ref -> onToggleVoicePlay(message.id, ref) },
                                     onVoiceSeek = onSeekVoice,
                                     onSpeedCycle = onCycleSpeed,
@@ -452,6 +519,8 @@ fun ConversationScreen(
                                     onCancelSendClick = { onCancelSend(message.id) },
                                     onCallBackClick = { video -> requestCall(video) },
                                 )
+                                }
+                                }
                             }
                         }
 
@@ -554,8 +623,19 @@ fun ConversationScreen(
                         }
                     }
 
+                    val summary = uiState.summary
+                    if (summary?.accepted == true && !summary.otherAccepted && uiState.page.messages.isNotEmpty()) {
+                        Text(
+                            text = "Waiting for $peerName to accept. Until then, only a few text messages.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                        )
+                    }
                     // Blocked notice OR normal attachment strip + composer
-                    if (uiState.isBlocked) {
+                    if (summary != null && !summary.accepted) {
+                        RequestBar(peerName, onAcceptRequest, onDeclineRequest, onBlockRequest)
+                    } else if (uiState.isBlocked) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = colors.surfaceSubtle,
@@ -576,7 +656,8 @@ fun ConversationScreen(
 
                         // Signature floating Files / Images / Audio / Video quick pills from mockup
                         AnimatedVisibility(
-                            visible = isRecorderIdle && uiState.showAttachmentBar && (features.media || features.voice),
+                            visible = isRecorderIdle && uiState.showAttachmentBar && (features.media || features.voice) &&
+                                uiState.summary?.otherAccepted != false,
                             enter = expandVertically(tween(TalkoraMotion.FAST_MS, easing = TalkoraMotion.EaseOut)) +
                                 fadeIn(tween(TalkoraMotion.FAST_MS)),
                             exit = shrinkVertically(tween(TalkoraMotion.FAST_MS, easing = TalkoraMotion.EaseOut)) +
@@ -798,6 +879,8 @@ private fun ConversationHeader(
     onVideoCall: () -> Unit,
     menuExpanded: Boolean,
     onMenuToggle: (Boolean) -> Unit,
+    canCall: Boolean,
+    onOpenTheme: () -> Unit,
     onOpenDetails: () -> Unit,
     onCameraCapture: () -> Unit,
     onTogglePin: () -> Unit,
@@ -869,7 +952,7 @@ private fun ConversationHeader(
         }
         Spacer(Modifier.width(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (LocalFeatures.current.calls) {
+            if (LocalFeatures.current.calls && canCall) {
                 SoftCircleIconButton(
                     icon = TalkoraIcons.Phone,
                     contentDescription = "Audio call",
@@ -904,7 +987,12 @@ private fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.PersonCircle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onOpenDetails() },
                     )
-                    if (LocalFeatures.current.media) DropdownMenuItem(
+                    DropdownMenuItem(
+                        text = { Text("Theme & background", color = colors.textPrimary) },
+                        leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onOpenTheme() },
+                    )
+                    if (LocalFeatures.current.media && canCall) DropdownMenuItem(
                         text = { Text("Take photo", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Camera, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onCameraCapture() },
@@ -1002,7 +1090,41 @@ private fun DateSeparator(label: String) {
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = TalkoraTheme.colors.textMuted,
+            modifier = Modifier.onBackdrop(),
         )
+    }
+}
+
+private fun documentName(context: Context, uri: Uri): String = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+}.getOrNull() ?: "Document"
+
+/** Instead of the composer, until a new person is answered. */
+@Composable
+private fun RequestBar(name: String, onAccept: () -> Unit, onDecline: () -> Unit, onBlock: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceElevated,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).bounceIn(animate = true, fromEnd = false),
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text("$name wants to talk to you", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "They don't know you have seen this. They can call and see when you're online only if you accept.",
+                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceButton("Block", colors.destructiveSoft, colors.destructive, Modifier.weight(1f), onBlock)
+                ChoiceButton("Delete", colors.surfaceSubtle, colors.textPrimary, Modifier.weight(1f), onDecline)
+                ChoiceButton("Accept", colors.accent, colors.onAccent, Modifier.weight(1.2f), onAccept)
+            }
+        }
     }
 }
 
@@ -1049,19 +1171,32 @@ private fun TextComposerRow(
         }
 
         val sendInteraction = remember { MutableInteractionSource() }
+        val fly = remember { Animatable(0f) }
+        val scope = rememberCoroutineScope()
+        val reduced = rememberReducedMotion()
+        val ready by animateFloatAsState(if (draftText.isNotBlank()) 1f else 0.9f, Bounce.lively(), label = "sendReady")
         val sendColor by animateColorAsState(
             targetValue = if (draftText.isNotBlank()) colors.accent else colors.accent.copy(alpha = 0.45f),
             animationSpec = tween(160),
             label = "sendColor",
         )
         Surface(
-            onClick = onSend,
+            onClick = {
+                onSend()
+                // The plane leaves and a new one comes in.
+                if (!reduced) scope.launch {
+                    fly.animateTo(1f, tween(130))
+                    fly.snapTo(-1f)
+                    fly.animateTo(0f, Bounce.lively())
+                }
+            },
             enabled = draftText.isNotBlank(),
             interactionSource = sendInteraction,
             shape = CircleShape,
             color = sendColor,
             modifier = Modifier
-                .pressScale(sendInteraction, pressedScale = 0.90f)
+                .pressScale(sendInteraction, pressedScale = 0.86f)
+                .graphicsLayer { scaleX = ready; scaleY = ready }
                 .size(48.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1069,7 +1204,13 @@ private fun TextComposerRow(
                     imageVector = TalkoraIcons.Send,
                     contentDescription = "Send message",
                     tint = colors.onAccent,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            translationX = fly.value * 22.dp.toPx()
+                            translationY = -fly.value * 14.dp.toPx()
+                            alpha = 1f - kotlin.math.abs(fly.value)
+                        },
                 )
             }
         }

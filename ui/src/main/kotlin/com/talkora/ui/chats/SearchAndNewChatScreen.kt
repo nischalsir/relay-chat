@@ -48,6 +48,8 @@ fun SearchAndNewChatScreen(
     onConversationClick: (ConversationId) -> Unit,
     onUserClick: (UserId) -> Unit,
     onDismissError: () -> Unit,
+    /** Set on the New call screen: people are rung, not written to. */
+    onCall: ((UserId, video: Boolean) -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val cleanQuery = uiState.query.trim().removePrefix("@")
@@ -152,7 +154,8 @@ fun SearchAndNewChatScreen(
                         UserSearchRow(
                             profile = profile,
                             opening = uiState.openingUserId == profile.id,
-                            onClick = { onUserClick(profile.id) },
+                            onClick = { onCall?.invoke(profile.id, false) ?: onUserClick(profile.id) },
+                            onCall = onCall?.let { call -> { video -> call(profile.id, video) } },
                         )
                     }
                 }
@@ -176,7 +179,10 @@ fun SearchAndNewChatScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onConversationClick(summary.id) }
+                            .clickable {
+                                val person = summary.otherUser
+                                if (onCall != null && person != null) onCall(person, false) else onConversationClick(summary.id)
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -190,7 +196,7 @@ fun SearchAndNewChatScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            summary.lastMessage?.text?.takeIf { it.isNotBlank() }?.let { preview ->
+                            summary.lastMessage?.text?.takeIf { it.isNotBlank() && onCall == null }?.let { preview ->
                                 Text(
                                     text = preview,
                                     style = MaterialTheme.typography.bodySmall,
@@ -200,6 +206,8 @@ fun SearchAndNewChatScreen(
                                 )
                             }
                         }
+                        val person = summary.otherUser
+                        if (onCall != null && person != null) CallButtons { video -> onCall(person, video) }
                     }
                 }
             } else if (cleanQuery.length < 3 && uiState.query.isNotBlank()) {
@@ -212,6 +220,14 @@ fun SearchAndNewChatScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CallButtons(onCall: (video: Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SoftCircleIconButton(icon = TalkoraIcons.Phone, contentDescription = "Audio call", onClick = { onCall(false) }, size = 44.dp)
+        SoftCircleIconButton(icon = TalkoraIcons.Video, contentDescription = "Video call", onClick = { onCall(true) }, size = 44.dp)
     }
 }
 
@@ -231,6 +247,7 @@ private fun UserSearchRow(
     profile: Profile,
     opening: Boolean,
     onClick: () -> Unit,
+    onCall: ((video: Boolean) -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     Row(
@@ -258,6 +275,7 @@ private fun UserSearchRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        onCall?.let { CallButtons(it) }
         if (opening) {
             CircularProgressIndicator(
                 color = colors.accent,

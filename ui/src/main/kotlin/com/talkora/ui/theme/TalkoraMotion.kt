@@ -128,7 +128,8 @@ fun Modifier.pressScale(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && !reducedMotion) pressedScale else 1f,
-        animationSpec = TalkoraMotion.snappySpring(),
+        // Down at once, back with a bounce.
+        animationSpec = if (pressed) TalkoraMotion.snappySpring() else Bounce.lively(),
         label = "pressScale",
     )
     graphicsLayer {

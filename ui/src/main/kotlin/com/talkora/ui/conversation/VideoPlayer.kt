@@ -17,14 +17,14 @@ import androidx.media3.ui.PlayerView
 
 /** Plays one video. Pauses when the app is left, and frees the decoder when closed. */
 @Composable
-internal fun VideoPlayer(uri: Uri, modifier: Modifier = Modifier) {
+internal fun VideoPlayer(uri: Uri, modifier: Modifier = Modifier, play: Boolean = true) {
     val context = LocalContext.current
     val player = remember(uri) {
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
-            playWhenReady = true
+            playWhenReady = play
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }

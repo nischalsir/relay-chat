@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import com.talkora.core.contracts.MessageContent
 import com.talkora.core.contracts.Presence
 import com.talkora.ui.components.SettingsRow
 import com.talkora.ui.components.SettingsSectionCard
+import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.SoftCircleIconButton
 import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.TalkoraErrorBanner
@@ -67,11 +70,14 @@ fun ConversationDetailsScreen(
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
     onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri) -> Unit) -> Unit,
     onDismissFeedback: () -> Unit,
+    onSetNickname: (String?) -> Unit,
+    onOpenTheme: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val peer = uiState.peerProfile
     val summary = uiState.summary
-    val name = peer?.displayName ?: summary?.title ?: "Contact"
+    val name = summary?.title ?: peer?.displayName ?: "Contact"
+    var naming by remember { mutableStateOf(false) }
     val photo = peer?.photo ?: summary?.photo
     val isMuted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     var showReport by remember { mutableStateOf(false) }
@@ -110,6 +116,13 @@ fun ConversationDetailsScreen(
                 color = colors.textPrimary,
                 textAlign = TextAlign.Center,
             )
+            if (summary?.nickname != null) {
+                Text(
+                    text = summary.realName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                )
+            }
             if (peer != null && peer.username.isNotBlank()) {
                 Text(
                     text = "@${peer.username}",
@@ -144,7 +157,7 @@ fun ConversationDetailsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            if (LocalFeatures.current.calls) {
+            if (LocalFeatures.current.calls && summary?.let { it.accepted && it.otherAccepted } != false) {
                 QuickDetailAction(
                     icon = TalkoraIcons.Phone,
                     label = "Audio",
@@ -215,6 +228,23 @@ fun ConversationDetailsScreen(
 
         Spacer(Modifier.height(22.dp))
 
+        SettingsSectionCard(title = "Just for you") {
+            SettingsRow(
+                icon = TalkoraIcons.Edit,
+                title = "Nickname",
+                subtitle = summary?.nickname ?: "Call them what you like. They won't know.",
+                onClick = { naming = true },
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Image,
+                title = "Theme & background",
+                subtitle = "Only for this chat",
+                onClick = onOpenTheme,
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+
         SettingsSectionCard(title = "Chat & safety") {
             SettingsRow(
                 icon = TalkoraIcons.Archive,
@@ -247,6 +277,35 @@ fun ConversationDetailsScreen(
             onDismiss = onCloseMedia,
             onSaveToDevice = onSaveMedia,
             onDownload = onDownloadMedia,
+        )
+    }
+
+    if (naming) {
+        var text by remember { mutableStateOf(summary?.nickname.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Nickname", color = colors.textPrimary) },
+            text = {
+                Column {
+                    Text(
+                        "Only you see it, in chats, calls and notifications. They are not told.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SoftPillTextField(value = text, onValueChange = { text = it.take(50) }, placeholder = summary?.realName ?: "Name")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { naming = false; onSetNickname(text) }) {
+                    Text("Save", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { naming = false; if (summary?.nickname != null) onSetNickname(null) }) {
+                    Text(if (summary?.nickname != null) "Use their name" else "Cancel", color = colors.textSecondary)
+                }
+            },
         )
     }
 

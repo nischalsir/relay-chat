@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +47,8 @@ import com.talkora.ui.auth.ResetPasswordScreen
 import com.talkora.ui.auth.SplashScreen
 import com.talkora.ui.auth.VerifyEmailScreen
 import com.talkora.ui.auth.WelcomeScreen
+import com.talkora.ui.appearance.AppearanceScreen
+import com.talkora.ui.appearance.AppearanceViewModel
 import com.talkora.ui.calls.ActiveCallOverlay
 import com.talkora.ui.calls.AskForNotificationsOnce
 import com.talkora.ui.calls.afterUnlock
@@ -55,6 +58,9 @@ import com.talkora.ui.calls.ActiveCallViewModel
 import com.talkora.ui.calls.CallHistoryScreen
 import com.talkora.ui.calls.CallHistoryViewModel
 import com.talkora.ui.chats.ChatsScreen
+import com.talkora.ui.chats.RequestsScreen
+import com.talkora.ui.chats.RequestsViewModel
+import com.talkora.ui.chats.rememberPhotoToSend
 import com.talkora.ui.chats.ChatsViewModel
 import com.talkora.ui.chats.SearchAndNewChatScreen
 import com.talkora.ui.chats.SearchAndNewChatViewModel
@@ -63,6 +69,7 @@ import com.talkora.ui.components.TalkoraFloatingBottomBar
 import com.talkora.ui.conversation.ConversationDetailsScreen
 import com.talkora.ui.conversation.ConversationScreen
 import com.talkora.ui.conversation.ConversationViewModel
+import com.talkora.ui.conversation.SharedPhoto
 import com.talkora.ui.profile.AccountSecurityScreen
 import com.talkora.ui.profile.BlockedUsersScreen
 import com.talkora.ui.profile.EditProfileScreen
@@ -70,6 +77,7 @@ import com.talkora.ui.profile.NotificationSettingsScreen
 import com.talkora.ui.profile.PrivacySettingsScreen
 import com.talkora.ui.profile.ProfileScreen
 import com.talkora.ui.profile.ProfileViewModel
+import com.talkora.ui.theme.ChatTheming
 import com.talkora.ui.theme.TalkoraMotion
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.rememberReducedMotion
@@ -87,6 +95,10 @@ private object Routes {
     const val NEW_CHAT = "new_chat"
     const val CONVERSATION = "conversation/{conversationId}"
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
+    const val NEW_CALL = "new_call"
+    const val REQUESTS = "requests"
+    const val APPEARANCE = "appearance"
+    const val CHAT_APPEARANCE = "appearance/{conversationId}"
     const val EDIT_PROFILE = "edit_profile"
     const val SETTINGS_NOTIFICATIONS = "settings_notifications"
     const val SETTINGS_PRIVACY = "settings_privacy"
@@ -95,6 +107,7 @@ private object Routes {
     const val SETTINGS_PERMISSIONS = "settings_permissions"
 
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
+    fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
     fun conversationDetails(id: String) = "conversation_details/${Uri.encode(id)}"
 }
 
@@ -312,6 +325,20 @@ private fun AuthenticatedAppShell(
                 val callsState by callsVm.uiState.collectAsStateWithLifecycle()
                 val profileVm: ProfileViewModel = hiltViewModel()
                 val profileState by profileVm.uiState.collectAsStateWithLifecycle()
+                val requestsVm: RequestsViewModel = hiltViewModel()
+                val requests by requestsVm.requests.collectAsStateWithLifecycle()
+                val takePhoto = rememberPhotoToSend(chatsState.conversations) { id, photo ->
+                    SharedPhoto.give(id, photo)
+                    navController.navigate(Routes.conversation(id.value))
+                }
+                val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
+                var missedSeen by remember { mutableLongStateOf(seen.getLong("missedCalls", 0)) }
+                LaunchedEffect(selectedTab, callsState.lastMissedAt) {
+                    if (selectedTab == MainNavTab.CALLS && callsState.lastMissedAt > missedSeen) {
+                        missedSeen = callsState.lastMissedAt
+                        seen.edit().putLong("missedCalls", missedSeen).apply()
+                    }
+                }
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     Crossfade(
@@ -329,6 +356,10 @@ private fun AuthenticatedAppShell(
                                     },
                                     onSearchClick = { navController.navigate(Routes.SEARCH) },
                                     onNewChatClick = { navController.navigate(Routes.NEW_CHAT) },
+                                    onCamera = takePhoto,
+                                    requestCount = requests.size,
+                                    onRequests = { navController.navigate(Routes.REQUESTS) },
+                                    onFixDelivery = { navController.navigate(Routes.SETTINGS_PERMISSIONS) },
                                     onSettingsClick = { selectedTab = MainNavTab.PROFILE },
                                     onOpenUserProfile = { cid, _ ->
                                         navController.navigate(Routes.conversationDetails(cid.value))
@@ -345,7 +376,7 @@ private fun AuthenticatedAppShell(
                                     uiState = callsState,
                                     onSelectFilter = callsVm::selectFilter,
                                     onCallUser = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
-                                    onNewCallClick = { navController.navigate(Routes.NEW_CHAT) },
+                                    onNewCallClick = { navController.navigate(Routes.NEW_CALL) },
                                     onDismissError = callsVm::dismissError,
                                 )
                             }
@@ -354,6 +385,7 @@ private fun AuthenticatedAppShell(
                                 ProfileScreen(
                                     uiState = profileState,
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
+                                    onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },
                                     onNotificationsClick = { navController.navigate(Routes.SETTINGS_NOTIFICATIONS) },
                                     onPrivacyClick = { navController.navigate(Routes.SETTINGS_PRIVACY) },
                                     onBlockedUsersClick = { navController.navigate(Routes.SETTINGS_BLOCKED) },
@@ -369,7 +401,8 @@ private fun AuthenticatedAppShell(
                         selectedTab = selectedTab,
                         totalUnread = chatsState.totalUnread,
                         onSelectTab = { selectedTab = it },
-                        onComposeClick = { navController.navigate(Routes.NEW_CHAT) },
+                        onComposeClick = { navController.navigate(if (selectedTab == MainNavTab.CALLS) Routes.NEW_CALL else Routes.NEW_CHAT) },
+                        missedCalls = callsState.lastMissedAt > missedSeen,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -423,13 +456,74 @@ private fun AuthenticatedAppShell(
                 )
             }
 
+            composable(Routes.NEW_CALL) {
+                val vm: SearchAndNewChatViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                val callsVm: CallHistoryViewModel = hiltViewModel()
+                val calls by callsVm.uiState.collectAsStateWithLifecycle()
+                SearchAndNewChatScreen(
+                    title = "New call",
+                    uiState = state.copy(error = state.error ?: calls.error),
+                    onBack = { navController.popBackStack() },
+                    onQueryChange = vm::onQueryChange,
+                    onConversationClick = { cid -> navController.navigate(Routes.conversation(cid.value)) },
+                    onUserClick = { uid ->
+                        vm.openChatWith(uid) { cid -> navController.navigate(Routes.conversation(cid.value)) }
+                    },
+                    onDismissError = { vm.dismissError(); callsVm.dismissError() },
+                    onCall = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
+                )
+            }
+
+            composable(Routes.REQUESTS) {
+                val vm: RequestsViewModel = hiltViewModel()
+                val requests by vm.requests.collectAsStateWithLifecycle()
+                val error by vm.error.collectAsStateWithLifecycle()
+                RequestsScreen(
+                    requests = requests,
+                    error = error,
+                    onBack = { navController.popBackStack() },
+                    onOpen = { navController.navigate(Routes.conversation(it.value)) },
+                    onAccept = { id -> vm.accept(id) { navController.navigate(Routes.conversation(id.value)) { popUpTo(Routes.HOME) } } },
+                    onDecline = vm::decline,
+                    onDismissError = vm::dismissError,
+                )
+            }
+
+            listOf(Routes.APPEARANCE, Routes.CHAT_APPEARANCE).forEach { route ->
+                composable(
+                    route = route,
+                    arguments = if (route == Routes.APPEARANCE) emptyList()
+                    else listOf(navArgument("conversationId") { type = NavType.StringType }),
+                ) {
+                    val vm: AppearanceViewModel = hiltViewModel()
+                    val state by vm.uiState.collectAsStateWithLifecycle()
+                    AppearanceScreen(
+                        uiState = state,
+                        onBack = { navController.popBackStack() },
+                        onTheme = vm::theme,
+                        onBackground = vm::background,
+                        onPhoto = vm::photo,
+                        onUseDefault = vm::useDefault,
+                        onDismissError = vm::dismissError,
+                    )
+                }
+            }
+
             composable(
                 route = Routes.CONVERSATION,
                 arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
             ) {
                 val vm: ConversationViewModel = hiltViewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
-                ConversationScreen(
+                val lookVm: AppearanceViewModel = hiltViewModel()
+                val look by lookVm.uiState.collectAsStateWithLifecycle()
+                ChatTheming(look.look) { ConversationScreen(
+                    look = look.look,
+                    onAcceptRequest = vm::acceptRequest,
+                    onDeclineRequest = { vm.declineRequest { navController.popBackStack() } },
+                    onBlockRequest = { vm.blockRequest { navController.popBackStack() } },
+                    onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onOpenDetails = {
@@ -473,7 +567,7 @@ private fun AuthenticatedAppShell(
                     onTogglePin = vm::togglePin,
                     onReport = vm::reportUser,
                     onDismissFeedback = vm::clearFeedback,
-                )
+                ) }
             }
 
             composable(
@@ -483,6 +577,8 @@ private fun AuthenticatedAppShell(
                 val vm: ConversationViewModel = hiltViewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 ConversationDetailsScreen(
+                    onSetNickname = vm::setNickname,
+                    onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onAudioCall = { vm.startCall(video = false) },

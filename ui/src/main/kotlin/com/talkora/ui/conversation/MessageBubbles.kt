@@ -24,6 +24,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
@@ -77,7 +79,11 @@ import com.talkora.ui.components.formatDurationSeconds
 import com.talkora.ui.components.formatFileSize
 import com.talkora.ui.components.formatMessageClock
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.LocalChatTheme
 import com.talkora.ui.theme.TalkoraTheme
+import com.talkora.ui.theme.chatBubble
+import com.talkora.ui.theme.onBackdrop
+import com.talkora.ui.theme.popOn
 
 /**
  * Renders a message row matching the exact bubble silhouette of the right mockup screen:
@@ -138,6 +144,15 @@ fun MessageItemRow(
     val bubbleBg = if (isMe) colors.bubbleOutgoing else colors.bubbleIncoming
     val textColor = if (isMe) colors.bubbleOutgoingText else colors.bubbleIncomingText
     val metaColor = if (isMe) colors.bubbleOutgoingMeta else colors.bubbleIncomingTime
+    val deleted = message.content is MessageContent.Deleted
+    // A picture fills its bubble, with only a thin edge of colour.
+    val picture = message.content is MessageContent.Image || message.content is MessageContent.Video
+    val bubbleShape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = if (!isMe && showAvatar) 5.dp else 18.dp,
+        bottomEnd = if (isMe && showAvatar) 5.dp else 18.dp,
+    )
 
     Box(
         modifier = Modifier
@@ -171,26 +186,23 @@ fun MessageItemRow(
                 modifier = Modifier.weight(1f, fill = false),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (!isMe && showAvatar) 5.dp else 18.dp,
-                        bottomEnd = if (isMe && showAvatar) 5.dp else 18.dp,
-                    ),
-                    color = if (message.content is MessageContent.Deleted) colors.surfaceSubtle else bubbleBg,
-                    modifier = Modifier.widthIn(max = 286.dp),
+                    shape = bubbleShape,
+                    color = if (deleted) colors.surfaceSubtle else if (isMe) Color.Transparent else bubbleBg,
+                    modifier = Modifier
+                        .widthIn(max = if (picture) 258.dp else 286.dp)
+                        .then(if (isMe && !deleted) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
                 ) {
                     Column(
                         // Edits and unsends change size smoothly.
                         modifier = Modifier
                             .animateContentSize(TalkoraMotion.snappySpring())
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(if (picture) PaddingValues(3.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)),
                     ) {
                         if (message.forwarded && message.content !is MessageContent.Deleted) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                modifier = Modifier.padding(if (picture) PaddingValues(start = 9.dp, top = 5.dp, bottom = 4.dp) else PaddingValues(bottom = 4.dp)),
                             ) {
                                 Icon(
                                     imageVector = TalkoraIcons.Forward,
@@ -229,11 +241,11 @@ fun MessageItemRow(
                                     onClick = if (selectionMode) onClick else onMediaClick,
                                 )
                                 if (content.caption.isNotBlank()) {
-                                    Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = content.caption,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = textColor,
+                                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 7.dp),
                                     )
                                 }
                             }
@@ -246,11 +258,11 @@ fun MessageItemRow(
                                     onClick = if (selectionMode) onClick else onMediaClick,
                                 )
                                 if (content.caption.isNotBlank()) {
-                                    Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = content.caption,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = textColor,
+                                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 7.dp),
                                     )
                                 }
                             }
@@ -311,6 +323,7 @@ fun MessageItemRow(
                             val mine = myUserId != null && myUserId in users
                             Surface(
                                 onClick = { onReactionClick(emoji) },
+                                modifier = Modifier.popOn(users.size, from = 0.3f),
                                 shape = CircleShape,
                                 color = if (mine) colors.accentSoft else colors.surfaceElevated,
                                 border = BorderStroke(
@@ -347,7 +360,7 @@ fun MessageItemRow(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp),
+                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp).onBackdrop(),
                     ) {
                         if (isMe && message.content !is MessageContent.Deleted) {
                             DeliveryTicks(status = message.status, onBlueBubble = false)
@@ -404,10 +417,10 @@ fun MessageItemRow(
 @Composable
 private fun ReplyPreviewChip(reply: ReplyPreview, onBlue: Boolean) {
     val colors = TalkoraTheme.colors
-    val bg = if (onBlue) Color.White.copy(alpha = 0.16f) else colors.background.copy(alpha = 0.7f)
-    val barColor = if (onBlue) Color.White else colors.accent
-    val nameColor = if (onBlue) Color.White else colors.accent
-    val bodyColor = if (onBlue) Color.White.copy(alpha = 0.86f) else colors.textSecondary
+    val bg = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.16f) else colors.background.copy(alpha = 0.7f)
+    val barColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
+    val nameColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
+    val bodyColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.86f) else colors.textSecondary
 
     Row(
         modifier = Modifier
@@ -463,8 +476,8 @@ private fun MediaThumbnailCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(ratio)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (onBlue) Color.White.copy(alpha = 0.15f) else colors.surfaceBorder)
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.15f) else colors.surfaceBorder)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -477,13 +490,13 @@ private fun MediaThumbnailCard(
             Icon(
                 imageVector = if (isVideo) TalkoraIcons.PlayBox else TalkoraIcons.Image,
                 contentDescription = null,
-                tint = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.textSecondary,
+                tint = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.85f) else colors.textSecondary,
                 modifier = Modifier.size(32.dp),
             )
             Text(
                 text = attachment.fileName.ifBlank { if (isVideo) "Video" else "Photo" },
                 style = MaterialTheme.typography.labelSmall,
-                color = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.textSecondary,
+                color = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.85f) else colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -515,14 +528,23 @@ private fun MediaThumbnailCard(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            attachment.durationMs?.let { dur ->
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp),
-                ) {
+        }
+        Row(
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (attachment.hd) {
+                Text(
+                    text = "HD",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF14171C),
+                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color.White).padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+            attachment.durationMs?.takeIf { isVideo }?.let { dur ->
+                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
                     Text(
                         text = formatDurationMs(dur),
                         fontSize = 12.sp,
@@ -574,9 +596,9 @@ private fun FileAttachmentCard(
     onClick: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val containerBg = if (onBlue) Color.White.copy(alpha = 0.16f) else colors.background
-    val titleColor = if (onBlue) Color.White else colors.textPrimary
-    val subColor = if (onBlue) Color.White.copy(alpha = 0.8f) else colors.textSecondary
+    val containerBg = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.16f) else colors.background
+    val titleColor = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
+    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
 
     Row(
         modifier = Modifier
@@ -591,15 +613,26 @@ private fun FileAttachmentCard(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (onBlue) Color.White.copy(alpha = 0.2f) else colors.accentSoft),
+                .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.2f) else colors.accentSoft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = TalkoraIcons.Folder,
-                contentDescription = null,
-                tint = if (onBlue) Color.White else colors.accent,
-                modifier = Modifier.size(20.dp),
-            )
+            val extension = attachment.fileName.substringAfterLast('.', "").uppercase()
+            if (extension.length in 2..4) {
+                Text(
+                    text = extension,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (onBlue) colors.bubbleOutgoingText else colors.accent,
+                    maxLines = 1,
+                )
+            } else {
+                Icon(
+                    imageVector = TalkoraIcons.Folder,
+                    contentDescription = null,
+                    tint = if (onBlue) colors.bubbleOutgoingText else colors.accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -607,14 +640,15 @@ private fun FileAttachmentCard(
                 text = attachment.fileName.ifBlank { "Document" },
                 style = MaterialTheme.typography.titleSmall,
                 color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 3,
+                // The ending says what kind of document it is.
+                overflow = TextOverflow.MiddleEllipsis,
             )
             Text(
                 text = buildString {
                     append(formatFileSize(attachment.sizeBytes))
                     when (val t = attachment.transfer) {
-                        is TransferState.InProgress -> append(" · ${(t.fraction * 100).toInt()}%")
+                        is TransferState.InProgress -> append(if (t.fraction > 0f) " · ${(t.fraction * 100).toInt()}%" else if (attachment.ref == null) " · Sending" else " · Downloading")
                         is TransferState.Failed -> append(" · Failed")
                         else -> Unit
                     }
@@ -624,12 +658,19 @@ private fun FileAttachmentCard(
                 maxLines = 1,
             )
         }
-        Icon(
-            imageVector = TalkoraIcons.Download,
-            contentDescription = "Open file",
-            tint = titleColor,
-            modifier = Modifier.size(18.dp),
-        )
+        // Nothing once it is here: a tap opens it.
+        when (attachment.transfer) {
+            TransferState.NotDownloaded -> Icon(
+                imageVector = TalkoraIcons.Download,
+                contentDescription = "Download",
+                tint = titleColor,
+                modifier = Modifier.padding(start = 8.dp).size(18.dp),
+            )
+            is TransferState.InProgress -> CircularProgressIndicator(
+                color = titleColor, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).size(18.dp),
+            )
+            else -> Unit
+        }
     }
 }
 
@@ -652,11 +693,11 @@ private fun VoiceBubbleContent(
     val posMs = if (isThisActive) playbackState.positionMs else 0L
     val progress = (posMs.toFloat() / totalMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
 
-    val activeBarColor = if (onBlue) Color.White else colors.accent
-    val inactiveBarColor = if (onBlue) Color.White.copy(alpha = 0.38f) else colors.dashedBorder
-    val btnBg = if (onBlue) Color.White else colors.accent
-    val btnTint = if (onBlue) colors.accent else Color.White
-    val subColor = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.textSecondary
+    val activeBarColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
+    val inactiveBarColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.38f) else colors.dashedBorder
+    val btnBg = if (onBlue) colors.bubbleOutgoingText else colors.accent
+    val btnTint = if (onBlue) colors.bubbleOutgoing else Color.White
+    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.85f) else colors.textSecondary
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -716,7 +757,7 @@ private fun VoiceBubbleContent(
                     Surface(
                         onClick = onSpeedCycle,
                         shape = CircleShape,
-                        color = if (onBlue) Color.White.copy(alpha = 0.2f) else colors.accentSoft,
+                        color = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.2f) else colors.accentSoft,
                     ) {
                         val speedLabel = if (playbackState.speed % 1f == 0f) {
                             "${playbackState.speed.toInt()}x"
@@ -727,7 +768,7 @@ private fun VoiceBubbleContent(
                             text = speedLabel,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (onBlue) Color.White else colors.accent,
+                            color = if (onBlue) colors.bubbleOutgoingText else colors.accent,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
@@ -794,11 +835,11 @@ private fun CallEventBubbleContent(
     val missed = call.outcome == CallOutcome.MISSED || call.outcome == CallOutcome.DECLINED
     val iconColor = when {
         missed -> if (onBlue) Color(0xFFFFD6D6) else colors.destructive
-        onBlue -> Color.White
+        onBlue -> colors.bubbleOutgoingText
         else -> colors.accent
     }
-    val textColor = if (onBlue) Color.White else colors.textPrimary
-    val subColor = if (onBlue) Color.White.copy(alpha = 0.8f) else colors.textSecondary
+    val textColor = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
+    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -812,7 +853,7 @@ private fun CallEventBubbleContent(
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(if (onBlue) Color.White.copy(alpha = 0.18f) else colors.background),
+                .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.18f) else colors.background),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -890,6 +931,7 @@ fun TypingIndicatorRow(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
+                            .graphicsLayer { translationY = (0.65f - alpha) * 9.dp.toPx() }
                             .clip(CircleShape)
                             .background(colors.textSecondary.copy(alpha = alpha)),
                     )

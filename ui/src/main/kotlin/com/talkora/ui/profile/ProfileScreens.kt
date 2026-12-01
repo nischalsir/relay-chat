@@ -69,6 +69,7 @@ import com.talkora.ui.theme.TalkoraTheme
 fun ProfileScreen(
     uiState: ProfileUiState,
     onEditProfile: () -> Unit,
+    onAppearanceClick: () -> Unit,
     onNotificationsClick: () -> Unit,
     onPrivacyClick: () -> Unit,
     onBlockedUsersClick: () -> Unit,
@@ -149,6 +150,13 @@ fun ProfileScreen(
                 title = "Edit profile",
                 subtitle = "Name, photo, and bio",
                 onClick = onEditProfile,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Image,
+                title = "Chat theme",
+                subtitle = "Bubble colours and backgrounds",
+                onClick = onAppearanceClick,
                 showDivider = true,
             )
             SettingsRow(

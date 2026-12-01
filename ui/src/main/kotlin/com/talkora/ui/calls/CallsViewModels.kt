@@ -30,6 +30,8 @@ data class CallHistoryUiState(
     val filter: CallHistoryFilter = CallHistoryFilter.ALL,
     val records: List<CallRecord> = emptyList(),
     val missedCount: Int = 0,
+    /** When the newest missed call came, or 0. */
+    val lastMissedAt: Long = 0,
     val error: String? = null,
 )
 
@@ -54,6 +56,7 @@ class CallHistoryViewModel @Inject constructor(
             filter = selectedFilter,
             records = filtered,
             missedCount = all.count { it.outcome == CallOutcome.MISSED && !it.outgoing },
+            lastMissedAt = all.filter { it.outcome == CallOutcome.MISSED && !it.outgoing }.maxOfOrNull { it.startedAt.toEpochMilli() } ?: 0,
             error = err,
         )
     }.stateIn(

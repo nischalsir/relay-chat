@@ -1,0 +1,290 @@
+package com.talkora.ui.theme
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.talkora.core.contracts.ChatLook
+import java.io.File
+
+/** My bubbles: one gradient down the whole screen, so each bubble takes its colour from where it is. */
+@Immutable
+data class ChatTheme(val id: String, val name: String, val from: Color, val to: Color, val text: Color = Color.White)
+
+object ChatThemes {
+    private val ink = Color(0xFF14130F)
+
+    val all = listOf(
+        ChatTheme("lagoon", "Lagoon", Color(0xFF0F6E73), Color(0xFF15508A)),
+        ChatTheme("ember", "Ember", Color(0xFFC2352B), Color(0xFF8E2A5B)),
+        ChatTheme("forest", "Forest", Color(0xFF17643A), Color(0xFF0F5257)),
+        ChatTheme("plum", "Plum", Color(0xFF7A2E8E), Color(0xFF4B2E83)),
+        ChatTheme("rose", "Rose", Color(0xFFB8325F), Color(0xFF9A3B1F)),
+        ChatTheme("cocoa", "Cocoa", Color(0xFF6E4A33), Color(0xFF4A3B34)),
+        ChatTheme("midnight", "Midnight", Color(0xFF2B3A55), Color(0xFF1E2433)),
+        ChatTheme("classic", "Classic blue", Color(0xFF0A6BD6), Color(0xFF0A55B8)),
+        ChatTheme("marigold", "Marigold", Color(0xFFFFC53D), Color(0xFFFFA65C), ink),
+        ChatTheme("mint", "Mint", Color(0xFF9BE8C4), Color(0xFF8FD3F0), ink),
+        ChatTheme("peach", "Peach", Color(0xFFFFC2A8), Color(0xFFFFA9BF), ink),
+        ChatTheme("lilac", "Lilac", Color(0xFFD5C7FF), Color(0xFFB9CCFF), ink),
+    )
+    val default = all.first()
+
+    fun of(id: String?): ChatTheme = all.firstOrNull { it.id == id } ?: default
+}
+
+enum class BackdropPattern { NONE, DOTS, WAVES, DOODLES, STARS, GRID }
+
+@Immutable
+data class ChatBackdrop(
+    val id: String, val name: String, val light: List<Color>, val dark: List<Color>,
+    val pattern: BackdropPattern = BackdropPattern.NONE,
+) {
+    fun colors(isDark: Boolean) = if (isDark) dark else light
+}
+
+object ChatBackdrops {
+    const val NONE = "none"
+    const val PHOTO = "photo:"
+
+    val all = listOf(
+        ChatBackdrop(NONE, "Plain", listOf(Color.Transparent, Color.Transparent), listOf(Color.Transparent, Color.Transparent)),
+        ChatBackdrop("doodles", "Doodles", listOf(Color(0xFFF3EEE4), Color(0xFFEDE6D8)), listOf(Color(0xFF10151A), Color(0xFF0C1014)), BackdropPattern.DOODLES),
+        ChatBackdrop("dots", "Dots", listOf(Color(0xFFEFF4F3), Color(0xFFE4EEEC)), listOf(Color(0xFF101817), Color(0xFF0D1413)), BackdropPattern.DOTS),
+        ChatBackdrop("waves", "Waves", listOf(Color(0xFFE3EEF7), Color(0xFFD3E5F2)), listOf(Color(0xFF0D1722), Color(0xFF0A121B)), BackdropPattern.WAVES),
+        ChatBackdrop("grid", "Grid", listOf(Color(0xFFF6F3F8), Color(0xFFEFEAF4)), listOf(Color(0xFF15121A), Color(0xFF100E14)), BackdropPattern.GRID),
+        ChatBackdrop("dusk", "Dusk", listOf(Color(0xFFFFE3D3), Color(0xFFE5D3F2)), listOf(Color(0xFF2A1620), Color(0xFF141026))),
+        ChatBackdrop("meadow", "Meadow", listOf(Color(0xFFE3F3DC), Color(0xFFD2EBE6)), listOf(Color(0xFF11201A), Color(0xFF0C1A1C))),
+        ChatBackdrop("night", "Night sky", listOf(Color(0xFFDDE4F5), Color(0xFFCBD3EC)), listOf(Color(0xFF0B1030), Color(0xFF070A1C)), BackdropPattern.STARS),
+    )
+
+    fun of(id: String): ChatBackdrop = all.firstOrNull { it.id == id } ?: all.first()
+}
+
+fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance() + 0.05f
+    val y = b.luminance() + 0.05f
+    return maxOf(x, y) / minOf(x, y)
+}
+
+/** The theme's own colour, moved only as far as needed to be read on [background]. */
+internal fun readable(color: Color, background: Color): Color {
+    val towards = if (background.luminance() > 0.4f) Color.Black else Color.White
+    var step = 0f
+    while (step < 1f) {
+        val shade = lerp(color, towards, step)
+        if (contrast(shade, background) >= 4.5f) return shade
+        step += 0.05f
+    }
+    return towards
+}
+
+val LocalChatTheme = staticCompositionLocalOf { ChatThemes.default }
+
+/** Whether something other than the plain background is behind the messages. */
+val LocalHasBackdrop = staticCompositionLocalOf { false }
+
+/** Colours a chat. Everything inside that uses the accent follows its theme. */
+@Composable
+fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
+    val base = TalkoraTheme.colors
+    val wanted = ChatThemes.of(look?.theme)
+    // A new theme washes in instead of blinking.
+    val from by animateColorAsState(wanted.from, tween(420), label = "bubbleFrom")
+    val to by animateColorAsState(wanted.to, tween(420), label = "bubbleTo")
+    val accent = remember(wanted, base) { readable(wanted.from, base.background) }
+    val backdrop = (look?.background ?: ChatBackdrops.NONE) != ChatBackdrops.NONE
+    val onAccent = if (contrast(Color.White, accent) >= contrast(Color.Black, accent)) Color.White else Color.Black
+    val colors = base.copy(
+        accent = accent,
+        accentSoft = accent.copy(alpha = if (base.isDark) 0.18f else 0.12f),
+        onAccent = onAccent,
+        bubbleOutgoing = wanted.from,
+        bubbleOutgoingText = wanted.text,
+        bubbleOutgoingMeta = wanted.text.copy(alpha = 0.92f),
+        // Solid on a picture, so words never compete with it.
+        bubbleIncoming = if (!backdrop) base.bubbleIncoming else if (base.isDark) Color(0xFF20242C) else Color.White,
+    )
+    CompositionLocalProvider(
+        LocalTalkoraColors provides colors,
+        LocalChatTheme provides wanted.copy(from = from, to = to),
+        LocalHasBackdrop provides backdrop,
+        content = content,
+    )
+}
+
+/** Paints a bubble with the part of the screen-high gradient it stands in. */
+fun Modifier.chatBubble(theme: ChatTheme, shape: Shape): Modifier = composed {
+    var top by remember { mutableFloatStateOf(0f) }
+    val height = LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
+    clip(shape)
+        .onGloballyPositioned { top = it.positionInWindow().y }
+        .drawBehind { drawRect(Brush.verticalGradient(listOf(theme.to, theme.from), startY = -top, endY = height - top)) }
+}
+
+/** Small text on a busy background gets a soft plate. */
+@Composable
+fun Modifier.onBackdrop(): Modifier =
+    if (!LocalHasBackdrop.current) this
+    else clip(CircleShape).background(TalkoraTheme.colors.surfaceElevated.copy(alpha = 0.88f)).padding(horizontal = 9.dp, vertical = 3.dp)
+
+@Composable
+fun ChatBackdropView(background: String, modifier: Modifier = Modifier) {
+    val colors = TalkoraTheme.colors
+    if (background.startsWith(ChatBackdrops.PHOTO)) {
+        Box(modifier) {
+            AsyncImage(
+                model = File(background.removePrefix(ChatBackdrops.PHOTO)),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (colors.isDark) 0.38f else 0.08f)))
+        }
+        return
+    }
+    val backdrop = ChatBackdrops.of(background)
+    if (backdrop.id == ChatBackdrops.NONE) return
+    val shades = backdrop.colors(colors.isDark)
+    val line = (if (colors.isDark) Color.White else Color.Black).copy(alpha = if (colors.isDark) 0.055f else 0.06f)
+    Box(
+        modifier.drawWithCache {
+            val fill = Brush.verticalGradient(shades)
+            onDrawBehind {
+                drawRect(fill)
+                drawPattern(backdrop.pattern, line)
+            }
+        },
+    )
+}
+
+private fun DrawScope.drawPattern(pattern: BackdropPattern, color: Color) {
+    val unit = 1.dp.toPx()
+    when (pattern) {
+        BackdropPattern.NONE -> Unit
+        BackdropPattern.DOTS -> cells(26 * unit) { x, y, _ -> drawCircle(color, 2.1f * unit, Offset(x, y)) }
+        BackdropPattern.GRID -> {
+            val step = 34 * unit
+            var x = 0f
+            while (x < size.width) { drawLine(color, Offset(x, 0f), Offset(x, size.height), unit); x += step }
+            var y = 0f
+            while (y < size.height) { drawLine(color, Offset(0f, y), Offset(size.width, y), unit); y += step }
+        }
+        BackdropPattern.WAVES -> {
+            val step = 46 * unit
+            val length = 60 * unit
+            var y = step / 2
+            var shift = 0f
+            while (y < size.height + step) {
+                val path = Path().apply {
+                    moveTo(-length + shift, y)
+                    var x = -length + shift
+                    while (x < size.width + length) {
+                        quadraticTo(x + length / 4, y - 14 * unit, x + length / 2, y)
+                        quadraticTo(x + length * 3 / 4, y + 14 * unit, x + length, y)
+                        x += length
+                    }
+                }
+                drawPath(path, color, style = Stroke(1.8f * unit))
+                shift = if (shift == 0f) length / 2 else 0f
+                y += step
+            }
+        }
+        BackdropPattern.STARS -> cells(54 * unit) { x, y, n ->
+            val dx = ((n * 37) % 41 - 20) * unit
+            val dy = ((n * 53) % 43 - 21) * unit
+            drawCircle(color.copy(alpha = color.alpha * (3 + n % 5)), (0.7f + (n % 4) * 0.4f) * unit, Offset(x + dx, y + dy))
+        }
+        BackdropPattern.DOODLES -> cells(66 * unit) { x, y, n ->
+            val stroke = Stroke(1.7f * unit)
+            val r = 11 * unit
+            rotate(((n * 47) % 60 - 30).toFloat(), Offset(x, y)) {
+                when (n % 6) {
+                    0 -> { // a speech bubble
+                        drawRoundRect(color, Offset(x - r, y - r * 0.8f), Size(r * 2, r * 1.4f), CornerRadius(r * 0.6f), stroke)
+                        drawLine(color, Offset(x - r * 0.4f, y + r * 0.6f), Offset(x - r * 0.7f, y + r * 1.1f), 1.7f * unit)
+                    }
+                    1 -> { // a heart
+                        val path = Path().apply {
+                            moveTo(x, y + r)
+                            cubicTo(x - r * 1.8f, y - r * 0.2f, x - r * 0.8f, y - r * 1.4f, x, y - r * 0.4f)
+                            cubicTo(x + r * 0.8f, y - r * 1.4f, x + r * 1.8f, y - r * 0.2f, x, y + r)
+                        }
+                        drawPath(path, color, style = stroke)
+                    }
+                    2 -> drawCircle(color, r * 0.75f, Offset(x, y), style = stroke)
+                    3 -> { // a paper plane
+                        val path = Path().apply {
+                            moveTo(x - r, y - r * 0.2f)
+                            lineTo(x + r, y - r)
+                            lineTo(x + r * 0.1f, y + r)
+                            lineTo(x - r * 0.2f, y + r * 0.1f)
+                            close()
+                        }
+                        drawPath(path, color, style = stroke)
+                    }
+                    4 -> { // a smile
+                        drawArc(color, 20f, 140f, false, Offset(x - r * 0.8f, y - r * 0.8f), Size(r * 1.6f, r * 1.6f), style = stroke)
+                        drawCircle(color, 1.6f * unit, Offset(x - r * 0.4f, y - r * 0.3f))
+                        drawCircle(color, 1.6f * unit, Offset(x + r * 0.4f, y - r * 0.3f))
+                    }
+                    else -> { // a spark
+                        drawLine(color, Offset(x - r * 0.8f, y), Offset(x + r * 0.8f, y), 1.7f * unit)
+                        drawLine(color, Offset(x, y - r * 0.8f), Offset(x, y + r * 0.8f), 1.7f * unit)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A staggered grid. [n] differs from cell to cell and never changes between frames. */
+private inline fun DrawScope.cells(step: Float, draw: (x: Float, y: Float, n: Int) -> Unit) {
+    var row = 0
+    var y = step / 2
+    while (y < size.height + step / 2) {
+        var x = if (row % 2 == 0) step / 2 else 0f
+        var column = 0
+        while (x < size.width + step / 2) {
+            draw(x, y, row * 31 + column * 17)
+            x += step
+            column++
+        }
+        y += step
+        row++
+    }
+}

@@ -3,7 +3,10 @@ package com.talkora.ui.conversation
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +77,9 @@ import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.formatFileSize
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
+import com.talkora.ui.theme.popIn
+import com.talkora.ui.theme.popOn
+import com.talkora.ui.theme.pressScale
 
 private val quickReactions = listOf("❤️", "👍", "😂", "😮", "😢", "🔥")
 
@@ -112,7 +120,8 @@ fun MessageContextSheet(
                             },
                             shape = CircleShape,
                             color = colors.surfaceSubtle,
-                            modifier = Modifier.size(44.dp),
+                            // One after another, like beads.
+                            modifier = Modifier.size(44.dp).popIn(quickReactions.indexOf(emoji)),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(text = emoji, fontSize = 20.sp)
@@ -322,9 +331,10 @@ fun ReportDialog(
 fun MediaPreSendPreviewDialog(
     draft: PendingMediaDraft,
     onDismiss: () -> Unit,
-    onSend: (caption: String) -> Unit,
+    onSend: (caption: String, hd: Boolean) -> Unit,
 ) {
     var caption by remember { mutableStateOf("") }
+    var hd by rememberSaveable { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -356,11 +366,13 @@ fun MediaPreSendPreviewDialog(
                     text = when (draft.kind) {
                         MessageKind.IMAGE -> "Photo preview"
                         MessageKind.VIDEO -> "Video preview"
-                        else -> "File attachment"
+                        else -> "Document"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
+                    modifier = Modifier.weight(1f),
                 )
+                if (draft.kind != MessageKind.FILE) QualityToggle(hd) { hd = !hd }
             }
 
             Box(
@@ -379,6 +391,8 @@ fun MediaPreSendPreviewDialog(
                             .fillMaxSize()
                             .clip(RoundedCornerShape(18.dp)),
                     )
+                } else if (draft.kind == MessageKind.VIDEO) {
+                    VideoPlayer(draft.uri, play = false)
                 } else {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
@@ -403,8 +417,9 @@ fun MediaPreSendPreviewDialog(
                                 text = draft.label,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 4,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -429,7 +444,7 @@ fun MediaPreSendPreviewDialog(
                     Spacer(Modifier.weight(1f))
                 }
                 Surface(
-                    onClick = { onSend(caption) },
+                    onClick = { onSend(caption, hd) },
                     shape = CircleShape,
                     color = TalkoraTheme.colors.accent,
                     modifier = Modifier.size(50.dp),
@@ -445,6 +460,28 @@ fun MediaPreSendPreviewDialog(
                 }
             }
         }
+    }
+}
+
+/** Standard is quick and light; HD keeps more detail. */
+@Composable
+private fun QualityToggle(hd: Boolean, onToggle: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(if (hd) Color.White else Color.White.copy(alpha = 0.14f), tween(180), label = "quality")
+    Surface(
+        onClick = onToggle,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = fill,
+        modifier = Modifier.pressScale(interaction, 0.9f).popOn(hd, from = 0.86f, onFirst = false),
+    ) {
+        Text(
+            text = if (hd) "HD quality" else "Standard",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (hd) Color(0xFF14171C) else Color.White,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
     }
 }
 
