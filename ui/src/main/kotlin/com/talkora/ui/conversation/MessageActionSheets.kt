@@ -1,5 +1,8 @@
 package com.talkora.ui.conversation
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -25,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -450,6 +456,7 @@ fun FullScreenMediaViewerDialog(
     message: Message,
     onDismiss: () -> Unit,
     onSaveToDevice: (MediaRef, String) -> Unit,
+    onDownload: (MediaRef, (Uri) -> Unit) -> Unit,
 ) {
     val (attachment, caption, isVideo) = when (val c = message.content) {
         is MessageContent.Image -> Triple(c.media, c.caption, false)
@@ -458,6 +465,14 @@ fun FullScreenMediaViewerDialog(
         else -> return
     }
     var scale by remember { mutableFloatStateOf(1f) }
+    val isFile = message.content is MessageContent.File
+    val context = LocalContext.current
+    var video by remember(message.id) { mutableStateOf(attachment.localPreview.takeIf { isVideo }) }
+    var opening by remember { mutableStateOf(false) }
+    var noApp by remember { mutableStateOf(false) }
+    LaunchedEffect(message.id, attachment.ref) {
+        if (isVideo && video == null) attachment.ref?.let { ref -> onDownload(ref) { video = it } }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -513,14 +528,16 @@ fun FullScreenMediaViewerDialog(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, _, zoom, _ ->
+                    .pointerInput(isVideo) {
+                        if (!isVideo) detectTransformGestures { _, _, zoom, _ ->
                             scale = (scale * zoom).coerceIn(1f, 3.5f)
                         }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Column(
+                val playing = video
+                if (playing != null) VideoPlayer(playing)
+                else Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -539,6 +556,28 @@ fun FullScreenMediaViewerDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.75f),
                     )
+                    if (isVideo) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+                    attachment.ref?.takeIf { isFile }?.let { ref ->
+                        TextButton(
+                            enabled = !opening,
+                            onClick = {
+                                opening = true
+                                noApp = false
+                                onDownload(ref) { uri ->
+                                    opening = false
+                                    val view = Intent(Intent.ACTION_VIEW)
+                                        .setDataAndType(uri, attachment.mimeType.ifBlank { "*/*" })
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    try {
+                                        context.startActivity(view)
+                                    } catch (_: ActivityNotFoundException) {
+                                        noApp = true
+                                    }
+                                }
+                            },
+                        ) { Text(if (opening) "Downloading..." else "Open", color = Color.White, fontWeight = FontWeight.Bold) }
+                        if (noApp) Text("No app on this phone opens this file. You can still save it.", color = Color.White)
+                    }
                 }
                 val model: Any? = attachment.localPreview ?: attachment.ref ?: attachment.thumbnail
                 if (model != null && message.content is MessageContent.Image) {

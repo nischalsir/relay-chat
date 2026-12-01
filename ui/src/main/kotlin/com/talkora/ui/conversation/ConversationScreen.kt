@@ -135,6 +135,7 @@ fun ConversationScreen(
     onOpenMediaViewer: (Message) -> Unit,
     onCloseMediaViewer: () -> Unit,
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
+    onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri) -> Unit) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit,
@@ -724,6 +725,7 @@ fun ConversationScreen(
             message = uiState.viewingMessage,
             onDismiss = onCloseMediaViewer,
             onSaveToDevice = onSaveMedia,
+            onDownload = onDownloadMedia,
         )
     }
 

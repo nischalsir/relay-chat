@@ -489,7 +489,8 @@ private fun MediaThumbnailCard(
             )
         }
 
-        val model: Any? = attachment.localPreview ?: attachment.thumbnail ?: attachment.ref
+        // A photo is shown in full; a video by its still picture until it is played.
+        val model: Any? = attachment.localPreview ?: if (isVideo) attachment.thumbnail else attachment.ref ?: attachment.thumbnail
         if (model != null) {
             AsyncImage(
                 model = model,

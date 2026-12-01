@@ -425,6 +425,7 @@ private fun AuthenticatedAppShell(
                     onOpenMediaViewer = vm::openMediaViewer,
                     onCloseMediaViewer = vm::closeMediaViewer,
                     onSaveMedia = vm::saveMediaToDevice,
+                    onDownloadMedia = vm::downloadMedia,
                     onStartRecording = vm::startVoiceRecording,
                     onStopRecording = vm::stopVoiceRecording,
                     onCancelRecording = vm::cancelVoiceRecording,
@@ -460,6 +461,7 @@ private fun AuthenticatedAppShell(
                     onOpenMedia = vm::openMediaViewer,
                     onCloseMedia = vm::closeMediaViewer,
                     onSaveMedia = vm::saveMediaToDevice,
+                    onDownloadMedia = vm::downloadMedia,
                     onDismissFeedback = vm::clearFeedback,
                 )
             }

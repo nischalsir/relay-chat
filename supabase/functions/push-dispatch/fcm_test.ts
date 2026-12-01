@@ -4,7 +4,7 @@ function equal(a: unknown, b: unknown) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`)
 }
 
-const push = (kind: 'message' | 'unsent' | 'read') => ({
+const push = (kind: 'message' | 'unsent' | 'read' | 'call' | 'call_over') => ({
   id: 1, kind, recipient_id: 'r', payload: { conversationId: 'c', preview: 'hi' }, fids: [],
 })
 
@@ -12,6 +12,11 @@ Deno.test('only new messages are high priority', () => {
   equal(buildMessage(push('message'), 'f').android.priority, 'HIGH')
   equal(buildMessage(push('unsent'), 'f').android.priority, 'NORMAL')
   equal(buildMessage(push('read'), 'f').android.priority, 'NORMAL')
+})
+
+Deno.test('a call rings at once or not at all', () => {
+  equal(buildMessage(push('call'), 'f').android, { priority: 'HIGH', ttl: '45s' })
+  equal(buildMessage(push('call_over'), 'f').android.priority, 'HIGH')
 })
 
 Deno.test('targets the installation and names the account', () => {

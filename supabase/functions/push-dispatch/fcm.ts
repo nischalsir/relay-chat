@@ -1,6 +1,6 @@
 export type Push = {
   id: number
-  kind: 'message' | 'unsent' | 'read'
+  kind: 'message' | 'unsent' | 'read' | 'call' | 'call_over'
   recipient_id: string
   payload: Record<string, string>
   fids: string[]
@@ -34,6 +34,9 @@ export function buildMessage(push: Push, fid: string) {
     data,
     android: push.kind === 'message'
       ? { priority: 'HIGH', ttl: '86400s' }
+      // Ringing late is worse than not ringing, and stopping must be as quick as starting.
+      : push.kind === 'call' || push.kind === 'call_over'
+      ? { priority: 'HIGH', ttl: push.kind === 'call' ? '45s' : '86400s' }
       // These show nothing new, and silent high-priority messages get an app deprioritised.
       : { priority: 'NORMAL', ttl: '3600s' },
   }

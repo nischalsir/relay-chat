@@ -65,6 +65,7 @@ fun ConversationDetailsScreen(
     onOpenMedia: (Message) -> Unit,
     onCloseMedia: () -> Unit,
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
+    onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri) -> Unit) -> Unit,
     onDismissFeedback: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -245,6 +246,7 @@ fun ConversationDetailsScreen(
             message = uiState.viewingMessage,
             onDismiss = onCloseMedia,
             onSaveToDevice = onSaveMedia,
+            onDownload = onDownloadMedia,
         )
     }
 
