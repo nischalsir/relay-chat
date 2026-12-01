@@ -1,0 +1,52 @@
+package com.talkora.core.contracts
+
+sealed interface AppResult<out T> {
+    data class Success<T>(val value: T) : AppResult<T>
+    data class Failure(val error: AppError) : AppResult<Nothing>
+}
+
+sealed interface AppError {
+    data object Offline : AppError
+    data object NotSignedIn : AppError
+    data object EmailNotVerified : AppError
+    /** The server refused the action. */
+    data object PermissionDenied : AppError
+    data object NotFound : AppError
+    data object Blocked : AppError
+    data object InvalidCredentials : AppError
+    /** Wrong or expired email code. */
+    data object InvalidCode : AppError
+    /** May never be returned: the backend can hide whether an email is registered. */
+    data object EmailInUse : AppError
+    data object UsernameTaken : AppError
+    data object WeakPassword : AppError
+    data object RequiresRecentLogin : AppError
+    data class RateLimited(val retryAfterSeconds: Int?) : AppError
+    data class TooLarge(val maxBytes: Long) : AppError
+    data class UnsupportedType(val mimeType: String) : AppError
+    data class PermissionMissing(val permission: String) : AppError
+    data class InvalidInput(val field: String) : AppError
+    data object Unknown : AppError
+}
+
+@JvmInline
+value class UserId(val value: String)
+
+@JvmInline
+value class ConversationId(val value: String)
+
+@JvmInline
+value class MessageId(val value: String)
+
+@JvmInline
+value class CallId(val value: String)
+
+/** Opaque handle to a stored file. Load it with Coil; the data layer provides a fetcher. */
+@JvmInline
+value class MediaRef(val path: String)
+
+/** Where a notification tap should land. */
+sealed interface StartTarget {
+    data class Conversation(val id: ConversationId, val message: MessageId?) : StartTarget
+    data class Call(val id: CallId) : StartTarget
+}

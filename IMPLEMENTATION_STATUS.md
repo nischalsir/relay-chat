@@ -1,13 +1,13 @@
 # Implementation Status
 
-Updated 2026-12-01. **No application code exists. Nothing is implemented, deployed or tested.**
+Updated 2026-12-01. **The Android scaffold and contracts exist. No backend feature is implemented or deployed.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
 | Phase | State | Needs |
 |---|---|---|
-| 1. Inspection and architecture | v2 (Supabase) drafted, awaiting approval | Owner approval |
-| 2. Supabase configuration and authentication | Not started | Docker running, CLI decision, folder location |
+| 1. Inspection and architecture | v2 (Supabase) drafted | Explicit owner approval of the backend design |
+| 2. Supabase configuration and authentication | In progress: scaffold tested; backend not started | Docker running, CLI decision, folder location |
 | 3. Profiles and conversations | Not started | Phase 2 |
 | 4. Real-time messaging | Not started | Phase 3 |
 | 5. Photo, video and voice | Not started | Phase 4 |
@@ -24,15 +24,24 @@ stack; local email goes to a test inbox.
 Done: inspection; official Firebase, Android and Supabase checks; WebRTC ELF alignment inspection; Git
 repository; redesign for Supabase.
 
-Not done: nothing compiled, so library versions are unproven together. Policies are specified, not
+Not done: Supabase, Firebase and WebRTC libraries have not been compiled. Policies are specified, not
 written. Antigravity has not reviewed the contracts. The name Talkora was checked only by a web search and
 by Play listing lookups for `com.talkora.com` and `com.talkora`; no trademark check was made.
 
 ## Git
 
-Branch `main`: baseline. Branch `phase-1/supabase-architecture`: this redesign. No remote is configured.
+Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/scaffold`: Android project.
+`ui/first-screens`: Antigravity. No remote is configured.
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
-None yet.
+2026-12-01, scaffold (Gradle 9.9.3, AGP 9.5.3, Kotlin 2.4.21, JDK 25):
+
+| Check | Result |
+|---|---|
+| `:core:testing:testDebugUnitTest` | 5 tests, 0 failures. These test the sample-data doubles, not a backend |
+| `:app:assembleDebug`, `assembleUiPreview`, `assembleRelease` (unsigned, not minified) | Success |
+| Sample data in APK | Absent from debug and release; present in uiPreview |
+| uiPreview launch, API 35 emulator (read-only session) | Starts without a crash and shows the placeholder |
+| Temporary ViewModel injecting all 12 interfaces (removed) | uiPreview builds; debug fails with a missing binding, as intended |

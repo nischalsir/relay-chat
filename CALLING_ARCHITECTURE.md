@@ -58,7 +58,7 @@ necessary but not sufficient: APK alignment and runtime are still to be tested o
          end_call ----> ENDED
 ```
 
-The server owns `RINGING`, `ACCEPTED` and the final states. `CONNECTING`, `ACTIVE` and `RECONNECTING` are
+The server owns `RINGING`, the accepted state and the final states. `CONNECTING`, `ACTIVE` and `RECONNECTING` are
 local, derived from WebRTC. Transitions lock the call row, so of several callee devices the
 first to accept wins and the rest stop ringing. A callee already in a call yields `BUSY`.
 

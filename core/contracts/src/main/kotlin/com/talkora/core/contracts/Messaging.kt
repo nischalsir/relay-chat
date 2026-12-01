@@ -1,0 +1,156 @@
+package com.talkora.core.contracts
+
+import android.net.Uri
+import kotlinx.coroutines.flow.Flow
+import java.time.Instant
+
+data class ConversationSummary(
+    val id: ConversationId,
+    val title: String,
+    val photo: MediaRef?,
+    /** Null for groups, which come later. */
+    val otherUser: UserId?,
+    val lastMessage: LastMessage?,
+    /** 100 means "99+". */
+    val unreadCount: Int,
+    val pinned: Boolean,
+    val archived: Boolean,
+    val mutedUntil: Instant?,
+)
+
+data class LastMessage(
+    val text: String,
+    val kind: MessageKind,
+    val sentAt: Instant,
+    val fromMe: Boolean,
+    /** Null when not from me. */
+    val status: MessageStatus?,
+)
+
+interface ConversationRepository {
+    /** Pinned first, then newest. */
+    fun observeInbox(archived: Boolean = false): Flow<List<ConversationSummary>>
+    fun observe(id: ConversationId): Flow<ConversationSummary?>
+    fun observeTotalUnread(): Flow<Int>
+    suspend fun openDirect(userId: UserId): AppResult<ConversationId>
+    suspend fun setPinned(id: ConversationId, pinned: Boolean): AppResult<Unit>
+    suspend fun setArchived(id: ConversationId, archived: Boolean): AppResult<Unit>
+    /** Null unmutes. */
+    suspend fun mute(id: ConversationId, until: Instant?): AppResult<Unit>
+}
+
+enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM }
+
+enum class MessageStatus { SENDING, FAILED, SENT, DELIVERED, READ }
+
+data class Message(
+    val id: MessageId,
+    val senderId: UserId,
+    val fromMe: Boolean,
+    val content: MessageContent,
+    val replyTo: ReplyPreview?,
+    val forwarded: Boolean,
+    /** Emoji to the people who reacted with it. */
+    val reactions: Map<String, List<UserId>>,
+    val sentAt: Instant,
+    val edited: Boolean,
+    /** Null when not from me. */
+    val status: MessageStatus?,
+    val canEdit: Boolean,
+    val canDeleteForEveryone: Boolean,
+)
+
+sealed interface MessageContent {
+    data class Text(val text: String) : MessageContent
+    data class Image(val media: Attachment, val caption: String) : MessageContent
+    data class Video(val media: Attachment, val caption: String) : MessageContent
+    data class File(val media: Attachment) : MessageContent
+    /** [waveform] has up to 64 values from 0 to 100. */
+    data class Voice(val media: Attachment, val waveform: List<Int>) : MessageContent
+    data class Call(val video: Boolean, val outcome: CallOutcome, val durationSeconds: Int) : MessageContent
+    data class System(val text: String) : MessageContent
+    data object Deleted : MessageContent
+}
+
+data class Attachment(
+    /** Null while uploading. */
+    val ref: MediaRef?,
+    val localPreview: Uri?,
+    val thumbnail: MediaRef?,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val width: Int?,
+    val height: Int?,
+    val durationMs: Long?,
+    val transfer: TransferState,
+)
+
+sealed interface TransferState {
+    data object NotDownloaded : TransferState
+    data class InProgress(val fraction: Float) : TransferState
+    data object Ready : TransferState
+    data class Failed(val error: AppError) : TransferState
+}
+
+data class ReplyPreview(
+    val messageId: MessageId,
+    val senderName: String,
+    val kind: MessageKind,
+    val text: String,
+)
+
+/** [messages] are newest first and include messages still being sent. */
+data class MessagePage(
+    val messages: List<Message>,
+    val hasMore: Boolean,
+    val loadingMore: Boolean,
+    val error: AppError?,
+)
+
+data class OutgoingMedia(val source: Uri, val kind: MessageKind, val caption: String = "")
+
+interface MessageRepository {
+    fun observe(id: ConversationId): Flow<MessagePage>
+    suspend fun loadOlder(id: ConversationId): AppResult<Unit>
+    suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId? = null): AppResult<MessageId>
+    suspend fun sendMedia(
+        id: ConversationId,
+        items: List<OutgoingMedia>,
+        replyTo: MessageId? = null,
+    ): AppResult<List<MessageId>>
+    suspend fun sendVoice(
+        id: ConversationId,
+        recording: VoiceRecording,
+        replyTo: MessageId? = null,
+    ): AppResult<MessageId>
+    suspend fun retry(id: ConversationId, messageId: MessageId): AppResult<Unit>
+    suspend fun cancelSending(id: ConversationId, messageId: MessageId): AppResult<Unit>
+    suspend fun edit(id: ConversationId, messageId: MessageId, text: String): AppResult<Unit>
+    suspend fun deleteForMe(id: ConversationId, messageId: MessageId): AppResult<Unit>
+    suspend fun deleteForEveryone(id: ConversationId, messageId: MessageId): AppResult<Unit>
+    /** A null [emoji] removes my reaction. */
+    suspend fun react(id: ConversationId, messageId: MessageId, emoji: String?): AppResult<Unit>
+    suspend fun forward(from: ConversationId, messageId: MessageId, to: List<ConversationId>): AppResult<Unit>
+    /** Call when messages become visible; calls are debounced. */
+    suspend fun markRead(id: ConversationId, upTo: MessageId)
+    fun observeGallery(id: ConversationId): Flow<List<Message>>
+}
+
+sealed interface Presence {
+    data object Online : Presence
+    data class LastSeen(val at: Instant) : Presence
+    data object Hidden : Presence
+}
+
+interface PresenceRepository {
+    fun observe(userId: UserId): Flow<Presence>
+    fun observeTyping(id: ConversationId): Flow<List<UserId>>
+    /** Safe to call on every keystroke. */
+    fun setTyping(id: ConversationId, typing: Boolean)
+}
+
+/** Tells notifications which chat is on screen. */
+interface ActiveConversation {
+    fun set(id: ConversationId?)
+}

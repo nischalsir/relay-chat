@@ -1,6 +1,7 @@
 # Architecture (Talkora)
 
-Status: **proposed v2 (Supabase), awaiting owner approval.** Nothing described here is built.
+Status: **v2 (Supabase).** On 2026-12-01 the owner asked to unblock Antigravity, so the Gradle scaffold and
+contracts were built. The backend design has not been explicitly approved, and no backend is built.
 The earlier Firebase proposal is in Git, commit `3ac0b23`.
 
 ## 1. Intent
@@ -84,20 +85,21 @@ Supabase's Android client has no offline database like Firestore's, so this choi
 | `:core:testing` | In-memory doubles for tests and previews; never in a release | Claude |
 | `supabase/` | Migrations, policies, Edge Functions, tests | Claude |
 
-1. `:ui` depends only on `:core:contracts`, plus `:core:testing` for previews and tests.
+1. `:ui` depends only on `:core:contracts`, plus `:core:testing` for tests. The app's `uiPreview` build type runs
+   the UI on `:core:testing` sample data; debug and release do not contain it.
 2. Backend types never cross the boundary. (This change of backend altered only a few contract lines.)
 3. Contract changes go into `API_CONTRACTS.md` first, with a version bump.
 4. Claude scaffolds the Gradle project once. Antigravity starts in `:ui` after that commit.
 
 ## 5. Stack
 
-Latest stable on 2026-12-01 from the package repositories. **Not yet built together**; Phase 2 pins what
-works.
+The Android scaffold versions are pinned in `gradle/libs.versions.toml` and build together. Supabase, Firebase,
+Room, Media3, Telecom and WebRTC are not added yet, so they are unproven.
 
 | Item | Version |
 |---|---|
 | Kotlin / AGP / Gradle | 2.4.21 / 9.5.3 / 9.9.3 |
-| Compose BOM | 2026.11.01 |
+| Compose BOM | 2026.09.00 (2026.11.01 needs Android SDK 37.1, not installed) |
 | supabase-kt BOM / Ktor | 3.9.0 / 3.6.2 |
 | Firebase BoM (messaging only) | 35.2.0 |
 | Hilt | 2.60.1 |
@@ -105,7 +107,7 @@ works.
 | core-telecom | 1.1.0 |
 | WebRTC | `io.github.webrtc-sdk:android` 150.7871.09 |
 
-`minSdk` 26; `compileSdk`/`targetSdk` 36 unless a dependency needs newer.
+`minSdk` 26; `compileSdk` 37; `targetSdk` 36.
 
 **Local tools:** Supabase CLI is 2.117.0; 3.4.0 is current. In v2 some commands could target the hosted
 project by default; v3 is local by default and confirms hosted changes

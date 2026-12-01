@@ -1,0 +1,59 @@
+package com.talkora.core.contracts
+
+import android.content.Context
+import android.view.View
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+
+enum class CallPhase { OUTGOING_RINGING, INCOMING_RINGING, CONNECTING, ACTIVE, RECONNECTING, ENDED }
+
+enum class CallOutcome { COMPLETED, MISSED, DECLINED, CANCELLED, BUSY, FAILED }
+
+enum class AudioRoute { EARPIECE, SPEAKER, BLUETOOTH, WIRED }
+
+data class CallState(
+    val id: CallId,
+    val peer: Profile,
+    val video: Boolean,
+    val outgoing: Boolean,
+    val phase: CallPhase,
+    val outcome: CallOutcome?,
+    val connectedAt: Instant?,
+    val micMuted: Boolean,
+    val cameraOn: Boolean,
+    val frontCamera: Boolean,
+    val remoteVideoOn: Boolean,
+    val audioRoute: AudioRoute,
+    val availableRoutes: List<AudioRoute>,
+)
+
+data class CallRecord(
+    val id: CallId,
+    val peer: Profile,
+    val video: Boolean,
+    val outgoing: Boolean,
+    val outcome: CallOutcome,
+    val startedAt: Instant,
+    val durationSeconds: Int,
+)
+
+interface CallManager {
+    val current: StateFlow<CallState?>
+    suspend fun start(userId: UserId, video: Boolean): AppResult<CallId>
+    suspend fun accept(id: CallId): AppResult<Unit>
+    suspend fun decline(id: CallId): AppResult<Unit>
+    suspend fun end(id: CallId): AppResult<Unit>
+    fun setMicMuted(muted: Boolean)
+    fun setCameraOn(on: Boolean)
+    fun switchCamera()
+    fun setAudioRoute(route: AudioRoute)
+    fun observeHistory(): Flow<List<CallRecord>>
+}
+
+/** Host these with Compose's AndroidView, and pass the view to [release] in onRelease. */
+interface CallVideoSurfaces {
+    fun createLocalView(context: Context): View
+    fun createRemoteView(context: Context): View
+    fun release(view: View)
+}

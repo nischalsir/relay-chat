@@ -1,7 +1,7 @@
-# API Contracts (v0.2, proposed)
+# API Contracts (v0.3)
 
-The boundary between Antigravity (`:ui`) and Claude (everything below). These become Kotlin files in
-`:core:contracts` in Phase 2. Until v1.0 they may change; changes are listed at the end.
+The boundary between Antigravity (`:ui`) and Claude (everything below). They are now Kotlin files in
+`:core:contracts`, which win if this document differs. Until v1.0 they may change; changes are listed at the end.
 
 ## 1. Rules for UI code
 
@@ -291,8 +291,8 @@ data class CallRecord(val id: CallId, val peer: Profile, val video: Boolean, val
                       val outcome: CallOutcome, val startedAt: Instant, val durationSeconds: Int)
 ```
 
-Video surfaces come from `:core:calling` as two Composables, `LocalVideo(modifier)` and
-`RemoteVideo(modifier)`, bound through Hilt. This is the one UI exception, because WebRTC owns the surface.
+Video comes as Android views from `CallVideoSurfaces` (`createLocalView`, `createRemoteView`, `release`).
+Host them with Compose `AndroidView` and call `release` in `onRelease`. WebRTC owns the surface.
 
 ## 8. Navigation entry points
 
@@ -326,3 +326,4 @@ Do not add to `:ui`: Supabase, Firebase, Room, WebRTC, FCM, permissions in the m
 - v0.2 (2026-12-01): backend is Supabase. Email verification and password reset use codes. Conversations and
   messages are available offline; `observe` functions read the local copy, so first load shows saved history.
   `MediaLimits.videoBytes` is 50 MB. No other contract changed.
+- v0.3 (2026-12-01): written as Kotlin. Call video is `CallVideoSurfaces` views, so contracts need no Compose.

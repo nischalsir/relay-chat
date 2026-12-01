@@ -1,0 +1,56 @@
+package com.talkora.app
+
+import com.talkora.core.contracts.*
+import com.talkora.core.testing.*
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import javax.inject.Singleton
+
+/** uiPreview build type only: sample data in place of the backend. */
+@Module
+@InstallIn(SingletonComponent::class)
+object PreviewModule {
+    @Provides @Singleton
+    fun backend() = InMemoryBackend(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    @Provides @Singleton
+    fun auth(b: InMemoryBackend): AuthRepository = InMemoryAuthRepository(b)
+
+    @Provides @Singleton
+    fun profiles(b: InMemoryBackend): ProfileRepository = InMemoryProfileRepository(b)
+
+    @Provides @Singleton
+    fun settings(b: InMemoryBackend): SettingsRepository = InMemorySettingsRepository(b)
+
+    @Provides @Singleton
+    fun conversations(b: InMemoryBackend): ConversationRepository = InMemoryConversationRepository(b)
+
+    @Provides @Singleton
+    fun messages(b: InMemoryBackend): MessageRepository = InMemoryMessageRepository(b)
+
+    @Provides @Singleton
+    fun presence(b: InMemoryBackend): PresenceRepository = InMemoryPresenceRepository(b)
+
+    @Provides @Singleton
+    fun active(): ActiveConversation = InMemoryActiveConversation()
+
+    @Provides @Singleton
+    fun media(): MediaRepository = InMemoryMediaRepository()
+
+    @Provides @Singleton
+    fun recorder(b: InMemoryBackend): VoiceRecorder = InMemoryVoiceRecorder(b)
+
+    @Provides @Singleton
+    fun player(b: InMemoryBackend): VoicePlayer = InMemoryVoicePlayer(b)
+
+    @Provides @Singleton
+    fun calls(b: InMemoryBackend): CallManager = InMemoryCallManager(b)
+
+    @Provides @Singleton
+    fun video(): CallVideoSurfaces = InMemoryCallVideoSurfaces()
+}
