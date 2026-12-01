@@ -1,0 +1,34 @@
+# Build output
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# Local machine
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+*service-account*.json
+*-firebase-adminsdk-*.json
+google-services.json
+
+# Supabase and Node
+supabase/.temp/
+supabase/.branches/
+supabase/functions/.env
+node_modules/
+*.log
