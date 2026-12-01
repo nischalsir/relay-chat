@@ -203,6 +203,8 @@ internal class MessageNotifications(private val context: Context) {
             val label = when (type) {
                 "image" -> "\uD83D\uDCF7 Photo"
                 "video" -> "\uD83C\uDFA5 Video"
+                "sticker" -> "\uD83D\uDE0A Sticker"
+                "once" -> "\u2460 View once"
                 "file" -> "\uD83D\uDCC4 Document"
                 else -> null
             }

@@ -142,7 +142,7 @@ internal interface ChatDao {
     @Query("SELECT media FROM messages WHERE media LIKE :pattern LIMIT 1")
     suspend fun mediaNamed(pattern: String): String?
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND type IN ('image', 'video') AND state = 0 AND unsent = 0 AND hidden = 0 ORDER BY seq DESC LIMIT 300")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND type IN ('image', 'video') AND state = 0 AND unsent = 0 AND hidden = 0 AND media NOT LIKE '%\"once\":true%' AND media NOT LIKE '%\"sticker\":true%' ORDER BY seq DESC LIMIT 300")
     fun gallery(conversation: String): Flow<List<MessageRow>>
 
     @Query("SELECT * FROM messages WHERE state != 0 ORDER BY sentAt")

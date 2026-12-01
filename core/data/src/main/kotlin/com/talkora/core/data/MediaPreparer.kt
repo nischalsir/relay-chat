@@ -113,7 +113,7 @@ internal class MediaPreparer(private val context: Context) {
 
     /** What [reuse] kept. */
     fun reused(row: MessageRow, info: MediaInfo): PreparedMedia = PreparedMedia(
-        File(outbox, row.id + "/source"), info.mimeType, info.fileName,
+        File(outbox, row.id + "/source"), if (info.sticker) "image/webp" else info.mimeType, info.fileName,
         File(outbox, row.id + "/thumb.jpg").takeIf { it.exists() }, info.width, info.height, info.durationMs,
     )
 

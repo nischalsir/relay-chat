@@ -170,6 +170,10 @@ class InMemoryMessageRepository(private val b: InMemoryBackend) : MessageReposit
     override suspend fun markRead(id: ConversationId, upTo: MessageId) =
         b.changeConversation(id) { it.copy(unreadCount = 0) }
 
+    override suspend fun openOnce(id: ConversationId, messageId: MessageId): AppResult<OpenedOnce> = fail(AppError.NotFound)
+
+    override fun closeOnce(opened: OpenedOnce) = Unit
+
     override fun observeGallery(id: ConversationId): Flow<List<Message>> = b.messages.map { all ->
         all[id].orEmpty().filter { it.content is MessageContent.Image || it.content is MessageContent.Video }
     }

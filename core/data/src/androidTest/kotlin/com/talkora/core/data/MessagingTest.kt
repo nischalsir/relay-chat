@@ -644,6 +644,60 @@ class MessagingTest {
     }
 
     @Test
+    fun viewOnceIsOpenedOnceAndLeavesNothing() = runBlocking {
+        val p = pair()
+        val sent = p.a.messages.sendMedia(p.c, listOf(OutgoingMedia(Uri.fromFile(bigPhoto()), MessageKind.IMAGE, "secret", once = true)), null)
+        assertTrue(sent is AppResult.Success)
+        val got = p.b.page(p.c, "arrives") { it.size == 1 && it[0].content is MessageContent.Image }.single()
+        assertTrue(got.attachment().once && !got.attachment().opened)
+        assertNull("no way around opening it", got.attachment().ref ?: got.attachment().thumbnail)
+        assertEquals(MessageKind.VIEW_ONCE, p.b.inbox("the list says only that") { it.single().lastMessage != null }.single().lastMessage!!.kind)
+        p.a.page(p.c, "sent") { it.single().status!! >= MessageStatus.SENT }
+        assertTrue("its sender cannot open it", p.a.messages.openOnce(p.c, got.id) is AppResult.Failure)
+        assertTrue(p.b.messages.observeGallery(p.c).first().isEmpty())
+        assertEquals(fail(AppError.PermissionDenied), p.b.messages.forward(p.c, got.id, listOf(p.c)))
+
+        val opened = (p.b.messages.openOnce(p.c, got.id) as AppResult.Success).value
+        assertFalse(opened.video)
+        assertEquals(1600, BitmapFactory.decodeFile(opened.file.path).let { maxOf(it.width, it.height) })
+        val path = opened.file.path!!
+        p.b.messages.closeOnce(opened)
+        assertFalse("nothing is left on the phone", File(path).exists())
+        assertTrue("not a second time", p.b.messages.openOnce(p.c, got.id) is AppResult.Failure)
+        for (d in listOf(p.a, p.b)) {
+            val seen = d.page(p.c, "both see it was opened") { it.single().attachment().opened }.single()
+            assertEquals("", (seen.content as MessageContent.Image).caption)
+        }
+    }
+
+    @Test
+    fun stickersKeepTheirShape() = runBlocking {
+        val p = pair()
+        val stickers = DeviceStickers(context, p.a.files, MediaPreparer(context))
+        val emoji = (stickers.fromEmoji("🎉") as AppResult.Success).value
+        assertTrue(p.a.messages.sendMedia(p.c, listOf(OutgoingMedia(emoji, MessageKind.IMAGE, sticker = true)), null) is AppResult.Success)
+        val got = p.b.page(p.c, "arrives") { it.size == 1 && it[0].content is MessageContent.Image }.single().attachment()
+        assertTrue(got.sticker)
+        val picture = BitmapFactory.decodeFile(p.b.files.get(got.ref!!.path).path)
+        assertEquals(512 to 512, picture.width to picture.height)
+        assertEquals("still see-through", 0, android.graphics.Color.alpha(picture.getPixel(2, 2)))
+        assertEquals(MessageKind.STICKER, p.b.inbox("listed as one") { it.single().lastMessage != null }.single().lastMessage!!.kind)
+
+        val before = stickers.observe().first().size
+        val own = (stickers.fromPhoto(Uri.fromFile(bigPhoto())) as AppResult.Success).value
+        assertEquals(before + 1, stickers.observe().first().size)
+        val cut = BitmapFactory.decodeFile(own.path)
+        assertEquals(512 to 512, cut.width to cut.height)
+        assertEquals("round corners", 0, android.graphics.Color.alpha(cut.getPixel(70, 2)))
+        assertTrue(File(own.path!!).length() < 400_000)
+        assertTrue(stickers.fromPhoto(Uri.fromFile(temp("no.txt", "x".toByteArray()))) is AppResult.Failure)
+        stickers.remove(Uri.fromFile(temp("keep.txt", "x".toByteArray())))
+        assertTrue("removes only stickers", File(context.cacheDir, "keep.txt").exists())
+        stickers.remove(own)
+        assertEquals(before, stickers.observe().first().size)
+    }
+
+    @Test
     fun badFilesAreRefused() = runBlocking {
         val p = pair()
         assertTrue((p.a.sendFile(p.c, temp("note.txt", "hi".toByteArray()), MessageKind.IMAGE) as AppResult.Failure).error is AppError.UnsupportedType)

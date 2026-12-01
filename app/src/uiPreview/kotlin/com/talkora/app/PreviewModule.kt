@@ -46,6 +46,9 @@ object PreviewModule {
     fun appearance(): AppearanceRepository = InMemoryAppearance()
 
     @Provides @Singleton
+    fun stickers(): StickerRepository = InMemoryStickers()
+
+    @Provides @Singleton
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton

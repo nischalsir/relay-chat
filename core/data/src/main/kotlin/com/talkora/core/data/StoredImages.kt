@@ -39,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal class StoredFiles(context: Context, private val client: SupabaseClient, root: File = context.cacheDir) {
     private val folder = File(root, "stored")
     private val shared = File(root, "shared")
+    private val once = File(root, "once")
     private val captures = File(root, "capture")
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val _transfers = MutableStateFlow(emptyMap<String, TransferState>())
@@ -113,9 +114,24 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient,
         }
     }
 
+    /** Takes a file out of the cache; nothing of it stays there. */
+    suspend fun takeOnce(path: String, extension: String): File = withContext(Dispatchers.IO) {
+        val target = File(once.apply { mkdirs() }, UUID.randomUUID().toString() + extension)
+        try {
+            get(path).copyTo(target)
+        } finally {
+            remove(path)
+        }
+    }
+
+    /** Left behind if the app was closed while one was being looked at. */
+    fun forgetOnce() {
+        once.deleteRecursively()
+    }
+
     /** Part of signing out. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        listOf(folder, shared, captures).forEach { it.deleteRecursively() }
+        listOf(folder, shared, captures, once).forEach { it.deleteRecursively() }
         _transfers.value = emptyMap()
         _version.update { it + 1 }
     }

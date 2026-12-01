@@ -146,7 +146,13 @@ fun MessageItemRow(
     val metaColor = if (isMe) colors.bubbleOutgoingMeta else colors.bubbleIncomingTime
     val deleted = message.content is MessageContent.Deleted
     // A picture fills its bubble, with only a thin edge of colour.
-    val picture = message.content is MessageContent.Image || message.content is MessageContent.Video
+    val media = when (val c = message.content) {
+        is MessageContent.Image -> c.media
+        is MessageContent.Video -> c.media
+        else -> null
+    }
+    val sticker = media?.sticker == true
+    val picture = media != null && !media.once && !sticker
     val bubbleShape = RoundedCornerShape(
         topStart = 18.dp,
         topEnd = 18.dp,
@@ -187,16 +193,16 @@ fun MessageItemRow(
             ) {
                 Surface(
                     shape = bubbleShape,
-                    color = if (deleted) colors.surfaceSubtle else if (isMe) Color.Transparent else bubbleBg,
+                    color = if (deleted) colors.surfaceSubtle else if (isMe || sticker) Color.Transparent else bubbleBg,
                     modifier = Modifier
                         .widthIn(max = if (picture) 258.dp else 286.dp)
-                        .then(if (isMe && !deleted) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
+                        .then(if (isMe && !deleted && !sticker) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
                 ) {
                     Column(
                         // Edits and unsends change size smoothly.
                         modifier = Modifier
                             .animateContentSize(TalkoraMotion.snappySpring())
-                            .padding(if (picture) PaddingValues(3.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)),
+                            .padding(if (sticker) PaddingValues(0.dp) else if (picture) PaddingValues(3.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)),
                     ) {
                         if (message.forwarded && message.content !is MessageContent.Deleted) {
                             Row(
@@ -233,7 +239,11 @@ fun MessageItemRow(
                                 )
                             }
 
-                            is MessageContent.Image -> {
+                            is MessageContent.Image -> if (content.media.once) {
+                                OnceCard(content.media, isMe, isVideo = false, onClick = if (selectionMode) onClick else onMediaClick)
+                            } else if (sticker) {
+                                StickerView(content.media, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
+                            } else {
                                 MediaThumbnailCard(
                                     attachment = content.media,
                                     isVideo = false,
@@ -250,7 +260,9 @@ fun MessageItemRow(
                                 }
                             }
 
-                            is MessageContent.Video -> {
+                            is MessageContent.Video -> if (content.media.once) {
+                                OnceCard(content.media, isMe, isVideo = true, onClick = if (selectionMode) onClick else onMediaClick)
+                            } else {
                                 MediaThumbnailCard(
                                     attachment = content.media,
                                     isVideo = true,
@@ -411,6 +423,52 @@ fun MessageItemRow(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StickerView(attachment: Attachment, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Box(contentAlignment = Alignment.Center) {
+        AsyncImage(
+            model = attachment.localPreview ?: attachment.ref,
+            contentDescription = "Sticker",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(148.dp)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    onClick = onClick, onLongClick = onLongClick,
+                ),
+        )
+        if (attachment.transfer is TransferState.InProgress) {
+            CircularProgressIndicator(color = TalkoraTheme.colors.accent, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+        }
+    }
+}
+
+/** Says only that there is something to open. */
+@Composable
+private fun OnceCard(attachment: Attachment, mine: Boolean, isVideo: Boolean, onClick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    val color = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    Row(
+        modifier = Modifier.clickable(enabled = !mine && !attachment.opened && attachment.transfer is TransferState.Ready, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (attachment.transfer is TransferState.InProgress) {
+            CircularProgressIndicator(color = color, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+        } else {
+            Icon(TalkoraIcons.Once, contentDescription = "View once", tint = color.copy(alpha = if (attachment.opened) 0.6f else 1f), modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = if (attachment.opened) "Opened" else if (isVideo) "Video" else "Photo",
+            style = MaterialTheme.typography.bodyLarge,
+            fontStyle = if (attachment.opened) FontStyle.Italic else FontStyle.Normal,
+            fontWeight = if (attachment.opened || mine) FontWeight.Normal else FontWeight.SemiBold,
+            color = color.copy(alpha = if (attachment.opened) 0.75f else 1f),
+        )
     }
 }
 

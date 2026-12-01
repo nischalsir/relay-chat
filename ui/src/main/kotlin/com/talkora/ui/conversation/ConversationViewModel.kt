@@ -18,6 +18,7 @@ import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.MessagePage
 import com.talkora.core.contracts.MessageRepository
+import com.talkora.core.contracts.OpenedOnce
 import com.talkora.core.contracts.OutgoingMedia
 import com.talkora.core.contracts.PlaybackState
 import com.talkora.core.contracts.Presence
@@ -84,6 +85,7 @@ data class ConversationUiState(
     val selectedMessageIds: Set<MessageId> = emptySet(),
     val pendingMedia: PendingMediaDraft? = null,
     val viewingMessage: Message? = null,
+    val openedOnce: OpenedOnce? = null,
     val forwardingMessage: Message? = null,
     val showAttachmentBar: Boolean = true,
     val snackbarMessage: String? = null,
@@ -119,6 +121,7 @@ class ConversationViewModel @Inject constructor(
         val selectedIds: Set<MessageId> = emptySet(),
         val pendingMedia: PendingMediaDraft? = null,
         val viewingMessage: Message? = null,
+        val openedOnce: OpenedOnce? = null,
         val forwardingMessage: Message? = null,
         val showAttachmentBar: Boolean = true,
         val snackbar: String? = null,
@@ -145,6 +148,7 @@ class ConversationViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        localState.value.openedOnce?.let(messageRepository::closeOnce)
         activeConversation.set(null)
         presenceRepository.setTyping(conversationId, false)
         voicePlayer.stop()
@@ -208,6 +212,7 @@ class ConversationViewModel @Inject constructor(
             selectedMessageIds = local.selectedIds,
             pendingMedia = local.pendingMedia,
             viewingMessage = local.viewingMessage,
+            openedOnce = local.openedOnce,
             forwardingMessage = local.forwardingMessage,
             showAttachmentBar = local.showAttachmentBar,
             snackbarMessage = local.snackbar,
@@ -428,14 +433,48 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    fun sendPendingMedia(caption: String, hd: Boolean = false) {
+    fun sendSticker(sticker: Uri) {
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(replyingTo = null) }
+        act {
+            when (val sent = messageRepository.sendMedia(conversationId, listOf(OutgoingMedia(sticker, MessageKind.IMAGE, sticker = true)), replyId)) {
+                is AppResult.Success -> AppResult.Success(Unit)
+                is AppResult.Failure -> sent
+            }
+        }
+    }
+
+    fun sendContact(name: String, number: String) {
+        act {
+            when (val sent = messageRepository.sendText(conversationId, "\uD83D\uDC64 $name\n$number", null)) {
+                is AppResult.Success -> AppResult.Success(Unit)
+                is AppResult.Failure -> sent
+            }
+        }
+    }
+
+    fun openOnce(message: Message) {
+        viewModelScope.launch {
+            when (val opened = messageRepository.openOnce(conversationId, message.id)) {
+                is AppResult.Success -> localState.update { it.copy(openedOnce = opened.value) }
+                is AppResult.Failure -> localState.update { it.copy(error = opened.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun closeOnce() {
+        localState.value.openedOnce?.let(messageRepository::closeOnce)
+        localState.update { it.copy(openedOnce = null) }
+    }
+
+    fun sendPendingMedia(caption: String, hd: Boolean = false, once: Boolean = false) {
         val draft = localState.value.pendingMedia ?: return
         val replyId = localState.value.replyingTo?.id
         localState.update { it.copy(pendingMedia = null, replyingTo = null) }
         viewModelScope.launch {
             val res = messageRepository.sendMedia(
                 id = conversationId,
-                items = listOf(OutgoingMedia(draft.uri, draft.kind, caption.trim(), hd)),
+                items = listOf(OutgoingMedia(draft.uri, draft.kind, caption.trim(), hd, once)),
                 replyTo = replyId,
             )
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }

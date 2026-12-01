@@ -56,7 +56,8 @@ interface ConversationRepository {
     suspend fun mute(id: ConversationId, until: Instant?): AppResult<Unit>
 }
 
-enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM }
+/** STICKER and VIEW_ONCE only describe a message in a list; they are sent as IMAGE or VIDEO. */
+enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM, STICKER, VIEW_ONCE }
 
 enum class MessageStatus { SENDING, FAILED, SENT, DELIVERED, READ }
 
@@ -102,6 +103,10 @@ data class Attachment(
     val durationMs: Long?,
     val transfer: TransferState,
     val hd: Boolean = false,
+    val sticker: Boolean = false,
+    val once: Boolean = false,
+    /** A view-once message that has been opened; nothing of it is left. */
+    val opened: Boolean = false,
 )
 
 sealed interface TransferState {
@@ -127,7 +132,18 @@ data class MessagePage(
 )
 
 /** [hd] sends photos and videos larger and sharper. Documents are never changed. */
-data class OutgoingMedia(val source: Uri, val kind: MessageKind, val caption: String = "", val hd: Boolean = false)
+data class OutgoingMedia(
+    val source: Uri,
+    val kind: MessageKind,
+    val caption: String = "",
+    val hd: Boolean = false,
+    /** Can be opened a single time, by the other person only. */
+    val once: Boolean = false,
+    val sticker: Boolean = false,
+)
+
+/** A view-once picture or video, for as long as it is being looked at. */
+data class OpenedOnce(val file: Uri, val video: Boolean)
 
 interface MessageRepository {
     fun observe(id: ConversationId): Flow<MessagePage>
@@ -154,6 +170,9 @@ interface MessageRepository {
     suspend fun forward(from: ConversationId, messageId: MessageId, to: List<ConversationId>): AppResult<Unit>
     /** Call when messages become visible; calls are debounced. */
     suspend fun markRead(id: ConversationId, upTo: MessageId)
+    /** Opens a view-once message. It cannot be opened again, here or anywhere. Pass the result to [closeOnce]. */
+    suspend fun openOnce(id: ConversationId, messageId: MessageId): AppResult<OpenedOnce>
+    fun closeOnce(opened: OpenedOnce)
     fun observeGallery(id: ConversationId): Flow<List<Message>>
 }
 

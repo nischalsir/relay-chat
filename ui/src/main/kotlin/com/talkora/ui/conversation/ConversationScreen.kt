@@ -14,6 +14,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import android.app.Activity
+import android.provider.ContactsContract
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.talkora.core.contracts.Attachment
+import com.talkora.ui.theme.popOn
 import com.talkora.ui.LocalFeatures
 import android.Manifest
 import android.content.ClipData
@@ -154,7 +169,11 @@ fun ConversationScreen(
     onCreateCaptureUri: (MessageKind) -> Uri,
     onStageMedia: (Uri, MessageKind, String) -> Unit,
     onDismissPendingMedia: () -> Unit,
-    onSendPendingMedia: (String, Boolean) -> Unit,
+    onSendPendingMedia: (String, Boolean, Boolean) -> Unit,
+    onSendSticker: (Uri) -> Unit,
+    onSendContact: (String, String) -> Unit,
+    onOpenOnce: (Message) -> Unit,
+    onCloseOnce: () -> Unit,
     onOpenMediaViewer: (Message) -> Unit,
     onCloseMediaViewer: () -> Unit,
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
@@ -200,13 +219,52 @@ fun ConversationScreen(
     val myPhoto = uiState.myProfile?.photo
 
     // Activity result launchers for Android Photo Picker, Document Picker, and Camera Capture
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) onStageMedia(uri, MessageKind.IMAGE, "Selected photo") }
+    var panel by remember { mutableStateOf(ComposerPanel.NONE) }
+    BackHandler(enabled = panel != ComposerPanel.NONE) { panel = ComposerPanel.NONE }
+    val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val myStickers by stickersVm.mine.collectAsStateWithLifecycle()
 
-    val videoPicker = rememberLauncherForActivityResult(
+    val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) onStageMedia(uri, MessageKind.VIDEO, "Selected video") }
+    ) { uri ->
+        if (uri != null) {
+            val video = context.contentResolver.getType(uri)?.startsWith("video/") == true
+            onStageMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE, if (video) "Selected video" else "Selected photo")
+        }
+    }
+
+    val videoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CaptureVideo(),
+    ) { done ->
+        val uri = pendingCaptureUri
+        if (done && uri != null) onStageMedia(uri, MessageKind.VIDEO, "Recorded video")
+    }
+    val videoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) pendingCaptureUri?.let { runCatching { videoLauncher.launch(it) } }
+    }
+
+    fun recordVideo() {
+        val uri = onCreateCaptureUri(MessageKind.VIDEO)
+        if (uri == Uri.EMPTY) return
+        pendingCaptureUri = uri
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { videoLauncher.launch(uri) }
+        } else {
+            videoPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // One number the person picks; needs no access to the rest of the contacts.
+    val contactPicker = rememberLauncherForActivityResult(PickPhoneNumber) { uri ->
+        if (uri != null) {
+            val fields = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+            runCatching {
+                context.contentResolver.query(uri, fields, null, null, null)?.use {
+                    if (it.moveToFirst()) onSendContact(it.getString(0).orEmpty(), it.getString(1).orEmpty())
+                }
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -248,7 +306,7 @@ fun ConversationScreen(
                 pendingCaptureUri = uri
                 cameraLauncher.launch(uri)
             } else {
-                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
         }
     }
@@ -305,7 +363,7 @@ fun ConversationScreen(
     fun requestCameraOrPhoto() {
         val uri = onCreateCaptureUri(MessageKind.IMAGE)
         if (uri == Uri.EMPTY) {
-            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             return
         }
         val camOk = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -331,6 +389,8 @@ fun ConversationScreen(
             }
         }
     }
+
+    var askOnce by remember { mutableStateOf<Message?>(null) }
 
     // Messages that were here when the chat opened do not bounce in.
     val seen = remember { mutableSetOf<MessageId>() }
@@ -510,7 +570,15 @@ fun ConversationScreen(
                                         if (selectionMode) onToggleSelect(message.id)
                                         else contextMenuMessage = message
                                     },
-                                    onMediaClick = { if (message.content is MessageContent.File) openDocument(message) else onOpenMediaViewer(message) },
+                                    onMediaClick = {
+                                        val attached = message.content.attachment()
+                                        when {
+                                            message.content is MessageContent.File -> openDocument(message)
+                                            attached?.once == true -> askOnce = message
+                                            attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
+                                            else -> onOpenMediaViewer(message)
+                                        }
+                                    },
                                     onVoiceToggle = { ref -> onToggleVoicePlay(message.id, ref) },
                                     onVoiceSeek = onSeekVoice,
                                     onSpeedCycle = onCycleSpeed,
@@ -632,6 +700,7 @@ fun ConversationScreen(
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                         )
                     }
+                    val canAttach = features.media && uiState.summary?.otherAccepted != false && uiState.editingMessage == null
                     // Blocked notice OR normal attachment strip + composer
                     if (summary != null && !summary.accepted) {
                         RequestBar(peerName, onAcceptRequest, onDeclineRequest, onBlockRequest)
@@ -653,61 +722,6 @@ fun ConversationScreen(
                     } else {
                         val isRecorderIdle = uiState.recorderState is RecorderState.Idle ||
                             uiState.recorderState is RecorderState.Failed
-
-                        // Signature floating Files / Images / Audio / Video quick pills from mockup
-                        AnimatedVisibility(
-                            visible = isRecorderIdle && uiState.showAttachmentBar && (features.media || features.voice) &&
-                                uiState.summary?.otherAccepted != false,
-                            enter = expandVertically(tween(TalkoraMotion.FAST_MS, easing = TalkoraMotion.EaseOut)) +
-                                fadeIn(tween(TalkoraMotion.FAST_MS)),
-                            exit = shrinkVertically(tween(TalkoraMotion.FAST_MS, easing = TalkoraMotion.EaseOut)) +
-                                fadeOut(tween(TalkoraMotion.FAST_MS)),
-                        ) {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
-                            ) {
-                                if (features.media) item {
-                                    FloatingAttachmentChip(
-                                        icon = TalkoraIcons.Folder,
-                                        label = "Files",
-                                        onClick = { filePicker.launch(arrayOf("*/*")) },
-                                    )
-                                }
-                                if (features.media) item {
-                                    FloatingAttachmentChip(
-                                        icon = TalkoraIcons.Image,
-                                        label = "Images",
-                                        onClick = {
-                                            imagePicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
-                                        },
-                                    )
-                                }
-                                if (features.voice) item {
-                                    FloatingAttachmentChip(
-                                        icon = TalkoraIcons.Waveform,
-                                        label = "Audio",
-                                        onClick = { requestVoiceRecord() },
-                                    )
-                                }
-                                if (features.media) item {
-                                    FloatingAttachmentChip(
-                                        icon = TalkoraIcons.PlayBox,
-                                        label = "Video",
-                                        onClick = {
-                                            videoPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
 
                         // Composer row: Text input OR Active Voice Recording OR Recorded Voice Preview
                         AnimatedContent(
@@ -746,8 +760,48 @@ fun ConversationScreen(
                                         draftText = uiState.draftText,
                                         onDraftChange = onDraftChange,
                                         onSend = onSend,
+                                        panel = panel,
+                                        canAttach = canAttach,
+                                        onPanel = { panel = it },
+                                        onCamera = { requestCameraOrPhoto() },
                                     )
                                 }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = panel != ComposerPanel.NONE && canAttach,
+                            enter = expandVertically(Bounce.soft()) + fadeIn(tween(140)),
+                            exit = shrinkVertically(tween(160, easing = TalkoraMotion.EaseOut)) + fadeOut(tween(110)),
+                        ) {
+                            var shown by remember { mutableStateOf(panel) }
+                            if (panel != ComposerPanel.NONE) shown = panel // Keeps its content while closing.
+                            Surface(
+                                shape = RoundedCornerShape(26.dp),
+                                color = colors.surfaceSubtle,
+                                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp),
+                            ) {
+                            if (shown == ComposerPanel.STICKERS) {
+                                StickerPanel(
+                                    mine = myStickers,
+                                    onSticker = onSendSticker,
+                                    onEmoji = { stickersVm.emoji(it, onSendSticker) },
+                                    onCreate = { stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
+                                    onRemove = stickersVm::remove,
+                                )
+                            } else {
+                                AttachPanel(
+                                    onGallery = {
+                                        panel = ComposerPanel.NONE
+                                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    },
+                                    onCamera = { panel = ComposerPanel.NONE; requestCameraOrPhoto() },
+                                    onVideo = { panel = ComposerPanel.NONE; recordVideo() },
+                                    onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
+                                    onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
+                                    onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
+                                )
+                            }
                             }
                         }
                     }
@@ -770,7 +824,14 @@ fun ConversationScreen(
             onEdit = if (msg.canEdit) {
                 { onStartEdit(msg) }
             } else null,
-            onForward = { onOpenForward(msg) },
+            onForward = if (msg.content.attachment()?.once == true) null else ({ onOpenForward(msg) }),
+            onKeepSticker = msg.content.attachment()?.takeIf { it.sticker }?.ref?.let { ref ->
+                {
+                    stickersVm.keep(ref) { ok ->
+                        android.widget.Toast.makeText(context, if (ok) "Added to your stickers" else "Could not add it", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onSelect = { onToggleSelect(msg.id) },
             onDeleteForMe = { onDeleteForMe(listOf(msg.id)) },
             onDeleteForEveryone = if (msg.canDeleteForEveryone) {
@@ -800,6 +861,20 @@ fun ConversationScreen(
             onSend = onSendPendingMedia,
         )
     }
+
+    askOnce?.let { message ->
+        AlertDialog(
+            onDismissRequest = { askOnce = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("View once", color = colors.textPrimary) },
+            text = { Text("You can open this a single time. After you close it, it is gone for both of you.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { askOnce = null; onOpenOnce(message) }) { Text("Open", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { askOnce = null }) { Text("Not now", color = colors.textSecondary) } },
+        )
+    }
+    uiState.openedOnce?.let { OnceViewer(it, onCloseOnce) }
 
     if (uiState.viewingMessage != null) {
         FullScreenMediaViewerDialog(
@@ -1095,6 +1170,20 @@ private fun DateSeparator(label: String) {
     }
 }
 
+private fun MessageContent.attachment(): Attachment? = when (this) {
+    is MessageContent.Image -> media
+    is MessageContent.Video -> media
+    is MessageContent.File -> media
+    else -> null
+}
+
+private object PickPhoneNumber : ActivityResultContract<Void?, Uri?>() {
+    override fun createIntent(context: Context, input: Void?) =
+        Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
+}
+
 private fun documentName(context: Context, uri: Uri): String = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
@@ -1133,40 +1222,75 @@ private fun TextComposerRow(
     draftText: String,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
+    panel: ComposerPanel,
+    canAttach: Boolean,
+    onPanel: (ComposerPanel) -> Unit,
+    onCamera: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    fun toggle(wanted: ComposerPanel) {
+        if (panel == wanted) {
+            onPanel(ComposerPanel.NONE)
+            focus.requestFocus()
+        } else {
+            // The panel takes the keyboard's place.
+            focusManager.clearFocus()
+            keyboard?.hide()
+            onPanel(wanted)
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(28.dp),
             color = colors.surfaceSubtle,
             modifier = Modifier.weight(1f),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-            ) {
-                if (draftText.isEmpty()) {
-                    Text(
-                        text = "Type message...",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.textMuted,
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (canAttach) ComposerIcon(
+                    TalkoraIcons.Sticker, "Stickers", panel == ComposerPanel.STICKERS, Modifier.padding(start = 4.dp),
+                ) { toggle(ComposerPanel.STICKERS) } else Spacer(Modifier.width(18.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 15.dp, horizontal = 2.dp),
+                ) {
+                    if (draftText.isEmpty()) {
+                        Text(
+                            text = "Message",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textMuted,
+                        )
+                    }
+                    BasicTextField(
+                        value = draftText,
+                        onValueChange = { onDraftChange(it.take(4000)) },
+                        maxLines = 5,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus)
+                            .onFocusChanged { if (it.isFocused) onPanel(ComposerPanel.NONE) },
                     )
                 }
-                BasicTextField(
-                    value = draftText,
-                    onValueChange = { onDraftChange(it.take(4000)) },
-                    maxLines = 5,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-                    cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (canAttach) {
+                    ComposerIcon(TalkoraIcons.Paperclip, "Attach", panel == ComposerPanel.ATTACH) { toggle(ComposerPanel.ATTACH) }
+                    AnimatedVisibility(
+                        draftText.isEmpty(),
+                        enter = expandHorizontally(Bounce.soft()) + fadeIn(), exit = shrinkHorizontally() + fadeOut(tween(90)),
+                    ) {
+                        ComposerIcon(TalkoraIcons.Camera, "Camera", false, Modifier.padding(end = 4.dp), onCamera)
+                    }
+                }
             }
         }
 
@@ -1197,7 +1321,7 @@ private fun TextComposerRow(
             modifier = Modifier
                 .pressScale(sendInteraction, pressedScale = 0.86f)
                 .graphicsLayer { scaleX = ready; scaleY = ready }
-                .size(48.dp),
+                .size(52.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1214,6 +1338,27 @@ private fun TextComposerRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .size(width = 44.dp, height = 52.dp)
+            .pressScale(interaction, 0.82f)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon, contentDescription = label, tint = if (active) colors.accent else colors.textSecondary,
+            modifier = Modifier.size(24.dp).popOn(active, from = 0.7f, onFirst = false),
+        )
     }
 }
 

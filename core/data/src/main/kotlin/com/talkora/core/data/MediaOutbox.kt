@@ -31,6 +31,9 @@ internal data class MediaInfo(
     val height: Int? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     val hd: Boolean = false,
+    val sticker: Boolean = false,
+    val once: Boolean = false,
+    val opened: Boolean = false,
 )
 
 internal val mediaJson = Json {
@@ -56,8 +59,10 @@ internal class MediaOutbox(
         val kind = MessageKind.valueOf(row.type.uppercase())
         return try {
             _progress.update { it + (row.id to 0f) }
-            val media = if (info.path.isNotEmpty()) preparer.reused(row, info)
+            val ready = if (info.path.isNotEmpty() || info.sticker) preparer.reused(row, info)
             else preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind, info.hd)
+            // Nothing of a view-once picture may be seen before it is opened.
+            val media = if (info.once) ready.copy(thumbnail = null) else ready
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
             val path = "$folder/" + when (kind) { MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; else -> "file" }
             val thumbPath = media.thumbnail?.let { "$folder/thumb.jpg" }
@@ -65,10 +70,11 @@ internal class MediaOutbox(
             upload(path, media.file, media.mimeType) { done -> _progress.update { it + (row.id to done) } }
             val card = remote.sendMedia(
                 row,
-                MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs, info.hd),
+                MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs, info.hd,
+                    info.sticker, info.once),
             )
             // What was just sent need not be downloaded again.
-            files.keep("$BUCKET/$path", media.file)
+            if (!info.once) files.keep("$BUCKET/$path", media.file)
             media.thumbnail?.let { files.keep("$BUCKET/$thumbPath", it) }
             preparer.discard(row.id)
             AppResult.Success(card.toRow())
@@ -84,6 +90,8 @@ internal class MediaOutbox(
             _progress.update { it - row.id }
         }
     }
+
+    suspend fun takeOnce(path: String, extension: String): File = files.takeOnce(path, extension)
 
     /** Whether the file is already on this device, or on its way. */
     fun transfer(path: String): TransferState = when {

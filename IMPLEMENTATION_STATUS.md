@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Text, photos, videos, documents, notifications and calls are live on Supabase cloud. Release 0.3.0.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, stickers, view once, requests, private names, notifications, calls. Release 0.5.0.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -10,7 +10,7 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | 2. Supabase configuration and authentication | Live and tested, including deletion. Email confirmation is OFF until SMTP is set up (owner decision) | Mailjet secret key |
 | 3. Profiles and conversations | Live and tested | |
 | 4. Real-time messaging | Live and tested, with unsend | |
-| 5. Photo, video and voice | Photos and videos (compressed) and documents (unchanged): tested. Uploads run only while the app process lives. Voice: not started | |
+| 5. Photo, video and voice | Photos and videos (Standard or HD), documents (unchanged, named), stickers, view once: tested. Uploads run only while the app process lives. Voice: not started | |
 | 6. Notifications | Real FCM delivery to a closed app tested on an emulator (message, unsend, call). Reply and Mark as read: built, untested. Not yet tested on Xiaomi | Check on the phone |
 | 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed. **Not tested between two phones; no TURN relay. Not production-ready** | TURN secrets, two phones |
 | 8. Security, testing, optimisation | Not started | Distribution decision |
@@ -33,6 +33,10 @@ stack; local email goes to a test inbox.
 | Device list, FCM registration | Phase 6 |
 
 Voice messages refuse everything and their controls are hidden (`Features`).
+
+Chat themes, backgrounds and own stickers are kept on the device and removed on sign-out. Private names are on the
+server and readable only by their owner. View once blocks screenshots on Android but cannot stop a second camera, and
+the server deletes the file on its 15-minute schedule (access ends at once).
 
 Calls use AudioManager, not core-telecom as CALLING_ARCHITECTURE.md planned: a phone call mutes the microphone through
 audio focus, but Talkora calls are not in the system call log. Call history is read online and not stored.

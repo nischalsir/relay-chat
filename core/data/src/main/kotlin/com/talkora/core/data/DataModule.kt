@@ -16,6 +16,7 @@ import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.PresenceRepository
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.SettingsRepository
+import com.talkora.core.contracts.StickerRepository
 import com.talkora.core.contracts.VoicePlayer
 import com.talkora.core.contracts.VoiceRecorder
 import dagger.Module
@@ -52,13 +53,15 @@ internal object DataModule {
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
-        files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, before: Set<@JvmSuppressWildcards BeforeSignOut>,
+        files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, stickers: DeviceStickers,
+        before: Set<@JvmSuppressWildcards BeforeSignOut>,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
             engine.wipe()
             files.clear()
             preparer.discardAll()
             looks.clear()
+            stickers.clear()
         }, scope) { before.forEach { it.run() } }
 
     @Provides @Singleton
@@ -120,6 +123,13 @@ internal object DataModule {
     @Provides @Singleton
     fun looks(@ApplicationContext context: Context, preparer: MediaPreparer) = DeviceAppearance(context, preparer)
 
+    @Provides @Singleton
+    fun stickers(@ApplicationContext context: Context, files: StoredFiles, preparer: MediaPreparer) =
+        DeviceStickers(context, files, preparer)
+
+    @Provides
+    fun stickerRepository(stickers: DeviceStickers): StickerRepository = stickers
+
     @Provides
     fun appearance(looks: DeviceAppearance): AppearanceRepository = looks
 
@@ -131,7 +141,8 @@ internal object DataModule {
 
     /** Sync runs from the start of the process, not from the first screen that shows chats. */
     @Provides @IntoSet
-    fun startup(images: StoredImages, engine: SyncEngine) = AppStartup {
+    fun startup(images: StoredImages, engine: SyncEngine, files: StoredFiles) = AppStartup {
+        files.forgetOnce()
         SingletonImageLoader.setSafe { images.loader() }
         engine.nudge()
     }

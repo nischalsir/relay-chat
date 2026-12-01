@@ -58,7 +58,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "rate_limited" -> AppError.RateLimited(null)
     "requires_recent_login" -> AppError.RequiresRecentLogin
     "username_taken" -> AppError.UsernameTaken
-    "not_found", "call_over" -> AppError.NotFound
+    "not_found", "call_over", "already_opened" -> AppError.NotFound
     "blocked" -> AppError.Blocked
     "not_accepted" -> AppError.NotAccepted
     "invalid_nickname" -> AppError.InvalidInput("nickname")

@@ -17,6 +17,7 @@ import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.MessagePage
 import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.MessageStatus
+import com.talkora.core.contracts.OpenedOnce
 import com.talkora.core.contracts.OutgoingMedia
 import com.talkora.core.contracts.ReplyPreview
 import com.talkora.core.contracts.TransferState
@@ -51,6 +52,15 @@ private fun statusOf(state: Int, seq: Long?, conversation: ConversationRow?): Me
     conversation != null && seq <= conversation.otherRead -> MessageStatus.READ
     conversation != null && seq <= conversation.otherDelivered -> MessageStatus.DELIVERED
     else -> MessageStatus.SENT
+}
+
+private fun MessageRow.shownKind(): MessageKind {
+    val info = media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) }
+    return when {
+        info?.once == true -> MessageKind.VIEW_ONCE
+        info?.sticker == true -> MessageKind.STICKER
+        else -> kindOf(type)
+    }
 }
 
 private fun MessageRow.fileName(): String? =
@@ -139,7 +149,7 @@ internal class SupabaseConversationRepository(
         val me = account.userId
         val last = when {
             waiting != null -> LastMessage(
-                waiting.text ?: waiting.fileName().orEmpty(), kindOf(waiting.type), Instant.ofEpochMilli(waiting.sentAt), true,
+                waiting.text ?: waiting.fileName().orEmpty(), waiting.shownKind(), Instant.ofEpochMilli(waiting.sentAt), true,
                 statusOf(waiting.state, null, row),
             )
             row.lastSentAt == null -> null
@@ -234,7 +244,8 @@ internal class SupabaseMessageRepository(
                 is AppResult.Failure -> return copy
             }
             val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
-            val info = MediaInfo(mimeType = picked.mimeType, sizeBytes = picked.file.length(), fileName = picked.name, hd = item.hd && item.kind != MessageKind.FILE)
+            val info = MediaInfo(mimeType = picked.mimeType, sizeBytes = picked.file.length(), fileName = picked.name, hd = item.hd && item.kind != MessageKind.FILE,
+                sticker = item.sticker && item.kind == MessageKind.IMAGE, once = item.once && item.kind != MessageKind.FILE)
             dao.put(
                 waiting(messageId, id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply, false).copy(
                     media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = picked.file.path,
@@ -303,6 +314,7 @@ internal class SupabaseMessageRepository(
     private suspend fun forwardMedia(row: MessageRow, to: List<ConversationId>): AppResult<Unit> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (row.media == null) return fail(AppError.NotFound)
+        if (mediaJson.decodeFromString(MediaInfo.serializer(), row.media).once) return fail(AppError.PermissionDenied)
         for (target in to) {
             if (dao.conversation(target.value) == null) return fail(AppError.NotFound)
             val id = newMessageId(now())
@@ -321,6 +333,32 @@ internal class SupabaseMessageRepository(
         if (seq <= row.readWanted) return
         dao.wantRead(id.value, seq)
         if (attempt { engine.reportRead(id.value, seq) } is AppResult.Failure) engine.nudge()
+    }
+
+    override suspend fun openOnce(id: ConversationId, messageId: MessageId): AppResult<OpenedOnce> {
+        val row = dao.message(messageId.value) ?: return fail(AppError.NotFound)
+        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return fail(AppError.NotFound)
+        if (!info.once || info.opened || info.path.isEmpty() || row.senderId == account.userId) return fail(AppError.NotFound)
+        val video = row.type == "video"
+        // Fetched first: a lost connection must not use up the one look.
+        val file = when (val taken = attempt { outbox.takeOnce("${MediaOutbox.BUCKET}/${info.path}", if (video) ".mp4" else ".jpg") }) {
+            is AppResult.Success -> taken.value
+            is AppResult.Failure -> return taken
+        }
+        return when (val opened = attempt { remote.openOnce(messageId.value).toRow() }) {
+            is AppResult.Success -> {
+                engine.store(opened.value)
+                AppResult.Success(OpenedOnce(Uri.fromFile(file), video))
+            }
+            is AppResult.Failure -> {
+                file.delete()
+                opened
+            }
+        }
+    }
+
+    override fun closeOnce(opened: OpenedOnce) {
+        opened.file.path?.let { File(it).delete() }
     }
 
     override fun observeGallery(id: ConversationId): Flow<List<Message>> =
@@ -355,9 +393,11 @@ internal class SupabaseMessageRepository(
     private fun attachment(row: MessageRow, progress: Map<String, Float>): Attachment {
         val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: MediaInfo()
         val stored = row.state == MessageRow.STORED
+        val mine = row.senderId != null && row.senderId == account.userId
         return Attachment(
-            ref = if (stored) MediaRef("${MediaOutbox.BUCKET}/${info.path}") else null,
-            localPreview = row.localPath?.let { Uri.fromFile(File(it)) },
+            // A view-once picture is reached only by opening it.
+            ref = if (stored && !info.once) MediaRef("${MediaOutbox.BUCKET}/${info.path}") else null,
+            localPreview = row.localPath?.takeIf { !info.once || !mine }?.let { Uri.fromFile(File(it)) },
             thumbnail = info.thumbPath?.let { MediaRef("${MediaOutbox.BUCKET}/$it") },
             fileName = info.fileName,
             mimeType = info.mimeType,
@@ -366,6 +406,9 @@ internal class SupabaseMessageRepository(
             height = info.height,
             durationMs = info.durationMs,
             hd = info.hd,
+            sticker = info.sticker,
+            once = info.once,
+            opened = info.opened,
             transfer = when (row.state) {
                 MessageRow.SENDING -> TransferState.InProgress(progress[row.id] ?: 0f)
                 MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)

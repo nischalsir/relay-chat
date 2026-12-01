@@ -114,6 +114,39 @@ select ok(pg_temp.p('a', 5, 'clip.mp4') not in (select * from files_to_remove(10
 select ok(pg_temp.p('a', 1, 'photo.jpg') in (select * from files_to_remove(100)), 'an unsent one is');
 reset role;
 
+-- View once and stickers ---------------------------------------------------------------------------
+select pg_temp.stored(pg_temp.p('a', 70, 'photo'), 'image/jpeg', 5000);
+select pg_temp.stored(pg_temp.p('a', 70, 'thumb.jpg'), 'image/jpeg', 500);
+select pg_temp.stored(pg_temp.p('a', 71, 'photo'), 'image/webp', 5000);
+select pg_temp.stored(pg_temp.p('a', 72, 'photo'), 'image/jpeg', 5000);
+select pg_temp.act_as('a');
+select is((select media ->> 'once' from send_media_message(pg_temp.m(70), (select id from chat), 'image', jsonb_build_object(
+  'path', pg_temp.p('a', 70, 'photo'), 'thumb_path', pg_temp.p('a', 70, 'thumb.jpg'), 'once', true), 'only you')), 'true', 'a view-once photo');
+select is((select media ? 'thumb_path' from page_messages((select id from chat), null) where id = pg_temp.m(70)), false, 'has no small copy to peek at');
+select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 70, 'photo') $$, 'its sender cannot look again');
+select throws_ok($$ select open_once(pg_temp.m(70)) $$, 'P0001', 'not_allowed', 'or open it');
+select is((select media ->> 'sticker' from send_media_message(pg_temp.m(71), (select id from chat), 'image', jsonb_build_object(
+  'path', pg_temp.p('a', 71, 'photo'), 'sticker', true))), 'true', 'a sticker');
+select is((select media ? 'sticker' from send_media_message(pg_temp.m(72), (select id from chat), 'image', jsonb_build_object(
+  'path', pg_temp.p('a', 72, 'photo'), 'sticker', true))), false, 'a photo is not a sticker');
+reset role;
+select pg_temp.act_as('c');
+select throws_ok($$ select open_once(pg_temp.m(70)) $$, 'P0001', 'not_found', 'an outsider cannot open it');
+reset role;
+select pg_temp.act_as('b');
+select isnt_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 70, 'photo') $$, 'the other can load it');
+select is((select media from open_once(pg_temp.m(70))), '{"once": true, "opened": true}'::jsonb, 'and open it');
+select is((select text from page_messages((select id from chat), null) where id = pg_temp.m(70)), null, 'its caption goes too');
+select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 70, 'photo') $$, 'then never again');
+select throws_ok($$ select open_once(pg_temp.m(70)) $$, 'P0001', 'already_opened', 'not twice');
+select throws_ok($$ select open_once(pg_temp.m(72)) $$, 'P0001', 'not_allowed', 'other photos are not opened this way');
+reset role;
+select is((select count(*)::int from private.file_deletions where path = pg_temp.p('a', 70, 'photo')), 1, 'the file is queued for removal');
+select pg_temp.act_as('a');
+select is((select media ->> 'opened' from sync_messages((select id from chat), 0) where id = pg_temp.m(70)), 'true', 'the sender sees it was opened');
+select lives_ok($$ select unsend_message(pg_temp.m(70)) $$, 'and may still unsend it');
+reset role;
+
 -- Notifications ------------------------------------------------------------------------------------
 select pg_temp.act_as('b');
 select register_device('device-b-0001', 'Phone', '1.0', true);

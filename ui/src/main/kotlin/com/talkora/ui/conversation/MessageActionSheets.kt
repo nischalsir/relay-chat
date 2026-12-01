@@ -90,9 +90,10 @@ fun MessageContextSheet(
     onDismiss: () -> Unit,
     onReact: (String) -> Unit,
     onReply: () -> Unit,
+    onKeepSticker: (() -> Unit)?,
     onCopy: (() -> Unit)?,
     onEdit: (() -> Unit)?,
-    onForward: () -> Unit,
+    onForward: (() -> Unit)?,
     onSelect: () -> Unit,
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: (() -> Unit)?,
@@ -135,6 +136,14 @@ fun MessageContextSheet(
                     showChevron = false,
                     onClick = { onReply(); onDismiss() },
                 )
+                if (onKeepSticker != null) {
+                    SettingsRow(
+                        icon = TalkoraIcons.Sticker,
+                        title = "Add to my stickers",
+                        showChevron = false,
+                        onClick = { onKeepSticker(); onDismiss() },
+                    )
+                }
                 if (onCopy != null) {
                     SettingsRow(
                         icon = TalkoraIcons.Copy,
@@ -151,7 +160,7 @@ fun MessageContextSheet(
                         onClick = { onEdit(); onDismiss() },
                     )
                 }
-                SettingsRow(
+                if (onForward != null) SettingsRow(
                     icon = TalkoraIcons.Forward,
                     title = "Forward",
                     showChevron = false,
@@ -331,10 +340,11 @@ fun ReportDialog(
 fun MediaPreSendPreviewDialog(
     draft: PendingMediaDraft,
     onDismiss: () -> Unit,
-    onSend: (caption: String, hd: Boolean) -> Unit,
+    onSend: (caption: String, hd: Boolean, once: Boolean) -> Unit,
 ) {
     var caption by remember { mutableStateOf("") }
     var hd by rememberSaveable { mutableStateOf(false) }
+    var once by rememberSaveable { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -437,14 +447,29 @@ fun MediaPreSendPreviewDialog(
                     SoftPillTextField(
                         value = caption,
                         onValueChange = { caption = it.take(1000) },
-                        placeholder = "Add a caption...",
+                        placeholder = if (once) "Opens once, then it's gone" else "Add a caption...",
                         modifier = Modifier.weight(1f),
                     )
+                    val interaction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { once = !once },
+                        interactionSource = interaction,
+                        shape = CircleShape,
+                        color = if (once) Color.White else Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.pressScale(interaction, 0.88f).popOn(once, from = 0.82f, onFirst = false).size(50.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                TalkoraIcons.Once, contentDescription = if (once) "View once is on" else "View once",
+                                tint = if (once) Color(0xFF14171C) else Color.White, modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
                 Surface(
-                    onClick = { onSend(caption, hd) },
+                    onClick = { onSend(caption, hd, once) },
                     shape = CircleShape,
                     color = TalkoraTheme.colors.accent,
                     modifier = Modifier.size(50.dp),

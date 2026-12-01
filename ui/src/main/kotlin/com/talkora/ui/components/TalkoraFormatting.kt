@@ -87,14 +87,16 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
     MessageKind.VIDEO -> if (text.isNotBlank()) "Video: $text" else "Video"
     MessageKind.FILE -> "\uD83D\uDCC4 " + text.ifBlank { "Document" }
     MessageKind.VOICE -> "Voice message"
+    MessageKind.STICKER -> "Sticker"
+    MessageKind.VIEW_ONCE -> "\u2460 View once"
     MessageKind.CALL -> "Call"
     MessageKind.SYSTEM -> text
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
     is MessageContent.Text -> text
-    is MessageContent.Image -> if (caption.isNotBlank()) "Photo: $caption" else "Photo"
-    is MessageContent.Video -> if (caption.isNotBlank()) "Video: $caption" else "Video"
+    is MessageContent.Image -> if (media.once) "\u2460 View once" else if (media.sticker) "Sticker" else if (caption.isNotBlank()) "Photo: $caption" else "Photo"
+    is MessageContent.Video -> if (media.once) "\u2460 View once" else if (caption.isNotBlank()) "Video: $caption" else "Video"
     is MessageContent.File -> media.fileName.ifBlank { "Document" }
     is MessageContent.Voice -> "Voice message"
     is MessageContent.Call -> if (video) "Video call" else "Audio call"

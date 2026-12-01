@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -47,6 +48,30 @@ object TalkoraIcons {
         pathFillType = PathFillType.NonZero,
         pathBuilder = body,
     )
+
+    private fun lined(name: String, vararg paths: String): ImageVector = ImageVector.Builder(
+        name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).apply {
+        paths.forEach {
+            addPath(
+                pathData = addPathNodes(it), stroke = ink, strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+
+    val Paperclip: ImageVector by lazy {
+        lined("Paperclip", "M21.4 11.1 12.2 20.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5")
+    }
+    val Sticker: ImageVector by lazy {
+        lined("Sticker", "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z", "M14 3v4a2 2 0 0 0 2 2h4", "M8 13h0.01", "M16 13h0.01", "M10 16s0.8 1 2 1 2-1 2-1")
+    }
+    val Once: ImageVector by lazy {
+        lined("Once", "M12 3a9 9 0 0 1 9 9", "M21 12a9 9 0 0 1-9 9", "M12 21a9 9 0 0 1-9-9", "M3 12a9 9 0 0 1 2.2-5.9", "M7.6 4.2A9 9 0 0 1 9 3.5", "M10.5 9.5 12.5 8v8")
+    }
+    val Document: ImageVector by lazy {
+        lined("Document", "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M8 13h8", "M8 17h5")
+    }
 
     val Search: ImageVector by lazy {
         strokeIcon("Search") {

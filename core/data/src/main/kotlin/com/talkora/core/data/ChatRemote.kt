@@ -35,6 +35,8 @@ internal data class MessageCard(
     val hidden: Boolean = false,
     val media: JsonObject? = null,
 ) {
+    fun flag(name: String) = media?.get(name)?.jsonPrimitive?.contentOrNull == "true"
+
     fun toRow() = MessageRow(
         id, conversationId, seq, changeSeq, senderId, type, text, replyToId, replySenderId, replyType, replyText,
         forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED, media?.toString(),
@@ -73,7 +75,11 @@ internal data class InboxCard(
         mutedUntil = mutedUntil?.let(::millis),
         lastSeq = last?.seq ?: 0,
         lastSenderId = last?.senderId,
-        lastType = last?.type,
+        lastType = when {
+            last?.flag("once") == true -> "view_once"
+            last?.flag("sticker") == true -> "sticker"
+            else -> last?.type
+        },
         // A document is listed by its name.
         lastText = last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
@@ -164,6 +170,8 @@ internal class ChatRemote(private val client: SupabaseClient) {
             put("muted_until", mutedUntil?.let { Instant.ofEpochMilli(it).toString() })
         }
     }
+
+    suspend fun openOnce(id: String): MessageCard = rpc("open_once") { put("message_id", id) }.decodeSingle()
 
     suspend fun accept(id: String) {
         rpc("accept_request") { put("conversation_id", id) }
