@@ -10,12 +10,16 @@ import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.functions.functions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
@@ -39,6 +43,9 @@ internal class SupabaseAuthRepository(
             }
         }
     }.stateIn(scope, SharingStarted.Eagerly, SessionState.Loading)
+
+    override val email: Flow<String?> =
+        client.auth.sessionStatus.map { client.auth.currentUserOrNull()?.email }.distinctUntilChanged()
 
     override suspend fun register(email: String, password: String): AppResult<Unit> {
         val address = email.trim()
@@ -123,8 +130,14 @@ internal class SupabaseAuthRepository(
         return result
     }
 
-    /** Needs the delete-account server function, which is not built yet. */
-    override suspend fun deleteAccount(): AppResult<Unit> = fail(AppError.Unknown)
+    /** Needs [reauthenticate] in the last few minutes. */
+    override suspend fun deleteAccount(): AppResult<Unit> {
+        if (client.auth.currentSessionOrNull() == null) return fail(AppError.NotSignedIn)
+        val result = attempt { client.functions.invoke("delete-account") }
+        if (result is AppResult.Failure) return result
+        withContext(NonCancellable) { forget() }
+        return done
+    }
 
     private suspend fun signInWith(address: String, secret: String) {
         client.auth.signInWith(Email) {

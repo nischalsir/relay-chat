@@ -71,12 +71,14 @@ internal class SupabaseProfileRepository(
             is AppResult.Success -> encoded.value
             is AppResult.Failure -> return encoded
         }
-        return attempt {
-            val path = "$me/${UUID.randomUUID()}.webp"
-            client.storage.from("avatars").upload(path, bytes) { contentType = ContentType("image", "webp") }
-            rpc("set_avatar") { put("path", path) }
-            account.refresh()
-        }
+        return uploadPhoto(me, bytes)
+    }
+
+    internal suspend fun uploadPhoto(me: String, webp: ByteArray): AppResult<Unit> = attempt {
+        val path = "$me/${UUID.randomUUID()}.webp"
+        client.storage.from("avatars").upload(path, webp) { contentType = ContentType("image", "webp") }
+        rpc("set_avatar") { put("path", path) }
+        account.refresh()
     }
 
     override suspend fun removePhoto(): AppResult<Unit> = attempt {

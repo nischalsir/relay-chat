@@ -6,6 +6,7 @@ import io.github.jan.supabase.auth.exception.AuthErrorCode
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.exception.AuthWeakPasswordException
 import io.github.jan.supabase.exceptions.RestException
+import io.github.jan.supabase.exceptions.UnauthorizedRestException
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
 
@@ -39,16 +40,23 @@ internal fun Throwable.toAppError(): AppError = when (this) {
         -> AppError.NotSignedIn
         else -> AppError.Unknown
     }
-    is RestException -> serverCode(error)
+    is RestException -> serverCode(bodyCode(error) ?: error)
+        .let { if (it == AppError.Unknown && this is UnauthorizedRestException) AppError.NotSignedIn else it }
     is IOException -> AppError.Offline
     else -> AppError.Unknown
 }
 
-/** Codes raised by our database functions. */
+private val functionError = Regex("^\\s*\\{\\s*\"error\"\\s*:\\s*\"([a-z_]+)\"\\s*}\\s*$")
+
+/** Edge Function failures arrive as the whole body: {"error":"code"}. */
+private fun bodyCode(body: String): String? = functionError.find(body)?.groupValues?.get(1)
+
+/** Codes raised by our database and Edge Functions. */
 private fun serverCode(code: String): AppError = when (code) {
     "not_signed_in" -> AppError.NotSignedIn
     "email_not_verified" -> AppError.EmailNotVerified
     "rate_limited" -> AppError.RateLimited(null)
+    "requires_recent_login" -> AppError.RequiresRecentLogin
     "username_taken" -> AppError.UsernameTaken
     "not_found" -> AppError.NotFound
     "invalid_username" -> AppError.InvalidInput("username")

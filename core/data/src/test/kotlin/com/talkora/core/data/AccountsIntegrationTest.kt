@@ -8,6 +8,9 @@ import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.functions.Functions
+import io.github.jan.supabase.storage.resumable.MemoryResumableCache
+import io.github.jan.supabase.storage.storage
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
@@ -26,7 +29,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -37,6 +42,9 @@ class AccountsIntegrationTest {
     private val key = System.getenv("TALKORA_TEST_KEY").orEmpty()
     private val mail = System.getenv("TALKORA_TEST_MAIL").orEmpty()
     private val devices = mutableListOf<Device>()
+
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(90)
 
     @Before
     fun needsLocalStack() = assumeTrue(url.isNotEmpty() && key.isNotEmpty() && mail.isNotEmpty())
@@ -56,7 +64,7 @@ class AccountsIntegrationTest {
     private inner class Device(val store: MemoryStore = MemoryStore(), address: String = url) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private val sessions = StoredSessionManager(store)
-        private val client: SupabaseClient = createSupabaseClient(address, key) {
+        val client: SupabaseClient = createSupabaseClient(address, key) {
             httpEngine = OkHttp.create()
             install(Auth) {
                 sessionManager = sessions
@@ -66,9 +74,10 @@ class AccountsIntegrationTest {
                 autoLoadFromStorage = false
             }
             install(Postgrest)
-            install(Storage)
+            install(Storage) { resumable { cache = MemoryResumableCache() } }
+            install(Functions)
         }
-        private val account = Account(client, store, sessions, scope)
+        val account = Account(client, store, sessions, scope)
         val auth = SupabaseAuthRepository(client, account, store, { createThrowawayClient(BackendConfig(address, key)) }, scope)
         val profiles = SupabaseProfileRepository(client, account, { fail(AppError.Unknown) })
         val settings = SupabaseSettingsRepository(client, account)
@@ -316,6 +325,70 @@ class AccountsIntegrationTest {
         assertEquals(changed, restarted.settings.observe().first())
     }
 
+    private suspend fun Device.setPhoto() = profiles.uploadPhoto(account.userId!!, WEBP)
+    private suspend fun Device.photoPath() =
+        profiles.observeMe().first { it?.photo != null }!!.photo!!.path.removePrefix("avatars/")
+    private suspend fun Device.canRead(path: String) =
+        attempt { client.storage.from("avatars").downloadAuthenticated(path) } is AppResult.Success
+
+    @Test
+    fun photosAreStoredReplacedAndReadableOnlyWhenAllowed() = runBlocking {
+        val a = Device()
+        val b = Device()
+        val nameA = newName()
+        a.join(name = nameA)
+        b.join()
+        assertEquals(done, a.setPhoto())
+        val first = a.photoPath()
+        assertTrue(WEBP.contentEquals(b.client.storage.from("avatars").downloadAuthenticated(first)))
+        assertFalse(Device().canRead(first))
+
+        assertEquals(done, a.setPhoto())
+        val second = a.photoPath()
+        assertFalse(first == second)
+        assertFalse(b.canRead(first))
+        assertTrue(b.canRead(second))
+
+        val target = (b.profiles.search(nameA) as AppResult.Success).value.single().id
+        b.profiles.block(target)
+        assertFalse(b.canRead(second))
+        b.profiles.unblock(target)
+        assertEquals(done, a.profiles.removePhoto())
+        assertFalse(b.canRead(second))
+        assertEquals(null, a.profiles.observeMe().first()!!.photo)
+    }
+
+    @Test
+    fun deletingTheAccountRemovesEverything() = runBlocking {
+        val a = Device()
+        val other = Device()
+        val watcher = Device()
+        watcher.join()
+        val name = newName()
+        val email = a.join(name = name)
+        a.setPhoto()
+        val photo = a.photoPath()
+        assertTrue(watcher.canRead(photo))
+        other.auth.signIn(email, PASSWORD)
+        other.await<SessionState.Ready>()
+        assertEquals(email, a.auth.email.first { it != null })
+
+        // Verifying by code is not a password sign-in, so it does not count as recent.
+        assertEquals(fail(AppError.RequiresRecentLogin), a.auth.deleteAccount())
+        a.await<SessionState.Ready>()
+        assertEquals(done, a.auth.reauthenticate(PASSWORD))
+        assertEquals(done, a.auth.deleteAccount())
+        a.await<SessionState.SignedOut>()
+        assertTrue(a.store.values.values.all { it.isEmpty() })
+        assertFalse(watcher.canRead(photo))
+        assertEquals(fail(AppError.InvalidCredentials), a.auth.signIn(email, PASSWORD))
+        // The other device still holds an unexpired token.
+        assertEquals(fail(AppError.NotSignedIn), other.profiles.search("abc"))
+        assertTrue(other.auth.deleteAccount() is AppResult.Failure)
+        Device().join(name = name)
+        Unit
+    }
+
     @Test
     fun everythingNeedsASession() = runBlocking {
         val d = Device()
@@ -323,10 +396,12 @@ class AccountsIntegrationTest {
         assertTrue(d.profiles.search("abc") is AppResult.Failure)
         assertTrue(d.profiles.update("x", "") is AppResult.Failure)
         assertEquals(fail(AppError.NotSignedIn), d.auth.reauthenticate(PASSWORD))
+        assertEquals(fail(AppError.NotSignedIn), d.auth.deleteAccount())
     }
 
     private companion object {
         const val PASSWORD = "correct horse"
         const val NEW_PASSWORD = "battery staple"
+        val WEBP = byteArrayOf(82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80)
     }
 }

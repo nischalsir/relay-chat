@@ -15,6 +15,8 @@ sealed interface SessionState {
 
 interface AuthRepository {
     val session: StateFlow<SessionState>
+    /** The signed-in account's email, for account settings. */
+    val email: Flow<String?>
     suspend fun register(email: String, password: String): AppResult<Unit>
     suspend fun verifyEmail(email: String, code: String): AppResult<Unit>
     suspend fun resendVerification(email: String): AppResult<Unit>

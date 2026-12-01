@@ -13,6 +13,7 @@ private const val MIN_PASSWORD = 10
 /** Password "wrong" fails. An email containing "new" goes through verification and profile setup. */
 class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
     override val session: StateFlow<SessionState> = b.session
+    override val email: Flow<String?> = flowOf("you@example.com")
 
     override suspend fun register(email: String, password: String): AppResult<Unit> = when {
         "@" !in email -> fail(AppError.InvalidInput("email"))

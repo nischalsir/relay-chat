@@ -7,6 +7,7 @@ import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
@@ -27,6 +28,7 @@ internal fun createClient(config: BackendConfig, sessions: SessionManager): Supa
         }
         install(Postgrest)
         install(Storage)
+        install(Functions)
     }
 }
 
