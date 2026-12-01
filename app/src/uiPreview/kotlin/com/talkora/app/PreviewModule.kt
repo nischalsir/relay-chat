@@ -18,6 +18,9 @@ object PreviewModule {
     @Provides @Singleton
     fun backend() = InMemoryBackend(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    @Provides
+    fun features() = Features(media = true, voice = true, calls = true)
+
     @Provides @Singleton
     fun auth(b: InMemoryBackend): AuthRepository = InMemoryAuthRepository(b)
 

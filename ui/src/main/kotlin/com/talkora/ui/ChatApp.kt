@@ -1,21 +1,548 @@
 package com.talkora.ui
 
+import com.talkora.ui.profile.PermissionsScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.talkora.core.contracts.SessionState
 import com.talkora.core.contracts.StartTarget
+import com.talkora.ui.auth.AuthViewModel
+import com.talkora.ui.auth.LoginScreen
+import com.talkora.ui.auth.ProfileSetupScreen
+import com.talkora.ui.auth.RegisterScreen
+import com.talkora.ui.auth.ResetPasswordScreen
+import com.talkora.ui.auth.SplashScreen
+import com.talkora.ui.auth.VerifyEmailScreen
+import com.talkora.ui.auth.WelcomeScreen
+import com.talkora.ui.calls.ActiveCallOverlay
+import com.talkora.ui.calls.ActiveCallViewModel
+import com.talkora.ui.calls.CallHistoryScreen
+import com.talkora.ui.calls.CallHistoryViewModel
+import com.talkora.ui.chats.ChatsScreen
+import com.talkora.ui.chats.ChatsViewModel
+import com.talkora.ui.chats.SearchAndNewChatScreen
+import com.talkora.ui.chats.SearchAndNewChatViewModel
+import com.talkora.ui.components.MainNavTab
+import com.talkora.ui.components.TalkoraFloatingBottomBar
+import com.talkora.ui.conversation.ConversationDetailsScreen
+import com.talkora.ui.conversation.ConversationScreen
+import com.talkora.ui.conversation.ConversationViewModel
+import com.talkora.ui.profile.AccountSecurityScreen
+import com.talkora.ui.profile.BlockedUsersScreen
+import com.talkora.ui.profile.EditProfileScreen
+import com.talkora.ui.profile.NotificationSettingsScreen
+import com.talkora.ui.profile.PrivacySettingsScreen
+import com.talkora.ui.profile.ProfileScreen
+import com.talkora.ui.profile.ProfileViewModel
+import com.talkora.ui.theme.TalkoraMotion
+import com.talkora.ui.theme.TalkoraTheme
+import com.talkora.ui.theme.rememberReducedMotion
 
-/** Entry point called by :app. Placeholder body: Antigravity replaces it and keeps this signature. */
+private object Routes {
+    const val WELCOME = "welcome"
+    const val LOGIN = "login"
+    const val REGISTER = "register"
+    const val RESET_PASSWORD = "reset_password"
+
+    const val HOME = "home"
+    const val SEARCH = "search"
+    const val NEW_CHAT = "new_chat"
+    const val CONVERSATION = "conversation/{conversationId}"
+    const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
+    const val EDIT_PROFILE = "edit_profile"
+    const val SETTINGS_NOTIFICATIONS = "settings_notifications"
+    const val SETTINGS_PRIVACY = "settings_privacy"
+    const val SETTINGS_BLOCKED = "settings_blocked"
+    const val SETTINGS_SECURITY = "settings_security"
+    const val SETTINGS_PERMISSIONS = "settings_permissions"
+
+    fun conversation(id: String) = "conversation/${Uri.encode(id)}"
+    fun conversationDetails(id: String) = "conversation_details/${Uri.encode(id)}"
+}
+
+/** Entry point called by :app. Signature preserved per ANTIGRAVITY_START.md. */
 @Composable
 fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
-    MaterialTheme {
-        Surface(Modifier.fillMaxSize()) {
-            Box(contentAlignment = Alignment.Center) { Text("Talkora") }
+    val features = hiltViewModel<AppFeaturesViewModel>().features
+    CompositionLocalProvider(LocalFeatures provides features) { TalkoraTheme {
+        val authViewModel: AuthViewModel = hiltViewModel()
+        val session by authViewModel.session.collectAsStateWithLifecycle()
+        val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
+        val reducedMotion = rememberReducedMotion()
+
+        AnimatedContent(
+            targetState = session,
+            contentKey = { it::class.simpleName },
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(TalkoraMotion.FAST_MS)).togetherWith(fadeOut(tween(TalkoraMotion.FAST_MS)))
+                } else {
+                    (fadeIn(tween(TalkoraMotion.STANDARD_MS, easing = TalkoraMotion.EaseOut)) +
+                        scaleIn(tween(TalkoraMotion.STANDARD_MS, easing = TalkoraMotion.EaseOut), initialScale = 0.97f))
+                        .togetherWith(fadeOut(tween(180)))
+                }
+            },
+            label = "sessionRoot",
+        ) { state ->
+            when (state) {
+                SessionState.Loading -> SplashScreen()
+
+                SessionState.SignedOut -> {
+                    SignedOutNavGraph(authViewModel = authViewModel, authUiState = authUiState)
+                }
+
+                is SessionState.NeedsEmailVerification -> {
+                    VerifyEmailScreen(
+                        email = state.email,
+                        uiState = authUiState,
+                        onVerify = { code -> authViewModel.verifyEmail(state.email, code) },
+                        onResend = { authViewModel.resendVerification(state.email) },
+                        onSignOut = authViewModel::signOut,
+                        onDismissError = authViewModel::clearMessages,
+                    )
+                }
+
+                is SessionState.NeedsProfile -> {
+                    ProfileSetupScreen(
+                        uiState = authUiState,
+                        onAvatarPicked = authViewModel::onAvatarPicked,
+                        onComplete = authViewModel::completeProfileSetup,
+                        onSignOut = authViewModel::signOut,
+                        onDismissError = authViewModel::clearMessages,
+                    )
+                }
+
+                is SessionState.Ready -> {
+                    AuthenticatedAppShell(
+                        startTarget = startTarget,
+                        onTargetConsumed = onTargetConsumed,
+                    )
+                }
+            }
+        }
+    } }
+}
+
+@Composable
+private fun SignedOutNavGraph(
+    authViewModel: AuthViewModel,
+    authUiState: com.talkora.ui.auth.AuthUiState,
+) {
+    val navController = rememberNavController()
+    val reducedMotion = rememberReducedMotion()
+    NavHost(
+        navController = navController,
+        startDestination = Routes.WELCOME,
+        enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
+        exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
+        popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
+        popExitTransition = { TalkoraMotion.popExit(reducedMotion) },
+    ) {
+        composable(Routes.WELCOME) {
+            WelcomeScreen(
+                onSignInClick = {
+                    authViewModel.clearMessages()
+                    navController.navigate(Routes.LOGIN)
+                },
+                onCreateAccountClick = {
+                    authViewModel.clearMessages()
+                    navController.navigate(Routes.REGISTER)
+                },
+            )
+        }
+        composable(Routes.LOGIN) {
+            LoginScreen(
+                uiState = authUiState,
+                onBack = { navController.popBackStack() },
+                onSignIn = authViewModel::signIn,
+                onForgotPassword = {
+                    authViewModel.resetPasswordFlowState()
+                    navController.navigate(Routes.RESET_PASSWORD)
+                },
+                onCreateAccount = {
+                    authViewModel.clearMessages()
+                    navController.navigate(Routes.REGISTER)
+                },
+                onDismissError = authViewModel::clearMessages,
+            )
+        }
+        composable(Routes.REGISTER) {
+            RegisterScreen(
+                uiState = authUiState,
+                onBack = { navController.popBackStack() },
+                onRegister = authViewModel::register,
+                onSignInClick = {
+                    authViewModel.clearMessages()
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(Routes.WELCOME)
+                    }
+                },
+                onDismissError = authViewModel::clearMessages,
+            )
+        }
+        composable(Routes.RESET_PASSWORD) {
+            ResetPasswordScreen(
+                uiState = authUiState,
+                onBack = { navController.popBackStack() },
+                onSendCode = authViewModel::sendPasswordReset,
+                onResetPassword = authViewModel::resetPassword,
+                onBackToSignIn = {
+                    authViewModel.resetPasswordFlowState()
+                    navController.popBackStack(Routes.LOGIN, inclusive = false)
+                },
+                onDismissError = authViewModel::clearMessages,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedAppShell(
+    startTarget: StartTarget?,
+    onTargetConsumed: () -> Unit,
+) {
+    val navController = rememberNavController()
+    val callViewModel: ActiveCallViewModel = hiltViewModel()
+    val activeCall by callViewModel.currentCall.collectAsStateWithLifecycle()
+    var callMinimized by remember { mutableStateOf(false) }
+
+    // Reset minimized flag whenever a new call arrives or ends
+    LaunchedEffect(activeCall?.id) {
+        callMinimized = false
+    }
+
+    // Handle notification / deep-link StartTarget once signed in
+    LaunchedEffect(startTarget) {
+        when (startTarget) {
+            is StartTarget.Conversation -> {
+                navController.navigate(Routes.conversation(startTarget.id.value)) {
+                    launchSingleTop = true
+                }
+                onTargetConsumed()
+            }
+            is StartTarget.Call -> {
+                callMinimized = false
+                onTargetConsumed()
+            }
+            null -> Unit
+        }
+    }
+
+    val reducedMotion = rememberReducedMotion()
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = Routes.HOME,
+            enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
+            exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
+            popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
+            popExitTransition = { TalkoraMotion.popExit(reducedMotion) },
+        ) {
+            composable(Routes.HOME) {
+                var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.CHATS) }
+                val chatsVm: ChatsViewModel = hiltViewModel()
+                val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
+                val callsVm: CallHistoryViewModel = hiltViewModel()
+                val callsState by callsVm.uiState.collectAsStateWithLifecycle()
+                val profileVm: ProfileViewModel = hiltViewModel()
+                val profileState by profileVm.uiState.collectAsStateWithLifecycle()
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Crossfade(
+                        targetState = selectedTab,
+                        animationSpec = tween(TalkoraMotion.FAST_MS, easing = TalkoraMotion.EaseOut),
+                        label = "mainTabs",
+                    ) { tab ->
+                        when (tab) {
+                            MainNavTab.CHATS -> {
+                                ChatsScreen(
+                                    uiState = chatsState,
+                                    onSelectFilter = chatsVm::selectFilter,
+                                    onConversationClick = { cid ->
+                                        navController.navigate(Routes.conversation(cid.value))
+                                    },
+                                    onSearchClick = { navController.navigate(Routes.SEARCH) },
+                                    onNewChatClick = { navController.navigate(Routes.NEW_CHAT) },
+                                    onSettingsClick = { selectedTab = MainNavTab.PROFILE },
+                                    onOpenUserProfile = { cid, _ ->
+                                        navController.navigate(Routes.conversationDetails(cid.value))
+                                    },
+                                    onTogglePin = chatsVm::togglePin,
+                                    onToggleMute = chatsVm::toggleMute,
+                                    onToggleArchive = chatsVm::toggleArchive,
+                                    onDismissError = chatsVm::dismissError,
+                                )
+                            }
+
+                            MainNavTab.CALLS -> {
+                                CallHistoryScreen(
+                                    uiState = callsState,
+                                    onSelectFilter = callsVm::selectFilter,
+                                    onCallUser = callsVm::startCall,
+                                    onNewCallClick = { navController.navigate(Routes.NEW_CHAT) },
+                                    onDismissError = callsVm::dismissError,
+                                )
+                            }
+
+                            MainNavTab.PROFILE -> {
+                                ProfileScreen(
+                                    uiState = profileState,
+                                    onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
+                                    onNotificationsClick = { navController.navigate(Routes.SETTINGS_NOTIFICATIONS) },
+                                    onPrivacyClick = { navController.navigate(Routes.SETTINGS_PRIVACY) },
+                                    onBlockedUsersClick = { navController.navigate(Routes.SETTINGS_BLOCKED) },
+                                    onPermissionsClick = { navController.navigate(Routes.SETTINGS_PERMISSIONS) },
+                                    onAccountSecurityClick = { navController.navigate(Routes.SETTINGS_SECURITY) },
+                                    onSignOut = profileVm::signOut,
+                                )
+                            }
+                        }
+                    }
+
+                    TalkoraFloatingBottomBar(
+                        selectedTab = selectedTab,
+                        totalUnread = chatsState.totalUnread,
+                        onSelectTab = { selectedTab = it },
+                        onComposeClick = { navController.navigate(Routes.NEW_CHAT) },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+
+            composable(Routes.SEARCH) {
+                val vm: SearchAndNewChatViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                SearchAndNewChatScreen(
+                    title = "Search",
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onQueryChange = vm::onQueryChange,
+                    onConversationClick = { cid ->
+                        navController.navigate(Routes.conversation(cid.value)) {
+                            popUpTo(Routes.HOME)
+                        }
+                    },
+                    onUserClick = { uid ->
+                        vm.openChatWith(uid) { cid ->
+                            navController.navigate(Routes.conversation(cid.value)) {
+                                popUpTo(Routes.HOME)
+                            }
+                        }
+                    },
+                    onDismissError = vm::dismissError,
+                )
+            }
+
+            composable(Routes.NEW_CHAT) {
+                val vm: SearchAndNewChatViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                SearchAndNewChatScreen(
+                    title = "New chat",
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onQueryChange = vm::onQueryChange,
+                    onConversationClick = { cid ->
+                        navController.navigate(Routes.conversation(cid.value)) {
+                            popUpTo(Routes.HOME)
+                        }
+                    },
+                    onUserClick = { uid ->
+                        vm.openChatWith(uid) { cid ->
+                            navController.navigate(Routes.conversation(cid.value)) {
+                                popUpTo(Routes.HOME)
+                            }
+                        }
+                    },
+                    onDismissError = vm::dismissError,
+                )
+            }
+
+            composable(
+                route = Routes.CONVERSATION,
+                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+            ) {
+                val vm: ConversationViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                ConversationScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onOpenDetails = {
+                        navController.navigate(Routes.conversationDetails(vm.conversationId.value))
+                    },
+                    onDraftChange = vm::onDraftChange,
+                    onSend = vm::sendCurrentDraft,
+                    onLoadOlder = vm::loadOlder,
+                    onMarkRead = vm::markLatestRead,
+                    onStartReply = vm::startReply,
+                    onStartEdit = vm::startEdit,
+                    onCancelReplyOrEdit = vm::cancelReplyOrEdit,
+                    onToggleSelect = vm::toggleMessageSelection,
+                    onClearSelection = vm::clearSelection,
+                    onReact = vm::react,
+                    onRetry = vm::retryMessage,
+                    onCancelSend = vm::cancelSending,
+                    onDeleteForMe = vm::deleteForMe,
+                    onDeleteForEveryone = vm::deleteForEveryone,
+                    onOpenForward = vm::openForwardSheet,
+                    onDismissForward = vm::dismissForwardSheet,
+                    onForwardTo = vm::forwardTo,
+                    onCreateCaptureUri = vm::createCaptureUri,
+                    onStageMedia = vm::stageMedia,
+                    onDismissPendingMedia = vm::dismissPendingMedia,
+                    onSendPendingMedia = vm::sendPendingMedia,
+                    onOpenMediaViewer = vm::openMediaViewer,
+                    onCloseMediaViewer = vm::closeMediaViewer,
+                    onSaveMedia = vm::saveMediaToDevice,
+                    onStartRecording = vm::startVoiceRecording,
+                    onStopRecording = vm::stopVoiceRecording,
+                    onCancelRecording = vm::cancelVoiceRecording,
+                    onPreviewRecorded = vm::previewRecordedVoice,
+                    onSendRecorded = vm::sendRecordedVoice,
+                    onToggleVoicePlay = vm::toggleVoicePlayback,
+                    onSeekVoice = vm::seekVoice,
+                    onCycleSpeed = vm::cyclePlaybackSpeed,
+                    onStartCall = vm::startCall,
+                    onToggleMute = vm::toggleMute,
+                    onTogglePin = vm::togglePin,
+                    onReport = vm::reportUser,
+                    onDismissFeedback = vm::clearFeedback,
+                )
+            }
+
+            composable(
+                route = Routes.CONVERSATION_DETAILS,
+                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+            ) {
+                val vm: ConversationViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                ConversationDetailsScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onAudioCall = { vm.startCall(video = false) },
+                    onVideoCall = { vm.startCall(video = true) },
+                    onTogglePin = vm::togglePin,
+                    onToggleMute = vm::toggleMute,
+                    onToggleArchive = vm::toggleArchive,
+                    onToggleBlock = vm::toggleBlock,
+                    onReport = { reason -> vm.reportUser(null, reason) },
+                    onOpenMedia = vm::openMediaViewer,
+                    onCloseMedia = vm::closeMediaViewer,
+                    onSaveMedia = vm::saveMediaToDevice,
+                    onDismissFeedback = vm::clearFeedback,
+                )
+            }
+
+            composable(Routes.EDIT_PROFILE) {
+                val vm: ProfileViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                EditProfileScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onPickPhoto = vm::setPhoto,
+                    onRemovePhoto = vm::removePhoto,
+                    onSave = { name, bio ->
+                        vm.updateProfile(name, bio) { navController.popBackStack() }
+                    },
+                    onDismissFeedback = vm::clearFeedback,
+                )
+            }
+
+            composable(Routes.SETTINGS_NOTIFICATIONS) {
+                val vm: ProfileViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                NotificationSettingsScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onUpdateSettings = vm::updateSettings,
+                )
+            }
+
+            composable(Routes.SETTINGS_PRIVACY) {
+                val vm: ProfileViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                PrivacySettingsScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onUpdateSettings = vm::updateSettings,
+                    onOpenBlockedUsers = { navController.navigate(Routes.SETTINGS_BLOCKED) },
+                )
+            }
+
+            composable(Routes.SETTINGS_BLOCKED) {
+                val vm: ProfileViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                BlockedUsersScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onUnblock = vm::unblock,
+                )
+            }
+
+            composable(Routes.SETTINGS_PERMISSIONS) {
+                PermissionsScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.SETTINGS_SECURITY) {
+                val vm: ProfileViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                AccountSecurityScreen(
+                    uiState = state,
+                    onBack = { navController.popBackStack() },
+                    onChangePassword = vm::changePassword,
+                    onSignOut = vm::signOut,
+                    onSignOutEverywhere = vm::signOutEverywhere,
+                    onDeleteAccount = vm::deleteAccount,
+                    onDismissFeedback = vm::clearFeedback,
+                )
+            }
+        }
+
+        // Full-screen (or minimized banner) Audio/Video Call Overlay
+        AnimatedVisibility(
+            visible = activeCall != null,
+            enter = TalkoraMotion.modalEnter(reducedMotion),
+            exit = TalkoraMotion.modalExit(reducedMotion),
+        ) {
+            activeCall?.let { call ->
+                ActiveCallOverlay(
+                    call = call,
+                    videoSurfaces = callViewModel.videoSurfaces,
+                    minimized = callMinimized,
+                    onToggleMinimize = { callMinimized = !callMinimized },
+                    onAccept = { callViewModel.accept(call.id) },
+                    onDecline = { callViewModel.decline(call.id) },
+                    onEnd = { callViewModel.end(call.id) },
+                    onToggleMic = callViewModel::toggleMic,
+                    onToggleCamera = callViewModel::toggleCamera,
+                    onSwitchCamera = callViewModel::switchCamera,
+                    onCycleAudioRoute = callViewModel::cycleAudioRoute,
+                )
+            }
         }
     }
 }

@@ -1,0 +1,269 @@
+package com.talkora.ui.chats
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.Profile
+import com.talkora.core.contracts.UserId
+import com.talkora.ui.components.SoftCircleIconButton
+import com.talkora.ui.components.SoftPillTextField
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.TalkoraEmptyState
+import com.talkora.ui.components.TalkoraErrorBanner
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.TalkoraTheme
+
+@Composable
+fun SearchAndNewChatScreen(
+    title: String,
+    uiState: SearchUiState,
+    onBack: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onConversationClick: (ConversationId) -> Unit,
+    onUserClick: (UserId) -> Unit,
+    onDismissError: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val cleanQuery = uiState.query.trim().removePrefix("@")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SoftCircleIconButton(
+                icon = TalkoraIcons.Back,
+                contentDescription = "Back",
+                onClick = onBack,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary,
+            )
+        }
+
+        SoftPillTextField(
+            value = uiState.query,
+            onValueChange = onQueryChange,
+            placeholder = "Search chats or @username (min 3 chars)",
+            leadingIcon = TalkoraIcons.Search,
+            trailingContent = if (uiState.query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(22.dp)) {
+                        Icon(
+                            TalkoraIcons.Close,
+                            contentDescription = "Clear",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else null,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        if (uiState.error != null) {
+            TalkoraErrorBanner(
+                message = uiState.error,
+                onDismiss = onDismissError,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 8.dp),
+        ) {
+            // Section 1: People directory search
+            if (cleanQuery.length >= 3) {
+                item(key = "people_header") {
+                    SectionLabel("People on Talkora")
+                }
+                if (uiState.searchingUsers) {
+                    item(key = "people_loading") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = colors.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Searching @$cleanQuery...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                            )
+                        }
+                    }
+                } else if (uiState.userResults.isEmpty()) {
+                    item(key = "people_empty") {
+                        Text(
+                            text = "No users found starting with \"@$cleanQuery\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    }
+                } else {
+                    items(uiState.userResults, key = { "u_${it.id.value}" }) { profile ->
+                        UserSearchRow(
+                            profile = profile,
+                            opening = uiState.openingUserId == profile.id,
+                            onClick = { onUserClick(profile.id) },
+                        )
+                    }
+                }
+            } else if (cleanQuery.isNotEmpty()) {
+                item(key = "people_hint") {
+                    Text(
+                        text = "Type at least 3 characters to search people by username.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Section 2: Matching existing conversations / contacts
+            if (uiState.matchingConversations.isNotEmpty()) {
+                item(key = "chats_header") {
+                    SectionLabel(if (uiState.query.isBlank()) "Contacts & recent chats" else "Conversations")
+                }
+                items(uiState.matchingConversations, key = { "c_${it.id.value}" }) { summary ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onConversationClick(summary.id) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TalkoraAvatar(name = summary.title, photo = summary.photo, size = 48.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = summary.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            summary.lastMessage?.text?.takeIf { it.isNotBlank() }?.let { preview ->
+                                Text(
+                                    text = preview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (cleanQuery.length < 3 && uiState.query.isNotBlank()) {
+                item(key = "empty_search") {
+                    TalkoraEmptyState(
+                        icon = TalkoraIcons.Search,
+                        title = "No matching conversations",
+                        subtitle = "Keep typing (3+ characters) to search all Talkora usernames.",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = TalkoraTheme.colors.textSecondary,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun UserSearchRow(
+    profile: Profile,
+    opening: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !opening, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TalkoraAvatar(name = profile.displayName, photo = profile.photo, size = 48.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = profile.displayName,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "@${profile.username}" + if (profile.bio.isNotBlank()) " · ${profile.bio}" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (opening) {
+            CircularProgressIndicator(
+                color = colors.accent,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}

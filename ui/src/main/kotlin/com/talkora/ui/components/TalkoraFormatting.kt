@@ -1,0 +1,145 @@
+package com.talkora.ui.components
+
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.CallOutcome
+import com.talkora.core.contracts.MessageContent
+import com.talkora.core.contracts.MessageKind
+import com.talkora.core.contracts.Presence
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val clockFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val dayMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault())
+private val shortDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+
+fun Instant.formatChatListTime(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val mins = Duration.between(this, now).toMinutes().coerceAtLeast(0)
+    return when {
+        mins < 1 -> "now"
+        mins < 60 -> "${mins}min"
+        mins < 24 * 60 -> "${mins / 60}h"
+        else -> {
+            val date = atZone(zone).toLocalDate()
+            val today = now.atZone(zone).toLocalDate()
+            if (date == today.minusDays(1)) "Yesterday" else shortDateFormatter.format(date)
+        }
+    }
+}
+
+fun Instant.formatMessageClock(zone: ZoneId = ZoneId.systemDefault()): String =
+    clockFormatter.format(atZone(zone))
+
+fun Instant.formatDateDivider(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val date = atZone(zone).toLocalDate()
+    val today = now.atZone(zone).toLocalDate()
+    return when (date) {
+        today -> "Today, ${dayMonthFormatter.format(date)}"
+        today.minusDays(1) -> "Yesterday, ${dayMonthFormatter.format(date)}"
+        else -> dayMonthFormatter.format(date)
+    }
+}
+
+fun Instant.localDate(zone: ZoneId = ZoneId.systemDefault()): LocalDate = atZone(zone).toLocalDate()
+
+fun formatUnreadCount(count: Int): String = if (count >= 100) "99+" else count.toString()
+
+fun formatDurationSeconds(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val h = safe / 3600
+    val m = (safe % 3600) / 60
+    val s = safe % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+fun formatDurationMs(ms: Long): String = formatDurationSeconds((ms / 1000L).toInt())
+
+fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    if (kb < 1.0) return "$bytes B"
+    val mb = kb / 1024.0
+    if (mb < 1.0) return String.format(Locale.US, "%.0f KB", kb)
+    return String.format(Locale.US, "%.1f MB", mb)
+}
+
+fun Presence.formatLabel(now: Instant = Instant.now()): String? = when (this) {
+    Presence.Online -> "Active now"
+    Presence.Hidden -> null
+    is Presence.LastSeen -> {
+        val mins = Duration.between(at, now).toMinutes().coerceAtLeast(0)
+        when {
+            mins < 1 -> "Last seen just now"
+            mins < 60 -> "Last seen ${mins}m ago"
+            mins < 24 * 60 -> "Last seen ${mins / 60}h ago"
+            else -> "Last seen ${shortDateFormatter.format(at.atZone(ZoneId.systemDefault()).toLocalDate())}"
+        }
+    }
+}
+
+fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (kind) {
+    MessageKind.TEXT -> text.ifBlank { "Message deleted" }
+    MessageKind.IMAGE -> if (text.isNotBlank()) "Photo: $text" else "Photo"
+    MessageKind.VIDEO -> if (text.isNotBlank()) "Video: $text" else "Video"
+    MessageKind.FILE -> text.ifBlank { "File" }
+    MessageKind.VOICE -> "Voice message"
+    MessageKind.CALL -> "Call"
+    MessageKind.SYSTEM -> text
+}
+
+fun MessageContent.previewSummary(): String = when (this) {
+    is MessageContent.Text -> text
+    is MessageContent.Image -> if (caption.isNotBlank()) "Photo: $caption" else "Photo"
+    is MessageContent.Video -> if (caption.isNotBlank()) "Video: $caption" else "Video"
+    is MessageContent.File -> media.fileName.ifBlank { "File" }
+    is MessageContent.Voice -> "Voice message"
+    is MessageContent.Call -> if (video) "Video call" else "Audio call"
+    is MessageContent.System -> text
+    MessageContent.Deleted -> "Message unsent"
+}
+
+fun CallOutcome.label(outgoing: Boolean): String = when (this) {
+    CallOutcome.COMPLETED -> if (outgoing) "Outgoing" else "Incoming"
+    CallOutcome.MISSED -> "Missed"
+    CallOutcome.DECLINED -> "Declined"
+    CallOutcome.CANCELLED -> "Cancelled"
+    CallOutcome.BUSY -> "Busy"
+    CallOutcome.FAILED -> "Failed"
+}
+
+fun AppError.toUserMessage(): String = when (this) {
+    AppError.Offline -> "You appear to be offline. Check your connection and try again."
+    AppError.NotSignedIn -> "Please sign in to continue."
+    AppError.EmailNotVerified -> "Please verify your email address first."
+    AppError.PermissionDenied -> "You don't have permission to perform this action."
+    AppError.NotFound -> "Item could not be found."
+    AppError.Blocked -> "This action isn't available because one of you has blocked the other."
+    AppError.InvalidCredentials -> "Incorrect email or password."
+    AppError.InvalidCode -> "That verification code is incorrect or expired."
+    AppError.EmailInUse -> "An account with this email already exists."
+    AppError.UsernameTaken -> "That username is already taken. Try another one."
+    AppError.WeakPassword -> "Password must be at least 10 characters."
+    AppError.RequiresRecentLogin -> "Please confirm your current password before continuing."
+    is AppError.RateLimited -> if (retryAfterSeconds != null) {
+        "Too many attempts. Try again in ${retryAfterSeconds}s."
+    } else {
+        "Too many attempts. Please wait a moment and try again."
+    }
+    is AppError.TooLarge -> "File is too large. Maximum size is ${formatFileSize(maxBytes)}."
+    is AppError.UnsupportedType -> "Unsupported file type ($mimeType)."
+    is AppError.PermissionMissing -> "Permission required: $permission"
+    is AppError.InvalidInput -> when (field) {
+        "email" -> "Please enter a valid email address."
+        "username" -> "Username must be 3–20 lowercase letters, numbers, or underscores."
+        "displayName" -> "Display name must be between 1 and 50 characters."
+        "bio" -> "Bio must be 160 characters or fewer."
+        "usernamePrefix" -> "Type at least 3 characters to search usernames."
+        "text" -> "Message must be between 1 and 4000 characters."
+        else -> "Please check your $field and try again."
+    }
+    AppError.Unknown -> "Something went wrong. Please try again."
+}

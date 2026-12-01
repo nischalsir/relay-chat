@@ -1,0 +1,412 @@
+package com.talkora.ui.chats
+
+import com.talkora.ui.LocalFeatures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.UserId
+import com.talkora.ui.components.DeliveryTicks
+import com.talkora.ui.components.SettingsRow
+import com.talkora.ui.components.SoftCircleIconButton
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.TalkoraEmptyState
+import com.talkora.ui.components.TalkoraErrorBanner
+import com.talkora.ui.components.TalkoraFilterPill
+import com.talkora.ui.components.TalkoraLoadingListSkeleton
+import com.talkora.ui.components.UnreadCountBadge
+import com.talkora.ui.components.formatChatListTime
+import com.talkora.ui.components.formatLastMessagePreview
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.TalkoraTheme
+import java.time.Instant
+
+/**
+ * Main Chats list screen faithful to the left screen of d7ee638f3450a9afe694e41c333ec3cc.webp:
+ * bold "Chats" title, 3 circular soft header buttons, horizontal pill filters, clean whitespace-only
+ * rows with pinned/unread/delivery badges, and generous bottom clearance for the floating nav pill.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatsScreen(
+    uiState: ChatsUiState,
+    onSelectFilter: (ChatFilter) -> Unit,
+    onConversationClick: (ConversationId) -> Unit,
+    onSearchClick: () -> Unit,
+    onNewChatClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onOpenUserProfile: (ConversationId, UserId) -> Unit,
+    onTogglePin: (ConversationSummary) -> Unit,
+    onToggleMute: (ConversationSummary) -> Unit,
+    onToggleArchive: (ConversationSummary) -> Unit,
+    onDismissError: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    var menuExpanded by remember { mutableStateOf(false) }
+    var actionTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding(),
+    ) {
+        // Header: "Chats" + Search / Camera / More circular buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Chats",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoftCircleIconButton(
+                    icon = TalkoraIcons.Search,
+                    contentDescription = "Search chats and users",
+                    onClick = onSearchClick,
+                )
+                // Opens the camera in the mockup; there is no camera until media is built.
+                if (LocalFeatures.current.media) SoftCircleIconButton(
+                    icon = TalkoraIcons.Camera,
+                    contentDescription = "New message",
+                    onClick = onNewChatClick,
+                )
+                Box {
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.MoreHorizontal,
+                        contentDescription = "More options",
+                        onClick = { menuExpanded = true },
+                    )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = colors.surfaceElevated,
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("New chat", color = colors.textPrimary) },
+                            leadingIcon = {
+                                Icon(TalkoraIcons.Plus, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onNewChatClick()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Archived chats", color = colors.textPrimary) },
+                            leadingIcon = {
+                                Icon(TalkoraIcons.Archive, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onSelectFilter(ChatFilter.ARCHIVED)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings", color = colors.textPrimary) },
+                            leadingIcon = {
+                                Icon(TalkoraIcons.Shield, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onSettingsClick()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Category filter pills (All, Favorites [pinned], Unread, Archived)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+        ) {
+            items(ChatFilter.entries, key = { it.name }) { filter ->
+                TalkoraFilterPill(
+                    label = filter.label,
+                    selected = uiState.filter == filter,
+                    badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
+                    onClick = { onSelectFilter(filter) },
+                )
+            }
+        }
+
+        if (uiState.error != null) {
+            TalkoraErrorBanner(
+                message = uiState.error,
+                onDismiss = onDismissError,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        when {
+            uiState.loading -> TalkoraLoadingListSkeleton()
+            uiState.conversations.isEmpty() -> {
+                val (title, subtitle, actionLabel) = when (uiState.filter) {
+                    ChatFilter.ALL -> Triple(
+                        "No conversations yet",
+                        "Find someone by username to start your first private chat.",
+                        "Start a chat",
+                    )
+                    ChatFilter.FAVORITES -> Triple(
+                        "No favorite chats",
+                        "Long-press any conversation and pin it to keep it in Favorites.",
+                        null,
+                    )
+                    ChatFilter.UNREAD -> Triple(
+                        "All caught up",
+                        "You have no unread messages right now.",
+                        null,
+                    )
+                    ChatFilter.ARCHIVED -> Triple(
+                        "No archived chats",
+                        "Archived conversations will appear here.",
+                        null,
+                    )
+                }
+                TalkoraEmptyState(
+                    icon = TalkoraIcons.ChatBubble,
+                    title = title,
+                    subtitle = subtitle,
+                    actionLabel = actionLabel,
+                    onAction = if (actionLabel != null) onNewChatClick else null,
+                )
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp),
+                ) {
+                    items(
+                        items = uiState.conversations,
+                        key = { it.id.value },
+                    ) { summary ->
+                        ChatRow(
+                            summary = summary,
+                            isOnline = summary.otherUser != null && summary.otherUser in uiState.onlineUsers,
+                            onClick = { onConversationClick(summary.id) },
+                            onLongClick = { actionTarget = summary },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    actionTarget?.let { target ->
+        val isMuted = target.mutedUntil?.isAfter(Instant.now()) == true
+        ModalBottomSheet(
+            onDismissRequest = { actionTarget = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surfaceElevated,
+        ) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    text = target.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+                SettingsRow(
+                    icon = if (target.pinned) TalkoraIcons.PinOutline else TalkoraIcons.PinFilled,
+                    title = if (target.pinned) "Unpin from Favorites" else "Pin to Favorites",
+                    showChevron = false,
+                    onClick = {
+                        onTogglePin(target)
+                        actionTarget = null
+                    },
+                )
+                SettingsRow(
+                    icon = if (isMuted) TalkoraIcons.Bell else TalkoraIcons.BellOff,
+                    title = if (isMuted) "Unmute notifications" else "Mute notifications",
+                    showChevron = false,
+                    onClick = {
+                        onToggleMute(target)
+                        actionTarget = null
+                    },
+                )
+                SettingsRow(
+                    icon = TalkoraIcons.Archive,
+                    title = if (target.archived) "Unarchive conversation" else "Archive conversation",
+                    showChevron = false,
+                    onClick = {
+                        onToggleArchive(target)
+                        actionTarget = null
+                    },
+                )
+                target.otherUser?.let { peerId ->
+                    SettingsRow(
+                        icon = TalkoraIcons.PersonCircle,
+                        title = "View contact details",
+                        showChevron = false,
+                        onClick = {
+                            onOpenUserProfile(target.id, peerId)
+                            actionTarget = null
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRow(
+    summary: ConversationSummary,
+    isOnline: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TalkoraTheme.colors
+    val hasUnread = summary.unreadCount > 0
+    val isMuted = summary.mutedUntil?.isAfter(Instant.now()) == true
+    val last = summary.lastMessage
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TalkoraAvatar(
+            name = summary.title,
+            photo = summary.photo,
+            size = 54.dp,
+            isOnline = isOnline,
+        )
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = summary.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (last != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = last.sentAt.formatChatListTime(),
+                        fontSize = 12.sp,
+                        fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (hasUnread) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (last != null && last.fromMe) {
+                    DeliveryTicks(
+                        status = last.status,
+                        onBlueBubble = false,
+                        modifier = Modifier.padding(end = 5.dp),
+                    )
+                }
+                Text(
+                    text = if (last != null) {
+                        formatLastMessagePreview(last.kind, last.text)
+                    } else {
+                        "Say hello"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
+                    color = if (hasUnread) colors.textPrimary else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isMuted) {
+                        Icon(
+                            imageVector = TalkoraIcons.BellOff,
+                            contentDescription = "Muted",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    if (summary.pinned) {
+                        Icon(
+                            imageVector = TalkoraIcons.PinFilled,
+                            contentDescription = "Pinned",
+                            tint = colors.accent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    if (hasUnread) {
+                        UnreadCountBadge(count = summary.unreadCount)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -19,12 +19,25 @@ android {
         applicationId = "com.talkora.com"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${localProperties.getProperty("talkora.supabaseKey", "")}\"")
     }
+    // The signing key lives outside the project. Losing it means nobody can update the app.
+    val signing = Properties().apply {
+        file(System.getProperty("user.home") + "/.talkora/keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    signingConfigs {
+        if (signing.isNotEmpty()) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     buildTypes {
+        getByName("release") { signingConfig = signingConfigs.findByName("release") }
         // Runs the UI on in-memory sample data. Installs beside the real app; has no backend.
         create("uiPreview") {
             initWith(getByName("debug"))

@@ -1,0 +1,889 @@
+package com.talkora.ui.conversation
+
+import com.talkora.ui.theme.TalkoraMotion
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.talkora.core.contracts.Attachment
+import com.talkora.core.contracts.CallOutcome
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.Message
+import com.talkora.core.contracts.MessageContent
+import com.talkora.core.contracts.MessageStatus
+import com.talkora.core.contracts.PlaybackState
+import com.talkora.core.contracts.ReplyPreview
+import com.talkora.core.contracts.TransferState
+import com.talkora.core.contracts.UserId
+import com.talkora.ui.components.DeliveryTicks
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.formatDurationMs
+import com.talkora.ui.components.formatDurationSeconds
+import com.talkora.ui.components.formatFileSize
+import com.talkora.ui.components.formatMessageClock
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.TalkoraTheme
+
+/**
+ * Renders a message row matching the exact bubble silhouette of the right mockup screen:
+ * soft #F4F5F7 incoming bubbles, electric #0084FF outgoing bubbles, bottom-aligned 26dp sender avatar
+ * on the last consecutive message of a group, in-bubble bottom-right timestamp + delivery ticks.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun MessageItemRow(
+    message: Message,
+    myUserId: UserId?,
+    senderName: String,
+    senderPhoto: MediaRef?,
+    showAvatar: Boolean,
+    selected: Boolean,
+    selectionMode: Boolean,
+    playbackState: PlaybackState,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMediaClick: () -> Unit,
+    onVoiceToggle: (MediaRef) -> Unit,
+    onVoiceSeek: (Long) -> Unit,
+    onSpeedCycle: () -> Unit,
+    onReactionClick: (String) -> Unit,
+    onRetryClick: () -> Unit,
+    onCancelSendClick: () -> Unit,
+    onCallBackClick: (Boolean) -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+
+    if (message.content is MessageContent.System) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp, horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = colors.surfaceSubtle,
+            ) {
+                Text(
+                    text = (message.content as MessageContent.System).text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+        }
+        return
+    }
+
+    val isMe = message.fromMe
+    val bubbleBg = if (isMe) colors.bubbleOutgoing else colors.bubbleIncoming
+    val textColor = if (isMe) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    val metaColor = if (isMe) colors.bubbleOutgoingMeta else colors.bubbleIncomingTime
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) colors.accentSoft else Color.Transparent)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (!isMe) {
+                if (showAvatar) {
+                    TalkoraAvatar(name = senderName, photo = senderPhoto, size = 26.dp)
+                } else {
+                    Spacer(Modifier.width(26.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+
+            Column(
+                horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(
+                        topStart = 18.dp,
+                        topEnd = 18.dp,
+                        bottomStart = if (!isMe && showAvatar) 5.dp else 18.dp,
+                        bottomEnd = if (isMe && showAvatar) 5.dp else 18.dp,
+                    ),
+                    color = if (message.content is MessageContent.Deleted) colors.surfaceSubtle else bubbleBg,
+                    modifier = Modifier.widthIn(min = 84.dp, max = 286.dp),
+                ) {
+                    Column(
+                        // Edits and unsends change size smoothly.
+                        modifier = Modifier
+                            .animateContentSize(TalkoraMotion.snappySpring())
+                            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
+                    ) {
+                        if (message.forwarded && message.content !is MessageContent.Deleted) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = TalkoraIcons.Forward,
+                                    contentDescription = null,
+                                    tint = metaColor,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "Forwarded",
+                                    fontSize = 11.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    color = metaColor,
+                                )
+                            }
+                        }
+
+                        if (message.replyTo != null && message.content !is MessageContent.Deleted) {
+                            ReplyPreviewChip(reply = message.replyTo!!, onBlue = isMe)
+                            Spacer(Modifier.height(6.dp))
+                        }
+
+                        when (val content = message.content) {
+                            is MessageContent.Text -> {
+                                Text(
+                                    text = content.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = textColor,
+                                )
+                            }
+
+                            is MessageContent.Image -> {
+                                MediaThumbnailCard(
+                                    attachment = content.media,
+                                    isVideo = false,
+                                    onBlue = isMe,
+                                    onClick = if (selectionMode) onClick else onMediaClick,
+                                )
+                                if (content.caption.isNotBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = content.caption,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = textColor,
+                                    )
+                                }
+                            }
+
+                            is MessageContent.Video -> {
+                                MediaThumbnailCard(
+                                    attachment = content.media,
+                                    isVideo = true,
+                                    onBlue = isMe,
+                                    onClick = if (selectionMode) onClick else onMediaClick,
+                                )
+                                if (content.caption.isNotBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = content.caption,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = textColor,
+                                    )
+                                }
+                            }
+
+                            is MessageContent.File -> {
+                                FileAttachmentCard(
+                                    attachment = content.media,
+                                    onBlue = isMe,
+                                    onClick = if (selectionMode) onClick else onMediaClick,
+                                )
+                            }
+
+                            is MessageContent.Voice -> {
+                                VoiceBubbleContent(
+                                    messageId = message.id,
+                                    attachment = content.media,
+                                    waveform = content.waveform,
+                                    onBlue = isMe,
+                                    playbackState = playbackState,
+                                    onTogglePlay = {
+                                        content.media.ref?.let(onVoiceToggle)
+                                    },
+                                    onSeek = onVoiceSeek,
+                                    onSpeedCycle = onSpeedCycle,
+                                )
+                            }
+
+                            is MessageContent.Call -> {
+                                CallEventBubbleContent(
+                                    call = content,
+                                    onBlue = isMe,
+                                    onCallBack = { onCallBackClick(content.video) },
+                                )
+                            }
+
+                            MessageContent.Deleted -> {
+                                Text(
+                                    text = if (isMe) "You unsent a message" else "Message unsent",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontStyle = FontStyle.Italic,
+                                    color = colors.textSecondary,
+                                )
+                            }
+
+                            is MessageContent.System -> Unit
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.align(Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (message.edited) {
+                                Text(
+                                    text = "Edited",
+                                    fontSize = 10.sp,
+                                    color = metaColor,
+                                )
+                            }
+                            if (isMe && message.content !is MessageContent.Deleted) {
+                                DeliveryTicks(status = message.status, onBlueBubble = true)
+                            }
+                            Text(
+                                text = message.sentAt.formatMessageClock(),
+                                fontSize = 11.sp,
+                                color = if (message.content is MessageContent.Deleted) {
+                                    colors.textMuted
+                                } else {
+                                    metaColor
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Reactions bar
+                if (message.reactions.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        message.reactions.forEach { (emoji, users) ->
+                            val mine = myUserId != null && myUserId in users
+                            Surface(
+                                onClick = { onReactionClick(emoji) },
+                                shape = CircleShape,
+                                color = if (mine) colors.accentSoft else colors.surfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (mine) colors.accent else colors.surfaceBorder,
+                                ),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(text = emoji, fontSize = 13.sp)
+                                    if (users.size > 1) {
+                                        Text(
+                                            text = users.size.toString(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (mine) colors.accent else colors.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Failed send retry / cancel strip
+                if (isMe && message.status == MessageStatus.FAILED) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Text(
+                            text = "Failed to send",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.destructive,
+                        )
+                        Text(
+                            text = "Retry",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                            modifier = Modifier.clickable(onClick = onRetryClick),
+                        )
+                        Text(
+                            text = "Cancel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.clickable(onClick = onCancelSendClick),
+                        )
+                    }
+                }
+            }
+
+            if (isMe) {
+                Spacer(Modifier.width(8.dp))
+                if (showAvatar) {
+                    TalkoraAvatar(name = senderName, photo = senderPhoto, size = 26.dp)
+                } else {
+                    Spacer(Modifier.width(26.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyPreviewChip(reply: ReplyPreview, onBlue: Boolean) {
+    val colors = TalkoraTheme.colors
+    val bg = if (onBlue) Color.White.copy(alpha = 0.16f) else colors.background.copy(alpha = 0.7f)
+    val barColor = if (onBlue) Color.White else colors.accent
+    val nameColor = if (onBlue) Color.White else colors.accent
+    val bodyColor = if (onBlue) Color.White.copy(alpha = 0.86f) else colors.textSecondary
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(28.dp)
+                .clip(CircleShape)
+                .background(barColor),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                text = reply.senderName.ifBlank { "Message" },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = nameColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = reply.text.ifBlank { reply.kind.name.lowercase().replaceFirstChar { it.uppercase() } },
+                style = MaterialTheme.typography.bodySmall,
+                color = bodyColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaThumbnailCard(
+    attachment: Attachment,
+    isVideo: Boolean,
+    onBlue: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val ratio = if (attachment.width != null && attachment.height != null && attachment.height!! > 0) {
+        (attachment.width!!.toFloat() / attachment.height!!.toFloat()).coerceIn(0.75f, 1.6f)
+    } else {
+        4f / 3f
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (onBlue) Color.White.copy(alpha = 0.15f) else colors.surfaceBorder)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Placeholder layer shown when MediaRef has no Coil fetcher yet
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Icon(
+                imageVector = if (isVideo) TalkoraIcons.PlayBox else TalkoraIcons.Image,
+                contentDescription = null,
+                tint = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.textSecondary,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(
+                text = attachment.fileName.ifBlank { if (isVideo) "Video" else "Photo" },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        val model: Any? = attachment.localPreview ?: attachment.thumbnail ?: attachment.ref
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = attachment.fileName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        if (isVideo) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.52f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = TalkoraIcons.Play,
+                    contentDescription = "Play video",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            attachment.durationMs?.let { dur ->
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        text = formatDurationMs(dur),
+                        fontSize = 10.sp,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+
+        when (val transfer = attachment.transfer) {
+            is TransferState.InProgress -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        progress = { transfer.fraction.coerceIn(0f, 1f) },
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+            is TransferState.Failed -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(colors.destructive),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(TalkoraIcons.AlertCircle, "Failed", tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun FileAttachmentCard(
+    attachment: Attachment,
+    onBlue: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val containerBg = if (onBlue) Color.White.copy(alpha = 0.16f) else colors.background
+    val titleColor = if (onBlue) Color.White else colors.textPrimary
+    val subColor = if (onBlue) Color.White.copy(alpha = 0.8f) else colors.textSecondary
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(containerBg)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (onBlue) Color.White.copy(alpha = 0.2f) else colors.accentSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = TalkoraIcons.Folder,
+                contentDescription = null,
+                tint = if (onBlue) Color.White else colors.accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = attachment.fileName.ifBlank { "Document" },
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = buildString {
+                    append(formatFileSize(attachment.sizeBytes))
+                    when (val t = attachment.transfer) {
+                        is TransferState.InProgress -> append(" · ${(t.fraction * 100).toInt()}%")
+                        is TransferState.Failed -> append(" · Failed")
+                        else -> Unit
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = subColor,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            imageVector = TalkoraIcons.Download,
+            contentDescription = "Open file",
+            tint = titleColor,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun VoiceBubbleContent(
+    messageId: com.talkora.core.contracts.MessageId,
+    attachment: Attachment,
+    waveform: List<Int>,
+    onBlue: Boolean,
+    playbackState: PlaybackState,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSpeedCycle: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val isThisPlaying = playbackState.messageId == messageId && playbackState.playing
+    val isThisActive = playbackState.messageId == messageId
+    val totalMs = (if (isThisActive && playbackState.durationMs > 0) playbackState.durationMs else attachment.durationMs)
+        ?: 1_000L
+    val posMs = if (isThisActive) playbackState.positionMs else 0L
+    val progress = (posMs.toFloat() / totalMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+
+    val activeBarColor = if (onBlue) Color.White else colors.accent
+    val inactiveBarColor = if (onBlue) Color.White.copy(alpha = 0.38f) else colors.dashedBorder
+    val btnBg = if (onBlue) Color.White else colors.accent
+    val btnTint = if (onBlue) colors.accent else Color.White
+    val subColor = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.textSecondary
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.width(232.dp),
+    ) {
+        Surface(
+            onClick = onTogglePlay,
+            shape = CircleShape,
+            color = btnBg,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (isThisActive && playbackState.buffering) {
+                    CircularProgressIndicator(
+                        color = btnTint,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
+                        contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
+                        tint = btnTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            WaveformBars(
+                bars = waveform,
+                progress = progress,
+                activeColor = activeBarColor,
+                inactiveColor = inactiveBarColor,
+                onSeekFraction = { frac ->
+                    if (isThisActive) onSeek((frac * totalMs).toLong())
+                    else onTogglePlay()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
+                    fontSize = 11.sp,
+                    color = subColor,
+                )
+                if (isThisActive) {
+                    Surface(
+                        onClick = onSpeedCycle,
+                        shape = CircleShape,
+                        color = if (onBlue) Color.White.copy(alpha = 0.2f) else colors.accentSoft,
+                    ) {
+                        val speedLabel = if (playbackState.speed % 1f == 0f) {
+                            "${playbackState.speed.toInt()}x"
+                        } else {
+                            "${playbackState.speed}x"
+                        }
+                        Text(
+                            text = speedLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (onBlue) Color.White else colors.accent,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WaveformBars(
+    bars: List<Int>,
+    progress: Float,
+    activeColor: Color,
+    inactiveColor: Color,
+    onSeekFraction: ((Float) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val sampled = if (bars.isEmpty()) List(28) { 35 }
+    else if (bars.size > 32) {
+        val step = bars.size / 32f
+        List(32) { i -> bars[(i * step).toInt().coerceIn(bars.indices)] }
+    } else bars
+
+    Canvas(
+        modifier = modifier.then(
+            if (onSeekFraction != null) {
+                Modifier.pointerInput(sampled) {
+                    detectTapGestures { offset ->
+                        if (size.width > 0) {
+                            onSeekFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            } else Modifier,
+        ),
+    ) {
+        val count = sampled.size.coerceAtLeast(1)
+        val slotW = size.width / count
+        val barW = (slotW * 0.56f).coerceIn(2.dp.toPx(), 4.dp.toPx())
+        sampled.forEachIndexed { index, raw ->
+            val norm = (raw.coerceIn(10, 100) / 100f)
+            val barH = (size.height * norm).coerceAtLeast(4.dp.toPx())
+            val x = index * slotW + (slotW - barW) / 2f
+            val y = (size.height - barH) / 2f
+            val isPlayed = (index.toFloat() / count.toFloat()) <= progress
+            drawRoundRect(
+                color = if (isPlayed) activeColor else inactiveColor,
+                topLeft = Offset(x, y),
+                size = Size(barW, barH),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CallEventBubbleContent(
+    call: MessageContent.Call,
+    onBlue: Boolean,
+    onCallBack: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val missed = call.outcome == CallOutcome.MISSED || call.outcome == CallOutcome.DECLINED
+    val iconColor = when {
+        missed -> if (onBlue) Color(0xFFFFD6D6) else colors.destructive
+        onBlue -> Color.White
+        else -> colors.accent
+    }
+    val textColor = if (onBlue) Color.White else colors.textPrimary
+    val subColor = if (onBlue) Color.White.copy(alpha = 0.8f) else colors.textSecondary
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onCallBack)
+            .padding(vertical = 2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (onBlue) Color.White.copy(alpha = 0.18f) else colors.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (call.video) TalkoraIcons.Video else TalkoraIcons.Phone,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column {
+            Text(
+                text = when (call.outcome) {
+                    CallOutcome.MISSED -> if (call.video) "Missed video call" else "Missed audio call"
+                    CallOutcome.DECLINED -> if (call.video) "Declined video call" else "Declined audio call"
+                    CallOutcome.CANCELLED -> "Cancelled call"
+                    else -> if (call.video) "Video call" else "Audio call"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = textColor,
+            )
+            Text(
+                text = if (call.durationSeconds > 0) {
+                    "${formatDurationSeconds(call.durationSeconds)} · Tap to call back"
+                } else {
+                    "Tap to call back"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = subColor,
+            )
+        }
+    }
+}
+
+@Composable
+fun TypingIndicatorRow(
+    peerName: String,
+    peerPhoto: MediaRef?,
+) {
+    val colors = TalkoraTheme.colors
+    val transition = rememberInfiniteTransition(label = "typing")
+    val dot1 by transition.animateFloat(
+        initialValue = 0.3f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse),
+        label = "d1",
+    )
+    val dot2 by transition.animateFloat(
+        initialValue = 0.3f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(450, delayMillis = 150), RepeatMode.Reverse),
+        label = "d2",
+    )
+    val dot3 by transition.animateFloat(
+        initialValue = 0.3f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(450, delayMillis = 300), RepeatMode.Reverse),
+        label = "d3",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        TalkoraAvatar(name = peerName, photo = peerPhoto, size = 26.dp)
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = colors.bubbleIncoming,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                listOf(dot1, dot2, dot3).forEach { alpha ->
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.textSecondary.copy(alpha = alpha)),
+                    )
+                }
+            }
+        }
+    }
+}

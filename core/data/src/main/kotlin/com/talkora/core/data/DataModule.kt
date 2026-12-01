@@ -4,18 +4,27 @@ import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
+import coil3.SingletonImageLoader
 import com.talkora.core.contracts.ActiveConversation
+import com.talkora.core.contracts.AppStartup
 import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.CallManager
+import com.talkora.core.contracts.CallVideoSurfaces
 import com.talkora.core.contracts.ConversationRepository
+import com.talkora.core.contracts.Features
+import com.talkora.core.contracts.MediaRepository
 import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.PresenceRepository
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.SettingsRepository
+import com.talkora.core.contracts.VoicePlayer
+import com.talkora.core.contracts.VoiceRecorder
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
 import io.github.jan.supabase.SupabaseClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,8 +53,12 @@ internal object DataModule {
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
+        images: StoredImages,
     ): AuthRepository =
-        SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, engine::wipe, scope)
+        SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
+            engine.wipe()
+            images.clear()
+        }, scope)
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
@@ -78,6 +91,34 @@ internal object DataModule {
 
     @Provides @Singleton
     fun active(): ActiveConversation = CurrentConversation()
+
+    @Provides @Singleton
+    fun images(@ApplicationContext context: Context, client: SupabaseClient) = StoredImages(context, client)
+
+    /** Sync runs from the start of the process, not from the first screen that shows chats. */
+    @Provides @IntoSet
+    fun startup(images: StoredImages, engine: SyncEngine) = AppStartup {
+        SingletonImageLoader.setSafe { images.loader() }
+        engine.nudge()
+    }
+
+    @Provides
+    fun features() = Features(media = false, voice = false, calls = false)
+
+    @Provides @Singleton
+    fun media(): MediaRepository = NoMedia()
+
+    @Provides @Singleton
+    fun recorder(): VoiceRecorder = NoVoiceRecorder()
+
+    @Provides @Singleton
+    fun player(): VoicePlayer = NoVoicePlayer()
+
+    @Provides @Singleton
+    fun calls(): CallManager = NoCalls()
+
+    @Provides @Singleton
+    fun video(): CallVideoSurfaces = NoCallVideo()
 
     @Provides @Singleton
     fun profiles(client: SupabaseClient, account: Account, @ApplicationContext context: Context): ProfileRepository =

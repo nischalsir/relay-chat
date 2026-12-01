@@ -40,6 +40,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.ktor.okhttp)
+    implementation(libs.coil.core)
     implementation(libs.coroutines.android)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

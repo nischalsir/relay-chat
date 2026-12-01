@@ -1,0 +1,568 @@
+package com.talkora.ui.conversation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.Message
+import com.talkora.core.contracts.MessageContent
+import com.talkora.core.contracts.MessageKind
+import com.talkora.ui.components.PrimaryPillButton
+import com.talkora.ui.components.SettingsRow
+import com.talkora.ui.components.SoftCircleIconButton
+import com.talkora.ui.components.SoftPillTextField
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.formatFileSize
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.TalkoraTheme
+
+private val quickReactions = listOf("❤️", "👍", "😂", "😮", "😢", "🔥")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessageContextSheet(
+    message: Message,
+    onDismiss: () -> Unit,
+    onReact: (String) -> Unit,
+    onReply: () -> Unit,
+    onCopy: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+    onForward: () -> Unit,
+    onSelect: () -> Unit,
+    onDeleteForMe: () -> Unit,
+    onDeleteForEveryone: (() -> Unit)?,
+    onReport: (() -> Unit)?,
+) {
+    val colors = TalkoraTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceElevated,
+    ) {
+        Column(modifier = Modifier.padding(bottom = 24.dp)) {
+            if (message.content !is MessageContent.Deleted) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    quickReactions.forEach { emoji ->
+                        Surface(
+                            onClick = {
+                                onReact(emoji)
+                                onDismiss()
+                            },
+                            shape = CircleShape,
+                            color = colors.surfaceSubtle,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(text = emoji, fontSize = 20.sp)
+                            }
+                        }
+                    }
+                }
+                SettingsRow(
+                    icon = TalkoraIcons.Reply,
+                    title = "Reply",
+                    showChevron = false,
+                    onClick = { onReply(); onDismiss() },
+                )
+                if (onCopy != null) {
+                    SettingsRow(
+                        icon = TalkoraIcons.Copy,
+                        title = "Copy text",
+                        showChevron = false,
+                        onClick = { onCopy(); onDismiss() },
+                    )
+                }
+                if (onEdit != null) {
+                    SettingsRow(
+                        icon = TalkoraIcons.Edit,
+                        title = "Edit message",
+                        showChevron = false,
+                        onClick = { onEdit(); onDismiss() },
+                    )
+                }
+                SettingsRow(
+                    icon = TalkoraIcons.Forward,
+                    title = "Forward",
+                    showChevron = false,
+                    onClick = { onForward(); onDismiss() },
+                )
+                SettingsRow(
+                    icon = TalkoraIcons.Check,
+                    title = "Select messages",
+                    showChevron = false,
+                    onClick = { onSelect(); onDismiss() },
+                )
+            }
+            SettingsRow(
+                icon = TalkoraIcons.Trash,
+                title = "Delete for me",
+                destructive = true,
+                showChevron = false,
+                onClick = { onDeleteForMe(); onDismiss() },
+            )
+            if (onDeleteForEveryone != null) {
+                SettingsRow(
+                    icon = TalkoraIcons.Trash,
+                    title = "Unsend",
+                    subtitle = "Removes it for both of you",
+                    destructive = true,
+                    showChevron = false,
+                    onClick = { onDeleteForEveryone(); onDismiss() },
+                )
+            }
+            if (onReport != null) {
+                SettingsRow(
+                    icon = TalkoraIcons.Flag,
+                    title = "Report message",
+                    destructive = true,
+                    showChevron = false,
+                    onClick = { onReport(); onDismiss() },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ForwardMessageSheet(
+    conversations: List<ConversationSummary>,
+    onDismiss: () -> Unit,
+    onForward: (List<ConversationId>) -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    var selected by remember { mutableStateOf(emptySet<ConversationId>()) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceElevated,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = "Forward to",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(280.dp),
+            ) {
+                items(conversations, key = { it.id.value }) { chat ->
+                    val checked = chat.id in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selected = if (checked) selected - chat.id else selected + chat.id
+                            }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TalkoraAvatar(name = chat.title, photo = chat.photo, size = 42.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = chat.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = {
+                                selected = if (it) selected + chat.id else selected - chat.id
+                            },
+                            colors = CheckboxDefaults.colors(checkedColor = colors.accent),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PrimaryPillButton(
+                text = if (selected.isEmpty()) "Select chats" else "Forward (${selected.size})",
+                enabled = selected.isNotEmpty(),
+                onClick = { onForward(selected.toList()) },
+            )
+        }
+    }
+}
+
+@Composable
+fun ReportDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    var reason by remember { mutableStateOf("") }
+    val presets = listOf("Spam or scam", "Harassment", "Inappropriate content")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceElevated,
+        title = { Text(title, color = colors.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { preset ->
+                    Surface(
+                        onClick = { reason = preset },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (reason == preset) colors.accentSoft else colors.surfaceSubtle,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = preset,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (reason == preset) colors.accent else colors.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                SoftPillTextField(
+                    value = reason,
+                    onValueChange = { reason = it.take(200) },
+                    placeholder = "Additional details...",
+                    singleLine = false,
+                    maxLines = 3,
+                    cornerRadius = 16.dp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = reason.isNotBlank(),
+                onClick = { onSubmit(reason); onDismiss() },
+            ) {
+                Text("Report", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = colors.textSecondary)
+            }
+        },
+    )
+}
+
+/**
+ * Full-screen pre-send media preview allowing caption entry before dispatching via MessageRepository.sendMedia.
+ */
+@Composable
+fun MediaPreSendPreviewDialog(
+    draft: PendingMediaDraft,
+    onDismiss: () -> Unit,
+    onSend: (caption: String) -> Unit,
+) {
+    var caption by remember { mutableStateOf("") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0D10))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SoftCircleIconButton(
+                    icon = TalkoraIcons.Close,
+                    contentDescription = "Cancel",
+                    containerColor = Color.White.copy(alpha = 0.14f),
+                    iconTint = Color.White,
+                    onClick = onDismiss,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = when (draft.kind) {
+                        MessageKind.IMAGE -> "Photo preview"
+                        MessageKind.VIDEO -> "Video preview"
+                        else -> "File attachment"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (draft.kind == MessageKind.IMAGE) {
+                    AsyncImage(
+                        model = draft.uri,
+                        contentDescription = draft.label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(18.dp)),
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White.copy(alpha = 0.1f),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (draft.kind == MessageKind.VIDEO) {
+                                    TalkoraIcons.PlayBox
+                                } else {
+                                    TalkoraIcons.Folder
+                                },
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Text(
+                                text = draft.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (draft.kind == MessageKind.IMAGE || draft.kind == MessageKind.VIDEO) {
+                    SoftPillTextField(
+                        value = caption,
+                        onValueChange = { caption = it.take(1000) },
+                        placeholder = "Add a caption...",
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                Surface(
+                    onClick = { onSend(caption) },
+                    shape = CircleShape,
+                    color = TalkoraTheme.colors.accent,
+                    modifier = Modifier.size(50.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = TalkoraIcons.Send,
+                            contentDescription = "Send",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-screen media viewer for received/sent images, videos, and files with pinch-to-zoom and Save to Device.
+ */
+@Composable
+fun FullScreenMediaViewerDialog(
+    message: Message,
+    onDismiss: () -> Unit,
+    onSaveToDevice: (MediaRef, String) -> Unit,
+) {
+    val (attachment, caption, isVideo) = when (val c = message.content) {
+        is MessageContent.Image -> Triple(c.media, c.caption, false)
+        is MessageContent.Video -> Triple(c.media, c.caption, true)
+        is MessageContent.File -> Triple(c.media, "", false)
+        else -> return
+    }
+    var scale by remember { mutableFloatStateOf(1f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF090B0E))
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SoftCircleIconButton(
+                    icon = TalkoraIcons.Close,
+                    contentDescription = "Close viewer",
+                    containerColor = Color.White.copy(alpha = 0.14f),
+                    iconTint = Color.White,
+                    onClick = onDismiss,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = attachment.fileName.ifBlank { "Media" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = formatFileSize(attachment.sizeBytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.7f),
+                    )
+                }
+                attachment.ref?.let { ref ->
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.Download,
+                        contentDescription = "Save to device",
+                        containerColor = Color.White.copy(alpha = 0.14f),
+                        iconTint = Color.White,
+                        onClick = { onSaveToDevice(ref, attachment.fileName.ifBlank { "media" }) },
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, _, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 3.5f)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = when {
+                            message.content is MessageContent.File -> TalkoraIcons.Folder
+                            isVideo -> TalkoraIcons.PlayBox
+                            else -> TalkoraIcons.Image
+                        },
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(56.dp),
+                    )
+                    Text(
+                        text = attachment.fileName.ifBlank { "Preview unavailable" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                }
+                val model: Any? = attachment.localPreview ?: attachment.ref ?: attachment.thumbnail
+                if (model != null && message.content is MessageContent.Image) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = attachment.fileName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(scaleX = scale, scaleY = scale),
+                    )
+                }
+            }
+
+            if (caption.isNotBlank()) {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+            }
+        }
+    }
+}

@@ -323,7 +323,7 @@ class MessagingTest {
         val p = pair()
         val first = p.a.say(p.c, "number 1")
         // 20 messages per 10 seconds each, so this waits for the rate limit along the way.
-        for (i in 2..64) (if (i % 2 == 0) p.b else p.a).let { d -> if (i == 2) d.page(p.c, "chat is there") { true }; d.say(p.c, "number $i") }
+        for (i in 2..64) (if (i % 2 == 0) p.b else p.a).let { d -> if (i == 2) d.inbox("chat is there") { it.isNotEmpty() }; d.say(p.c, "number $i") }
         withTimeout(60_000) { p.a.messages.observe(p.c).first { l -> l.messages.size == 50 && l.messages.all { it.status != MessageStatus.SENDING } } }
         withTimeout(60_000) { p.b.messages.observe(p.c).first { l -> l.messages.size == 50 && l.messages.all { it.status != MessageStatus.SENDING } } }
         delay(2_000)

@@ -237,6 +237,8 @@ internal class SyncEngine(
         val channel = client.channel("presence:$me") { isPrivate = true }
         try {
             coroutineScope {
+                // The library switches presence on only for channels that also listen for it.
+                launch { channel.presenceChangeFlow().collect {} }
                 launch {
                     channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }
                         .collect { attempt { channel.track(JsonObject(emptyMap())) } }

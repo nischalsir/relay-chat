@@ -1,0 +1,560 @@
+package com.talkora.ui.conversation
+
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.talkora.core.contracts.ActiveConversation
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.CallManager
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.ConversationRepository
+import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MediaRepository
+import com.talkora.core.contracts.Message
+import com.talkora.core.contracts.MessageId
+import com.talkora.core.contracts.MessageKind
+import com.talkora.core.contracts.MessagePage
+import com.talkora.core.contracts.MessageRepository
+import com.talkora.core.contracts.OutgoingMedia
+import com.talkora.core.contracts.PlaybackState
+import com.talkora.core.contracts.Presence
+import com.talkora.core.contracts.PresenceRepository
+import com.talkora.core.contracts.Profile
+import com.talkora.core.contracts.ProfileRepository
+import com.talkora.core.contracts.RecorderState
+import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.UserId
+import com.talkora.core.contracts.VoicePlayer
+import com.talkora.core.contracts.VoiceRecorder
+import com.talkora.ui.components.toUserMessage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import javax.inject.Inject
+
+data class PendingMediaDraft(
+    val uri: Uri,
+    val kind: MessageKind,
+    val label: String,
+)
+
+data class ConversationUiState(
+    val conversationId: ConversationId,
+    val myUserId: UserId? = null,
+    val myProfile: Profile? = null,
+    val summary: ConversationSummary? = null,
+    val peerProfile: Profile? = null,
+    val peerPresence: Presence = Presence.Hidden,
+    val typingUsers: List<UserId> = emptyList(),
+    val page: MessagePage = MessagePage(emptyList(), hasMore = false, loadingMore = false, error = null),
+    val allConversations: List<ConversationSummary> = emptyList(),
+    val gallery: List<Message> = emptyList(),
+    val isBlocked: Boolean = false,
+    val recorderState: RecorderState = RecorderState.Idle,
+    val playbackState: PlaybackState = PlaybackState(null, false, false, 0, 0, 1f, null),
+    val draftText: String = "",
+    val replyingTo: Message? = null,
+    val editingMessage: Message? = null,
+    val selectedMessageIds: Set<MessageId> = emptySet(),
+    val pendingMedia: PendingMediaDraft? = null,
+    val viewingMessage: Message? = null,
+    val forwardingMessage: Message? = null,
+    val showAttachmentBar: Boolean = true,
+    val snackbarMessage: String? = null,
+    val error: String? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class ConversationViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val authRepository: AuthRepository,
+    private val conversationRepository: ConversationRepository,
+    private val messageRepository: MessageRepository,
+    private val profileRepository: ProfileRepository,
+    private val presenceRepository: PresenceRepository,
+    private val activeConversation: ActiveConversation,
+    private val mediaRepository: MediaRepository,
+    private val voiceRecorder: VoiceRecorder,
+    private val voicePlayer: VoicePlayer,
+    private val callManager: CallManager,
+) : ViewModel() {
+
+    val conversationId: ConversationId = ConversationId(
+        checkNotNull(savedStateHandle.get<String>("conversationId")) { "conversationId required" },
+    )
+
+    private val localState = MutableStateFlow(LocalConversationState())
+
+    private data class LocalConversationState(
+        val draftText: String = "",
+        val replyingTo: Message? = null,
+        val editingMessage: Message? = null,
+        val selectedIds: Set<MessageId> = emptySet(),
+        val pendingMedia: PendingMediaDraft? = null,
+        val viewingMessage: Message? = null,
+        val forwardingMessage: Message? = null,
+        val showAttachmentBar: Boolean = true,
+        val snackbar: String? = null,
+        val error: String? = null,
+    )
+
+    private val summaryFlow = conversationRepository.observe(conversationId)
+
+    private val peerProfileFlow = summaryFlow.flatMapLatest { summary ->
+        val peerId = summary?.otherUser
+        if (peerId != null) profileRepository.observe(peerId) else flowOf(null)
+    }
+
+    private val peerPresenceFlow = summaryFlow.flatMapLatest { summary ->
+        val peerId = summary?.otherUser
+        if (peerId != null) presenceRepository.observe(peerId) else flowOf(Presence.Hidden)
+    }
+
+    init {
+        activeConversation.set(conversationId)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        activeConversation.set(null)
+        presenceRepository.setTyping(conversationId, false)
+        voicePlayer.stop()
+        if (voiceRecorder.state.value is RecorderState.Recording) {
+            voiceRecorder.cancel()
+        }
+    }
+
+    private val coreDataFlow = combine(
+        authRepository.session,
+        profileRepository.observeMe(),
+        summaryFlow,
+        peerProfileFlow,
+        peerPresenceFlow,
+    ) { session, me, summary, peer, presence ->
+        CoreBundle(
+            myUserId = (session as? SessionState.Ready)?.userId ?: me?.id,
+            myProfile = me,
+            summary = summary,
+            peerProfile = peer,
+            peerPresence = presence,
+        )
+    }
+
+    private val threadDataFlow = combine(
+        messageRepository.observe(conversationId),
+        presenceRepository.observeTyping(conversationId),
+        conversationRepository.observeInbox(archived = false),
+        messageRepository.observeGallery(conversationId),
+        profileRepository.observeBlocked(),
+    ) { page, typing, inbox, gallery, blocked ->
+        ThreadBundle(page, typing, inbox, gallery, blocked.map { it.id }.toSet())
+    }
+
+    val uiState: StateFlow<ConversationUiState> = combine(
+        coreDataFlow,
+        threadDataFlow,
+        voiceRecorder.state,
+        voicePlayer.state,
+        localState,
+    ) { core, thread, recorder, playback, local ->
+        val peerId = core.summary?.otherUser
+        ConversationUiState(
+            conversationId = conversationId,
+            myUserId = core.myUserId,
+            myProfile = core.myProfile,
+            summary = core.summary,
+            peerProfile = core.peerProfile,
+            peerPresence = core.peerPresence,
+            typingUsers = thread.typing,
+            page = thread.page,
+            allConversations = thread.inbox,
+            gallery = thread.gallery,
+            isBlocked = peerId != null && peerId in thread.blockedIds,
+            recorderState = recorder,
+            playbackState = playback,
+            draftText = local.draftText,
+            replyingTo = local.replyingTo,
+            editingMessage = local.editingMessage,
+            selectedMessageIds = local.selectedIds,
+            pendingMedia = local.pendingMedia,
+            viewingMessage = local.viewingMessage,
+            forwardingMessage = local.forwardingMessage,
+            showAttachmentBar = local.showAttachmentBar,
+            snackbarMessage = local.snackbar,
+            error = local.error ?: thread.page.error?.toUserMessage(),
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ConversationUiState(conversationId = conversationId),
+    )
+
+    private data class CoreBundle(
+        val myUserId: UserId?,
+        val myProfile: Profile?,
+        val summary: ConversationSummary?,
+        val peerProfile: Profile?,
+        val peerPresence: Presence,
+    )
+
+    private data class ThreadBundle(
+        val page: MessagePage,
+        val typing: List<UserId>,
+        val inbox: List<ConversationSummary>,
+        val gallery: List<Message>,
+        val blockedIds: Set<UserId>,
+    )
+
+    fun onDraftChange(text: String) {
+        localState.update { it.copy(draftText = text) }
+        presenceRepository.setTyping(conversationId, text.isNotBlank())
+    }
+
+    fun toggleAttachmentBar() {
+        localState.update { it.copy(showAttachmentBar = !it.showAttachmentBar) }
+    }
+
+    fun clearFeedback() {
+        localState.update { it.copy(snackbar = null, error = null) }
+    }
+
+    fun markLatestRead(messageId: MessageId) {
+        viewModelScope.launch {
+            messageRepository.markRead(conversationId, messageId)
+        }
+    }
+
+    fun loadOlder() {
+        if (uiState.value.page.loadingMore || !uiState.value.page.hasMore) return
+        viewModelScope.launch {
+            val res = messageRepository.loadOlder(conversationId)
+            if (res is AppResult.Failure) {
+                localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun sendCurrentDraft() {
+        val state = localState.value
+        val trimmed = state.draftText.trim()
+        if (trimmed.isEmpty()) return
+        val editing = state.editingMessage
+        val replyId = state.replyingTo?.id
+        localState.update { it.copy(draftText = "", replyingTo = null, editingMessage = null) }
+        presenceRepository.setTyping(conversationId, false)
+
+        viewModelScope.launch {
+            val res = if (editing != null) {
+                messageRepository.edit(conversationId, editing.id, trimmed)
+            } else {
+                messageRepository.sendText(conversationId, trimmed, replyId)
+            }
+            if (res is AppResult.Failure) {
+                localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun startReply(message: Message) {
+        localState.update { it.copy(replyingTo = message, editingMessage = null, selectedIds = emptySet()) }
+    }
+
+    fun startEdit(message: Message) {
+        val text = (message.content as? com.talkora.core.contracts.MessageContent.Text)?.text ?: return
+        localState.update {
+            it.copy(
+                editingMessage = message,
+                replyingTo = null,
+                draftText = text,
+                selectedIds = emptySet(),
+            )
+        }
+    }
+
+    fun cancelReplyOrEdit() {
+        val wasEditing = localState.value.editingMessage != null
+        localState.update {
+            it.copy(
+                replyingTo = null,
+                editingMessage = null,
+                draftText = if (wasEditing) "" else it.draftText,
+            )
+        }
+    }
+
+    fun toggleMessageSelection(messageId: MessageId) {
+        localState.update { state ->
+            val next = if (messageId in state.selectedIds) {
+                state.selectedIds - messageId
+            } else {
+                state.selectedIds + messageId
+            }
+            state.copy(selectedIds = next)
+        }
+    }
+
+    fun clearSelection() {
+        localState.update { it.copy(selectedIds = emptySet()) }
+    }
+
+    fun react(message: Message, emoji: String) {
+        val myId = uiState.value.myUserId
+        val alreadyReacted = myId != null && message.reactions[emoji]?.contains(myId) == true
+        viewModelScope.launch {
+            val res = messageRepository.react(
+                conversationId,
+                message.id,
+                if (alreadyReacted) null else emoji,
+            )
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun retryMessage(messageId: MessageId) {
+        viewModelScope.launch {
+            val res = messageRepository.retry(conversationId, messageId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun cancelSending(messageId: MessageId) {
+        viewModelScope.launch {
+            val res = messageRepository.cancelSending(conversationId, messageId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun deleteForMe(messageIds: Collection<MessageId>) {
+        clearSelection()
+        viewModelScope.launch {
+            messageIds.forEach { id ->
+                val res = messageRepository.deleteForMe(conversationId, id)
+                if (res is AppResult.Failure) {
+                    localState.update { it.copy(error = res.error.toUserMessage()) }
+                }
+            }
+        }
+    }
+
+    fun deleteForEveryone(messageId: MessageId) {
+        clearSelection()
+        viewModelScope.launch {
+            val res = messageRepository.deleteForEveryone(conversationId, messageId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun openForwardSheet(message: Message) {
+        localState.update { it.copy(forwardingMessage = message, selectedIds = emptySet()) }
+    }
+
+    fun dismissForwardSheet() {
+        localState.update { it.copy(forwardingMessage = null) }
+    }
+
+    fun forwardTo(targets: List<ConversationId>) {
+        val msg = localState.value.forwardingMessage ?: return
+        if (targets.isEmpty()) return
+        localState.update { it.copy(forwardingMessage = null) }
+        viewModelScope.launch {
+            when (val res = messageRepository.forward(conversationId, msg.id, targets)) {
+                is AppResult.Success -> localState.update {
+                    it.copy(snackbar = "Forwarded to ${targets.size} chat${if (targets.size > 1) "s" else ""}.")
+                }
+                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    // --- Media & Capture ---
+
+    fun createCaptureUri(kind: MessageKind): Uri = mediaRepository.createCaptureUri(kind)
+
+    fun stageMedia(uri: Uri, kind: MessageKind, label: String) {
+        localState.update { it.copy(pendingMedia = PendingMediaDraft(uri, kind, label)) }
+    }
+
+    fun dismissPendingMedia() {
+        localState.update { it.copy(pendingMedia = null) }
+    }
+
+    fun sendPendingMedia(caption: String) {
+        val draft = localState.value.pendingMedia ?: return
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(pendingMedia = null, replyingTo = null) }
+        viewModelScope.launch {
+            val res = messageRepository.sendMedia(
+                id = conversationId,
+                items = listOf(OutgoingMedia(draft.uri, draft.kind, caption.trim())),
+                replyTo = replyId,
+            )
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun openMediaViewer(message: Message) {
+        localState.update { it.copy(viewingMessage = message) }
+    }
+
+    fun closeMediaViewer() {
+        localState.update { it.copy(viewingMessage = null) }
+    }
+
+    fun saveMediaToDevice(ref: MediaRef, fileName: String) {
+        viewModelScope.launch {
+            when (val res = mediaRepository.saveToDevice(ref, fileName)) {
+                is AppResult.Success -> localState.update { it.copy(snackbar = "Saved $fileName to device.") }
+                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun downloadMedia(ref: MediaRef, onReady: (Uri) -> Unit) {
+        viewModelScope.launch {
+            when (val res = mediaRepository.download(ref)) {
+                is AppResult.Success -> onReady(res.value)
+                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    // --- Voice Recording & Playback ---
+
+    fun startVoiceRecording() {
+        voicePlayer.stop()
+        viewModelScope.launch {
+            val res = voiceRecorder.start()
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun stopVoiceRecording() {
+        viewModelScope.launch {
+            val res = voiceRecorder.stop()
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun cancelVoiceRecording() {
+        voicePlayer.stop()
+        voiceRecorder.cancel()
+    }
+
+    fun previewRecordedVoice() {
+        val recorded = (voiceRecorder.state.value as? RecorderState.Recorded)?.recording ?: return
+        val pb = voicePlayer.state.value
+        if (pb.messageId == null && pb.playing) {
+            voicePlayer.pause()
+        } else {
+            voicePlayer.preview(recorded)
+        }
+    }
+
+    fun sendRecordedVoice() {
+        val recorded = (voiceRecorder.state.value as? RecorderState.Recorded)?.recording ?: return
+        val replyId = localState.value.replyingTo?.id
+        voicePlayer.stop()
+        voiceRecorder.cancel()
+        localState.update { it.copy(replyingTo = null) }
+        viewModelScope.launch {
+            val res = messageRepository.sendVoice(conversationId, recorded, replyId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun toggleVoicePlayback(messageId: MessageId, ref: MediaRef) {
+        val pb = voicePlayer.state.value
+        if (pb.messageId == messageId && pb.playing) {
+            voicePlayer.pause()
+        } else {
+            voicePlayer.play(messageId, ref)
+        }
+    }
+
+    fun seekVoice(positionMs: Long) = voicePlayer.seekTo(positionMs)
+
+    fun cyclePlaybackSpeed() {
+        val current = voicePlayer.state.value.speed
+        val next = when {
+            current < 1.25f -> 1.5f
+            current < 1.75f -> 2f
+            else -> 1f
+        }
+        voicePlayer.setSpeed(next)
+    }
+
+    // --- Calls & Conversation Controls ---
+
+    fun startCall(video: Boolean) {
+        val peerId = uiState.value.summary?.otherUser ?: return
+        viewModelScope.launch {
+            val res = callManager.start(peerId, video)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun togglePin() {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            val res = conversationRepository.setPinned(conversationId, !summary.pinned)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun toggleMute() {
+        val summary = uiState.value.summary ?: return
+        val isMuted = summary.mutedUntil?.isAfter(Instant.now()) == true
+        viewModelScope.launch {
+            val until = if (isMuted) null else Instant.now().plus(365, ChronoUnit.DAYS)
+            val res = conversationRepository.mute(conversationId, until)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun toggleArchive() {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            val res = conversationRepository.setArchived(conversationId, !summary.archived)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun toggleBlock() {
+        val peerId = uiState.value.summary?.otherUser ?: return
+        val blocked = uiState.value.isBlocked
+        viewModelScope.launch {
+            val res = if (blocked) profileRepository.unblock(peerId) else profileRepository.block(peerId)
+            when (res) {
+                is AppResult.Success -> localState.update {
+                    it.copy(snackbar = if (blocked) "User unblocked." else "User blocked.")
+                }
+                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun reportUser(messageId: MessageId?, reason: String) {
+        val peerId = uiState.value.summary?.otherUser ?: return
+        if (reason.isBlank()) return
+        viewModelScope.launch {
+            when (val res = profileRepository.report(peerId, messageId, reason.trim())) {
+                is AppResult.Success -> localState.update { it.copy(snackbar = "Report submitted. Thank you.") }
+                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
+    }
+}
