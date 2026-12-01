@@ -52,9 +52,10 @@ internal class MediaOutbox(
         val kind = MessageKind.valueOf(row.type.uppercase())
         return try {
             _progress.update { it + (row.id to 0f) }
-            val media = preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind)
+            val media = if (info.path.isNotEmpty()) preparer.reused(row, info)
+            else preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind)
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
-            val path = "$folder/${if (kind == MessageKind.FILE) "file" else media.file.name}"
+            val path = "$folder/" + when (kind) { MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; else -> "file" }
             val thumbPath = media.thumbnail?.let { "$folder/thumb.jpg" }
             media.thumbnail?.let { upload(thumbPath!!, it, "image/jpeg") {} }
             upload(path, media.file, media.mimeType) { done -> _progress.update { it + (row.id to done) } }
@@ -78,6 +79,20 @@ internal class MediaOutbox(
         } finally {
             _progress.update { it - row.id }
         }
+    }
+
+    /** Queues a copy of [from] for another chat. It is not compressed again. */
+    suspend fun copyFor(from: MessageRow, id: String): Pair<String, File> {
+        val info = mediaJson.decodeFromString(MediaInfo.serializer(), from.media!!)
+        val file = files.get("$BUCKET/${info.path}")
+        val thumb = info.thumbPath?.let { files.get("$BUCKET/$it") }
+        return from.media to preparer.reuse(id, file, thumb)
+    }
+
+    /** Removes this device's copies of an unsent or hidden message's files. */
+    fun forget(row: MessageRow) {
+        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return
+        listOfNotNull(info.path, info.thumbPath).filter { it.isNotEmpty() }.forEach { files.remove("$BUCKET/$it") }
     }
 
     private suspend fun upload(path: String, file: File, mime: String, progress: (Float) -> Unit) {

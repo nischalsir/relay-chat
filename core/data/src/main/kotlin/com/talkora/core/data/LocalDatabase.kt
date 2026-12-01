@@ -9,6 +9,8 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** The device's copy of chats. Screens read this; the sync engine keeps it up to date. */
@@ -66,6 +68,10 @@ internal data class MessageRow(
     val unsent: Boolean,
     val hidden: Boolean,
     val state: Int,
+    /** JSON description of a photo, video or document. */
+    val media: String? = null,
+    /** The waiting file on this device. */
+    val localPath: String? = null,
 ) {
     companion object {
         const val STORED = 0
@@ -110,11 +116,18 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun message(id: String): MessageRow?
 
-    @Query("SELECT * FROM messages WHERE state = 1 ORDER BY sentAt, id LIMIT 1")
-    suspend fun nextToSend(): MessageRow?
+    @Query("SELECT * FROM messages WHERE state = 1 AND type = 'text' ORDER BY sentAt, id LIMIT 1")
+    fun observeNextText(): Flow<MessageRow?>
 
-    @Query("SELECT * FROM messages WHERE state = 1 ORDER BY sentAt, id LIMIT 1")
-    fun observeNextToSend(): Flow<MessageRow?>
+    /** Uploads have their own lane, so a long video never holds up text. */
+    @Query("SELECT * FROM messages WHERE state = 1 AND type != 'text' ORDER BY sentAt, id LIMIT 1")
+    fun observeNextMedia(): Flow<MessageRow?>
+
+    @Query("SELECT media FROM messages WHERE media LIKE :pattern LIMIT 1")
+    suspend fun mediaNamed(pattern: String): String?
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND type IN ('image', 'video') AND state = 0 AND unsent = 0 AND hidden = 0 ORDER BY seq DESC LIMIT 300")
+    fun gallery(conversation: String): Flow<List<MessageRow>>
 
     @Query("SELECT * FROM messages WHERE state != 0 ORDER BY sentAt")
     fun waiting(): Flow<List<MessageRow>>
@@ -206,7 +219,17 @@ internal interface ChatDao {
     }
 }
 
-@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 1, exportSchema = false)
+@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 2, exportSchema = false)
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
+
+    companion object {
+        /** Adds media. Messages still waiting to be sent are kept. */
+        val toVersion2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN media TEXT")
+                db.execSQL("ALTER TABLE messages ADD COLUMN localPath TEXT")
+            }
+        }
+    }
 }

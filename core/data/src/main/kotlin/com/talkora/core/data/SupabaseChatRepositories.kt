@@ -1,8 +1,10 @@
 package com.talkora.core.data
 
+import android.net.Uri
 import com.talkora.core.contracts.ActiveConversation
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.Attachment
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
@@ -17,6 +19,7 @@ import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.MessageStatus
 import com.talkora.core.contracts.OutgoingMedia
 import com.talkora.core.contracts.ReplyPreview
+import com.talkora.core.contracts.TransferState
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.VoiceRecording
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,13 +28,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
@@ -137,6 +140,8 @@ internal class SupabaseMessageRepository(
     private val dao: ChatDao,
     private val engine: SyncEngine,
     private val account: Account,
+    private val preparer: MediaPreparer,
+    private val outbox: MediaOutbox,
     private val now: () -> Long = System::currentTimeMillis,
 ) : MessageRepository {
     private val shown = MutableStateFlow(emptyMap<String, Int>())
@@ -148,10 +153,11 @@ internal class SupabaseMessageRepository(
         val limit = shown.map { it[id.value] ?: PAGE }.distinctUntilChanged()
         return limit.flatMapLatest { count ->
             combine(
-                dao.messages(id.value, count + 1), dao.observeConversation(id.value), loading, errors, account.state,
-            ) { rows, conversation, busy, failed, _ ->
+                dao.messages(id.value, count + 1), dao.observeConversation(id.value), loading, errors,
+                combine(account.state, outbox.progress) { _, progress -> progress },
+            ) { rows, conversation, busy, failed, progress ->
                 MessagePage(
-                    messages = rows.take(count).map { toMessage(it, conversation) },
+                    messages = rows.take(count).map { toMessage(it, conversation, progress) },
                     hasMore = rows.size > count || conversation?.hasOlder == true && conversation.syncedChange > 0,
                     loadingMore = id.value in busy,
                     error = failed[id.value],
@@ -176,12 +182,34 @@ internal class SupabaseMessageRepository(
         return queue(id, text, replyTo, forwarded = false)
     }
 
-    /** Media arrives in Phase 5. */
+    /** Shown at once; compressed and uploaded in the background. */
     override suspend fun sendMedia(
         id: ConversationId,
         items: List<OutgoingMedia>,
         replyTo: MessageId?,
-    ): AppResult<List<MessageId>> = fail(AppError.UnsupportedType("media"))
+    ): AppResult<List<MessageId>> {
+        val me = account.userId ?: return fail(AppError.NotSignedIn)
+        if (dao.conversation(id.value) == null) return fail(AppError.NotFound)
+        val sent = mutableListOf<MessageId>()
+        for (item in items) {
+            if (item.kind !in setOf(MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE)) return fail(AppError.InvalidInput("kind"))
+            if (item.caption.length > MAX_TEXT) return fail(AppError.InvalidInput("caption"))
+            val messageId = newMessageId(now())
+            val picked = when (val copy = preparer.copy(item.source, messageId, item.kind)) {
+                is AppResult.Success -> copy.value
+                is AppResult.Failure -> return copy
+            }
+            val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
+            val info = MediaInfo(mimeType = picked.mimeType, sizeBytes = picked.file.length(), fileName = picked.name)
+            dao.put(
+                waiting(messageId, id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply, false).copy(
+                    media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = picked.file.path,
+                ),
+            )
+            sent += MessageId(messageId)
+        }
+        return AppResult.Success(sent)
+    }
 
     override suspend fun sendVoice(
         id: ConversationId,
@@ -194,7 +222,13 @@ internal class SupabaseMessageRepository(
 
     /** Too late once the server has it: use [deleteForEveryone] then. */
     override suspend fun cancelSending(id: ConversationId, messageId: MessageId): AppResult<Unit> =
-        if (dao.deleteWaiting(messageId.value) == 1) done else fail(AppError.NotFound)
+        if (discard(messageId.value)) done else fail(AppError.NotFound)
+
+    private suspend fun discard(messageId: String): Boolean {
+        if (dao.deleteWaiting(messageId) != 1) return false
+        preparer.discard(messageId)
+        return true
+    }
 
     override suspend fun edit(id: ConversationId, messageId: MessageId, text: String): AppResult<Unit> {
         if (text.isBlank() || text.length > MAX_TEXT) return fail(AppError.InvalidInput("text"))
@@ -202,13 +236,13 @@ internal class SupabaseMessageRepository(
     }
 
     override suspend fun deleteForMe(id: ConversationId, messageId: MessageId): AppResult<Unit> =
-        if (dao.deleteWaiting(messageId.value) == 1) done else apply { remote.hide(messageId.value) }
+        if (discard(messageId.value)) done else apply { remote.hide(messageId.value) }
 
     /** Unsend. */
     override suspend fun deleteForEveryone(id: ConversationId, messageId: MessageId): AppResult<Unit> {
         val row = dao.message(messageId.value) ?: return fail(AppError.NotFound)
         // A failed message never left; one being sent may have, so the server is asked.
-        if (row.state == MessageRow.FAILED && dao.deleteWaiting(row.id) == 1) return done
+        if (row.state == MessageRow.FAILED && discard(row.id)) return done
         if (row.state == MessageRow.SENDING) return fail(AppError.Offline)
         return apply { remote.unsend(messageId.value) }
     }
@@ -222,10 +256,27 @@ internal class SupabaseMessageRepository(
         to: List<ConversationId>,
     ): AppResult<Unit> {
         val row = dao.message(messageId.value) ?: return fail(AppError.NotFound)
-        val text = row.text?.takeIf { row.type == "text" && !row.unsent } ?: return fail(AppError.NotFound)
+        if (row.unsent || row.hidden || row.state != MessageRow.STORED) return fail(AppError.NotFound)
+        if (row.type != "text") return forwardMedia(row, to)
+        val text = row.text ?: return fail(AppError.NotFound)
         for (target in to) {
             val result = queue(target, text, null, forwarded = true)
             if (result is AppResult.Failure) return result
+        }
+        return done
+    }
+
+    private suspend fun forwardMedia(row: MessageRow, to: List<ConversationId>): AppResult<Unit> {
+        val me = account.userId ?: return fail(AppError.NotSignedIn)
+        if (row.media == null) return fail(AppError.NotFound)
+        for (target in to) {
+            if (dao.conversation(target.value) == null) return fail(AppError.NotFound)
+            val id = newMessageId(now())
+            val (media, file) = when (val copy = attempt { outbox.copyFor(row, id) }) {
+                is AppResult.Success -> copy.value
+                is AppResult.Failure -> return copy
+            }
+            dao.put(waiting(id, target, me, row.type, row.text, null, true).copy(media = media, localPath = file.path))
         }
         return done
     }
@@ -238,36 +289,72 @@ internal class SupabaseMessageRepository(
         if (attempt { engine.reportRead(id.value, seq) } is AppResult.Failure) engine.nudge()
     }
 
-    override fun observeGallery(id: ConversationId): Flow<List<Message>> = flowOf(emptyList())
+    override fun observeGallery(id: ConversationId): Flow<List<Message>> =
+        combine(dao.gallery(id.value), dao.observeConversation(id.value)) { rows, conversation ->
+            rows.map { toMessage(it, conversation, emptyMap()) }
+        }.distinctUntilChanged()
 
     private suspend fun queue(id: ConversationId, text: String, replyTo: MessageId?, forwarded: Boolean): AppResult<MessageId> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (dao.conversation(id.value) == null) return fail(AppError.NotFound)
         val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
         if (replyTo != null && reply == null) return fail(AppError.NotFound)
-        val row = MessageRow(
-            id = newMessageId(now()), conversationId = id.value, seq = null, changeSeq = 0, senderId = me, type = "text",
-            text = text, replyToId = reply?.id, replySenderId = reply?.senderId, replyType = reply?.type,
-            replyText = reply?.text?.take(200), forwarded = forwarded, reactions = "{}", sentAt = now(),
-            edited = false, unsent = false, hidden = false, state = MessageRow.SENDING,
-        )
+        val row = waiting(newMessageId(now()), id, me, "text", text, reply, forwarded)
         dao.put(row)
         return AppResult.Success(MessageId(row.id))
     }
 
+    private fun waiting(
+        messageId: String, id: ConversationId, me: String, type: String, text: String?, reply: MessageRow?, forwarded: Boolean,
+    ) = MessageRow(
+        id = messageId, conversationId = id.value, seq = null, changeSeq = 0, senderId = me, type = type,
+        text = text, replyToId = reply?.id, replySenderId = reply?.senderId, replyType = reply?.type,
+        replyText = reply?.text?.take(200), forwarded = forwarded, reactions = "{}", sentAt = now(),
+        edited = false, unsent = false, hidden = false, state = MessageRow.SENDING,
+    )
+
     private suspend fun apply(block: suspend () -> MessageCard): AppResult<Unit> = attempt {
-        dao.storeAnswer(block().toRow())
+        engine.store(block().toRow())
         engine.nudge()
     }
 
-    private fun toMessage(row: MessageRow, conversation: ConversationRow?): Message {
+    private fun attachment(row: MessageRow, progress: Map<String, Float>): Attachment {
+        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: MediaInfo()
+        val stored = row.state == MessageRow.STORED
+        return Attachment(
+            ref = if (stored) MediaRef("${MediaOutbox.BUCKET}/${info.path}") else null,
+            localPreview = row.localPath?.let { Uri.fromFile(File(it)) },
+            thumbnail = info.thumbPath?.let { MediaRef("${MediaOutbox.BUCKET}/$it") },
+            fileName = info.fileName,
+            mimeType = info.mimeType,
+            sizeBytes = info.sizeBytes,
+            width = info.width,
+            height = info.height,
+            durationMs = info.durationMs,
+            transfer = when (row.state) {
+                MessageRow.SENDING -> TransferState.InProgress(progress[row.id] ?: 0f)
+                MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)
+                else -> TransferState.Ready
+            },
+        )
+    }
+
+    private fun content(row: MessageRow, progress: Map<String, Float>): MessageContent = when {
+        row.unsent -> MessageContent.Deleted
+        row.type == "image" -> MessageContent.Image(attachment(row, progress), row.text.orEmpty())
+        row.type == "video" -> MessageContent.Video(attachment(row, progress), row.text.orEmpty())
+        row.type == "file" -> MessageContent.File(attachment(row, progress))
+        else -> MessageContent.Text(row.text.orEmpty())
+    }
+
+    private fun toMessage(row: MessageRow, conversation: ConversationRow?, progress: Map<String, Float>): Message {
         val mine = row.senderId != null && row.senderId == account.userId
         val stored = row.state == MessageRow.STORED
         return Message(
             id = MessageId(row.id),
             senderId = UserId(row.senderId.orEmpty()),
             fromMe = mine,
-            content = if (row.unsent) MessageContent.Deleted else MessageContent.Text(row.text.orEmpty()),
+            content = content(row, progress),
             replyTo = row.replyToId?.let {
                 val name = when (row.replySenderId) {
                     null -> ""

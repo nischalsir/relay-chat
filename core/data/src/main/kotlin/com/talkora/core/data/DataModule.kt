@@ -53,16 +53,19 @@ internal object DataModule {
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
-        images: StoredImages,
+        files: StoredFiles, preparer: MediaPreparer,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
             engine.wipe()
-            images.clear()
+            files.clear()
+            preparer.discardAll()
         }, scope)
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
-        Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db").build()
+        Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
+            .addMigrations(LocalDatabase.toVersion2)
+            .build()
 
     @Provides
     fun chats(database: LocalDatabase): ChatDao = database.chats()
@@ -71,10 +74,12 @@ internal object DataModule {
     fun remote(client: SupabaseClient) = ChatRemote(client)
 
     @Provides @Singleton
-    fun engine(client: SupabaseClient, remote: ChatRemote, database: LocalDatabase, account: Account): SyncEngine {
+    fun engine(
+        client: SupabaseClient, remote: ChatRemote, database: LocalDatabase, account: Account, outbox: MediaOutbox,
+    ): SyncEngine {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
-        return SyncEngine(client, remote, database, account, foreground, scope)
+        return SyncEngine(client, remote, database, account, outbox, foreground, scope)
     }
 
     @Provides @Singleton
@@ -82,8 +87,19 @@ internal object DataModule {
         SupabaseConversationRepository(remote, dao, engine, account)
 
     @Provides @Singleton
-    fun messages(remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account): MessageRepository =
-        SupabaseMessageRepository(remote, dao, engine, account)
+    fun messages(
+        remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account, preparer: MediaPreparer, outbox: MediaOutbox,
+    ): MessageRepository = SupabaseMessageRepository(remote, dao, engine, account, preparer, outbox)
+
+    @Provides @Singleton
+    fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)
+
+    @Provides @Singleton
+    fun outbox(client: SupabaseClient, remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles) =
+        MediaOutbox(client, remote, preparer, files)
+
+    @Provides @Singleton
+    fun files(@ApplicationContext context: Context, client: SupabaseClient) = StoredFiles(context, client)
 
     @Provides @Singleton
     fun presence(client: SupabaseClient, remote: ChatRemote, account: Account): PresenceRepository =
@@ -93,7 +109,7 @@ internal object DataModule {
     fun active(): ActiveConversation = CurrentConversation()
 
     @Provides @Singleton
-    fun images(@ApplicationContext context: Context, client: SupabaseClient) = StoredImages(context, client)
+    fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)
 
     /** Sync runs from the start of the process, not from the first screen that shows chats. */
     @Provides @IntoSet
@@ -103,10 +119,11 @@ internal object DataModule {
     }
 
     @Provides
-    fun features() = Features(media = false, voice = false, calls = false)
+    fun features() = Features(media = true, voice = false, calls = false)
 
     @Provides @Singleton
-    fun media(): MediaRepository = NoMedia()
+    fun media(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): MediaRepository =
+        StoredMediaRepository(context, files, dao)
 
     @Provides @Singleton
     fun recorder(): VoiceRecorder = NoVoiceRecorder()

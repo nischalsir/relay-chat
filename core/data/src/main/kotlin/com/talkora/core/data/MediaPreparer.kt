@@ -104,6 +104,19 @@ internal class MediaPreparer(private val context: Context) {
         }
     }
 
+    /** A file that is already small enough, from a message being forwarded. */
+    suspend fun reuse(id: String, source: File, thumbnail: File?): File = withContext(Dispatchers.IO) {
+        val folder = File(outbox, id).apply { mkdirs() }
+        thumbnail?.copyTo(File(folder, "thumb.jpg"), overwrite = true)
+        source.copyTo(File(folder, "source"), overwrite = true)
+    }
+
+    /** What [reuse] kept. */
+    fun reused(row: MessageRow, info: MediaInfo): PreparedMedia = PreparedMedia(
+        File(outbox, row.id + "/source"), info.mimeType, info.fileName,
+        File(outbox, row.id + "/thumb.jpg").takeIf { it.exists() }, info.width, info.height, info.durationMs,
+    )
+
     fun discard(id: String) {
         File(outbox, id).deleteRecursively()
     }

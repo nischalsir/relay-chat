@@ -35,6 +35,7 @@ internal class SyncEngine(
     private val remote: ChatRemote,
     private val database: LocalDatabase,
     private val account: Account,
+    private val media: MediaOutbox,
     /** Whether the app is on screen. */
     private val foreground: Flow<Boolean>,
     scope: CoroutineScope,
@@ -55,7 +56,8 @@ internal class SyncEngine(
                     ready.value = me
                     coroutineScope {
                         launch { listen(me) }
-                        launch { send(me) }
+                        launch { send(dao.observeNextText()) { attempt { remote.send(it).toRow() } } }
+                        launch { send(dao.observeNextMedia()) { media.send(it) } }
                         launch { announce(me) }
                         launch { keepUp(me) }
                     }
@@ -132,6 +134,7 @@ internal class SyncEngine(
             val last = changes.last().changeSeq
             // A full answer may end in the middle of one change, so that change is asked for again.
             val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last
+            changes.filter { it.deletedAt != null || it.hidden }.forEach { gone -> dao.message(gone.id)?.let(media::forget) }
             dao.storeChanges(row.id, changes.map { it.toRow() }, complete)
             if (changes.size < SYNC_ROWS) break
             after = complete
@@ -151,6 +154,12 @@ internal class SyncEngine(
         for (row in dao.allConversations()) {
             if (row.readWanted > row.readSent) reportRead(row.id, row.readWanted)
         }
+    }
+
+    /** A single answer from the server, with any files it removed. */
+    suspend fun store(answer: MessageRow) {
+        if (answer.unsent || answer.hidden) dao.message(answer.id)?.let(media::forget)
+        dao.storeAnswer(answer)
     }
 
     suspend fun reportRead(id: String, seq: Long) {
@@ -203,14 +212,14 @@ internal class SyncEngine(
     }
 
     /** Sends waiting messages one at a time, in order. */
-    private suspend fun send(me: String) {
+    private suspend fun send(next: Flow<MessageRow?>, deliver: suspend (MessageRow) -> AppResult<MessageRow>) {
         var wait = 1_000L
         var refusals = 0
         while (true) {
-            val row = dao.observeNextToSend().first { it != null } ?: continue
-            when (val result = attempt { remote.send(row) }) {
+            val row = next.first { it != null } ?: continue
+            when (val result = deliver(row)) {
                 is AppResult.Success -> {
-                    dao.storeAnswer(result.value.toRow())
+                    dao.storeAnswer(result.value)
                     wait = 1_000
                     refusals = 0
                     nudge()

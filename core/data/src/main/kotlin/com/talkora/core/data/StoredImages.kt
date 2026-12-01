@@ -29,6 +29,7 @@ import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -37,6 +38,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class StoredFiles(context: Context, private val client: SupabaseClient) {
     private val folder = File(context.cacheDir, "stored")
+    private val shared = File(context.cacheDir, "shared")
+    private val captures = File(context.cacheDir, "capture")
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val _transfers = MutableStateFlow(emptyMap<String, TransferState>())
 
@@ -51,6 +54,14 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient)
             source.copyTo(fileFor(path), overwrite = true)
         }
     }
+
+    fun remove(path: String) {
+        fileFor(path).delete()
+        sharedFolder(path).deleteRecursively()
+    }
+
+    /** Copies under their own names, for other apps. */
+    fun sharedFolder(path: String) = File(shared, UUID.nameUUIDFromBytes(path.toByteArray()).toString())
 
     /** Downloads once, however many ask. */
     suspend fun get(path: String): File = withContext(Dispatchers.IO) {
@@ -94,7 +105,7 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient)
 
     /** Part of signing out. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        folder.deleteRecursively()
+        listOf(folder, shared, captures).forEach { it.deleteRecursively() }
         _transfers.value = emptyMap()
     }
 

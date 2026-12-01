@@ -1,7 +1,6 @@
 package com.talkora.core.data
 
 import android.content.Context
-import android.net.Uri
 import android.view.View
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
@@ -11,14 +10,10 @@ import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallRecord
 import com.talkora.core.contracts.CallState
 import com.talkora.core.contracts.CallVideoSurfaces
-import com.talkora.core.contracts.MediaLimits
 import com.talkora.core.contracts.MediaRef
-import com.talkora.core.contracts.MediaRepository
 import com.talkora.core.contracts.MessageId
-import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.PlaybackState
 import com.talkora.core.contracts.RecorderState
-import com.talkora.core.contracts.TransferState
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.VoicePlayer
 import com.talkora.core.contracts.VoiceRecorder
@@ -29,19 +24,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /*
- * Media, voice and calls are not built yet. These refuse everything, and Features tells the UI to hide the
+ * Voice and calls are not built yet. These refuse everything, and Features tells the UI to hide the
  * controls. Each is replaced by the real implementation in its phase.
  */
 
 private val notAvailable = fail(AppError.UnsupportedType("not available yet"))
-
-internal class NoMedia : MediaRepository {
-    override fun createCaptureUri(kind: MessageKind): Uri = Uri.EMPTY
-    override fun observeTransfer(ref: MediaRef): Flow<TransferState> = flowOf(TransferState.NotDownloaded)
-    override suspend fun download(ref: MediaRef): AppResult<Uri> = notAvailable
-    override suspend fun saveToDevice(ref: MediaRef, fileName: String): AppResult<Unit> = notAvailable
-    override fun limits() = MediaLimits(0, 0, 0, 0)
-}
 
 internal class NoVoiceRecorder : VoiceRecorder {
     override val state: StateFlow<RecorderState> = MutableStateFlow(RecorderState.Idle)

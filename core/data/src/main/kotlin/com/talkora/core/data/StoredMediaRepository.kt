@@ -45,14 +45,14 @@ internal class StoredMediaRepository(
     override suspend fun download(ref: MediaRef): AppResult<Uri> = attempt {
         val file = files.get(ref.path)
         withContext(Dispatchers.IO) {
-            val folder = File(context.cacheDir, "shared/" + UUID.nameUUIDFromBytes(ref.path.toByteArray())).apply { mkdirs() }
+            val folder = files.sharedFolder(ref.path).apply { mkdirs() }
             val named = File(folder, safeName(nameOf(ref)))
             if (!named.exists()) file.copyTo(named)
             FileProvider.getUriForFile(context, authority, named)
         }
     }
 
-    override suspend fun saveToDevice(ref: MediaRef, fileName: String): AppResult<Unit> = attempt {
+    override suspend fun saveToDevice(ref: MediaRef, fileName: String): AppResult<Unit> = attempt<Unit> {
         val file = files.get(ref.path)
         val name = safeName(fileName)
         withContext(Dispatchers.IO) {
@@ -80,7 +80,6 @@ internal class StoredMediaRepository(
                 val folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: throw IOException("no storage")
                 file.copyTo(File(folder, name), overwrite = true)
             }
-            Unit
         }
     }
 

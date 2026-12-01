@@ -1,6 +1,21 @@
 package com.talkora.core.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ExifInterface
+import android.net.Uri
+import android.util.Log
+import androidx.media3.common.MediaItem
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +56,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.junit.runner.RunWith
+import java.io.File
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -99,14 +116,18 @@ class MessagingTest {
         private val account = Account(client, installation.store, sessions, scope)
         val database = Room.databaseBuilder(context, LocalDatabase::class.java, installation.database).build()
         val remote = ChatRemote(client)
-        private val engine = SyncEngine(client, remote, database, account, visible, scope)
+        private val preparer = MediaPreparer(context)
+        val files = StoredFiles(context, client)
+        private val outbox = MediaOutbox(client, remote, preparer, files)
+        private val engine = SyncEngine(client, remote, database, account, outbox, visible, scope)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
         )
         val profiles = SupabaseProfileRepository(client, account) { fail(AppError.Unknown) }
         val settings = SupabaseSettingsRepository(client, account, installation.store)
         val chats = SupabaseConversationRepository(remote, database.chats(), engine, account)
-        val messages = SupabaseMessageRepository(remote, database.chats(), engine, account)
+        val messages = SupabaseMessageRepository(remote, database.chats(), engine, account, preparer, outbox)
+        val media = StoredMediaRepository(context, files, database.chats())
         val presence = SupabasePresenceRepository(client, remote, account, scope)
         private var closed = false
 
@@ -389,6 +410,189 @@ class MessagingTest {
         offline.close()
         Device(p.b.installation).ready()
         p.a.page(p.c, "reported after reconnecting") { it.single().status == MessageStatus.READ }
+        Unit
+    }
+
+    private fun temp(name: String, bytes: ByteArray) = File(context.cacheDir, name).apply { writeBytes(bytes) }
+
+    /** A large, detailed photo with a location in it. */
+    private fun bigPhoto(): File {
+        val bitmap = Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888)
+        val random = java.util.Random(1)
+        val row = IntArray(4000)
+        for (y in 0 until 3000) {
+            for (x in row.indices) row[x] = (0xFF shl 24) or ((x / 16) shl 16) or ((y / 12) shl 8) or random.nextInt(60)
+            bitmap.setPixels(row, 0, 4000, 0, y, 4000, 1)
+        }
+        val file = File(context.cacheDir, "IMG ${UUID.randomUUID()}.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 97, it) }
+        ExifInterface(file.path).apply {
+            setAttribute(ExifInterface.TAG_GPS_LATITUDE, "27/1,42/1,0/1")
+            setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "N")
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+            saveAttributes()
+        }
+        return file
+    }
+
+    /** A heavy 1080p video made on this device. */
+    private suspend fun bigVideo(): File {
+        val picture = bigPhoto()
+        val out = File(context.cacheDir, "VID ${UUID.randomUUID()}.mp4")
+        kotlinx.coroutines.withContext(Dispatchers.Main) {
+            kotlinx.coroutines.suspendCancellableCoroutine { waiting ->
+                val item = EditedMediaItem.Builder(
+                    MediaItem.Builder().setUri(Uri.fromFile(picture)).setImageDurationMs(3000).build(),
+                ).setFrameRate(30).setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(1920, 1080, 0)))).build()
+                Transformer.Builder(context).setVideoMimeType("video/avc").setEncoderFactory(
+                    DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(20_000_000).build()).build(),
+                ).addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, result: ExportResult) = waiting.resumeWith(Result.success(Unit))
+                    override fun onError(composition: Composition, result: ExportResult, exception: ExportException) =
+                        waiting.resumeWith(Result.failure(exception))
+                }).build().start(item, out.path)
+            }
+        }
+        return out
+    }
+
+    private suspend fun Device.sendFile(c: ConversationId, file: File, kind: MessageKind, caption: String = "") =
+        messages.sendMedia(c, listOf(OutgoingMedia(Uri.fromFile(file), kind, caption)), null)
+
+    private fun Message.attachment() = when (val c = content) {
+        is MessageContent.Image -> c.media
+        is MessageContent.Video -> c.media
+        is MessageContent.File -> c.media
+        else -> throw AssertionError("not media: $c")
+    }
+
+    private suspend fun Device.bytes(a: Attachment): ByteArray = files.get(a.ref!!.path).readBytes()
+
+    @Test
+    fun photosAreCompressedAndDocumentsAreNot() = runBlocking {
+        val p = pair()
+        val photo = bigPhoto()
+        assertTrue(p.a.sendFile(p.c, photo, MessageKind.IMAGE, "view") is AppResult.Success)
+        val got = p.b.page(p.c, "photo arrives") { it.size == 1 && it[0].content is MessageContent.Image }.single()
+        assertEquals("view", (got.content as MessageContent.Image).caption)
+        val sent = p.b.bytes(got.attachment())
+        Log.i("MediaTest", "photo ${photo.length()} -> ${sent.size}")
+        assertTrue("compressed: ${photo.length()} -> ${sent.size}", sent.size < photo.length() / 3)
+        val file = temp("got.jpg", sent)
+        val seen = BitmapFactory.decodeFile(file.path)
+        assertEquals("turned upright and fitted", 1200 to 1600, seen.width to seen.height)
+        assertEquals(1200 to 1600, got.attachment().width to got.attachment().height)
+        assertNull("the location is removed", ExifInterface(file.path).getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+        val thumb = p.b.files.get(got.attachment().thumbnail!!.path)
+        assertTrue("thumbnail ${thumb.length()}", thumb.length() < 60_000)
+
+        assertTrue(p.a.sendFile(p.c, photo, MessageKind.FILE) is AppResult.Success)
+        val document = p.b.page(p.c, "document arrives") { it.size == 2 && it[0].content is MessageContent.File }.first().attachment()
+        assertEquals(photo.name, document.fileName)
+        assertArrayEquals("a document is not changed", photo.readBytes(), p.b.bytes(document))
+        p.a.page(p.c, "sender sees it sent") { l -> l.all { it.status!! >= MessageStatus.SENT && it.attachment().transfer == TransferState.Ready } }
+        assertEquals(1, p.b.messages.observeGallery(p.c).first { it.isNotEmpty() }.size)
+        assertEquals(done, p.b.media.saveToDevice(document.ref!!, "../../saved.jpg"))
+    }
+
+    @Test
+    fun videosAreCompressedAndDocumentsAreNot() = runBlocking {
+        val p = pair()
+        val video = bigVideo()
+        assertTrue(p.a.sendFile(p.c, video, MessageKind.VIDEO) is AppResult.Success)
+        val got = p.b.page(p.c, "video arrives") { it.size == 1 && it[0].content is MessageContent.Video }.single().attachment()
+        val sent = p.b.bytes(got)
+        Log.i("MediaTest", "video ${video.length()} -> ${sent.size}, ${got.width}x${got.height}, ${got.durationMs} ms")
+        assertTrue("compressed: ${video.length()} -> ${sent.size}", sent.size < video.length())
+        assertEquals(720, minOf(got.width!!, got.height!!))
+        assertTrue("length kept: ${got.durationMs}", got.durationMs!! in 2_500..3_500)
+        assertTrue(got.thumbnail != null)
+
+        assertTrue(p.a.sendFile(p.c, video, MessageKind.FILE) is AppResult.Success)
+        val document = p.b.page(p.c, "document arrives") { it.size == 2 && it[0].content is MessageContent.File }.first().attachment()
+        assertArrayEquals("a document is not changed", video.readBytes(), p.b.bytes(document))
+    }
+
+    @Test
+    fun mediaIsForwardedAndUnsent() = runBlocking {
+        val p = pair()
+        p.a.sendFile(p.c, bigPhoto(), MessageKind.IMAGE, "first")
+        val first = p.b.page(p.c, "arrives") { it.size == 1 && it[0].content is MessageContent.Image }.single()
+        val original = p.b.bytes(first.attachment())
+        assertEquals(done, p.b.messages.forward(p.c, first.id, listOf(p.c)))
+        val copy = p.a.page(p.c, "forward arrives") { it.size == 2 && it[0].forwarded }.first()
+        assertArrayEquals("not compressed twice", original, p.a.bytes(copy.attachment()))
+        assertEquals("first", (copy.content as MessageContent.Image).caption)
+
+        val path = first.attachment().ref!!.path
+        val thumb = first.attachment().thumbnail!!.path
+        p.b.files.get(thumb)
+        assertTrue(p.b.files.kept(path) != null)
+        assertEquals(done, p.a.messages.deleteForEveryone(p.c, first.id))
+        p.b.page(p.c, "unsent") { l -> l.any { it.id == first.id && it.content == MessageContent.Deleted } }
+        assertNull("removed from the other phone", p.b.files.kept(path))
+        assertNull(p.b.files.kept(thumb))
+        assertTrue("and refused by the server", p.b.media.download(first.attachment().ref!!) is AppResult.Failure)
+        assertArrayEquals("the forwarded copy stays", original, p.b.bytes(p.b.page(p.c, "still there") { it[0].attachment().ref != null }.first().attachment()))
+    }
+
+    @Test
+    fun mediaQueuedOfflineIsSentLater() = runBlocking {
+        val p = pair()
+        p.a.inbox("the chat is on this phone") { it.isNotEmpty() }
+        p.a.close()
+        val offline = Device(p.a.installation, address = "http://127.0.0.1:9")
+        offline.ready()
+        val photo = bigPhoto()
+        assertTrue(offline.sendFile(p.c, photo, MessageKind.IMAGE) is AppResult.Success)
+        photo.delete() // Access to what was picked is often temporary.
+        assertEquals(MessageStatus.SENDING, offline.page(p.c, "shown at once") { it.size == 1 }.single().status)
+        delay(2_500)
+        offline.close()
+        Device(p.a.installation).ready()
+        p.b.page(p.c, "arrives once") { it.size == 1 && it[0].content is MessageContent.Image }
+        delay(1_500)
+        assertEquals(1, p.b.page(p.c, "no duplicates") { true }.size)
+    }
+
+    @Test
+    fun badFilesAreRefused() = runBlocking {
+        val p = pair()
+        assertTrue((p.a.sendFile(p.c, temp("note.txt", "hi".toByteArray()), MessageKind.IMAGE) as AppResult.Failure).error is AppError.UnsupportedType)
+        val huge = File(context.cacheDir, "huge.bin").apply { java.io.RandomAccessFile(this, "rw").use { it.setLength(51L * 1024 * 1024) } }
+        assertTrue((p.a.sendFile(p.c, huge, MessageKind.FILE) as AppResult.Failure).error is AppError.TooLarge)
+        huge.delete()
+        assertTrue(p.a.sendFile(p.c, temp("fake.jpg", "not a photo".toByteArray()), MessageKind.IMAGE) is AppResult.Success)
+        assertEquals(MessageStatus.FAILED, p.a.page(p.c, "a broken photo fails") { it.single().status == MessageStatus.FAILED }.single().status)
+    }
+
+    /** Messages waiting on a phone survive the update that added media. */
+    @Test
+    fun oldDatabaseIsUpgraded() = runBlocking {
+        val name = "test-${UUID.randomUUID()}.db"
+        val sql = Room.databaseBuilder(context, LocalDatabase::class.java, name).build().let { db ->
+            val found = mutableListOf<String>()
+            db.openHelper.writableDatabase.query(
+                "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'android%' AND name NOT LIKE 'sqlite%' AND name NOT LIKE 'room%'",
+            ).use { while (it.moveToNext()) found += it.getString(0) }
+            db.close()
+            found.map { it.replace(", `media` TEXT, `localPath` TEXT", "") }
+        }
+        assertTrue(sql.none { "localPath" in it })
+        context.deleteDatabase(name)
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+            sql.forEach(old::execSQL)
+            old.execSQL(
+                "INSERT INTO messages (id, conversationId, changeSeq, type, text, forwarded, reactions, sentAt, edited, unsent, hidden, state) " +
+                    "VALUES ('m', 'c', 0, 'text', 'waiting', 0, '{}', 1, 0, 0, 0, 1)",
+            )
+            old.version = 1
+        }
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2).build()
+        assertEquals("waiting", db.chats().message("m")!!.text)
+        db.close()
+        context.deleteDatabase(name)
         Unit
     }
 

@@ -31,10 +31,11 @@ internal data class MessageCard(
     @SerialName("edited_at") val editedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,
     val hidden: Boolean = false,
+    val media: JsonObject? = null,
 ) {
     fun toRow() = MessageRow(
         id, conversationId, seq, changeSeq, senderId, type, text, replyToId, replySenderId, replyType, replyText,
-        forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED,
+        forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED, media?.toString(),
     )
 }
 
@@ -101,6 +102,16 @@ internal class ChatRemote(private val client: SupabaseClient) {
         put("message_id", row.id)
         put("conversation_id", row.conversationId)
         put("body", row.text)
+        put("reply_to_id", row.replyToId)
+        put("forwarded", row.forwarded)
+    }.decodeSingle()
+
+    suspend fun sendMedia(row: MessageRow, media: MediaInfo): MessageCard = rpc("send_media_message") {
+        put("message_id", row.id)
+        put("conversation_id", row.conversationId)
+        put("kind", row.type)
+        put("media", mediaJson.encodeToJsonElement(MediaInfo.serializer(), media))
+        put("caption", row.text)
         put("reply_to_id", row.replyToId)
         put("forwarded", row.forwarded)
     }.decodeSingle()
