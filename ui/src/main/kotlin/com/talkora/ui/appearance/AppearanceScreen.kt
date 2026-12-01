@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -275,15 +274,18 @@ private fun Tile(
     val colors = TalkoraTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val ring by animateDpAsState(if (chosen) 3.dp else 1.dp, Bounce.soft(), label = "ring")
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics(mergeDescendants = true) { selected = chosen },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressScale(interaction, pressedScale = 0.9f)
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .semantics { contentDescription = name; selected = chosen },
+                .clip(RoundedCornerShape(20.dp)),
         ) {
             content()
             Box(

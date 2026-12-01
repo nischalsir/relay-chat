@@ -18,6 +18,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
@@ -151,9 +153,14 @@ fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
 fun Modifier.chatBubble(theme: ChatTheme, shape: Shape): Modifier = composed {
     var top by remember { mutableFloatStateOf(0f) }
     val height = LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
-    clip(shape)
-        .onGloballyPositioned { top = it.positionInWindow().y }
-        .drawBehind { drawRect(Brush.verticalGradient(listOf(theme.to, theme.from), startY = -top, endY = height - top)) }
+    // Drawn as a shape rather than clipped to it: clipping leaves rough corners.
+    onGloballyPositioned { top = it.positionInWindow().y }
+        .drawBehind {
+            drawOutline(
+                shape.createOutline(size, layoutDirection, this),
+                Brush.verticalGradient(listOf(theme.to, theme.from), startY = -top, endY = height - top),
+            )
+        }
 }
 
 /** Small text on a busy background gets a soft plate. */
@@ -182,7 +189,7 @@ fun ChatBackdropView(background: String, modifier: Modifier = Modifier) {
     val shades = backdrop.colors(colors.isDark)
     val line = (if (colors.isDark) Color.White else Color.Black).copy(alpha = if (colors.isDark) 0.055f else 0.06f)
     Box(
-        modifier.drawWithCache {
+        modifier.clipToBounds().drawWithCache {
             val fill = Brush.verticalGradient(shades)
             onDrawBehind {
                 drawRect(fill)
