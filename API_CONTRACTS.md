@@ -1,11 +1,11 @@
-# API Contracts (v0.1, proposed)
+# API Contracts (v0.2, proposed)
 
 The boundary between Antigravity (`:ui`) and Claude (everything below). These become Kotlin files in
 `:core:contracts` in Phase 2. Until v1.0 they may change; changes are listed at the end.
 
 ## 1. Rules for UI code
 
-- Inject these interfaces with Hilt. Never import Firebase.
+- Inject these interfaces with Hilt. Never import Supabase or Firebase.
 - `Flow`s are cold, main-safe and never throw; errors arrive as values.
 - `suspend` functions are main-safe and return `AppResult`.
 - The UI renders state; it does not compute receipts, unread counts or permissions to edit.
@@ -27,7 +27,8 @@ sealed interface AppError {
     data object NotFound : AppError
     data object Blocked : AppError
     data object InvalidCredentials : AppError
-    data object EmailInUse : AppError
+    data object InvalidCode : AppError                 // wrong or expired email code
+    data object EmailInUse : AppError                  // may never be returned; see security doc
     data object UsernameTaken : AppError
     data object WeakPassword : AppError
     data object RequiresRecentLogin : AppError
@@ -63,9 +64,10 @@ interface AuthRepository {
     val session: StateFlow<SessionState>
     suspend fun register(email: String, password: String): AppResult<Unit>
     suspend fun signIn(email: String, password: String): AppResult<Unit>
+    suspend fun verifyEmail(email: String, code: String): AppResult<Unit>       // 6-digit code from email
+    suspend fun resendVerification(email: String): AppResult<Unit>
     suspend fun sendPasswordReset(email: String): AppResult<Unit>    // same result for unknown emails
-    suspend fun resendVerification(): AppResult<Unit>
-    suspend fun refreshVerification(): AppResult<Boolean>
+    suspend fun resetPassword(email: String, code: String, newPassword: String): AppResult<Unit>
     suspend fun reauthenticate(password: String): AppResult<Unit>
     suspend fun changePassword(new: String): AppResult<Unit>
     suspend fun signOut(): AppResult<Unit>
@@ -307,7 +309,7 @@ sealed interface StartTarget {
 
 ## 9. What Antigravity needs to design
 
-Not in the mockup but required: sign-in, register, reset, verify email; profile setup, profile, settings,
+Not in the mockup but required: sign-in, register, enter email code, reset password with code; profile setup, profile, settings,
 blocked users; search and new chat; reply, reaction, edit, delete and forward; typing and last seen; media
 picker, preview, viewer, gallery; voice recording, preview and playback; incoming, outgoing, audio and
 video call screens; call history; permission explanations; and empty, loading, offline, failed and retry
@@ -316,8 +318,11 @@ states.
 Hide for now: group creation, Updates tab, story row, the Groups/Work/community filters.
 Favorites can map to pinned chats. The header needs an audio-call button beside the video one.
 
-Do not add to `:ui`: Firebase, WebRTC, FCM, permissions in the manifest, or Gradle changes outside `:ui`.
+Do not add to `:ui`: Supabase, Firebase, Room, WebRTC, FCM, permissions in the manifest, or Gradle changes outside `:ui`.
 
 ## 10. Changes
 
 - v0.1 (2026-12-01): first draft.
+- v0.2 (2026-12-01): backend is Supabase. Email verification and password reset use codes. Conversations and
+  messages are available offline; `observe` functions read the local copy, so first load shows saved history.
+  `MediaLimits.videoBytes` is 50 MB. No other contract changed.

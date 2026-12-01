@@ -137,7 +137,14 @@ inspected). Google Play requires 16 KB support for apps targeting Android 15+. R
 | Folder is under OneDrive (its process was not running at inspection). Sync can lock build files | Move outside OneDrive, or exclude it from sync |
 | Emulators cannot fully prove calls, Doze or lock-screen behaviour | Test on two physical phones on different networks |
 
-## 9. Decisions
+## 9. Later change
+
+After this inspection the owner chose Supabase for the backend and Firebase for notifications only.
+Constraints 1, 2, 6 and 7 above no longer apply. Also found on this machine: Supabase CLI 2.117.0 (3.4.0 is
+current), Docker installed but not running, Deno installed. The Supabase MCP server is installed but not
+signed in. A Git repository was created on 2026-12-01 at the owner's request.
+
+## 10. Decisions
 
 Made by the owner on 2026-12-01: Kotlin with Jetpack Compose; one-to-one now, groups-ready data model,
 no Updates. Open decisions are listed in `ARCHITECTURE.md` section 9.

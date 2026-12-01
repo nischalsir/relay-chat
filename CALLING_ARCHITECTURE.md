@@ -33,10 +33,10 @@ necessary but not sufficient: APK alignment and runtime are still to be tested o
 
 | Job | Component |
 |---|---|
-| Call record and state | Firestore `calls/{id}`, written only by functions |
-| Offer, answer, ICE candidates | Firestore `signals` subcollection |
+| Call record and state | Postgres `calls`, written only by database functions |
+| Offer, answer, ICE candidates | `send_signal` stores them; a Realtime hint tells the peer to fetch |
 | Ringing | High-priority FCM |
-| Audio and video | WebRTC, never Firestore |
+| Audio and video | WebRTC, never the database |
 | System integration, audio routing, Bluetooth | `core-telecom` |
 | Staying alive in background | `phoneCall` foreground service + `CallStyle` notification |
 | NAT traversal | STUN, then TURN over UDP, TCP and TLS 443 |
@@ -44,43 +44,43 @@ necessary but not sufficient: APK alignment and runtime are still to be tested o
 ## 4. State machine
 
 ```
-            startCall
+            start_call
                |
-            RINGING --- declineCall ---> DECLINED
+            RINGING --- decline_call --> DECLINED
             |  |  \---- caller ends ---> CANCELLED
             |  \------- 45 s task -----> MISSED
-        acceptCall
+        accept_call
             |
         CONNECTING --- 30 s, no media -> FAILED
             |
           ACTIVE <---> RECONNECTING --- 30 s --> FAILED
             |
-         endCall -----> ENDED
+         end_call ----> ENDED
 ```
 
 The server owns `RINGING`, `ACCEPTED` and the final states. `CONNECTING`, `ACTIVE` and `RECONNECTING` are
-local, derived from WebRTC. Transitions are Firestore transactions, so of several callee devices the
+local, derived from WebRTC. Transitions lock the call row, so of several callee devices the
 first to accept wins and the rest stop ringing. A callee already in a call yields `BUSY`.
 
-If both people call each other at once, the second `startCall` returns the existing call.
+If both people call each other at once, the second `start_call` returns the existing call.
 
-A caller whose app dies while ringing is handled by the 45-second task. A peer that dies mid-call is
-detected by the other side's ICE timeout, which calls `endCall`.
+A caller whose app dies while ringing is handled by the expiry job, which runs every 5 seconds. A peer that dies mid-call is
+detected by the other side's ICE timeout, which calls `end_call`.
 
 ## 5. Flow
 
-1. Caller grants microphone (and camera), then calls `startCall`. It checks membership, blocks, rate
-   limit and busy state, creates the record, queues `expireCall`, and sends FCM.
+1. Caller grants microphone (and camera), then calls `start_call`. It checks membership, blocks, rate
+   limit and busy state, creates the record with a 45-second expiry, and queues the push.
 2. Caller gets ICE servers, creates the offer and writes it.
 3. Callee device rings: Telecom, `CallStyle`, and full-screen if allowed.
-4. Answer: the callee may need to grant permissions first. `acceptCall` then runs, followed by the answer
+4. Answer: the callee may need to grant permissions first. `accept_call` then runs, followed by the answer
    and trickled candidates.
 5. Media flows. Either side ends; the server writes the final state and a `call` message to the chat.
 
 ## 6. TURN credentials
 
-`getIceServers` checks that the caller is a participant of a live call, requests short-lived credentials
-from Cloudflare with a key from Secret Manager, and returns them with a 2-hour lifetime. The key never
+The `ice-servers` Edge Function checks that the caller is a participant of a live call, requests short-lived
+credentials from Cloudflare with a key held as a function secret, and returns them with a 2-hour lifetime. The key never
 reaches the app. Longer calls refresh before expiry.
 [Docs](https://developers.cloudflare.com/calls/turn/generate-credentials)
 
