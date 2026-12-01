@@ -1,5 +1,12 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import com.talkora.ui.theme.TalkoraMotion
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -85,6 +92,10 @@ fun MessageItemRow(
     senderName: String,
     senderPhoto: MediaRef?,
     showAvatar: Boolean,
+    /** Touched: shows when it was sent. */
+    showDetails: Boolean,
+    /** My newest message: shows how far it has got. */
+    showStatus: Boolean,
     selected: Boolean,
     selectionMode: Boolean,
     playbackState: PlaybackState,
@@ -132,11 +143,14 @@ fun MessageItemRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (selected) colors.accentSoft else Color.Transparent)
+            // No full-width ripple: touching a message only reveals its time.
             .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 14.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 3.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -164,13 +178,13 @@ fun MessageItemRow(
                         bottomEnd = if (isMe && showAvatar) 5.dp else 18.dp,
                     ),
                     color = if (message.content is MessageContent.Deleted) colors.surfaceSubtle else bubbleBg,
-                    modifier = Modifier.widthIn(min = 84.dp, max = 286.dp),
+                    modifier = Modifier.widthIn(max = 286.dp),
                 ) {
                     Column(
                         // Edits and unsends change size smoothly.
                         modifier = Modifier
                             .animateContentSize(TalkoraMotion.snappySpring())
-                            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         if (message.forwarded && message.content !is MessageContent.Deleted) {
                             Row(
@@ -284,32 +298,6 @@ fun MessageItemRow(
                             is MessageContent.System -> Unit
                         }
 
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.align(Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (message.edited) {
-                                Text(
-                                    text = "Edited",
-                                    fontSize = 12.sp,
-                                    color = metaColor,
-                                )
-                            }
-                            if (isMe && message.content !is MessageContent.Deleted) {
-                                DeliveryTicks(status = message.status, onBlueBubble = true)
-                            }
-                            Text(
-                                text = message.sentAt.formatMessageClock(),
-                                fontSize = 12.sp,
-                                color = if (message.content is MessageContent.Deleted) {
-                                    colors.textMuted
-                                } else {
-                                    metaColor
-                                },
-                            )
-                        }
                     }
                 }
 
@@ -347,6 +335,28 @@ fun MessageItemRow(
                                 }
                             }
                         }
+                    }
+                }
+
+                // Sent time, only while touched; delivery state under my newest message.
+                AnimatedVisibility(
+                    visible = showDetails || (showStatus && message.status != MessageStatus.FAILED),
+                    enter = expandVertically(TalkoraMotion.snappySpring()) + fadeIn(tween(TalkoraMotion.FAST_MS)),
+                    exit = shrinkVertically(TalkoraMotion.snappySpring()) + fadeOut(tween(100)),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp),
+                    ) {
+                        if (isMe && message.content !is MessageContent.Deleted) {
+                            DeliveryTicks(status = message.status, onBlueBubble = false)
+                        }
+                        Text(
+                            text = messageDetails(message, showDetails),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (message.status == MessageStatus.READ) colors.accent else colors.textMuted,
+                        )
                     }
                 }
 
@@ -887,3 +897,19 @@ fun TypingIndicatorRow(
         }
     }
 }
+
+private fun messageDetails(message: Message, withTime: Boolean): String = buildList {
+    if (withTime) {
+        add(message.sentAt.formatMessageClock())
+        if (message.edited) add("Edited")
+    }
+    if (message.fromMe && message.content !is MessageContent.Deleted) {
+        when (message.status) {
+            MessageStatus.SENDING -> add("Sending")
+            MessageStatus.SENT -> add("Sent")
+            MessageStatus.DELIVERED -> add("Delivered")
+            MessageStatus.READ -> add("Seen")
+            MessageStatus.FAILED, null -> Unit
+        }
+    }
+}.joinToString(" · ")

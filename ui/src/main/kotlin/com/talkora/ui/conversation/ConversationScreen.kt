@@ -160,6 +160,7 @@ fun ConversationScreen(
     var reportMessageId by remember { mutableStateOf<MessageId?>(null) }
     var showReportDialog by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
+    var touchedId by remember { mutableStateOf<MessageId?>(null) }
     var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
     var permissionRationale by remember { mutableStateOf<PendingPermission?>(null) }
 
@@ -398,6 +399,7 @@ fun ConversationScreen(
                         }
 
                         val msgs = uiState.page.messages
+                        val newestMineId = msgs.firstOrNull { it.fromMe && it.content !is MessageContent.Deleted }?.id
                         itemsIndexed(
                             items = msgs,
                             key = { _, m -> m.id.value },
@@ -427,11 +429,14 @@ fun ConversationScreen(
                                     senderName = if (message.fromMe) myName else peerName,
                                     senderPhoto = if (message.fromMe) myPhoto else peerPhoto,
                                     showAvatar = showAvatar,
+                                    showDetails = message.id == touchedId,
+                                    showStatus = message.id == newestMineId,
                                     selected = message.id in uiState.selectedMessageIds,
                                     selectionMode = selectionMode,
                                     playbackState = uiState.playbackState,
                                     onClick = {
                                         if (selectionMode) onToggleSelect(message.id)
+                                        else touchedId = if (touchedId == message.id) null else message.id
                                     },
                                     onLongClick = {
                                         if (selectionMode) onToggleSelect(message.id)
