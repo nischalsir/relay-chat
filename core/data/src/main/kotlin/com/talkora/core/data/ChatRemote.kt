@@ -1,0 +1,154 @@
+package com.talkora.core.data
+
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.result.PostgrestResult
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.OffsetDateTime
+
+@Serializable
+internal data class MessageCard(
+    val id: String,
+    @SerialName("conversation_id") val conversationId: String,
+    val seq: Long,
+    @SerialName("change_seq") val changeSeq: Long,
+    @SerialName("sender_id") val senderId: String? = null,
+    val type: String,
+    val text: String? = null,
+    @SerialName("reply_to_id") val replyToId: String? = null,
+    @SerialName("reply_sender_id") val replySenderId: String? = null,
+    @SerialName("reply_type") val replyType: String? = null,
+    @SerialName("reply_text") val replyText: String? = null,
+    val forwarded: Boolean = false,
+    val reactions: JsonObject = JsonObject(emptyMap()),
+    @SerialName("sent_at") val sentAt: String,
+    @SerialName("edited_at") val editedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    val hidden: Boolean = false,
+) {
+    fun toRow() = MessageRow(
+        id, conversationId, seq, changeSeq, senderId, type, text, replyToId, replySenderId, replyType, replyText,
+        forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED,
+    )
+}
+
+@Serializable
+internal data class InboxCard(
+    @SerialName("conversation_id") val id: String,
+    @SerialName("change_counter") val changeCounter: Long,
+    @SerialName("other_user_id") val otherUserId: String? = null,
+    @SerialName("other_username") val otherUsername: String? = null,
+    @SerialName("other_display_name") val otherDisplayName: String? = null,
+    @SerialName("other_avatar_path") val otherAvatarPath: String? = null,
+    @SerialName("other_delivered_seq") val otherDelivered: Long = 0,
+    @SerialName("other_read_seq") val otherRead: Long = 0,
+    @SerialName("last_message") val last: MessageCard? = null,
+    @SerialName("unread_count") val unread: Int = 0,
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    @SerialName("muted_until") val mutedUntil: String? = null,
+) {
+    fun toRow() = ConversationRow(
+        id = id,
+        otherUserId = otherUserId,
+        title = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty(),
+        avatarPath = otherAvatarPath?.let { "avatars/$it" },
+        otherDelivered = otherDelivered,
+        otherRead = otherRead,
+        unread = unread,
+        pinned = pinned,
+        archived = archived,
+        mutedUntil = mutedUntil?.let(::millis),
+        lastSeq = last?.seq ?: 0,
+        lastSenderId = last?.senderId,
+        lastType = last?.type,
+        lastText = last?.text,
+        lastSentAt = last?.sentAt?.let(::millis),
+        lastUnsent = last?.deletedAt != null,
+        changeCounter = changeCounter,
+    )
+}
+
+/** Postgres timestamps, with or without a zone offset. */
+internal fun millis(text: String): Long = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant().toEpochMilli()
+
+/** The messaging functions on the server. */
+internal class ChatRemote(private val client: SupabaseClient) {
+    suspend fun inbox(): List<InboxCard> = rpc("get_inbox").decodeList()
+
+    suspend fun openDirect(userId: String): String =
+        rpc("open_direct_conversation") { put("user_id", userId) }.decodeAs()
+
+    suspend fun sync(conversation: String, after: Long, rows: Int): List<MessageCard> = rpc("sync_messages") {
+        put("conversation_id", conversation)
+        put("after_change", after)
+        put("max_rows", rows)
+    }.decodeList()
+
+    suspend fun page(conversation: String, before: Long?, rows: Int): List<MessageCard> = rpc("page_messages") {
+        put("conversation_id", conversation)
+        put("before_seq", before)
+        put("max_rows", rows)
+    }.decodeList()
+
+    suspend fun send(row: MessageRow): MessageCard = rpc("send_message") {
+        put("message_id", row.id)
+        put("conversation_id", row.conversationId)
+        put("body", row.text)
+        put("reply_to_id", row.replyToId)
+        put("forwarded", row.forwarded)
+    }.decodeSingle()
+
+    suspend fun edit(id: String, text: String): MessageCard = rpc("edit_message") {
+        put("message_id", id)
+        put("body", text)
+    }.decodeSingle()
+
+    suspend fun unsend(id: String): MessageCard = rpc("unsend_message") { put("message_id", id) }.decodeSingle()
+
+    suspend fun hide(id: String): MessageCard = rpc("hide_message") { put("message_id", id) }.decodeSingle()
+
+    suspend fun react(id: String, emoji: String?): MessageCard = rpc("set_reaction") {
+        put("message_id", id)
+        put("emoji", emoji)
+    }.decodeSingle()
+
+    suspend fun markDelivered(conversation: String, seq: Long) {
+        rpc("mark_delivered") {
+            put("conversation_id", conversation)
+            put("up_to", seq)
+        }
+    }
+
+    suspend fun markRead(conversation: String, seq: Long) {
+        rpc("mark_read") {
+            put("conversation_id", conversation)
+            put("up_to", seq)
+        }
+    }
+
+    suspend fun setState(conversation: String, pinned: Boolean, archived: Boolean, mutedUntil: Long?) {
+        rpc("set_conversation_state") {
+            put("conversation_id", conversation)
+            put("pinned", pinned)
+            put("archived", archived)
+            put("muted_until", mutedUntil?.let { Instant.ofEpochMilli(it).toString() })
+        }
+    }
+
+    suspend fun touchLastSeen() {
+        rpc("touch_last_seen")
+    }
+
+    suspend fun lastSeen(userId: String): Instant? =
+        rpc("get_last_seen") { put("user_id", userId) }.decodeAs<String?>()?.let { Instant.ofEpochMilli(millis(it)) }
+
+    private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult =
+        client.postgrest.rpc(name, buildJsonObject(arguments))
+}

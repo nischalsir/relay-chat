@@ -1,0 +1,125 @@
+package com.talkora.core.data
+
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.Presence
+import com.talkora.core.contracts.PresenceRepository
+import com.talkora.core.contracts.UserId
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.broadcast
+import io.github.jan.supabase.realtime.broadcastFlow
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.presenceDataFlow
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import java.util.concurrent.ConcurrentHashMap
+
+@Serializable
+internal data class TypingEvent(val user: String, val typing: Boolean)
+
+internal class SupabasePresenceRepository(
+    private val client: SupabaseClient,
+    private val remote: ChatRemote,
+    private val account: Account,
+    private val scope: CoroutineScope,
+) : PresenceRepository {
+    private val rooms = ConcurrentHashMap<String, TypingRoom>()
+    private val people = ConcurrentHashMap<String, Flow<Presence>>()
+
+    override fun observe(userId: UserId): Flow<Presence> = people.getOrPut("${account.userId}/${userId.value}") {
+        channelFlow {
+            val channel = client.channel("presence:${userId.value}") { isPrivate = true }
+            try {
+                coroutineScope {
+                    launch {
+                        channel.presenceDataFlow<JsonObject>().collect { present ->
+                            send(if (present.isNotEmpty()) Presence.Online else lastSeen(userId))
+                        }
+                    }
+                    send(lastSeen(userId))
+                    // Refused by the server when this person cannot be seen.
+                    attempt { channel.subscribe() }
+                    awaitCancellation()
+                }
+            } finally {
+                withContext(NonCancellable) { attempt { client.realtime.removeChannel(channel) } }
+            }
+        }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)
+    }
+
+    override fun observeTyping(id: ConversationId): Flow<List<UserId>> = room(id).typing
+
+    override fun setTyping(id: ConversationId, typing: Boolean) = room(id).set(typing)
+
+    private fun room(id: ConversationId) = rooms.getOrPut("${account.userId}/${id.value}") { TypingRoom(id.value) }
+
+    private suspend fun lastSeen(userId: UserId): Presence =
+        when (val result = attempt { remote.lastSeen(userId.value) }) {
+            is AppResult.Success -> result.value?.let { Presence.LastSeen(it) } ?: Presence.Hidden
+            is AppResult.Failure -> Presence.Hidden
+        }
+
+    /** One channel per conversation on screen. */
+    private inner class TypingRoom(private val conversation: String) {
+        @Volatile private var open: RealtimeChannel? = null
+        @Volatile private var lastSent = 0L
+        @Volatile private var wasTyping = false
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val typing: Flow<List<UserId>> = channelFlow {
+            val channel = client.channel("conversation:$conversation") { isPrivate = true }
+            open = channel
+            try {
+                coroutineScope {
+                    launch {
+                        channel.broadcastFlow<TypingEvent>("typing").collect { event ->
+                            if (event.user != account.userId) send(event)
+                        }
+                    }
+                    attempt { channel.subscribe() }
+                    awaitCancellation()
+                }
+            } finally {
+                open = null
+                withContext(NonCancellable) { attempt { client.realtime.removeChannel(channel) } }
+            }
+        }.transformLatest { event ->
+            if (event.typing) {
+                emit(listOf(UserId(event.user)))
+                delay(EXPIRES_MS) // The other device may have vanished mid-word.
+            }
+            emit(emptyList())
+        }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)
+
+        fun set(typing: Boolean) {
+            val channel = open?.takeIf { it.status.value == RealtimeChannel.Status.SUBSCRIBED } ?: return
+            val me = account.userId ?: return
+            val now = System.currentTimeMillis()
+            if (typing == wasTyping && (!typing || now - lastSent < REPEAT_MS)) return
+            wasTyping = typing
+            lastSent = now
+            scope.launch { attempt { channel.broadcast("typing", TypingEvent(me, typing)) } }
+        }
+    }
+
+    private companion object {
+        const val EXPIRES_MS = 6_000L
+        const val REPEAT_MS = 3_000L
+    }
+}

@@ -150,7 +150,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
             is MessageContent.System -> c.text
             is MessageContent.Voice, is MessageContent.Call, MessageContent.Deleted -> ""
         }
-        LastMessage(text, m.content.kind, m.sentAt, m.fromMe, m.status)
+        LastMessage(text, m.content.kind, m.sentAt, m.fromMe, m.status, unsent = m.content is MessageContent.Deleted)
     }
 
     companion object {

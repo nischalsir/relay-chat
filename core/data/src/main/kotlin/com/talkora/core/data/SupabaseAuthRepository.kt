@@ -28,6 +28,8 @@ internal class SupabaseAuthRepository(
     private val account: Account,
     private val store: SecureStore,
     private val throwaway: () -> SupabaseClient,
+    /** Removes chats from the device. */
+    private val wipe: suspend () -> Unit,
     scope: CoroutineScope,
 ) : AuthRepository {
     private val unverified = MutableStateFlow<String?>(null)
@@ -150,6 +152,7 @@ internal class SupabaseAuthRepository(
         client.auth.clearSession()
         store.clear()
         unverified.value = null
+        wipe()
     }
 
     private companion object {

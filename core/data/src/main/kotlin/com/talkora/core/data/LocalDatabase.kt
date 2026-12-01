@@ -1,0 +1,212 @@
+package com.talkora.core.data
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/** The device's copy of chats. Screens read this; the sync engine keeps it up to date. */
+@Entity(tableName = "conversations")
+internal data class ConversationRow(
+    @PrimaryKey val id: String,
+    val otherUserId: String?,
+    val title: String,
+    val avatarPath: String?,
+    val otherDelivered: Long,
+    val otherRead: Long,
+    val unread: Int,
+    val pinned: Boolean,
+    val archived: Boolean,
+    val mutedUntil: Long?,
+    val lastSeq: Long,
+    val lastSenderId: String?,
+    val lastType: String?,
+    val lastText: String?,
+    val lastSentAt: Long?,
+    val lastUnsent: Boolean,
+    /** The server's newest change when the chat list was read. */
+    val changeCounter: Long,
+
+    // Only known on this device.
+    /** Every change up to here is stored. 0 means nothing has been loaded. */
+    val syncedChange: Long = 0,
+    /** History is complete from this message on. */
+    val floorSeq: Long = 0,
+    val hasOlder: Boolean = true,
+    val deliveredSent: Long = 0,
+    val readWanted: Long = 0,
+    val readSent: Long = 0,
+)
+
+@Entity(tableName = "messages", indices = [Index("conversationId", "seq"), Index("state")])
+internal data class MessageRow(
+    @PrimaryKey val id: String,
+    val conversationId: String,
+    /** Null until the server has accepted it. */
+    val seq: Long?,
+    val changeSeq: Long,
+    val senderId: String?,
+    val type: String,
+    val text: String?,
+    val replyToId: String?,
+    val replySenderId: String?,
+    val replyType: String?,
+    val replyText: String?,
+    val forwarded: Boolean,
+    /** JSON: emoji to user IDs. */
+    val reactions: String,
+    val sentAt: Long,
+    val edited: Boolean,
+    val unsent: Boolean,
+    val hidden: Boolean,
+    val state: Int,
+) {
+    companion object {
+        const val STORED = 0
+        const val SENDING = 1
+        const val FAILED = 2
+    }
+}
+
+@Entity(tableName = "owner")
+internal data class OwnerRow(@PrimaryKey val key: Int = 0, val userId: String)
+
+@Dao
+internal interface ChatDao {
+    @Query("SELECT * FROM conversations WHERE archived = :archived")
+    fun conversations(archived: Boolean): Flow<List<ConversationRow>>
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    fun observeConversation(id: String): Flow<ConversationRow?>
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    suspend fun conversation(id: String): ConversationRow?
+
+    @Query("SELECT * FROM conversations")
+    suspend fun allConversations(): List<ConversationRow>
+
+    @Upsert
+    suspend fun put(conversation: ConversationRow)
+
+    @Query("DELETE FROM conversations WHERE id = :id")
+    suspend fun deleteConversation(id: String)
+
+    @Query("DELETE FROM messages WHERE conversationId = :id")
+    suspend fun deleteMessagesOf(id: String)
+
+    /** Waiting messages first, then newest first. */
+    @Query(
+        """SELECT * FROM messages WHERE conversationId = :conversation AND hidden = 0
+           ORDER BY seq IS NULL DESC, CASE WHEN seq IS NULL THEN sentAt ELSE seq END DESC LIMIT :limit""",
+    )
+    fun messages(conversation: String, limit: Int): Flow<List<MessageRow>>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun message(id: String): MessageRow?
+
+    @Query("SELECT * FROM messages WHERE state = 1 ORDER BY sentAt, id LIMIT 1")
+    suspend fun nextToSend(): MessageRow?
+
+    @Query("SELECT * FROM messages WHERE state = 1 ORDER BY sentAt, id LIMIT 1")
+    fun observeNextToSend(): Flow<MessageRow?>
+
+    @Query("SELECT * FROM messages WHERE state != 0 ORDER BY sentAt")
+    fun waiting(): Flow<List<MessageRow>>
+
+    @Query("SELECT MAX(seq) FROM messages WHERE conversationId = :conversation AND senderId != :me")
+    suspend fun newestFromOthers(conversation: String, me: String): Long?
+
+    @Upsert
+    suspend fun put(message: MessageRow)
+
+    @Upsert
+    suspend fun putAll(messages: List<MessageRow>)
+
+    /** Changes a waiting message only if it is still in [from]. */
+    @Query("UPDATE messages SET state = :to WHERE id = :id AND state = :from")
+    suspend fun moveState(id: String, from: Int, to: Int): Int
+
+    @Query("DELETE FROM messages WHERE id = :id AND state != 0")
+    suspend fun deleteWaiting(id: String): Int
+
+    @Query("UPDATE conversations SET readWanted = MAX(readWanted, :seq) WHERE id = :id")
+    suspend fun wantRead(id: String, seq: Long)
+
+    @Query("UPDATE conversations SET readSent = MAX(readSent, :seq), unread = CASE WHEN :seq >= lastSeq THEN 0 ELSE unread END WHERE id = :id")
+    suspend fun readSent(id: String, seq: Long)
+
+    @Query("UPDATE conversations SET deliveredSent = MAX(deliveredSent, :seq) WHERE id = :id")
+    suspend fun deliveredSent(id: String, seq: Long)
+
+    @Query("UPDATE conversations SET pinned = :pinned, archived = :archived, mutedUntil = :mutedUntil WHERE id = :id")
+    suspend fun setOwnState(id: String, pinned: Boolean, archived: Boolean, mutedUntil: Long?)
+
+    @Query("SELECT userId FROM owner")
+    suspend fun owner(): String?
+
+    @Upsert
+    suspend fun putOwner(owner: OwnerRow)
+
+    /** Stores the chat list, keeping what only this device knows. */
+    @Transaction
+    suspend fun replaceInbox(rows: List<ConversationRow>) {
+        val old = allConversations().associateBy { it.id }
+        for (row in rows) {
+            val known = old[row.id]
+            put(
+                if (known == null) row
+                else row.copy(
+                    syncedChange = known.syncedChange, floorSeq = known.floorSeq, hasOlder = known.hasOlder,
+                    deliveredSent = known.deliveredSent, readWanted = known.readWanted, readSent = known.readSent,
+                ),
+            )
+        }
+        for (id in old.keys - rows.map { it.id }.toSet()) {
+            deleteMessagesOf(id)
+            deleteConversation(id)
+        }
+    }
+
+    /** Stores the first page, or replaces history after a reset. */
+    @Transaction
+    suspend fun storeFirstPage(id: String, messages: List<MessageRow>, changeCounter: Long, more: Boolean) {
+        putAll(messages)
+        conversation(id)?.let {
+            put(it.copy(syncedChange = changeCounter, floorSeq = messages.minOfOrNull { m -> m.seq ?: 0 } ?: 0, hasOlder = more))
+        }
+    }
+
+    @Transaction
+    suspend fun storeOlder(id: String, messages: List<MessageRow>, more: Boolean) {
+        putAll(messages)
+        conversation(id)?.let {
+            put(it.copy(floorSeq = messages.minOfOrNull { m -> m.seq ?: 0 } ?: it.floorSeq, hasOlder = more))
+        }
+    }
+
+    /** Changes to history older than what is loaded are left out; they are current when that page is loaded. */
+    @Transaction
+    suspend fun storeChanges(id: String, messages: List<MessageRow>, upTo: Long) {
+        val row = conversation(id) ?: return
+        putAll(messages.filter { (it.seq ?: 0) >= row.floorSeq })
+        if (upTo > row.syncedChange) put(row.copy(syncedChange = upTo))
+    }
+
+    /** A single answer from the server. Never overwrites something newer. */
+    @Transaction
+    suspend fun storeAnswer(row: MessageRow) {
+        val known = message(row.id)
+        if (known == null || known.state != MessageRow.STORED || known.changeSeq <= row.changeSeq) put(row)
+    }
+}
+
+@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 1, exportSchema = false)
+internal abstract class LocalDatabase : RoomDatabase() {
+    abstract fun chats(): ChatDao
+}

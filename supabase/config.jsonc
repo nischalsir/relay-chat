@@ -504,5 +504,28 @@
       // and column/key alignment. Set to "null" to emit raw, unformatted SQL.
       // "format_options": "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}",
     }
+  },
+  // The cloud project. Values here replace the local ones above when pushing.
+  "remotes": {
+    "talkora": {
+      "project_id": "mewtlobdjevshyhpsobp",
+      "db": { "pooler": { "default_pool_size": 15, "max_client_conn": 200 } },
+      "storage": { "vector": { "enabled": false } },
+      "auth": {
+        "site_url": "https://mewtlobdjevshyhpsobp.supabase.co",
+        "additional_redirect_urls": [],
+        "rate_limit": {
+          "email_sent": 2,
+          "sign_in_sign_ups": 30,
+          "token_verifications": 30
+        },
+        "email": {
+          // Temporary, by owner's choice on 2026-12-01: nobody outside the team can receive codes until
+          // custom SMTP is set up. Turn back on then.
+          "enable_confirmations": false,
+          "max_frequency": "1m0s"
+        }
+      }
+    }
   }
 }

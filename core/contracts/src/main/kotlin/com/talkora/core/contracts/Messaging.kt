@@ -25,6 +25,8 @@ data class LastMessage(
     val fromMe: Boolean,
     /** Null when not from me. */
     val status: MessageStatus?,
+    /** The message was unsent; [text] is empty. */
+    val unsent: Boolean = false,
 )
 
 interface ConversationRepository {
@@ -128,6 +130,7 @@ interface MessageRepository {
     suspend fun cancelSending(id: ConversationId, messageId: MessageId): AppResult<Unit>
     suspend fun edit(id: ConversationId, messageId: MessageId, text: String): AppResult<Unit>
     suspend fun deleteForMe(id: ConversationId, messageId: MessageId): AppResult<Unit>
+    /** Unsend: removes it for both people. No time limit. */
     suspend fun deleteForEveryone(id: ConversationId, messageId: MessageId): AppResult<Unit>
     /** A null [emoji] removes my reaction. */
     suspend fun react(id: ConversationId, messageId: MessageId, emoji: String?): AppResult<Unit>

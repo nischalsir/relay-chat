@@ -1,0 +1,266 @@
+package com.talkora.core.data
+
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppResult
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.broadcastFlow
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+
+/** Keeps the device's copy in step with the server, and sends waiting messages. */
+internal class SyncEngine(
+    private val client: SupabaseClient,
+    private val remote: ChatRemote,
+    private val database: LocalDatabase,
+    private val account: Account,
+    /** Whether the app is on screen. */
+    private val foreground: Flow<Boolean>,
+    scope: CoroutineScope,
+) {
+    private val dao = database.chats()
+    private val inboxLock = Mutex()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val ready = MutableStateFlow<String?>(null)
+
+    init {
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.takeIf { s -> s.profile?.username != null }?.userId }
+                .distinctUntilChanged()
+                .collectLatest { me ->
+                    ready.value = null
+                    if (me == null) return@collectLatest
+                    takeOwnership(me)
+                    ready.value = me
+                    coroutineScope {
+                        launch { listen(me) }
+                        launch { send(me) }
+                        launch { announce(me) }
+                        launch { keepUp(me) }
+                    }
+                }
+        }
+    }
+
+    /** Removes everything from the device. Call after signing out. */
+    suspend fun wipe() {
+        withTimeoutOrNull(5_000) { ready.first { it == null } }
+        withContext(kotlinx.coroutines.Dispatchers.IO) { database.clearAllTables() }
+    }
+
+    /** Asks for a sync soon. */
+    fun nudge() {
+        wake.trySend(Unit)
+    }
+
+    /** One account per database: another account's leftovers are removed first. */
+    private suspend fun takeOwnership(me: String) {
+        if (dao.owner() == me) return
+        withContext(kotlinx.coroutines.Dispatchers.IO) { database.clearAllTables() }
+        dao.putOwner(OwnerRow(userId = me))
+    }
+
+    private suspend fun keepUp(me: String) = coroutineScope {
+        nudge()
+        launch {
+            while (isActive) {
+                delay(SAFETY_SYNC_MS) // In case a hint was missed.
+                nudge()
+            }
+        }
+        launch { foreground.distinctUntilChanged().filter { it }.collect { nudge() } }
+        var wait = 1_000L
+        while (isActive) {
+            wake.receive()
+            if (attempt { refresh(me) } is AppResult.Success) {
+                wait = 1_000
+            } else {
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(30_000)
+                nudge()
+            }
+        }
+    }
+
+    /** Reads the chat list, then whatever changed in each chat. */
+    suspend fun refresh(me: String = requireNotNull(account.userId)) {
+        // Not before another account's leftovers are gone, or they would be removed afterwards.
+        ready.first { it == me }
+        inboxLock.withLock { refreshLocked(me) }
+    }
+
+    private suspend fun refreshLocked(me: String) {
+        flushReads()
+        dao.replaceInbox(remote.inbox().map { it.toRow() })
+        for (row in dao.allConversations()) {
+            if (row.syncedChange < row.changeCounter) catchUp(row)
+            confirmDelivery(row.id, me)
+        }
+    }
+
+    private suspend fun catchUp(row: ConversationRow) {
+        if (row.syncedChange == 0L) {
+            val page = remote.page(row.id, null, PAGE)
+            dao.storeFirstPage(row.id, page.map { it.toRow() }, row.changeCounter, more = page.size == PAGE)
+            return
+        }
+        var after = row.syncedChange
+        while (true) {
+            val changes = remote.sync(row.id, after, SYNC_ROWS)
+            if (changes.isEmpty()) break
+            val last = changes.last().changeSeq
+            // A full answer may end in the middle of one change, so that change is asked for again.
+            val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last
+            dao.storeChanges(row.id, changes.map { it.toRow() }, complete)
+            if (changes.size < SYNC_ROWS) break
+            after = complete
+        }
+    }
+
+    private suspend fun confirmDelivery(id: String, me: String) {
+        val row = dao.conversation(id) ?: return
+        val newest = dao.newestFromOthers(id, me) ?: return
+        if (newest <= row.deliveredSent) return
+        remote.markDelivered(id, newest)
+        dao.deliveredSent(id, newest)
+    }
+
+    /** Reads made offline are reported once the network is back. */
+    private suspend fun flushReads() {
+        for (row in dao.allConversations()) {
+            if (row.readWanted > row.readSent) reportRead(row.id, row.readWanted)
+        }
+    }
+
+    suspend fun reportRead(id: String, seq: Long) {
+        remote.markRead(id, seq)
+        dao.readSent(id, seq)
+    }
+
+    suspend fun loadOlder(id: String) {
+        val row = dao.conversation(id) ?: return
+        if (!row.hasOlder || row.syncedChange == 0L) return
+        val page = remote.page(id, row.floorSeq, PAGE)
+        dao.storeOlder(id, page.map { it.toRow() }, more = page.size == PAGE)
+    }
+
+    private suspend fun listen(me: String) {
+        val topic = "user:$me"
+        while (true) {
+            val channel = client.channel(topic) { isPrivate = true }
+            try {
+                coroutineScope {
+                    launch {
+                        merge(channel.broadcastFlow<JsonObject>("message"), channel.broadcastFlow<JsonObject>("receipt"))
+                            .collect { nudge() }
+                    }
+                    launch {
+                        // Catch up on whatever happened while disconnected.
+                        channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }.collect { nudge() }
+                    }
+                    attempt { channel.subscribe() }
+                    waitUntilLost(channel)
+                    throw Lost()
+                }
+            } catch (_: Lost) {
+                delay(2_000)
+            } finally {
+                withContext(NonCancellable) { attempt { client.realtime.removeChannel(channel) } }
+            }
+        }
+    }
+
+    private class Lost : Exception()
+
+    /** Returns when the channel has been down for a while. */
+    private suspend fun waitUntilLost(channel: RealtimeChannel) {
+        while (true) {
+            val recovered = withTimeoutOrNull(15_000) { channel.status.first { it == RealtimeChannel.Status.SUBSCRIBED } }
+            if (recovered == null) return
+            channel.status.first { it != RealtimeChannel.Status.SUBSCRIBED }
+        }
+    }
+
+    /** Sends waiting messages one at a time, in order. */
+    private suspend fun send(me: String) {
+        var wait = 1_000L
+        var refusals = 0
+        while (true) {
+            val row = dao.observeNextToSend().first { it != null } ?: continue
+            when (val result = attempt { remote.send(row) }) {
+                is AppResult.Success -> {
+                    dao.storeAnswer(result.value.toRow())
+                    wait = 1_000
+                    refusals = 0
+                    nudge()
+                }
+                is AppResult.Failure -> when (result.error) {
+                    AppError.Offline, AppError.NotSignedIn, is AppError.RateLimited -> {
+                        delay(wait)
+                        wait = (wait * 2).coerceAtMost(30_000)
+                    }
+                    // Possibly a passing server fault.
+                    AppError.Unknown -> if (++refusals < 3) delay(2_000) else {
+                        refusals = 0
+                        dao.moveState(row.id, MessageRow.SENDING, MessageRow.FAILED)
+                    }
+                    else -> dao.moveState(row.id, MessageRow.SENDING, MessageRow.FAILED)
+                }
+            }
+        }
+    }
+
+    /** While the app is on screen: online, and last seen kept current. */
+    private suspend fun announce(me: String) = foreground.distinctUntilChanged().collectLatest { visible ->
+        if (!visible) return@collectLatest
+        val channel = client.channel("presence:$me") { isPrivate = true }
+        try {
+            coroutineScope {
+                launch {
+                    channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }
+                        .collect { attempt { channel.track(JsonObject(emptyMap())) } }
+                }
+                // Refused by the server while last seen is switched off.
+                attempt { channel.subscribe() }
+                while (isActive) {
+                    attempt { remote.touchLastSeen() }
+                    delay(60_000)
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                withTimeoutOrNull(3_000) {
+                    attempt { client.realtime.removeChannel(channel) }
+                    attempt { remote.touchLastSeen() }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val PAGE = 50
+        const val SYNC_ROWS = 200
+        const val SAFETY_SYNC_MS = 60_000L
+    }
+}

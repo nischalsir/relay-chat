@@ -46,7 +46,7 @@ internal fun Throwable.toAppError(): AppError = when (this) {
     else -> AppError.Unknown
 }
 
-private val functionError = Regex("^\\s*\\{\\s*\"error\"\\s*:\\s*\"([a-z_]+)\"\\s*}\\s*$")
+private val functionError = Regex("^\\s*\\{\\s*\"error\"\\s*:\\s*\"([a-z_]+)\"\\s*\\}\\s*$") // Android needs the brace escaped.
 
 /** Edge Function failures arrive as the whole body: {"error":"code"}. */
 private fun bodyCode(body: String): String? = functionError.find(body)?.groupValues?.get(1)
@@ -59,6 +59,11 @@ private fun serverCode(code: String): AppError = when (code) {
     "requires_recent_login" -> AppError.RequiresRecentLogin
     "username_taken" -> AppError.UsernameTaken
     "not_found" -> AppError.NotFound
+    "blocked" -> AppError.Blocked
+    "not_allowed", "invalid_message" -> AppError.PermissionDenied
+    "invalid_text" -> AppError.InvalidInput("text")
+    "invalid_reply" -> AppError.InvalidInput("replyTo")
+    "invalid_emoji" -> AppError.InvalidInput("emoji")
     "invalid_username" -> AppError.InvalidInput("username")
     "invalid_display_name" -> AppError.InvalidInput("displayName")
     "invalid_bio" -> AppError.InvalidInput("bio")

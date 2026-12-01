@@ -9,8 +9,10 @@ import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlin.time.Duration.Companion.seconds
 
 /** [key] is the publishable key. */
 data class BackendConfig(val url: String, val key: String)
@@ -29,7 +31,14 @@ internal fun createClient(config: BackendConfig, sessions: SessionManager): Supa
         install(Postgrest)
         install(Storage)
         install(Functions)
+        install(Realtime) { keepTrying() }
     }
+}
+
+/** By default the library stops reconnecting after a few failures. */
+internal fun Realtime.Config.keepTrying() {
+    maxAttempts = Int.MAX_VALUE
+    reconnectDelay = 3.seconds
 }
 
 /** A separate client whose session is never stored. Used where signing in is only a step. */
