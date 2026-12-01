@@ -461,7 +461,8 @@
 
   "functions": {
     // Called by the database with its own secret, checked inside.
-    "push-dispatch": { "verify_jwt": false }
+    "push-dispatch": { "verify_jwt": false },
+    "storage-cleanup": { "verify_jwt": false }
   },
   "edge_runtime": {
     "enabled": true,

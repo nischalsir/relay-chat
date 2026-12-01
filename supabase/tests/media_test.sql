@@ -1,0 +1,121 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+
+select no_plan();
+
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-0000-0000-00000000000a', 'da@example.com', now()),
+  ('00000000-0000-0000-0000-00000000000b', 'db@example.com', now()),
+  ('00000000-0000-0000-0000-00000000000c', 'dc@example.com', now());
+update profiles set username = 'med_' || right(id::text, 1), display_name = 'User ' || right(id::text, 1)
+  where id::text ~ '^00000000-0000-0000-0000-00000000000[abc]$';
+create function pg_temp.act_as(who text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', '00000000-0000-0000-0000-00000000000' || who, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+end $$;
+create function pg_temp.u(who text) returns uuid language sql immutable as $$ select ('00000000-0000-0000-0000-00000000000' || who)::uuid $$;
+create function pg_temp.m(n int) returns uuid language sql immutable as $$ select ('30000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+grant execute on function pg_temp.act_as(text), pg_temp.u(text), pg_temp.m(int) to public;
+create temp table chat (id uuid);
+grant all on chat to public;
+create function pg_temp.p(who text, n int, file text) returns text language sql stable as
+  $$ select (select id from chat limit 1) || '/' || pg_temp.u(who) || '/' || pg_temp.m(n) || '/' || file $$;
+-- What Storage records after an upload.
+create function pg_temp.stored(path text, mime text, size bigint) returns void language sql as $$
+  insert into storage.objects (bucket_id, name, metadata) values ('chat-media', path, jsonb_build_object('mimetype', mime, 'size', size)) $$;
+grant execute on function pg_temp.p(text, int, text) to public;
+
+select pg_temp.act_as('a');
+insert into chat select open_direct_conversation(pg_temp.u('b'));
+reset role;
+select is((select public from storage.buckets where id = 'chat-media'), false, 'the bucket is private');
+
+-- Uploading ----------------------------------------------------------------------------------------
+select pg_temp.act_as('a');
+select lives_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 1, 'x.jpg')) $$, 'a member uploads to their own folder');
+select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('b', 1, 'x.jpg')) $$, '42501', null, 'not to another''s');
+select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', 'x.jpg') $$, '42501', null, 'not to the root');
+select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 1, '../x.jpg')) $$, '42501', null, 'no path tricks');
+reset role;
+select pg_temp.act_as('c');
+select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('c', 1, 'x.jpg')) $$, '42501', null, 'an outsider cannot upload');
+reset role;
+
+-- Sending ------------------------------------------------------------------------------------------
+select pg_temp.stored(pg_temp.p('a', 1, 'photo.jpg'), 'image/jpeg', 300000);
+select pg_temp.stored(pg_temp.p('a', 1, 'thumb.jpg'), 'image/jpeg', 9000);
+select pg_temp.act_as('a');
+select lives_ok($$ select send_media_message(pg_temp.m(1), (select id from chat), 'image', jsonb_build_object(
+  'path', pg_temp.p('a', 1, 'photo.jpg'), 'thumb_path', pg_temp.p('a', 1, 'thumb.jpg'), 'size_bytes', 1, 'mime_type', 'video/mp4',
+  'file_name', 'trip.jpg', 'width', 1600, 'height', 'tall', 'evil', 'x'), '  the trail ') $$, 'a photo is sent');
+select is((select text from page_messages((select id from chat), null)), 'the trail', 'with its caption');
+select is((select media ->> 'size_bytes' from page_messages((select id from chat), null)), '300000', 'size comes from the server');
+select is((select media ->> 'mime_type' from page_messages((select id from chat), null)), 'image/jpeg', 'and so does the type');
+select is((select media ? 'evil' or media ? 'height' from page_messages((select id from chat), null)), false, 'unknown and bad fields are dropped');
+select lives_ok($$ select send_media_message(pg_temp.m(1), (select id from chat), 'image', '{}') $$, 'a retry is fine');
+select throws_ok($$ select send_media_message(pg_temp.m(2), (select id from chat), 'image', jsonb_build_object('path', pg_temp.p('a', 2, 'gone.jpg'))) $$,
+  'P0001', 'invalid_media', 'the file must exist');
+select throws_ok($$ select send_media_message(pg_temp.m(2), (select id from chat), 'image', jsonb_build_object('path', pg_temp.p('a', 1, 'photo.jpg'))) $$,
+  'P0001', 'invalid_media', 'another message''s file cannot be reused');
+select throws_ok($$ select send_media_message(pg_temp.m(2), (select id from chat), 'image', null) $$, 'P0001', 'invalid_media', 'media is needed');
+select throws_ok($$ select send_media_message(pg_temp.m(2), (select id from chat), 'text', null, 'x') $$, 'P0001', 'invalid_message', 'text goes the other way');
+select throws_ok($$ select send_media_message(pg_temp.m(2), (select id from chat), 'system', '{}') $$, 'P0001', 'invalid_message', 'no invented kinds');
+reset role;
+select pg_temp.stored(pg_temp.p('a', 3, 'big.jpg'), 'image/jpeg', 11 * 1024 * 1024);
+select pg_temp.stored(pg_temp.p('a', 4, 'page.html'), 'text/html', 100);
+select pg_temp.stored(pg_temp.p('a', 5, 'clip.mp4'), 'video/mp4', 4000000);
+select pg_temp.stored(pg_temp.p('a', 5, 'thumb.jpg'), 'text/html', 100);
+select pg_temp.act_as('a');
+select throws_ok($$ select send_media_message(pg_temp.m(3), (select id from chat), 'image', jsonb_build_object('path', pg_temp.p('a', 3, 'big.jpg'))) $$, 'P0001', 'invalid_media', 'a photo has a size limit');
+select throws_ok($$ select send_media_message(pg_temp.m(4), (select id from chat), 'image', jsonb_build_object('path', pg_temp.p('a', 4, 'page.html'))) $$, 'P0001', 'invalid_media', 'a page is not a photo');
+select lives_ok($$ select send_media_message(pg_temp.m(4), (select id from chat), 'file', jsonb_build_object('path', pg_temp.p('a', 4, 'page.html'))) $$, 'but any document may be sent as a file');
+select throws_ok($$ select send_media_message(pg_temp.m(5), (select id from chat), 'video', jsonb_build_object('path', pg_temp.p('a', 5, 'clip.mp4'), 'thumb_path', pg_temp.p('a', 5, 'thumb.jpg'))) $$, 'P0001', 'invalid_media', 'a thumbnail must be a picture');
+select lives_ok($$ select send_media_message(pg_temp.m(5), (select id from chat), 'video', jsonb_build_object('path', pg_temp.p('a', 5, 'clip.mp4'), 'duration_ms', 9000)) $$, 'a video is sent');
+select throws_ok($$ select edit_message(pg_temp.m(5), 'x') $$, 'P0001', 'not_allowed', 'media is not edited');
+reset role;
+select pg_temp.act_as('c');
+select throws_ok($$ select send_media_message(pg_temp.m(9), (select id from chat), 'image', '{}') $$, 'P0001', 'not_found', 'an outsider cannot send');
+select is((select count(*)::int from storage.objects where bucket_id = 'chat-media'), 0, 'or see any file');
+reset role;
+
+-- Reading ------------------------------------------------------------------------------------------
+select pg_temp.act_as('b');
+select isnt_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 1, 'photo.jpg') $$, 'the other member can load the photo');
+select isnt_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 1, 'thumb.jpg') $$, 'and its thumbnail');
+select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 3, 'big.jpg') $$, 'but not an upload that was never sent');
+select is((select last_message ->> 'type' from get_inbox()), 'video', 'the chat list knows the kind');
+
+-- Unsend -------------------------------------------------------------------------------------------
+reset role;
+select pg_temp.act_as('a');
+select lives_ok($$ select unsend_message(pg_temp.m(1)) $$, 'a photo is unsent');
+select is((select media is null and text is null from sync_messages((select id from chat), 0) where id = pg_temp.m(1)), true, 'its description is gone');
+reset role;
+select is((select count(*)::int from private.file_deletions where path like '%' || pg_temp.m(1) || '%'), 2, 'both files are queued for removal');
+select pg_temp.act_as('b');
+select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 1, 'photo.jpg') $$, 'and can no longer be loaded at once');
+select hide_message(pg_temp.m(5));
+select is((select media from sync_messages((select id from chat), 0) where id = pg_temp.m(5)), null, 'a hidden message sends no media');
+select throws_ok($$ select * from files_to_remove(10) $$, '42501', null, 'users cannot list files to remove');
+reset role;
+
+-- Cleanup ------------------------------------------------------------------------------------------
+update storage.objects set created_at = now() - interval '2 days' where name in (pg_temp.p('a', 3, 'big.jpg'), pg_temp.p('a', 5, 'clip.mp4'));
+set local role service_role;
+select ok(pg_temp.p('a', 3, 'big.jpg') in (select * from files_to_remove(100)), 'an old unused upload is removed');
+select ok(pg_temp.p('a', 5, 'clip.mp4') not in (select * from files_to_remove(100)), 'a file in use is not');
+select ok(pg_temp.p('a', 1, 'photo.jpg') in (select * from files_to_remove(100)), 'an unsent one is');
+reset role;
+
+-- Blocked ------------------------------------------------------------------------------------------
+select pg_temp.act_as('b');
+select block_user(pg_temp.u('a'));
+reset role;
+select pg_temp.act_as('a');
+select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 20, 'x.jpg')) $$, '42501', null, 'the blocked cannot upload');
+
+select * from finish();
+rollback;
