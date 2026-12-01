@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -53,33 +54,38 @@ object TalkoraMotion {
         stiffness = Spring.StiffnessMediumLow,
     )
 
-    fun pushEnter(reducedMotion: Boolean): EnterTransition = if (reducedMotion) {
-        fadeIn(tween(FAST_MS))
-    } else {
-        slideInHorizontally(tween(STANDARD_MS, easing = EaseOut)) { (it * 0.24f).toInt() } +
-            fadeIn(tween(STANDARD_MS, easing = EaseOut))
-    }
+    /*
+     * Whole pages slide, like WhatsApp: the new page comes in from the right over the old one, and Back moves it
+     * out again. Pages are opaque, so there is no fading or scaling to show through.
+     */
+    private const val PAGE_MS = 300
+    private val PageEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    private const val BEHIND = 0.25f
 
-    fun pushExit(reducedMotion: Boolean): ExitTransition = if (reducedMotion) {
-        fadeOut(tween(FAST_MS))
-    } else {
-        slideOutHorizontally(tween(STANDARD_MS, easing = EaseOut)) { -(it * 0.08f).toInt() } +
-            fadeOut(tween(FAST_MS, easing = EaseOut))
-    }
+    fun pushEnter(reducedMotion: Boolean): EnterTransition =
+        if (reducedMotion) fadeIn(tween(FAST_MS))
+        else slideInHorizontally(tween(PAGE_MS, easing = PageEasing)) { it }
 
-    fun popEnter(reducedMotion: Boolean): EnterTransition = if (reducedMotion) {
-        fadeIn(tween(FAST_MS))
-    } else {
-        slideInHorizontally(tween(STANDARD_MS, easing = EaseOut)) { -(it * 0.08f).toInt() } +
-            fadeIn(tween(STANDARD_MS, easing = EaseOut))
-    }
+    fun pushExit(reducedMotion: Boolean): ExitTransition =
+        if (reducedMotion) fadeOut(tween(FAST_MS))
+        else slideOutHorizontally(tween(PAGE_MS, easing = PageEasing)) { -(it * BEHIND).toInt() }
 
-    fun popExit(reducedMotion: Boolean): ExitTransition = if (reducedMotion) {
-        fadeOut(tween(FAST_MS))
-    } else {
-        slideOutHorizontally(tween(STANDARD_MS, easing = EaseOut)) { (it * 0.24f).toInt() } +
-            fadeOut(tween(FAST_MS, easing = EaseOut))
-    }
+    fun popEnter(reducedMotion: Boolean): EnterTransition =
+        if (reducedMotion) fadeIn(tween(FAST_MS))
+        else slideInHorizontally(tween(PAGE_MS, easing = PageEasing)) { -(it * BEHIND).toInt() }
+
+    fun popExit(reducedMotion: Boolean): ExitTransition =
+        if (reducedMotion) fadeOut(tween(FAST_MS))
+        else slideOutHorizontally(tween(PAGE_MS, easing = PageEasing)) { it }
+
+    /** While the back gesture is held, the page follows the finger, so there is no easing of its own. */
+    fun gestureEnter(reducedMotion: Boolean): EnterTransition =
+        if (reducedMotion) EnterTransition.None
+        else slideInHorizontally(tween(PAGE_MS, easing = LinearEasing)) { -(it * BEHIND).toInt() }
+
+    fun gestureExit(reducedMotion: Boolean): ExitTransition =
+        if (reducedMotion) ExitTransition.None
+        else slideOutHorizontally(tween(PAGE_MS, easing = LinearEasing)) { it }
 
     fun modalEnter(reducedMotion: Boolean): EnterTransition = if (reducedMotion) {
         fadeIn(tween(FAST_MS))

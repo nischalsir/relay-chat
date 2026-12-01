@@ -287,7 +287,7 @@ fun DashedAvatarPicker(
     Box(
         modifier = modifier
             .size(96.dp)
-            .clip(RoundedCornerShape(26.dp))
+            .clip(if (photo != null || localUri != null) CircleShape else RoundedCornerShape(26.dp))
             .background(colors.surfaceSubtle)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

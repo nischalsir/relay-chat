@@ -3,6 +3,7 @@ package com.talkora.ui
 import com.talkora.ui.profile.PermissionsScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -162,6 +163,8 @@ private fun SignedOutNavGraph(
         exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
         popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
         popExitTransition = { TalkoraMotion.popExit(reducedMotion) },
+        predictivePopEnterTransition = { _ -> TalkoraMotion.gestureEnter(reducedMotion) },
+        predictivePopExitTransition = { _ -> TalkoraMotion.gestureExit(reducedMotion) },
     ) {
         composable(Routes.WELCOME) {
             WelcomeScreen(
@@ -262,9 +265,13 @@ private fun AuthenticatedAppShell(
             exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
             popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
             popExitTransition = { TalkoraMotion.popExit(reducedMotion) },
+            predictivePopEnterTransition = { _ -> TalkoraMotion.gestureEnter(reducedMotion) },
+            predictivePopExitTransition = { _ -> TalkoraMotion.gestureExit(reducedMotion) },
         ) {
             composable(Routes.HOME) {
                 var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.CHATS) }
+                // Back returns to Chats before leaving the app.
+                BackHandler(enabled = selectedTab != MainNavTab.CHATS) { selectedTab = MainNavTab.CHATS }
                 val chatsVm: ChatsViewModel = hiltViewModel()
                 val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
                 val callsVm: CallHistoryViewModel = hiltViewModel()
