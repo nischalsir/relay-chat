@@ -112,13 +112,15 @@ Signs short-lived (5 minute) S3 links for R2 with `aws4fetch`. Two requests:
   - encrypted message: every `(user, device)` in its `message_envelopes`;
   - plain message: every member except the sender, any phone.
 - When the last one arrives, all of the message's files (`path`, `thumb_path`, `preview.image_path`)
-  are queued in `file_deletions` and the message's `media` gets `"gone": true`.
+  are queued in `file_deletions` and the message's `files_gone_at` is set. (Envelopes are deleted once
+  delivered, so the list of receiving phones is recorded at send time in `private.media_recipients`.)
 - Daily job: any message older than 30 days whose files are not gone gets the same treatment.
 - View once keeps its own rule (deleted after it is opened).
 - `file_deletions` gains a `store` column (`r2` or `supabase`). `storage-cleanup` deletes R2 paths with
   S3 `DeleteObjects` (up to 200 per batch) and Supabase paths through the Storage API as now. A missing
   object counts as deleted.
-- `gone` is sent to phones in the message card, so they show "expired" without trying to download.
+- A phone learns a file is gone when `media-link` answers `410 gone`; it remembers that and shows
+  "Expired". The message card does not change.
 
 ### 4.5 Phone: keeping files
 - Chat files (and their thumbnails) move from `cacheDir/stored` to `filesDir/media`, which Android
