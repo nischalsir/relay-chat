@@ -66,6 +66,8 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-03, server only (no app update): chat files moved to an Asia-Pacific R2 bucket, `relay-media-apac`. From Nepal, 2 MB: upload 3.5 s → 0.85 s, download 1.0 s → 0.56 s, each request 333 → 258 ms. Live files copied across; the old bucket is kept for now as a backup.
+
 2026-12-02, release 0.15.1 (tap to download, round progress):
 
 | Check | Result |

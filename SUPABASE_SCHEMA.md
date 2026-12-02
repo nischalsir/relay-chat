@@ -152,7 +152,8 @@ connection, so the app subscribes only to people on screen.
 | `chat-media` | Files from before 0.15.0 only; read-only, emptied as they expire | |
 
 Since 0.15.0 chat files (photos, videos, voice, documents, link preview pictures) are in the private Cloudflare R2
-bucket `relay-chat-media`, at `{conversation}/{user}/{message}/{file}`, 50 MB each. `private.uploads` records each
+bucket `relay-media-apac` (Asia-Pacific; moved from `relay-chat-media` in eastern North America on 2026-12-03, which made
+uploads from Nepal about 4 times faster), at `{conversation}/{user}/{message}/{file}`, 50 MB each. `private.uploads` records each
 upload (`done` once its size is confirmed); where a file lives is decided by whether it has an uploads row.
 
 A file leaves R2 once every receiving phone has it (`media_received`; recipients are recorded from the message's
