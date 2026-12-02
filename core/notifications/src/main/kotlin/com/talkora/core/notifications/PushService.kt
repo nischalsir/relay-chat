@@ -52,7 +52,7 @@ internal class PushHandler @Inject constructor(
             "message" -> coroutineScope {
                 sync.nudge()
                 // At once, and whatever else happens: the sender should see that it arrived.
-                val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(9_000) { sync.delivered(conversation, seq) } } }
+                val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(15_000) { sync.delivered(conversation, seq) } } }
                 if (AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
                 val request = data["request"] == "true"
                 val hidden = conversation in locks.chats.value

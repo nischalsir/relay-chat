@@ -823,6 +823,43 @@ class MessagingTest {
     }
 
     @Test
+    fun disappearingMessagesAndVoiceOnce() = runBlocking {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
+        val p = pair()
+        assertEquals(done, p.a.chats.setDisappearing(p.c, 604_800))
+        p.b.inbox("both see the setting") { it.single().disappearSeconds == 604_800 }
+        val notice = p.b.page(p.c, "the chat says so") { it.any { m -> m.content is MessageContent.System } }
+            .first { it.content is MessageContent.System }.content as MessageContent.System
+        assertTrue(notice.text, notice.text.contains("7 days"))
+        val id = p.a.say(p.c, "goes in a week")
+        val stamped = withTimeout(10_000) { while (p.a.database.chats().message(id.value)?.expiresAt == null) delay(100); p.a.database.chats().message(id.value)!! }
+        assertTrue("expires ${stamped.expiresAt}", stamped.expiresAt != null && stamped.expiresAt!! > System.currentTimeMillis() + 6 * 86_400_000L)
+        assertEquals(done, p.b.chats.setDisappearing(p.c, null))
+        p.a.inbox("turned off") { it.single().disappearSeconds == null }
+
+        val recorder = DeviceVoiceRecorder(context, p.a.scope)
+        assertTrue(recorder.start() is AppResult.Success)
+        delay(900)
+        recorder.pause()
+        val paused = recorder.state.value as RecorderState.Recording
+        assertTrue(paused.paused)
+        delay(1_000)
+        assertEquals("paused time is not counted", paused.elapsedMs, (recorder.state.value as RecorderState.Recording).elapsedMs)
+        recorder.resume()
+        delay(900)
+        val recording = (recorder.stop() as AppResult.Success).value
+        assertTrue("${recording.durationMs}", recording.durationMs in 1_600..2_600)
+        assertTrue(p.a.messages.sendVoice(p.c, recording, null, once = true) is AppResult.Success)
+        val got = p.b.page(p.c, "arrives") { l -> l.any { (it.content as? MessageContent.Voice)?.media?.once == true && it.status == null } }
+            .first { it.content is MessageContent.Voice }
+        val opened = (p.b.messages.openOnce(p.c, got.id) as AppResult.Success).value
+        assertTrue(opened.voice)
+        assertTrue(java.io.File(opened.file.path!!).length() > 0)
+        p.b.messages.closeOnce(opened)
+        assertTrue(p.b.messages.openOnce(p.c, got.id) is AppResult.Failure)
+    }
+
+    @Test
     fun starsPinsAndSearch() = runBlocking {
         val p = pair()
         val id = p.a.say(p.c, "Meet at the Trail head")
@@ -863,8 +900,8 @@ class MessagingTest {
             db.close()
             found.map {
                 it.replace(", `media` TEXT, `localPath` TEXT", "")
-                    .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT", "")
-                    .replace(", `starred` INTEGER NOT NULL", "")
+                    .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT, `disappearSeconds` INTEGER", "")
+                    .replace(", `starred` INTEGER NOT NULL, `expiresAt` INTEGER", "")
             }
         }
         assertTrue(sql.none { "localPath" in it || "nickname" in it })
@@ -877,7 +914,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

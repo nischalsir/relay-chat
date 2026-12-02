@@ -1,5 +1,8 @@
 package com.talkora.core.data
 
+import com.talkora.core.contracts.AppWindow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.transformLatest
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import io.github.jan.supabase.SupabaseClient
@@ -63,7 +66,8 @@ internal class SyncEngine(
                     // What is on the phone shows already; the rest waits for the sign-in to be renewed.
                     client.auth.sessionStatus.first { it !is SessionStatus.Initializing }
                     coroutineScope {
-                        launch { listen(me) }
+                        // Only while someone could be looking, or a call needs it; pushes cover the rest.
+                        launch { live().collectLatest { on -> if (on) listen(me) } }
                         launch { send(dao.observeNextText()) { attempt { remote.send(it).toRow() } } }
                         launch { send(dao.observeNextMedia()) { media.send(it) } }
                         launch { announce(me) }
@@ -81,7 +85,9 @@ internal class SyncEngine(
 
     /** Asks for a sync soon. */
     override suspend fun delivered(conversation: String, seq: Long) {
-        for (pause in listOf(0L, 1_500, 4_000)) {
+        // A phone woken from nothing may need a while to renew its sign-in.
+        client.awaitSession(8_000)
+        for (pause in listOf(0L, 1_500, 3_000)) {
             delay(pause)
             if (attempt { remote.markDelivered(conversation, seq) } is AppResult.Success) {
                 dao.deliveredSent(conversation, seq)
@@ -104,9 +110,12 @@ internal class SyncEngine(
     private suspend fun keepUp(me: String) = coroutineScope {
         nudge()
         launch {
-            while (isActive) {
-                delay(SAFETY_SYNC_MS) // In case a hint was missed.
-                nudge()
+            // In case a hint was missed; never in the background, where it would only use the battery.
+            foreground.distinctUntilChanged().collectLatest { shown ->
+                while (shown) {
+                    delay(SAFETY_SYNC_MS)
+                    nudge()
+                }
             }
         }
         launch {
@@ -239,6 +248,17 @@ internal class SyncEngine(
 
     private class Lost : Exception()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun live(): Flow<Boolean> = combine(foreground, AppWindow.inCall) { shown, call -> shown || call }
+        .distinctUntilChanged()
+        .transformLatest { on ->
+            if (on) emit(true) else {
+                delay(LIVE_GRACE_MS)
+                emit(false)
+            }
+        }
+        .distinctUntilChanged()
+
     /** Returns when the channel has been down for a while. */
     private suspend fun waitUntilLost(channel: RealtimeChannel) {
         while (true) {
@@ -309,6 +329,8 @@ internal class SyncEngine(
     private companion object {
         const val PAGE = 50
         const val SYNC_ROWS = 200
-        const val SAFETY_SYNC_MS = 60_000L
+        const val SAFETY_SYNC_MS = 30_000L
+        /** A quick look at another app keeps the connection. */
+        const val LIVE_GRACE_MS = 60_000L
     }
 }

@@ -59,6 +59,11 @@ class InMemoryConversationRepository(private val b: InMemoryBackend) : Conversat
         return ok
     }
 
+    override suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit> {
+        b.changeConversation(id) { it.copy(disappearSeconds = seconds) }
+        return ok
+    }
+
     override suspend fun mute(id: ConversationId, until: Instant?): AppResult<Unit> {
         b.changeConversation(id) { it.copy(mutedUntil = until) }
         return ok
@@ -108,8 +113,9 @@ class InMemoryMessageRepository(private val b: InMemoryBackend) : MessageReposit
         id: ConversationId,
         recording: VoiceRecording,
         replyTo: MessageId?,
+        once: Boolean,
     ): AppResult<MessageId> {
-        val media = b.attachment("voice.m4a", "audio/mp4", recording.durationMs).copy(localPreview = recording.uri)
+        val media = b.attachment("voice.m4a", "audio/mp4", recording.durationMs).copy(localPreview = recording.uri, once = once)
         return AppResult.Success(send(id, MessageContent.Voice(media, recording.waveform), replyTo))
     }
 

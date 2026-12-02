@@ -26,6 +26,8 @@ data class ConversationSummary(
     val otherAccepted: Boolean = true,
     /** Shown at the top of the chat, for both people. */
     val pinnedMessage: MessageId? = null,
+    /** Null when messages stay. */
+    val disappearSeconds: Int? = null,
 )
 
 data class LastMessage(
@@ -56,6 +58,8 @@ interface ConversationRepository {
     suspend fun setArchived(id: ConversationId, archived: Boolean): AppResult<Unit>
     /** Null unmutes. */
     suspend fun mute(id: ConversationId, until: Instant?): AppResult<Unit>
+    /** 86400, 604800 or 7776000 seconds; null keeps messages. Both people see it change. */
+    suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit>
 }
 
 /** STICKER and VIEW_ONCE only describe a message in a list; they are sent as IMAGE or VIDEO. */
@@ -150,7 +154,7 @@ data class OutgoingMedia(
 )
 
 /** A view-once picture or video, for as long as it is being looked at. */
-data class OpenedOnce(val file: Uri, val video: Boolean)
+data class OpenedOnce(val file: Uri, val video: Boolean, val voice: Boolean = false)
 
 interface MessageRepository {
     fun observe(id: ConversationId): Flow<MessagePage>
@@ -165,6 +169,7 @@ interface MessageRepository {
         id: ConversationId,
         recording: VoiceRecording,
         replyTo: MessageId? = null,
+        once: Boolean = false,
     ): AppResult<MessageId>
     suspend fun retry(id: ConversationId, messageId: MessageId): AppResult<Unit>
     suspend fun cancelSending(id: ConversationId, messageId: MessageId): AppResult<Unit>

@@ -39,13 +39,14 @@ object Bounce {
 fun Modifier.bounceIn(animate: Boolean, fromEnd: Boolean): Modifier = composed {
     val reduced = rememberReducedMotion()
     val progress = remember { Animatable(if (animate && !reduced) 0f else 1f) }
-    LaunchedEffect(Unit) { if (progress.value < 1f) progress.animateTo(1f, Bounce.lively()) }
+    // Short and quiet: a message should just be there.
+    LaunchedEffect(Unit) { if (progress.value < 1f) progress.animateTo(1f, androidx.compose.animation.core.tween(170)) }
     graphicsLayer {
         val p = progress.value
-        scaleX = 0.55f + 0.45f * p
-        scaleY = 0.55f + 0.45f * p
-        alpha = (p * 1.6f).coerceIn(0f, 1f)
-        translationY = (1f - p) * 26.dp.toPx()
+        scaleX = 0.96f + 0.04f * p
+        scaleY = 0.96f + 0.04f * p
+        alpha = p
+        translationY = (1f - p) * 6.dp.toPx()
         transformOrigin = TransformOrigin(if (fromEnd) 1f else 0f, 1f)
     }
 }

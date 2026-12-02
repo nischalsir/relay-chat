@@ -204,6 +204,10 @@ fun ConversationScreen(
     onBlockRequest: () -> Unit,
     onOpenTheme: () -> Unit,
     onDismissFeedback: () -> Unit,
+    onPauseRecording: () -> Unit = {},
+    onResumeRecording: () -> Unit = {},
+    onSendVoiceNow: (Boolean) -> Unit = {},
+    onSetDisappearing: (Int?) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -388,6 +392,8 @@ fun ConversationScreen(
     }
 
     var askOnce by remember { mutableStateOf<Message?>(null) }
+    var voiceOnce by remember { mutableStateOf(false) }
+    var showDisappear by remember { mutableStateOf(false) }
 
     // Messages that were here when the chat opened do not bounce in.
     val seen = remember { mutableSetOf<MessageId>() }
@@ -446,6 +452,7 @@ fun ConversationScreen(
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
                     onSearch = tools::openSearch,
+                    onDisappearing = { showDisappear = true },
                     chatLocked = chatLocked,
                     onToggleLock = {
                         unlockWithPhone(context, if (chatLocked) "Unlock this chat" else "Lock this chat") { why ->
@@ -567,7 +574,7 @@ fun ConversationScreen(
                             Column(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(TalkoraMotion.STANDARD_MS, easing = TalkoraMotion.EaseOut),
-                                    placementSpec = Bounce.soft(),
+                                    placementSpec = tween(200, easing = TalkoraMotion.EaseOut),
                                     fadeOutSpec = tween(TalkoraMotion.FAST_MS),
                                 ),
                             ) {
@@ -773,11 +780,13 @@ fun ConversationScreen(
                         ) { rec ->
                             when (rec) {
                                 is RecorderState.Recording -> {
-                                    ActiveVoiceRecorderBar(
-                                        elapsedMs = rec.elapsedMs,
-                                        amplitude = rec.amplitude,
-                                        onCancel = onCancelRecording,
-                                        onStop = onStopRecording,
+                                    VoiceRecorderPanel(
+                                        state = rec,
+                                        once = voiceOnce,
+                                        onOnce = { voiceOnce = !voiceOnce },
+                                        onCancel = { voiceOnce = false; onCancelRecording() },
+                                        onPauseResume = if (rec.paused) onResumeRecording else onPauseRecording,
+                                        onSend = { onSendVoiceNow(voiceOnce); voiceOnce = false },
                                     )
                                 }
                                 is RecorderState.Recorded -> {
@@ -942,6 +951,41 @@ fun ConversationScreen(
     LaunchedEffect(uiState.openedOnce, uiState.error) { if (uiState.openedOnce != null || uiState.error != null) askOnce = null }
     uiState.openedOnce?.let { OnceViewer(it, onCloseOnce) }
 
+    if (showDisappear) {
+        val current = uiState.summary?.disappearSeconds
+        AlertDialog(
+            onDismissRequest = { showDisappear = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Disappearing messages", color = colors.textPrimary) },
+            text = {
+                Column {
+                    Text(
+                        "New messages in this chat disappear for both of you after the time you choose. Messages already sent stay.",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    listOf(86_400 to "24 hours", 604_800 to "7 days", 7_776_000 to "90 days", null to "Off").forEach { (seconds, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                showDisappear = false
+                                if (seconds != current) onSetDisappearing(seconds)
+                            }.padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = seconds == current, onClick = null,
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = colors.accent),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, color = colors.textPrimary, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDisappear = false }) { Text("Close", color = colors.accent) } },
+        )
+    }
+
     if (uiState.viewingMessage != null) {
         FullScreenMediaViewerDialog(
             message = uiState.viewingMessage,
@@ -1014,6 +1058,7 @@ private fun ConversationHeader(
     onOpenDetails: () -> Unit,
     onCameraCapture: () -> Unit,
     onSearch: () -> Unit,
+    onDisappearing: () -> Unit,
     chatLocked: Boolean,
     onToggleLock: () -> Unit,
     onTogglePin: () -> Unit,
@@ -1124,6 +1169,11 @@ private fun ConversationHeader(
                         text = { Text("Search", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Search, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onSearch() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Disappearing messages", color = colors.textPrimary) },
+                        leadingIcon = { Icon(TalkoraIcons.Clock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onDisappearing() },
                     )
                     DropdownMenuItem(
                         text = { Text("Theme & background", color = colors.textPrimary) },
@@ -1242,6 +1292,7 @@ private fun MessageContent.attachment(): Attachment? = when (this) {
     is MessageContent.Image -> media
     is MessageContent.Video -> media
     is MessageContent.File -> media
+    is MessageContent.Voice -> media
     else -> null
 }
 
@@ -1368,7 +1419,7 @@ private fun TextComposerRow(
         val scope = rememberCoroutineScope()
         val reduced = rememberReducedMotion()
         val mic = draftText.isBlank() && onMic != null
-        val ready by animateFloatAsState(if (draftText.isNotBlank() || mic) 1f else 0.9f, Bounce.lively(), label = "sendReady")
+        val ready by animateFloatAsState(if (draftText.isNotBlank() || mic) 1f else 0.94f, tween(140), label = "sendReady")
         val sendColor by animateColorAsState(
             targetValue = if (draftText.isNotBlank() || mic) colors.accent else colors.accent.copy(alpha = 0.45f),
             animationSpec = tween(160),
@@ -1381,12 +1432,6 @@ private fun TextComposerRow(
                     return@Surface
                 }
                 onSend()
-                // The plane leaves and a new one comes in.
-                if (!reduced) scope.launch {
-                    fly.animateTo(1f, tween(130))
-                    fly.snapTo(-1f)
-                    fly.animateTo(0f, Bounce.lively())
-                }
             },
             enabled = draftText.isNotBlank() || mic,
             interactionSource = sendInteraction,
@@ -1437,87 +1482,94 @@ private fun ComposerIcon(
 }
 
 @Composable
-private fun ActiveVoiceRecorderBar(
-    elapsedMs: Long,
-    amplitude: Float,
+private fun VoiceRecorderPanel(
+    state: RecorderState.Recording,
+    once: Boolean,
+    onOnce: () -> Unit,
     onCancel: () -> Unit,
-    onStop: () -> Unit,
+    onPauseResume: () -> Unit,
+    onSend: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val pulse = rememberInfiniteTransition(label = "recDot")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
-        label = "recAlpha",
-    )
-    var history by remember { mutableStateOf(List(24) { 18 }) }
-    LaunchedEffect(elapsedMs) {
-        val level = (amplitude * 100f).toInt().coerceIn(14, 100)
-        history = (history.drop(1) + level)
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceSubtle,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
     ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Trash,
-            contentDescription = "Discard recording",
-            containerColor = colors.destructiveSoft,
-            iconTint = colors.destructive,
-            onClick = onCancel,
-            size = 46.dp,
-        )
-        Surface(
-            shape = CircleShape,
-            color = colors.surfaceSubtle,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(horizontal = 14.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(colors.destructive.copy(alpha = dotAlpha)),
-                )
+        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = formatDurationMs(elapsedMs),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.textPrimary,
+                    formatDurationMs(state.elapsedMs),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (state.paused) colors.textSecondary else colors.textPrimary,
                 )
-                WaveformBars(
-                    bars = history,
-                    progress = 1f,
-                    activeColor = colors.accent,
-                    inactiveColor = colors.dashedBorder,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(24.dp),
-                )
+                Spacer(Modifier.width(14.dp))
+                LiveVoiceBars(state.levels, if (state.paused) colors.textSecondary else colors.accent, colors.textSecondary.copy(alpha = 0.35f), Modifier.weight(1f).height(34.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onCancel), contentAlignment = Alignment.Center) {
+                    Icon(TalkoraIcons.Trash, contentDescription = "Delete recording", tint = colors.textSecondary, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    onClick = onPauseResume,
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = androidx.compose.foundation.BorderStroke(2.dp, colors.destructive),
+                    modifier = Modifier.size(50.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (state.paused) TalkoraIcons.Mic else TalkoraIcons.Pause,
+                            contentDescription = if (state.paused) "Continue recording" else "Pause recording",
+                            tint = colors.destructive,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    onClick = onOnce,
+                    shape = CircleShape,
+                    color = if (once) colors.accent else Color.Transparent,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Once, contentDescription = if (once) "Play once: on" else "Play once: off",
+                            tint = if (once) colors.onAccent else colors.textSecondary, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(onClick = onSend, shape = CircleShape, color = colors.accent, modifier = Modifier.size(52.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = colors.onAccent, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
         }
-        Surface(
-            onClick = onStop,
-            shape = CircleShape,
-            color = colors.destructive,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = TalkoraIcons.Stop,
-                    contentDescription = "Stop recording",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+    }
+}
+
+/** The newest loudness on the right; dots where nothing has been said yet. */
+@Composable
+private fun LiveVoiceBars(levels: List<Float>, color: Color, empty: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val slot = 5.dp.toPx()
+        val barW = 2.5.dp.toPx()
+        val count = (size.width / slot).toInt().coerceAtLeast(1)
+        val shown = levels.takeLast(count)
+        val start = count - shown.size
+        for (i in 0 until count) {
+            val x = i * slot + (slot - barW) / 2f
+            val level = if (i >= start) shown[i - start] else null
+            if (level == null) {
+                drawCircle(empty, barW / 2f, androidx.compose.ui.geometry.Offset(x + barW / 2f, size.height / 2f))
+            } else {
+                val h = (size.height * level).coerceAtLeast(3.dp.toPx())
+                drawRoundRect(
+                    color, androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2f), androidx.compose.ui.geometry.Size(barW, h),
+                    androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f),
                 )
             }
         }

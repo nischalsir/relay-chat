@@ -1,5 +1,6 @@
 package com.talkora.core.calling
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import com.talkora.core.contracts.AppStartup
 import com.talkora.core.contracts.AuthRepository
@@ -56,5 +57,12 @@ internal object CallingModule {
 
     /** Calls ring from the start of the process. */
     @Provides @IntoSet
-    fun startup(controller: CallController) = AppStartup { controller.nudge() }
+    fun startup(controller: CallController) = AppStartup {
+        controller.nudge()
+        scope.launch {
+            controller.current.collect { call ->
+                com.talkora.core.contracts.AppWindow.inCall.value = call != null && call.phase != com.talkora.core.contracts.CallPhase.ENDED
+            }
+        }
+    }
 }

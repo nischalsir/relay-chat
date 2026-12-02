@@ -49,6 +49,7 @@ internal data class ConversationRow(
     val nickname: String? = null,
     val realName: String = "",
     val pinnedMessageId: String? = null,
+    val disappearSeconds: Int? = null,
 )
 
 @Entity(tableName = "messages", indices = [Index("conversationId", "seq"), Index("state")])
@@ -78,6 +79,7 @@ internal data class MessageRow(
     /** The waiting file on this device. */
     val localPath: String? = null,
     val starred: Boolean = false,
+    val expiresAt: Long? = null,
 ) {
     companion object {
         const val STORED = 0
@@ -247,11 +249,19 @@ internal interface ChatDao {
     }
 }
 
-@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 4, exportSchema = false)
+@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 5, exportSchema = false)
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
 
     companion object {
+        /** Adds disappearing messages. */
+        val toVersion5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN disappearSeconds INTEGER")
+                db.execSQL("ALTER TABLE messages ADD COLUMN expiresAt INTEGER")
+            }
+        }
+
         /** Adds pinned and starred messages. */
         val toVersion4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {

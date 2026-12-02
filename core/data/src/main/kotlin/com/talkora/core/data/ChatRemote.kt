@@ -35,12 +35,14 @@ internal data class MessageCard(
     val hidden: Boolean = false,
     val media: JsonObject? = null,
     val starred: Boolean = false,
+    @SerialName("expires_at") val expiresAt: String? = null,
 ) {
     fun flag(name: String) = media?.get(name)?.jsonPrimitive?.contentOrNull == "true"
 
     fun toRow() = MessageRow(
         id, conversationId, seq, changeSeq, senderId, type, text, replyToId, replySenderId, replyType, replyText,
         forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED, media?.toString(), starred = starred,
+        expiresAt = expiresAt?.let(::millis),
     )
 }
 
@@ -63,6 +65,7 @@ internal data class InboxCard(
     @SerialName("other_accepted") val otherAccepted: Boolean = true,
     val nickname: String? = null,
     @SerialName("pinned_message_id") val pinnedMessageId: String? = null,
+    @SerialName("disappear_seconds") val disappearSeconds: Int? = null,
 ) {
     fun toRow() = ConversationRow(
         id = id,
@@ -83,7 +86,7 @@ internal data class InboxCard(
             else -> last?.type
         },
         // A document is listed by its name.
-        lastText = if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
+        lastText = if (last?.type == "notice") noticeText(last.text, null) else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,
@@ -92,6 +95,7 @@ internal data class InboxCard(
         nickname = nickname,
         realName = ownName,
         pinnedMessageId = pinnedMessageId,
+        disappearSeconds = disappearSeconds,
     )
 
     private val ownName get() = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty()
@@ -198,6 +202,13 @@ internal class ChatRemote(private val client: SupabaseClient) {
         put("words", words)
     }.decodeList()
 
+    suspend fun setDisappearing(conversation: String, seconds: Int?) {
+        rpc("set_disappearing") {
+            put("conversation_id", conversation)
+            put("seconds", seconds)
+        }
+    }
+
     suspend fun accept(id: String) {
         rpc("accept_request") { put("conversation_id", id) }
     }
@@ -224,4 +235,21 @@ internal class ChatRemote(private val client: SupabaseClient) {
         client.awaitSession()
         return client.postgrest.rpc(name, buildJsonObject(arguments))
     }
+}
+
+/** "disappear:604800" from the server, said in words. [who] is null in the chat list. */
+internal fun noticeText(raw: String?, who: String?): String {
+    val seconds = raw?.removePrefix("disappear:")?.toIntOrNull() ?: 0
+    val lead = if (who == null) "" else "$who "
+    return when (seconds) {
+        0 -> "${lead}turned off disappearing messages".replaceFirstChar { it.uppercase() }
+        else -> "${lead}set messages to disappear after ${disappearLabel(seconds)}".replaceFirstChar { it.uppercase() }
+    }
+}
+
+internal fun disappearLabel(seconds: Int) = when (seconds) {
+    86_400 -> "24 hours"
+    604_800 -> "7 days"
+    7_776_000 -> "90 days"
+    else -> "${seconds / 86_400} days"
 }

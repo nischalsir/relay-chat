@@ -26,7 +26,8 @@ data class VoiceRecording(val uri: Uri, val durationMs: Long, val waveform: List
 sealed interface RecorderState {
     data object Idle : RecorderState
     /** [amplitude] is 0 to 1. */
-    data class Recording(val elapsedMs: Long, val amplitude: Float) : RecorderState
+    /** [levels]: the newest loudness values, 0 to 1, for the moving bars. */
+    data class Recording(val elapsedMs: Long, val amplitude: Float, val paused: Boolean = false, val levels: List<Float> = emptyList()) : RecorderState
     /** Ready to preview, send or discard. */
     data class Recorded(val recording: VoiceRecording) : RecorderState
     data class Failed(val error: AppError) : RecorderState
@@ -40,6 +41,8 @@ interface VoiceRecorder {
     fun cancel()
     /** The recording is being sent: back to idle, and the file is left for the sender. */
     fun handOff() = cancel()
+    fun pause() {}
+    fun resume() {}
 }
 
 data class PlaybackState(

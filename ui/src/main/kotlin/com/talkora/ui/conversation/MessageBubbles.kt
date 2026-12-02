@@ -287,12 +287,16 @@ fun MessageItemRow(
                                 )
                             }
 
-                            is MessageContent.Voice -> {
+                            is MessageContent.Voice -> if (content.media.once) {
+                                OnceCard(content.media, isMe, isVideo = false, onClick = if (selectionMode) onClick else onMediaClick, label = "Voice message")
+                            } else {
                                 VoiceBubbleContent(
                                     messageId = message.id,
                                     attachment = content.media,
                                     waveform = content.waveform,
                                     onBlue = isMe,
+                                    senderName = senderName,
+                                    senderPhoto = senderPhoto,
                                     playbackState = playbackState,
                                     onTogglePlay = {
                                         content.media.ref?.let(onVoiceToggle)
@@ -449,7 +453,7 @@ private fun StickerView(attachment: Attachment, onClick: () -> Unit, onLongClick
 
 /** Says only that there is something to open. */
 @Composable
-private fun OnceCard(attachment: Attachment, mine: Boolean, isVideo: Boolean, onClick: () -> Unit) {
+private fun OnceCard(attachment: Attachment, mine: Boolean, isVideo: Boolean, onClick: () -> Unit, label: String? = null) {
     val colors = TalkoraTheme.colors
     val color = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
     Row(
@@ -463,7 +467,7 @@ private fun OnceCard(attachment: Attachment, mine: Boolean, isVideo: Boolean, on
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            text = if (attachment.opened) "Opened" else if (isVideo) "Video" else "Photo",
+            text = if (attachment.opened) "Opened" else label ?: if (isVideo) "Video" else "Photo",
             style = MaterialTheme.typography.bodyLarge,
             fontStyle = if (attachment.opened) FontStyle.Italic else FontStyle.Normal,
             fontWeight = if (attachment.opened || mine) FontWeight.Normal else FontWeight.SemiBold,
@@ -738,100 +742,79 @@ private fun VoiceBubbleContent(
     attachment: Attachment,
     waveform: List<Int>,
     onBlue: Boolean,
+    senderName: String,
+    senderPhoto: MediaRef?,
     playbackState: PlaybackState,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSpeedCycle: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val isThisPlaying = playbackState.messageId == messageId && playbackState.playing
     val isThisActive = playbackState.messageId == messageId
-    val totalMs = (if (isThisActive && playbackState.durationMs > 0) playbackState.durationMs else attachment.durationMs)
-        ?: 1_000L
+    val isThisPlaying = isThisActive && playbackState.playing
+    val totalMs = (if (isThisActive && playbackState.durationMs > 0) playbackState.durationMs else attachment.durationMs) ?: 1_000L
     val posMs = if (isThisActive) playbackState.positionMs else 0L
     val progress = (posMs.toFloat() / totalMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
 
-    val activeBarColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
-    val inactiveBarColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.38f) else colors.dashedBorder
-    val btnBg = if (onBlue) colors.bubbleOutgoingText else colors.accent
-    val btnTint = if (onBlue) colors.bubbleOutgoing else Color.White
-    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.85f) else colors.textSecondary
+    val bubble = if (onBlue) colors.bubbleOutgoing else colors.bubbleIncoming
+    val ink = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
+    val played = if (onBlue) colors.bubbleOutgoingText else colors.accent
+    val unplayed = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.35f) else colors.textSecondary.copy(alpha = 0.35f)
+    val sub = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.width(232.dp),
-    ) {
-        Surface(
-            onClick = onTogglePlay,
-            shape = CircleShape,
-            color = btnBg,
-            modifier = Modifier.size(38.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (isThisActive && playbackState.buffering) {
-                    CircularProgressIndicator(
-                        color = btnTint,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp),
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(264.dp).padding(start = 2.dp, top = 2.dp, bottom = 2.dp)) {
+        // Who spoke, with a microphone; the speed while it plays.
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (isThisActive) {
+                Surface(onClick = onSpeedCycle, shape = RoundedCornerShape(14.dp), color = ink.copy(alpha = 0.14f)) {
+                    Text(
+                        if (playbackState.speed % 1f == 0f) "${playbackState.speed.toInt()}\u00D7" else "${playbackState.speed}\u00D7",
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
-                } else {
-                    Icon(
-                        imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
-                        contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
-                        tint = btnTint,
-                        modifier = Modifier.size(18.dp),
-                    )
+                }
+            } else {
+                TalkoraAvatar(name = senderName, photo = senderPhoto, size = 46.dp)
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(bubble),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(TalkoraIcons.Mic, contentDescription = null, tint = played, modifier = Modifier.size(14.dp))
                 }
             }
         }
-
-        Column(modifier = Modifier.weight(1f)) {
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onTogglePlay),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isThisActive && playbackState.buffering) {
+                CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+                Icon(
+                    imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
+                    contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
+                    tint = ink.copy(alpha = 0.75f),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f).padding(end = 6.dp)) {
             WaveformBars(
                 bars = waveform,
                 progress = progress,
-                activeColor = activeBarColor,
-                inactiveColor = inactiveBarColor,
-                onSeekFraction = { frac ->
-                    if (isThisActive) onSeek((frac * totalMs).toLong())
-                    else onTogglePlay()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp),
+                activeColor = played,
+                inactiveColor = unplayed,
+                thumbColor = played,
+                onSeekFraction = { frac -> if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
+                modifier = Modifier.fillMaxWidth().height(30.dp),
             )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
-                    fontSize = 12.sp,
-                    color = subColor,
-                )
-                if (isThisActive) {
-                    Surface(
-                        onClick = onSpeedCycle,
-                        shape = CircleShape,
-                        color = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.2f) else colors.accentSoft,
-                    ) {
-                        val speedLabel = if (playbackState.speed % 1f == 0f) {
-                            "${playbackState.speed.toInt()}x"
-                        } else {
-                            "${playbackState.speed}x"
-                        }
-                        Text(
-                            text = speedLabel,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (onBlue) colors.bubbleOutgoingText else colors.accent,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
+            Text(
+                text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
+                fontSize = 12.sp,
+                color = sub,
+            )
         }
     }
 }
@@ -844,11 +827,12 @@ fun WaveformBars(
     inactiveColor: Color,
     onSeekFraction: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    thumbColor: Color? = null,
 ) {
-    val sampled = if (bars.isEmpty()) List(28) { 35 }
-    else if (bars.size > 32) {
-        val step = bars.size / 32f
-        List(32) { i -> bars[(i * step).toInt().coerceIn(bars.indices)] }
+    val sampled = if (bars.isEmpty()) List(36) { 30 }
+    else if (bars.size > 40) {
+        val step = bars.size / 40f
+        List(40) { i -> bars[(i * step).toInt().coerceIn(bars.indices)] }
     } else bars
 
     Canvas(
@@ -866,7 +850,7 @@ fun WaveformBars(
     ) {
         val count = sampled.size.coerceAtLeast(1)
         val slotW = size.width / count
-        val barW = (slotW * 0.56f).coerceIn(2.dp.toPx(), 4.dp.toPx())
+        val barW = (slotW * 0.5f).coerceIn(2.dp.toPx(), 3.dp.toPx())
         sampled.forEachIndexed { index, raw ->
             val norm = (raw.coerceIn(10, 100) / 100f)
             val barH = (size.height * norm).coerceAtLeast(4.dp.toPx())
@@ -879,6 +863,10 @@ fun WaveformBars(
                 size = Size(barW, barH),
                 cornerRadius = CornerRadius(barW / 2f, barW / 2f),
             )
+        }
+        if (thumbColor != null) {
+            val r = 6.dp.toPx()
+            drawCircle(thumbColor, r, Offset((progress * size.width).coerceIn(r, size.width - r), size.height / 2f))
         }
     }
 }

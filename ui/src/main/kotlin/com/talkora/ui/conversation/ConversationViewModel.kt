@@ -539,6 +539,36 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
+    fun pauseVoiceRecording() = voiceRecorder.pause()
+
+    fun resumeVoiceRecording() = voiceRecorder.resume()
+
+    /** Sends what has been said so far, straight from recording. */
+    fun sendVoiceNow(once: Boolean) {
+        val replyId = localState.value.replyingTo?.id
+        viewModelScope.launch {
+            val recording = when (val stopped = voiceRecorder.stop()) {
+                is AppResult.Success -> stopped.value
+                is AppResult.Failure -> (voiceRecorder.state.value as? RecorderState.Recorded)?.recording ?: run {
+                    localState.update { it.copy(error = "Too short to send.") }
+                    return@launch
+                }
+            }
+            voicePlayer.stop()
+            voiceRecorder.handOff()
+            localState.update { it.copy(replyingTo = null) }
+            val res = messageRepository.sendVoice(conversationId, recording, replyId, once)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun setDisappearing(seconds: Int?) {
+        viewModelScope.launch {
+            val res = conversationRepository.setDisappearing(conversationId, seconds)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
     fun cancelVoiceRecording() {
         voicePlayer.stop()
         voiceRecorder.cancel()

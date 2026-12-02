@@ -1,5 +1,8 @@
 package com.talkora.core.data
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import android.net.Uri
 import com.talkora.core.contracts.ActiveConversation
 import com.talkora.core.contracts.AppError
@@ -140,6 +143,16 @@ internal class SupabaseConversationRepository(
 
     override suspend fun mute(id: ConversationId, until: Instant?) = change(id) { it.copy(mutedUntil = until?.toEpochMilli()) }
 
+    override suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit> {
+        if (seconds != null && seconds !in setOf(86_400, 604_800, 7_776_000)) return fail(AppError.InvalidInput("seconds"))
+        val row = dao.conversation(id.value) ?: return fail(AppError.NotFound)
+        return attempt {
+            remote.setDisappearing(id.value, seconds)
+            dao.put(row.copy(disappearSeconds = seconds))
+            engine.nudge()
+        }
+    }
+
     private suspend fun change(id: ConversationId, block: (ConversationRow) -> ConversationRow): AppResult<Unit> {
         val row = dao.conversation(id.value) ?: return fail(AppError.NotFound)
         val new = block(row)
@@ -179,6 +192,7 @@ internal class SupabaseConversationRepository(
             accepted = row.accepted,
             otherAccepted = row.otherAccepted,
             pinnedMessage = row.pinnedMessageId?.let(::MessageId),
+            disappearSeconds = row.disappearSeconds,
         )
     }
 }
@@ -202,11 +216,14 @@ internal class SupabaseMessageRepository(
         return limit.flatMapLatest { count ->
             combine(
                 dao.messages(id.value, count + 1), dao.observeConversation(id.value), loading, errors,
-                combine(account.state, outbox.changes) { _, change -> change },
+                combine(account.state, outbox.changes, expiryClock(id)) { _, change, _ -> change },
             ) { rows, conversation, busy, failed, _ ->
                 val progress = outbox.progress.value
+                val now = now()
                 MessagePage(
-                    messages = rows.take(count).map { toMessage(it, conversation, progress) },
+                    // Gone at their time, even before the server removes them.
+                    messages = rows.take(count).filterNot { it.expiresAt != null && (it.expiresAt <= now || it.unsent) }
+                        .map { toMessage(it, conversation, progress) },
                     hasMore = rows.size > count || conversation?.hasOlder == true && (conversation.syncedChange > 0 || rows.isNotEmpty()),
                     loadingMore = id.value in busy,
                     error = failed[id.value],
@@ -288,8 +305,9 @@ internal class SupabaseMessageRepository(
         id: ConversationId,
         recording: VoiceRecording,
         replyTo: MessageId?,
+        once: Boolean,
     ): AppResult<MessageId> = when (
-        val sent = sendMedia(id, listOf(OutgoingMedia(recording.uri, MessageKind.VOICE, durationMs = recording.durationMs, waveform = recording.waveform)), replyTo)
+        val sent = sendMedia(id, listOf(OutgoingMedia(recording.uri, MessageKind.VOICE, durationMs = recording.durationMs, waveform = recording.waveform, once = once)), replyTo)
     ) {
         is AppResult.Success -> AppResult.Success(sent.value.single())
         is AppResult.Failure -> sent
@@ -373,15 +391,16 @@ internal class SupabaseMessageRepository(
         val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return fail(AppError.NotFound)
         if (!info.once || info.opened || info.path.isEmpty() || row.senderId == account.userId) return fail(AppError.NotFound)
         val video = row.type == "video"
+        val voice = row.type == "voice"
         // Fetched first: a lost connection must not use up the one look.
-        val file = when (val taken = attempt { outbox.takeOnce("${MediaOutbox.BUCKET}/${info.path}", if (video) ".mp4" else ".jpg") }) {
+        val file = when (val taken = attempt { outbox.takeOnce("${MediaOutbox.BUCKET}/${info.path}", if (video) ".mp4" else if (voice) ".m4a" else ".jpg") }) {
             is AppResult.Success -> taken.value
             is AppResult.Failure -> return taken
         }
         return when (val opened = attempt { remote.openOnce(messageId.value).toRow() }) {
             is AppResult.Success -> {
                 engine.store(opened.value)
-                AppResult.Success(OpenedOnce(Uri.fromFile(file), video))
+                AppResult.Success(OpenedOnce(Uri.fromFile(file), video, voice))
             }
             is AppResult.Failure -> {
                 file.delete()
@@ -393,6 +412,11 @@ internal class SupabaseMessageRepository(
     override fun closeOnce(opened: OpenedOnce) {
         opened.file.path?.let { File(it).delete() }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun expiryClock(id: ConversationId): Flow<Long> = dao.observeConversation(id.value)
+        .map { it?.disappearSeconds != null }.distinctUntilChanged()
+        .flatMapLatest { on -> if (!on) flowOf(0L) else flow { while (true) { emit(now()); delay(60_000) } } }
 
     override suspend fun star(id: ConversationId, messageId: MessageId, starred: Boolean): AppResult<Unit> {
         if (dao.message(messageId.value)?.state != MessageRow.STORED) return fail(AppError.NotFound)
@@ -484,6 +508,7 @@ internal class SupabaseMessageRepository(
         row.type == "file" -> MessageContent.File(attachment(row, progress))
         row.type == "voice" -> attachment(row, progress).let { MessageContent.Voice(it, info(row).waveform.orEmpty()) }
         row.type == "call" -> callOf(row)
+        row.type == "notice" -> MessageContent.System(noticeText(row.text, if (row.senderId == account.userId) "you" else "they"))
         else -> MessageContent.Text(row.text.orEmpty())
     }
 

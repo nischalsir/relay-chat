@@ -42,6 +42,8 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
     private var recorder: MediaRecorder? = null
     private var file: File? = null
     private var started = 0L
+    private var pausedAt = 0L
+    private var pausedFor = 0L
     private var meter: Job? = null
     private val levels = mutableListOf<Float>()
 
@@ -71,15 +73,18 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
             recorder = made
             file = target
             started = System.currentTimeMillis()
+            pausedAt = 0L
+            pausedFor = 0L
             levels.clear()
             _state.value = RecorderState.Recording(0, 0f)
             meter = scope.launch {
                 while (isActive) {
                     delay(80)
+                    if (pausedAt != 0L) continue
                     val level = synchronized(this@DeviceVoiceRecorder) { recorder?.let { runCatching { it.maxAmplitude }.getOrDefault(0) } } ?: break
                     val shown = sqrt(level / 32_767f).coerceIn(0f, 1f)
-                    synchronized(levels) { levels += shown }
-                    _state.value = RecorderState.Recording(System.currentTimeMillis() - started, shown)
+                    val recent = synchronized(levels) { levels += shown; levels.takeLast(LIVE) }
+                    _state.value = RecorderState.Recording(elapsed(), shown, false, recent)
                 }
             }
             done
@@ -100,7 +105,7 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
             recorder = null
         }
         meter?.cancel()
-        val length = System.currentTimeMillis() - started
+        val length = elapsed()
         val fine = runCatching { made.stop() }.isSuccess
         made.release()
         // A tap is not a message.
@@ -116,6 +121,24 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
     }
 
     override fun cancel() = reset(delete = true)
+
+    @Synchronized
+    override fun pause() {
+        val made = recorder ?: return
+        if (pausedAt != 0L || runCatching { made.pause() }.isFailure) return
+        pausedAt = System.currentTimeMillis()
+        _state.value = RecorderState.Recording(elapsed(), 0f, true, synchronized(levels) { levels.takeLast(LIVE) })
+    }
+
+    @Synchronized
+    override fun resume() {
+        val made = recorder ?: return
+        if (pausedAt == 0L || runCatching { made.resume() }.isFailure) return
+        pausedFor += System.currentTimeMillis() - pausedAt
+        pausedAt = 0L
+    }
+
+    private fun elapsed(): Long = (if (pausedAt != 0L) pausedAt else System.currentTimeMillis()) - started - pausedFor
 
     override fun handOff() = reset(delete = false)
 
@@ -144,6 +167,7 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
         const val MIN_MS = 700L
         const val MAX_MS = 15 * 60 * 1000
         const val BARS = 48
+        const val LIVE = 60
     }
 }
 

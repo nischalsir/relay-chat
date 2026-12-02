@@ -11,4 +11,6 @@ fun interface AppStartup {
 /** Whether the person is really looking at the app. A floating window in the corner is on screen but not focused. */
 object AppWindow {
     val focused = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** A call is ringing or under way: the live connection stays up. */
+    val inCall = kotlinx.coroutines.flow.MutableStateFlow(false)
 }

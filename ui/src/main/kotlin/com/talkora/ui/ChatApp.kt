@@ -617,6 +617,10 @@ private fun AuthenticatedAppShell(
                     onTogglePin = vm::togglePin,
                     onReport = vm::reportUser,
                     onDismissFeedback = vm::clearFeedback,
+                    onPauseRecording = vm::pauseVoiceRecording,
+                    onResumeRecording = vm::resumeVoiceRecording,
+                    onSendVoiceNow = vm::sendVoiceNow,
+                    onSetDisappearing = vm::setDisappearing,
                 ) }
             }
 

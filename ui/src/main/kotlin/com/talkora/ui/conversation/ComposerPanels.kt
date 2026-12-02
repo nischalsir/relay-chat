@@ -255,7 +255,8 @@ internal fun OnceViewer(opened: com.talkora.core.contracts.OpenedOnce, onClose: 
         ),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            if (opened.video) VideoPlayer(opened.file)
+            if (opened.voice) OnceVoice(opened.file)
+            else if (opened.video) VideoPlayer(opened.file)
             else AsyncImage(opened.file, contentDescription = "View-once photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             Surface(
                 onClick = onClose, shape = CircleShape, color = Color.Black.copy(alpha = 0.5f),
@@ -270,5 +271,59 @@ internal fun OnceViewer(opened: com.talkora.core.contracts.OpenedOnce, onClose: 
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
             )
         }
+    }
+}
+
+/** Heard once, then gone. */
+@Composable
+private fun OnceVoice(file: android.net.Uri) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val player = androidx.compose.runtime.remember {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(file))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(player) { onDispose { player.release() } }
+    var playing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    var position by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var length by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(player) {
+        while (true) {
+            playing = player.isPlaying || (player.playWhenReady && player.playbackState == androidx.media3.common.Player.STATE_BUFFERING)
+            position = player.currentPosition
+            length = player.duration.coerceAtLeast(0L)
+            kotlinx.coroutines.delay(100)
+        }
+    }
+    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(TalkoraIcons.Once, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+        Text("Voice message \u00B7 plays once", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        androidx.compose.foundation.layout.Spacer(Modifier.size(28.dp))
+        Surface(
+            onClick = {
+                if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) player.seekTo(0)
+                if (player.isPlaying) player.pause() else player.play()
+            },
+            shape = CircleShape, color = Color.White, modifier = Modifier.size(72.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(if (playing) TalkoraIcons.Pause else TalkoraIcons.Play, contentDescription = if (playing) "Pause" else "Play",
+                    tint = Color.Black, modifier = Modifier.size(30.dp))
+            }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.size(24.dp))
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { if (length > 0) (position.toFloat() / length).coerceIn(0f, 1f) else 0f },
+            color = Color.White, trackColor = Color.White.copy(alpha = 0.25f),
+            modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth(),
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+        Text(
+            com.talkora.ui.components.formatDurationMs(position) + " / " + com.talkora.ui.components.formatDurationMs(length),
+            style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f),
+        )
     }
 }
