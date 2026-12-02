@@ -118,10 +118,12 @@ older messages read, so messages queued offline cannot produce a false read rece
 | `ice-servers` | User | Short-lived TURN credentials for a live call |
 | `forward-media` | User | Copy a file after checking both memberships |
 | `delete-account` | User, recent sign-in | Remove files, revoke sessions, delete the user |
-| `cleanup-storage` | Schedule | Delete files of deleted messages and orphan uploads over 24 h |
+| `media-link` | User | 5-minute Cloudflare R2 links for chat files: `upload` (after `allow_upload`; the link is signed for the exact size and refuses to replace a file), `done` (checks the file arrived, then `upload_done`), `download` (after `allow_download`; or `legacy` for older files still in Supabase Storage; 410 once gone) |
+| `storage-cleanup` | Schedule | Delete queued files (`private.file_deletions`) from R2 or Supabase Storage, and uploads never sent after 24 h |
 
-Files are deleted through the Storage API, never SQL, which would orphan them
-([source](https://supabase.com/docs/guides/storage/management/delete-objects)).
+Supabase Storage files are deleted through the Storage API, never SQL, which would orphan them
+([source](https://supabase.com/docs/guides/storage/management/delete-objects)). R2 keys are Edge Function
+secrets (`R2_*`) only; the app never sees them.
 
 ## 5. Scheduled jobs (pg_cron)
 
@@ -147,7 +149,14 @@ connection, so the app subscribes only to people on screen.
 | Bucket | Path | Limit |
 |---|---|---|
 | `avatars` | `{user}/{uuid}.webp` | 5 MB |
-| `chat-media` | `{conversation}/{user}/{message}/{uuid}.{ext}` | 50 MB (image and voice 10 MB, checked by `send_message`) |
+| `chat-media` | Files from before 0.15.0 only; read-only, emptied as they expire | |
 
-New file, new path: no overwrites, so no update policy. Downloads use the signed-in user's token; no
-public or stored signed URLs. Original file names live in `media.file_name`, not the path.
+Since 0.15.0 chat files (photos, videos, voice, documents, link preview pictures) are in the private Cloudflare R2
+bucket `relay-chat-media`, at `{conversation}/{user}/{message}/{file}`, 50 MB each. `private.uploads` records each
+upload (`done` once its size is confirmed); where a file lives is decided by whether it has an uploads row.
+
+A file leaves R2 once every receiving phone has it (`media_received`; recipients are recorded from the message's
+envelopes at send time in `private.media_recipients`; plain messages count one phone per member), when the message
+is unsent or deleted, or 30 days after sending (`expire_files`, daily). `messages.files_gone_at` marks it; phones
+that never got it show Expired. Receipts lock the message row, so the last of several phones always retires it.
+Original file names live in `media.file_name`, not the path.

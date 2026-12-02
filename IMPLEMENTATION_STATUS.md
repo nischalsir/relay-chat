@@ -66,6 +66,16 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-02, release 0.15.0 (chat files on Cloudflare R2, deleted from the server once delivered):
+
+| Check | Result |
+|---|---|
+| pgTAP | 639 pass. `r2_media_test.sql`: upload rules and retries, size check, a phone added later, every phone must have it, unsend after gone, 30-day expiry, unused uploads cleaned, old Supabase files, a sender who deleted their account. `supabase/race/receipts_race_test.sh`: two receipts at once still retire the file |
+| Edge Functions | 18 Deno tests (signed links, size and no-overwrite signed in, cleanup split) |
+| R2, live | Signed PUT with a bigger body: 403; replacing a finished file: 412 |
+| Unit | All pass (R2Files, file folders and first-start move, Expired wording) |
+| Not yet | Deploy to the cloud project, the device test against it, and two-account photo and video checks on the emulator (waiting on the deploy) |
+
 2026-12-02, release 0.14.0 (friends; recorder, view-once voice, hold to film, drafts):
 
 | Check | Result |
