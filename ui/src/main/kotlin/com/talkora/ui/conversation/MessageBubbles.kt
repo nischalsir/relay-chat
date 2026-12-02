@@ -1,5 +1,8 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -297,6 +300,9 @@ fun MessageItemRow(
                                     },
                                     onSeek = onVoiceSeek,
                                     onSpeedCycle = onSpeedCycle,
+                                    onLongClick = onLongClick,
+                                    selecting = selectionMode,
+                                    onSelectClick = onClick,
                                 )
                             }
 
@@ -312,7 +318,9 @@ fun MessageItemRow(
                                 CallEventBubbleContent(
                                     call = content,
                                     onBlue = isMe,
-                                    onCallBack = { onCallBackClick(content.video) },
+                                    // While picking messages a tap picks it instead of calling.
+                                    onCallBack = { if (selectionMode) onClick() else onCallBackClick(content.video) },
+                                    onLongClick = onLongClick,
                                 )
                             }
 
@@ -733,6 +741,9 @@ private fun VoiceBubbleContent(
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSpeedCycle: () -> Unit,
+    onLongClick: () -> Unit = {},
+    selecting: Boolean = false,
+    onSelectClick: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val isThisActive = playbackState.messageId == messageId
@@ -748,66 +759,85 @@ private fun VoiceBubbleContent(
     val unplayed = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.3f) else colors.textSecondary.copy(alpha = 0.35f)
     val sub = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
 
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(270.dp).padding(start = 0.dp, top = 2.dp, bottom = 0.dp)) {
-        // Who spoke, with a microphone; the speed while it plays.
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            if (isThisActive) {
-                Surface(onClick = onSpeedCycle, shape = RoundedCornerShape(14.dp), color = ink.copy(alpha = 0.14f)) {
-                    Text(
-                        if (playbackState.speed % 1f == 0f) "${playbackState.speed.toInt()}\u00D7" else "${playbackState.speed}\u00D7",
-                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-            } else {
-                TalkoraAvatar(name = senderName, photo = senderPhoto, size = 46.dp)
-                Box(
-                    Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(bubble),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(TalkoraIcons.Mic, contentDescription = null, tint = played, modifier = Modifier.size(14.dp))
-                }
+    // The player reports where it is a few times a second; between reports the dot glides on by itself,
+    // frame by frame, only while this message plays.
+    var shown by remember(messageId) { androidx.compose.runtime.mutableFloatStateOf(progress) }
+    LaunchedEffect(messageId, isThisPlaying, posMs, totalMs, playbackState.speed) {
+        if (!isThisPlaying) {
+            shown = progress
+            return@LaunchedEffect
+        }
+        // A jump (a seek, or a restart) is followed at once; small differences are smoothed over.
+        if (kotlin.math.abs(progress - shown) * totalMs > 700) shown = progress
+        val from = maxOf(shown, progress)
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                val moved = (now - start) / 1_000_000f * playbackState.speed
+                shown = (from + moved / totalMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
             }
         }
-        Spacer(Modifier.width(4.dp))
-        Column(Modifier.weight(1f).padding(end = 2.dp)) {
-            // Play sits on the same line as the waveform; length and time line up under it.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onTogglePlay),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isThisActive && playbackState.buffering) {
-                        CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    } else {
-                        Icon(
-                            imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
-                            contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
-                            tint = ink.copy(alpha = 0.75f),
-                            modifier = Modifier.size(26.dp),
+    }
+    val heard = (if (isThisPlaying) shown else progress) * totalMs
+
+    Column(Modifier.width(270.dp).padding(top = 2.dp)) {
+        // One line: who spoke (or the speed while it plays), play or pause, and the waveform, all centred together.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                if (isThisActive) {
+                    Surface(onClick = onSpeedCycle, shape = RoundedCornerShape(14.dp), color = ink.copy(alpha = 0.14f)) {
+                        Text(
+                            if (playbackState.speed % 1f == 0f) "${playbackState.speed.toInt()}×" else "${playbackState.speed}×",
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
+                } else {
+                    TalkoraAvatar(name = senderName, photo = senderPhoto, size = 46.dp)
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(bubble),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Mic, contentDescription = null, tint = played, modifier = Modifier.size(14.dp))
+                    }
                 }
-                Spacer(Modifier.width(2.dp))
-                WaveformBars(
-                    bars = waveform,
-                    progress = progress,
-                    activeColor = played,
-                    inactiveColor = unplayed,
-                    thumbColor = played,
-                    onSeekFraction = { frac -> if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
-                    modifier = Modifier.weight(1f).height(30.dp),
-                )
             }
-            Row(Modifier.padding(start = 42.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
-                    fontSize = 12.sp,
-                    color = sub,
-                    modifier = Modifier.weight(1f),
-                )
-                meta()
+            Box(
+                Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).combinedClickable(onClick = { if (selecting) onSelectClick() else onTogglePlay() }, onLongClick = onLongClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isThisActive && playbackState.buffering) {
+                    CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                } else {
+                    Icon(
+                        imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
+                        contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
+                        tint = ink.copy(alpha = 0.8f),
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
             }
+            WaveformBars(
+                bars = waveform,
+                progress = if (isThisPlaying) shown else progress,
+                activeColor = played,
+                inactiveColor = unplayed,
+                thumbColor = played,
+                // While picking messages a tap picks this one; a long press anywhere opens the message menu.
+                onSeekFraction = { frac -> if (selecting) onSelectClick() else if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
+                onLongPress = onLongClick,
+                modifier = Modifier.weight(1f).padding(end = 4.dp).height(30.dp),
+            )
+        }
+        // Underneath, starting where the waveform starts: the length on the left, the time and ticks on the right, on one line.
+        Row(Modifier.fillMaxWidth().padding(start = 92.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = formatDurationMs(if (isThisActive && heard > 0) heard.toLong() else totalMs),
+                fontSize = 11.sp,
+                color = sub,
+                modifier = Modifier.weight(1f),
+            )
+            meta()
         }
     }
 }
@@ -821,6 +851,7 @@ fun WaveformBars(
     onSeekFraction: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
     thumbColor: Color? = null,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val sampled = if (bars.isEmpty()) List(36) { 30 }
     else if (bars.size > 40) {
@@ -831,8 +862,8 @@ fun WaveformBars(
     Canvas(
         modifier = modifier.then(
             if (onSeekFraction != null) {
-                Modifier.pointerInput(sampled) {
-                    detectTapGestures { offset ->
+                Modifier.pointerInput(sampled, onLongPress) {
+                    detectTapGestures(onLongPress = onLongPress?.let { { _ -> it() } }) { offset ->
                         if (size.width > 0) {
                             onSeekFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
                         }
@@ -869,6 +900,7 @@ private fun CallEventBubbleContent(
     call: MessageContent.Call,
     onBlue: Boolean,
     onCallBack: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     // A call I made is mine; one that came to me is theirs.
@@ -895,7 +927,7 @@ private fun CallEventBubbleContent(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClickLabel = "Call back", onClick = onCallBack)
+            .combinedClickable(onClickLabel = "Call back", onClick = onCallBack, onLongClick = onLongClick)
             .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
     ) {
         Box(

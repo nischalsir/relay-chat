@@ -150,6 +150,11 @@ class InMemoryCallManager(private val b: InMemoryBackend) : CallManager {
 
     override fun observeHistory(): Flow<List<CallRecord>> = b.callHistory
 
+    override suspend fun deleteHistory(ids: Collection<CallId>?): AppResult<Unit> {
+        b.callHistory.value = if (ids == null) emptyList() else b.callHistory.value.filterNot { it.id in ids }
+        return AppResult.Success(Unit)
+    }
+
     private suspend fun connect(id: CallId) {
         change { if (it.id == id) it.copy(phase = CallPhase.CONNECTING) else it }
         delay(1000)

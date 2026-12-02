@@ -1,5 +1,19 @@
 package com.talkora.ui.calls
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,15 +60,44 @@ fun CallHistoryScreen(
     onCallUser: (UserId, video: Boolean) -> Unit,
     onNewCallClick: () -> Unit,
     onDismissError: () -> Unit,
+    onDelete: (Set<com.talkora.core.contracts.CallId>?) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
+    // Long-press picks a call; taps then add or remove more.
+    var selected by remember { mutableStateOf(emptySet<com.talkora.core.contracts.CallId>()) }
+    var asking by remember { mutableStateOf<Set<com.talkora.core.contracts.CallId>?>(null) }
+    var askingAll by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    // Calls that have gone (deleted, or a new list) are no longer picked.
+    LaunchedEffect(uiState.records) { selected = selected.filterTo(mutableSetOf()) { id -> uiState.records.any { it.id == id } } }
+    androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding(),
     ) {
-        Row(
+        if (selected.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SoftCircleIconButton(icon = TalkoraIcons.Close, contentDescription = "Cancel selection", onClick = { selected = emptySet() })
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = "${selected.size} selected",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { selected = uiState.records.map { it.id }.toSet() }) {
+                    Text("All", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+                SoftCircleIconButton(icon = TalkoraIcons.Trash, contentDescription = "Delete selected calls", onClick = { asking = selected })
+            }
+        } else Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
@@ -71,6 +114,22 @@ fun CallHistoryScreen(
                 contentDescription = "New call",
                 onClick = onNewCallClick,
             )
+            if (uiState.records.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.foundation.layout.Box {
+                    SoftCircleIconButton(icon = TalkoraIcons.MoreVertical, contentDescription = "More options", onClick = { menu = true })
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = colors.surfaceElevated) {
+                        DropdownMenuItem(
+                            text = { Text("Select calls", color = colors.textPrimary) },
+                            onClick = { menu = false; uiState.records.firstOrNull()?.let { selected = setOf(it.id) } },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear call history", color = colors.destructive) },
+                            onClick = { menu = false; askingAll = true },
+                        )
+                    }
+                }
+            }
         }
 
         LazyRow(
@@ -116,8 +175,13 @@ fun CallHistoryScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp),
             ) {
                 items(uiState.records, key = { it.id.value }) { record ->
+                    val on = record.id in selected
                     CallHistoryRow(
                         record = record,
+                        selected = on,
+                        selecting = selected.isNotEmpty(),
+                        onClick = { if (selected.isNotEmpty()) selected = if (on) selected - record.id else selected + record.id },
+                        onLongClick = { selected = if (on) selected - record.id else selected + record.id },
                         onAudioCall = { onCallUser(record.peer.id, false) },
                         onVideoCall = { onCallUser(record.peer.id, true) },
                     )
@@ -125,28 +189,71 @@ fun CallHistoryScreen(
             }
         }
     }
+    asking?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text(if (ids.size == 1) "Delete this call?" else "Delete ${ids.size} calls?", color = colors.textPrimary) },
+            text = { Text("They leave your call history only. The calls shown in your chats stay.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { onDelete(ids); asking = null; selected = emptySet() }) {
+                    Text("Delete", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
+    if (askingAll) {
+        AlertDialog(
+            onDismissRequest = { askingAll = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Clear call history?", color = colors.textPrimary) },
+            text = { Text("Every call leaves your call history. The calls shown in your chats stay, and so does the other person\u2019s history.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { onDelete(null); askingAll = false }) {
+                    Text("Clear", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askingAll = false }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
 }
 
 @Composable
 private fun CallHistoryRow(
     record: CallRecord,
+    selected: Boolean,
+    selecting: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val missed = record.outcome == CallOutcome.MISSED || record.outcome == CallOutcome.DECLINED
+    val missed = !record.outgoing && (record.outcome == CallOutcome.MISSED || record.outcome == CallOutcome.DECLINED)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(if (selected) colors.accent.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select")
+            .semantics { this.selected = selected }
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TalkoraAvatar(
-            name = record.peer.displayName,
-            photo = record.peer.photo,
-            size = 52.dp,
-        )
+        androidx.compose.foundation.layout.Box {
+            TalkoraAvatar(
+                name = record.peer.displayName,
+                photo = record.peer.photo,
+                size = 52.dp,
+            )
+            if (selected) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colors.accent),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(TalkoraIcons.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(14.dp)) }
+            }
+        }
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -186,7 +293,7 @@ private fun CallHistoryRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!selecting) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SoftCircleIconButton(
                 icon = TalkoraIcons.Phone,
                 contentDescription = "Audio call ${record.peer.displayName}",

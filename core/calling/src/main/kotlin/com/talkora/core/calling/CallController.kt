@@ -260,6 +260,18 @@ internal class CallController(
 
     override fun setAudioRoute(route: AudioRoute) = audio.select(route)
 
+    /** Gone from the list at once; the server is told, and the list is read again if that fails. */
+    override suspend fun deleteHistory(ids: Collection<CallId>?): AppResult<Unit> = withContext(thread) {
+        val before = history.value
+        history.value = if (ids == null) emptyList() else before.filterNot { it.id in ids }
+        val result = attempt { server.forget(ids?.map { it.value }) }
+        if (result is AppResult.Failure) {
+            history.value = before
+            refreshHistory()
+        }
+        result
+    }
+
     override fun observeHistory(): Flow<List<CallRecord>> = history.onStart { scope.launch(thread) { refreshHistory() } }
 
     /** A push or the app opening: is somebody calling? */

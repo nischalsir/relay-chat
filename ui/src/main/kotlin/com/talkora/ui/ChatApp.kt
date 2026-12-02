@@ -426,6 +426,7 @@ private fun AuthenticatedAppShell(
                                     onCallUser = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
                                     onNewCallClick = { navController.navigate(Routes.NEW_CALL) },
                                     onDismissError = callsVm::dismissError,
+                                    onDelete = callsVm::delete,
                                 )
                             }
 

@@ -53,6 +53,8 @@ interface CallManager {
     fun switchCamera()
     fun setAudioRoute(route: AudioRoute)
     fun observeHistory(): Flow<List<CallRecord>>
+    /** Removes calls from my call history only; null removes every finished call. Chat call entries stay. */
+    suspend fun deleteHistory(ids: Collection<CallId>?): AppResult<Unit>
 }
 
 /** Host these with Compose's AndroidView, and pass the view to [release] in onRelease. */

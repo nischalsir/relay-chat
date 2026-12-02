@@ -408,6 +408,8 @@ fun ConversationScreen(
     }
 
     var askOnce by remember { mutableStateOf<Message?>(null) }
+    // Several picked messages: for me only, or (when all are mine) for everyone.
+    var askDelete by remember { mutableStateOf<Set<MessageId>?>(null) }
     // The explanation is shown the first time only; after that a tap opens it.
     val hints = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
     var voiceOnce by remember { mutableStateOf(false) }
@@ -454,7 +456,7 @@ fun ConversationScreen(
                         uiState.page.messages.firstOrNull { it.id in uiState.selectedMessageIds }
                             ?.let(onOpenForward)
                     },
-                    onDelete = { onDeleteForMe(uiState.selectedMessageIds) },
+                    onDelete = { askDelete = uiState.selectedMessageIds },
                 )
             } else if (search.open) {
                 ChatSearchBar(search, tools::find, tools::closeSearch)
@@ -997,6 +999,32 @@ fun ConversationScreen(
             startWithVideo = video,
             onClose = { camera = null },
             onCaptured = { uri, kind -> camera = null; onStageMedia(uri, kind, "") },
+        )
+    }
+
+    askDelete?.let { ids ->
+        val picked = uiState.page.messages.filter { it.id in ids }
+        val canUnsend = picked.isNotEmpty() && picked.all { it.canDeleteForEveryone }
+        AlertDialog(
+            onDismissRequest = { askDelete = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text(if (ids.size == 1) "Delete message?" else "Delete ${ids.size} messages?", color = colors.textPrimary) },
+            text = {
+                Column {
+                    if (canUnsend) {
+                        TextButton(onClick = { askDelete = null; ids.forEach(onDeleteForEveryone) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Delete for everyone", color = colors.destructive, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    TextButton(onClick = { askDelete = null; onDeleteForMe(ids) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Delete for me", color = colors.destructive, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { askDelete = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Cancel", color = colors.textSecondary, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {},
         )
     }
 

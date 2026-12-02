@@ -83,6 +83,14 @@ internal class CallServer(private val client: SupabaseClient) {
 
     suspend fun history(): List<CallCard> = rpc("get_calls") { put("max_rows", 100) }.decodeList()
 
+    /** Off one's own list only. Null means every finished call. */
+    suspend fun forget(ids: List<String>?) {
+        rpc("delete_calls") {
+            if (ids == null) put("call_ids", kotlinx.serialization.json.JsonNull)
+            else put("call_ids", kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+    }
+
     suspend fun send(id: String, kind: String, payload: String) {
         rpc("send_signal") {
             put("call_id", id)

@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.9.0: adds locations, link previews, message info, scheduled messages, clear/delete chat, sound per chat, text size, floating video call, QR code and relay:// invite links. Release 0.10.0: GIFs, stickers and memes through KLIPY (needs a KLIPY key in local.properties as talkora.klipyKey), a photo picker with folders and a caption bar, a photo editor, a call bar across the top, tap-to-open incoming banner, audio calls that turn into video calls, swapping the big and small video, WhatsApp-style call entries.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.9.0: adds locations, link previews, message info, scheduled messages, clear/delete chat, sound per chat, text size, floating video call, QR code and relay:// invite links. Release 0.10.0: GIFs, stickers and memes through KLIPY (needs a KLIPY key in local.properties as talkora.klipyKey), a photo picker with folders and a caption bar, a photo editor, a call bar across the top, tap-to-open incoming banner, audio calls that turn into video calls, swapping the big and small video, WhatsApp-style call entries. Release 0.10.1: voice bubble on one line with a smoothly moving dot, call history deletion (one, several, all; chat entries stay), delete for me / for everyone when several messages are picked.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -65,6 +65,14 @@ Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/sca
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
+
+2026-12-02, release 0.10.1:
+
+| Check | Result |
+|---|---|
+| pgTAP | 499 pass, including `call_history_test.sql`: one call, several, all; again does nothing; the other person and a third person keep theirs; another person's call cannot be removed; chat call entries stay; a call still going on is not removed; at most 500 at once; anon refused |
+| Unit | 31 pass |
+| By hand on emulator, against the cloud | Voice bubble: 1x, pause and waveform on one line, length and time with ticks on one line below; screen recording of playback shows the dot moving 0 to 2 pixels every frame at 15 frames a second, without stops; long press on the waveform opens the menu; Calls tab: long press, tap a second, delete two, then Clear call history; chat call entries still there; one own message deleted for everyone; a call entry and the other person's message deleted for me (only that choice offered); in selection mode a call entry is picked instead of calling back (bug found and fixed) |
 
 2026-12-02, release 0.10.0:
 

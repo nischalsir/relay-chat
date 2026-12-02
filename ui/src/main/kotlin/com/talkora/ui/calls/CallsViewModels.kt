@@ -73,6 +73,15 @@ class CallHistoryViewModel @Inject constructor(
         error.value = null
     }
 
+    /** From my call history only; null clears it. Call entries in chats are not touched. */
+    fun delete(ids: Set<com.talkora.core.contracts.CallId>?) {
+        viewModelScope.launch {
+            if (callManager.deleteHistory(ids) is com.talkora.core.contracts.AppResult.Failure) {
+                error.value = "Those calls could not be removed. Check your connection and try again."
+            }
+        }
+    }
+
     fun startCall(userId: UserId, video: Boolean) {
         viewModelScope.launch {
             val res = callManager.start(userId, video)
