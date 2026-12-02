@@ -127,19 +127,21 @@ select is((select count(*)::int from private.file_deletions where path like '%' 
 select pg_temp.act_as('a');
 select lives_ok($$ select media_received(pg_temp.p('a', 1, 'f1'), 2) $$, 'a''s phone 2 has it');
 reset role;
-select is((select string_agg(store, ',' order by path) from private.file_deletions where path like '%' || pg_temp.m(1) || '%'), 'r2,r2',
-  'once every phone has it, the file and thumbnail leave R2');
+select is((select string_agg(path, ',') from private.file_deletions where path like '%' || pg_temp.m(1) || '%'), pg_temp.p('a', 1, 'f1'),
+  'once every phone has it, the file leaves R2; its small preview stays');
 select isnt((select files_gone_at from private.messages where id = pg_temp.m(1)), null, 'the message knows');
 select pg_temp.act_as('b');
 select throws_ok($$ select allow_download(pg_temp.p('a', 1, 'f1')) $$, 'P0001', 'gone', 'a phone that comes later is told it is gone');
 select lives_ok($$ select media_received(pg_temp.p('a', 1, 'f1'), 1) $$, 'a late receipt is harmless');
+select is(allow_download(pg_temp.p('a', 1, 't1')), 'r2', 'the preview can still be fetched, to show and to forward');
 reset role;
 
 -- Unsend after it is gone --------------------------------------------------------------------------------
 select pg_temp.act_as('a');
 select lives_ok($$ select unsend_message(pg_temp.m(1)) $$, 'unsending a delivered photo works');
 reset role;
-select is((select count(*)::int from private.file_deletions where path like '%' || pg_temp.m(1) || '%'), 2, 'nothing is queued twice');
+select is((select count(*)::int from private.file_deletions where path like '%' || pg_temp.m(1) || '%'), 2,
+  'unsending takes the preview too, and queues nothing twice');
 
 -- A plain (unencrypted) photo: any phone of the other person ----------------------------------------------
 select pg_temp.act_as('a');
@@ -186,6 +188,29 @@ update private.messages set sent_at = now() - interval '29 days' where id = pg_t
 select private.expire_files();
 select is((select count(*)::int from private.file_deletions where path = pg_temp.p('a', 7, 'f1')), 1, 'after 30 days a file nobody fetched leaves');
 select is((select count(*)::int from private.file_deletions where path = pg_temp.p('a', 8, 'f1')), 0, 'before that it stays');
+
+-- A delivered photo's preview leaves at 30 days -----------------------------------------------------------
+select pg_temp.act_as('a');
+select allow_upload(pg_temp.p('a', 12, 'photo'), 300000, 'image/jpeg');
+select allow_upload(pg_temp.p('a', 12, 'thumb'), 9000, 'image/jpeg');
+reset role;
+select pg_temp.done(pg_temp.p('a', 12, 'photo'), 300000);
+select pg_temp.done(pg_temp.p('a', 12, 'thumb'), 9000);
+select pg_temp.act_as('a');
+select send_media_message(pg_temp.m(12), pg_temp.c(), 'image',
+  jsonb_build_object('path', pg_temp.p('a', 12, 'photo'), 'thumb_path', pg_temp.p('a', 12, 'thumb')));
+reset role;
+select pg_temp.act_as('b');
+select media_received(pg_temp.p('a', 12, 'photo'));
+reset role;
+select is((select count(*)::int from private.file_deletions where path = pg_temp.p('a', 12, 'thumb')), 0, 'delivered: the preview stays');
+update private.messages set sent_at = now() - interval '31 days' where id = pg_temp.m(12);
+select private.expire_files();
+select private.expire_files();
+select is((select count(*)::int from private.file_deletions where path = pg_temp.p('a', 12, 'thumb')), 1, 'and goes at 30 days, once');
+select files_removed(array[pg_temp.p('a', 12, 'thumb')]);
+select private.expire_files();
+select is((select count(*)::int from private.file_deletions where path = pg_temp.p('a', 12, 'thumb')), 0, 'and is not asked for again once removed');
 
 -- Cleanup ------------------------------------------------------------------------------------------------
 update private.uploads set at = now() - interval '2 days' where path = pg_temp.p('a', 2, 'f1');

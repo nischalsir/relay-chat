@@ -70,11 +70,13 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 | Check | Result |
 |---|---|
-| pgTAP | 639 pass. `r2_media_test.sql`: upload rules and retries, size check, a phone added later, every phone must have it, unsend after gone, 30-day expiry, unused uploads cleaned, old Supabase files, a sender who deleted their account. `supabase/race/receipts_race_test.sh`: two receipts at once still retire the file |
+| pgTAP | 643 pass. `r2_media_test.sql`: upload rules and retries, size check, a phone added later, every phone must have it, unsend after gone, 30-day expiry, unused uploads cleaned, old Supabase files, a sender who deleted their account. `supabase/race/receipts_race_test.sh`: two receipts at once still retire the file |
 | Edge Functions | 18 Deno tests (signed links, size and no-overwrite signed in, cleanup split) |
 | R2, live | Signed PUT with a bigger body: 403; replacing a finished file: 412 |
 | Unit | All pass (R2Files, file folders and first-start move, Expired wording) |
-| Not yet | Deploy to the cloud project, the device test against it, and two-account photo and video checks on the emulator (waiting on the deploy) |
+| Device tests | DeviceTest 5 + MessagingTest 39 on the emulator, local stack with the real R2 bucket. New `aDeliveredPhotoLeavesTheServerButStaysOnThePhone`. This run found that opening a photo also deleted its preview, which broke forwarding and the media gallery: fixed on the server (`20261202170000_keep_previews.sql`) |
+| Live | Both migrations and `media-link`, `storage-cleanup` deployed; `media-link` refuses a request without sign-in (401). 0.15.0 installed on the owner's phone over 0.14.0 |
+| Not yet | `starsPinsAndSearch` fails about 1 run in 3 (search right after unsend; no files involved). Not tested between two real phones |
 
 2026-12-02, release 0.14.0 (friends; recorder, view-once voice, hold to film, drafts):
 

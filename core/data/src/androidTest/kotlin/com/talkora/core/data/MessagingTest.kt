@@ -307,6 +307,27 @@ class MessagingTest {
     }
 
     @Test
+    fun aDeliveredPhotoLeavesTheServerButStaysOnThePhone() = runBlocking {
+        val p = pair()
+        val photo = bigPhoto()
+        assertTrue(p.a.sendFile(p.c, photo, MessageKind.IMAGE) is AppResult.Success)
+        val got = p.b.page(p.c, "arrives") { it.size == 1 && it.single().attachment().ref != null }.single()
+        val ref = got.attachment().ref!!
+        val objectPath = ref.path.substringAfter('/')
+        assertTrue("on R2 until b has it", p.b.r2.open(objectPath) is R2Files.Opened.Url)
+
+        val kept = p.b.files.get(ref.path)
+        assertTrue(kept.length() > 0)
+        // b's only phone has it: the server lets its copy go.
+        withTimeout(20_000) { while (p.b.r2.open(objectPath) != R2Files.Opened.Gone) delay(500) }
+        assertEquals(R2Files.Opened.Gone, p.a.r2.open(objectPath))
+        // Still on b's phone, and still shown as ready.
+        assertEquals(kept.readBytes().size, p.b.files.get(ref.path).readBytes().size)
+        p.b.page(p.c, "still ready") { it.single().attachment().transfer == TransferState.Ready }
+        Unit
+    }
+
+    @Test
     fun messagesArriveLiveWithReceiptsAndUnread() = runBlocking {
         val p = pair()
         val id = p.a.say(p.c, "hello 👋")
@@ -849,7 +870,7 @@ class MessagingTest {
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
         val p = pair()
         assertEquals(done, p.a.chats.setDisappearing(p.c, 604_800))
-        p.b.inbox("both see the setting") { it.single().disappearSeconds == 604_800 }
+        p.b.inbox("both see the setting") { it.singleOrNull()?.disappearSeconds == 604_800 }
         val notice = p.b.page(p.c, "the chat says so") { it.any { m -> m.content is MessageContent.System } }
             .first { it.content is MessageContent.System }.content as MessageContent.System
         assertTrue(notice.text, notice.text.contains("7 days"))
@@ -957,8 +978,11 @@ class MessagingTest {
         val doc = p.b.page(p.c, "the document arrives") { l -> l.any { it.content is MessageContent.File } }.first { it.content is MessageContent.File }
         val ref = (doc.content as MessageContent.File).media.ref!!
         assertEquals("notes.pdf", (doc.content as MessageContent.File).media.fileName)
+        // What R2 holds, read before b's phone has it (after that the server lets it go).
+        val held = File(context.cacheDir, "held-${doc.id.value}")
+        p.b.r2.fetch((p.b.r2.open(ref.path.substringAfter('/')) as R2Files.Opened.Url).url, held)
+        val raw = held.readBytes()
         assertArrayEquals(original, p.b.files.get(ref.path).readBytes())
-        val raw = p.b.client.storage.from(MediaOutbox.BUCKET).downloadAuthenticated(ref.path.substringAfter('/'))
         assertFalse("the server copy is not the file", raw.contentEquals(original))
         assertTrue(raw.size >= original.size + 48)
         val onServer = p.b.remote.sync(p.c.value, 0, 100).first { it.id == doc.id.value }

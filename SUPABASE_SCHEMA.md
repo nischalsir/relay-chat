@@ -157,6 +157,7 @@ upload (`done` once its size is confirmed); where a file lives is decided by whe
 
 A file leaves R2 once every receiving phone has it (`media_received`; recipients are recorded from the message's
 envelopes at send time in `private.media_recipients`; plain messages count one phone per member), when the message
-is unsent or deleted, or 30 days after sending (`expire_files`, daily). `messages.files_gone_at` marks it; phones
+is unsent or deleted, or 30 days after sending (`expire_files`, daily). The small preview picture of a delivered photo
+or video stays until 30 days or unsend, for the media gallery, forwarding, and phones added later. `messages.files_gone_at` marks it; phones
 that never got it show Expired. Receipts lock the message row, so the last of several phones always retires it.
 Original file names live in `media.file_name`, not the path.
