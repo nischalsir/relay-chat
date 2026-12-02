@@ -106,6 +106,10 @@ fun MessageContextSheet(
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: (() -> Unit)?,
     onReport: (() -> Unit)?,
+    starred: Boolean = false,
+    onStar: (() -> Unit)? = null,
+    pinned: Boolean = false,
+    onPin: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     ModalBottomSheet(
@@ -173,6 +177,19 @@ fun MessageContextSheet(
                     title = "Forward",
                     showChevron = false,
                     onClick = { onForward(); onDismiss() },
+                )
+                if (onStar != null) SettingsRow(
+                    icon = TalkoraIcons.Star,
+                    title = if (starred) "Unstar" else "Star",
+                    showChevron = false,
+                    onClick = { onStar(); onDismiss() },
+                )
+                if (onPin != null) SettingsRow(
+                    icon = if (pinned) TalkoraIcons.PinFilled else TalkoraIcons.PinOutline,
+                    title = if (pinned) "Unpin" else "Pin to top",
+                    subtitle = if (pinned) null else "Both of you see it at the top",
+                    showChevron = false,
+                    onClick = { onPin(); onDismiss() },
                 )
                 SettingsRow(
                     icon = TalkoraIcons.Check,

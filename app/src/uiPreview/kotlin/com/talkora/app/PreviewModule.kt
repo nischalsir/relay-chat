@@ -52,6 +52,9 @@ object PreviewModule {
     fun sounds(): SoundRepository = InMemorySounds()
 
     @Provides @Singleton
+    fun locks(): PrivacyLocks = InMemoryLocks()
+
+    @Provides @Singleton
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton

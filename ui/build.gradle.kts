@@ -17,6 +17,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.biometric)
     api(project(":core:contracts"))
     api(platform(libs.compose.bom))
     api(libs.compose.ui)

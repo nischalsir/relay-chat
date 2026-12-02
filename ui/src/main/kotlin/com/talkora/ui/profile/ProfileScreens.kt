@@ -76,6 +76,7 @@ fun ProfileScreen(
     onPermissionsClick: () -> Unit,
     onAccountSecurityClick: () -> Unit,
     onSignOut: () -> Unit,
+    onStarredClick: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val me = uiState.me
@@ -157,6 +158,13 @@ fun ProfileScreen(
                 title = "Chat theme",
                 subtitle = "Bubble colours and backgrounds",
                 onClick = onAppearanceClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Star,
+                title = "Starred messages",
+                subtitle = "Messages you keep",
+                onClick = onStarredClick,
                 showDivider = true,
             )
             SettingsRow(
@@ -476,6 +484,7 @@ fun PrivacySettingsScreen(
     onBack: () -> Unit,
     onUpdateSettings: ((com.talkora.core.contracts.UserSettings) -> com.talkora.core.contracts.UserSettings) -> Unit,
     onOpenBlockedUsers: () -> Unit,
+    lockSettings: (@Composable () -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     Column(
@@ -513,6 +522,11 @@ fun PrivacySettingsScreen(
         }
 
         Spacer(Modifier.height(18.dp))
+
+        lockSettings?.let {
+            it()
+            Spacer(Modifier.height(18.dp))
+        }
 
         SettingsSectionCard(title = "Safety") {
             SettingsRow(

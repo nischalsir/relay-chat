@@ -699,6 +699,15 @@ object TalkoraIcons {
         }
     }
 
+    val Star: ImageVector by lazy {
+        strokeIcon("Star") {
+            strokePath {
+                moveTo(12f, 4.1f); lineTo(14.17f, 9.61f); lineTo(20.08f, 9.97f); lineTo(15.52f, 13.74f); lineTo(17f, 19.48f)
+                lineTo(12f, 16.3f); lineTo(7f, 19.48f); lineTo(8.48f, 13.74f); lineTo(3.92f, 9.97f); lineTo(9.83f, 9.61f); close()
+            }
+        }
+    }
+
     val Lock: ImageVector by lazy {
         strokeIcon("Lock") {
             strokePath {

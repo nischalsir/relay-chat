@@ -89,7 +89,7 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
     MessageKind.VOICE -> "Voice message"
     MessageKind.STICKER -> "Sticker"
     MessageKind.VIEW_ONCE -> "\u2460 View once"
-    MessageKind.CALL -> "Call"
+    MessageKind.CALL -> text.ifBlank { "Call" }
     MessageKind.SYSTEM -> text
 }
 

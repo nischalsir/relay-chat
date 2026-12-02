@@ -4,14 +4,18 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.talkora.core.contracts.AppLockState
 import com.talkora.core.contracts.AppWindow
+import com.talkora.core.contracts.PrivacyLocks
+import com.talkora.ui.components.LockPrompt
 import com.talkora.core.contracts.CallId
 import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallPhase
@@ -26,14 +30,20 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     @Inject lateinit var calls: CallManager
+    @Inject lateinit var locks: PrivacyLocks
+    private var leftAt = 0L
+    private var pickedSomething = false
     private var target by mutableStateOf<StartTarget?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) target = targetOf(intent)
+        if (savedInstanceState == null) {
+            target = targetOf(intent)
+            if (locks.app.value.enabled) AppLockState.locked.value = true
+        }
         showOverLock(hasCall(calls.current.value?.phase))
         // Only a call may be seen over a locked screen, and only while there is one.
         lifecycleScope.launch {
@@ -55,7 +65,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         AppWindow.focused.value = false
+        if (!LockPrompt.showing) leftAt = SystemClock.elapsedRealtime()
         super.onStop()
+    }
+
+    @Deprecated("Still called for every result, before onResume.")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        pickedSomething = true
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from a photo, file or contact picker is not leaving the app.
+        val away = if (leftAt == 0L || pickedSomething) -1L else SystemClock.elapsedRealtime() - leftAt
+        leftAt = 0L
+        pickedSomething = false
+        if (away < 0) return
+        AppLockState.chatsOpen.value = false
+        val lock = locks.app.value
+        if (lock.enabled && away >= lock.afterMs) AppLockState.locked.value = true
     }
 
     private fun hasCall(phase: CallPhase?) = phase != null && phase != CallPhase.ENDED

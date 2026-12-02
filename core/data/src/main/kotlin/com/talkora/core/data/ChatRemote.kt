@@ -34,12 +34,13 @@ internal data class MessageCard(
     @SerialName("deleted_at") val deletedAt: String? = null,
     val hidden: Boolean = false,
     val media: JsonObject? = null,
+    val starred: Boolean = false,
 ) {
     fun flag(name: String) = media?.get(name)?.jsonPrimitive?.contentOrNull == "true"
 
     fun toRow() = MessageRow(
         id, conversationId, seq, changeSeq, senderId, type, text, replyToId, replySenderId, replyType, replyText,
-        forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED, media?.toString(),
+        forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED, media?.toString(), starred = starred,
     )
 }
 
@@ -61,6 +62,7 @@ internal data class InboxCard(
     val accepted: Boolean = true,
     @SerialName("other_accepted") val otherAccepted: Boolean = true,
     val nickname: String? = null,
+    @SerialName("pinned_message_id") val pinnedMessageId: String? = null,
 ) {
     fun toRow() = ConversationRow(
         id = id,
@@ -81,7 +83,7 @@ internal data class InboxCard(
             else -> last?.type
         },
         // A document is listed by its name.
-        lastText = last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
+        lastText = if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,
@@ -89,10 +91,14 @@ internal data class InboxCard(
         otherAccepted = otherAccepted,
         nickname = nickname,
         realName = ownName,
+        pinnedMessageId = pinnedMessageId,
     )
 
     private val ownName get() = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty()
 }
+
+@Serializable
+internal data class StarredCard(@SerialName("conversation_id") val conversationId: String, val card: MessageCard)
 
 /** Postgres timestamps, with or without a zone offset. */
 internal fun millis(text: String): Long = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant().toEpochMilli()
@@ -172,6 +178,25 @@ internal class ChatRemote(private val client: SupabaseClient) {
     }
 
     suspend fun openOnce(id: String): MessageCard = rpc("open_once") { put("message_id", id) }.decodeSingle()
+
+    suspend fun star(id: String, starred: Boolean): MessageCard = rpc("set_star") {
+        put("message_id", id)
+        put("star", starred)
+    }.decodeSingle()
+
+    suspend fun pin(conversation: String, message: String?) {
+        rpc("pin_message") {
+            put("conversation_id", conversation)
+            put("message_id", message)
+        }
+    }
+
+    suspend fun starred(): List<StarredCard> = rpc("get_starred").decodeList()
+
+    suspend fun search(conversation: String, words: String): List<MessageCard> = rpc("search_messages") {
+        put("conversation_id", conversation)
+        put("words", words)
+    }.decodeList()
 
     suspend fun accept(id: String) {
         rpc("accept_request") { put("conversation_id", id) }

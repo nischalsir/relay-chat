@@ -1003,6 +1003,7 @@ private fun messageDetails(message: Message, withTime: Boolean): String = buildL
     if (withTime) {
         add(message.sentAt.formatMessageClock())
         if (message.edited) add("Edited")
+        if (message.starred) add("\u2605 Starred")
     }
     if (message.fromMe && message.content !is MessageContent.Deleted) {
         when (message.status) {

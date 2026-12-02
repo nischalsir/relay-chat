@@ -38,6 +38,8 @@ interface VoiceRecorder {
     suspend fun stop(): AppResult<VoiceRecording>
     /** Deletes the file. */
     fun cancel()
+    /** The recording is being sent: back to idle, and the file is left for the sender. */
+    fun handOff() = cancel()
 }
 
 data class PlaybackState(

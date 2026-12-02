@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, stickers, view once, requests, private names, notifications, calls. Release 0.6.0 (in-app camera with CameraX 1.7.0, photo grid, sounds).**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages, stickers, view once, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.7.0.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -10,7 +10,7 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | 2. Supabase configuration and authentication | Live and tested, including deletion. Email confirmation is OFF until SMTP is set up (owner decision) | Mailjet secret key |
 | 3. Profiles and conversations | Live and tested | |
 | 4. Real-time messaging | Live and tested, with unsend | |
-| 5. Photo, video and voice | Photos and videos (Standard or HD), documents (unchanged, named), stickers, view once: tested. Uploads run only while the app process lives. Voice: not started | |
+| 5. Photo, video and voice | Photos and videos (Standard or HD), documents (unchanged, named), stickers, view once, voice messages (AAC, waveform, 1x/1.5x/2x): tested. Sending continues after leaving the app (foreground service, ends when done): tested on emulator | |
 | 6. Notifications | Real FCM delivery to a closed app tested on an emulator (message, unsend, call). Reply and Mark as read: built, untested. Not yet tested on Xiaomi | Check on the phone |
 | 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed. **Not tested between two phones; no TURN relay. Not production-ready** | TURN secrets, two phones |
 | 8. Security, testing, optimisation | Not started | Distribution decision |
@@ -65,6 +65,17 @@ Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/sca
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
+
+2026-12-02, release 0.7.0:
+
+| Check | Result |
+|---|---|
+| pgTAP (`supabase test db`) | 408 pass, including `more_test.sql`: voice, search (case, `%`, unsent, deleted-for-me, outsiders), stars private to each person, pins shared and cleared on unsend, call entries with duration and no extra push |
+| Device tests, emulator (`core:data`) | DeviceTest 5 + MessagingTest 33 pass. New: voice recorded, sent, received with waveform and loaded for playback (no sound in a background test, checked by hand instead); stars, pins, search. Fixed a race where "older messages" briefly read as none |
+| CallTest | 11 pass |
+| Unit tests | 27 pass |
+| By hand on emulator, against the cloud | Mic button, record, preview, send, play with sound; search jumps to the message; star and starred list; pin bar; missed call appears with call-back; chat lock hides the chat and its notification text; app lock asks on return, not after a file picker; one unlock opens both; video keeps sending after Home |
+| Not tested | Real fingerprint (emulator used a PIN); two real phones; Xiaomi background limits on the sending service |
 
 2026-12-01, scaffold (Gradle 9.9.3, AGP 9.5.3, Kotlin 2.4.21, JDK 25):
 

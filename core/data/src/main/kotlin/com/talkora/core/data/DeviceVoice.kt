@@ -1,0 +1,259 @@
+package com.talkora.core.data
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MessageId
+import com.talkora.core.contracts.PlaybackState
+import com.talkora.core.contracts.RecorderState
+import com.talkora.core.contracts.VoicePlayer
+import com.talkora.core.contracts.VoiceRecorder
+import com.talkora.core.contracts.VoiceRecording
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import kotlin.math.sqrt
+
+/** Records small AAC files, and the loudness for the bars. */
+internal class DeviceVoiceRecorder(private val context: Context, private val scope: CoroutineScope) : VoiceRecorder {
+    private val _state = MutableStateFlow<RecorderState>(RecorderState.Idle)
+    override val state: StateFlow<RecorderState> = _state
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+    private var started = 0L
+    private var meter: Job? = null
+    private val levels = mutableListOf<Float>()
+
+    override suspend fun start(): AppResult<Unit> {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return fail(AppError.PermissionMissing(Manifest.permission.RECORD_AUDIO))
+        }
+        reset(delete = true)
+        val folder = File(context.cacheDir, "voice").apply { mkdirs() }
+        // Sent ones were copied for sending long ago.
+        folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
+        val target = File(folder, UUID.randomUUID().toString() + ".m4a")
+        val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        return try {
+            made.apply {
+                setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioChannels(1)
+                setAudioSamplingRate(44_100)
+                setAudioEncodingBitRate(48_000)
+                setMaxDuration(MAX_MS)
+                setOutputFile(target.path)
+                prepare()
+                start()
+            }
+            recorder = made
+            file = target
+            started = System.currentTimeMillis()
+            levels.clear()
+            _state.value = RecorderState.Recording(0, 0f)
+            meter = scope.launch {
+                while (isActive) {
+                    delay(80)
+                    val level = synchronized(this@DeviceVoiceRecorder) { recorder?.let { runCatching { it.maxAmplitude }.getOrDefault(0) } } ?: break
+                    val shown = sqrt(level / 32_767f).coerceIn(0f, 1f)
+                    synchronized(levels) { levels += shown }
+                    _state.value = RecorderState.Recording(System.currentTimeMillis() - started, shown)
+                }
+            }
+            done
+        } catch (e: Exception) {
+            made.release()
+            target.delete()
+            _state.value = RecorderState.Failed(AppError.Unknown)
+            fail(AppError.Unknown)
+        }
+    }
+
+    override suspend fun stop(): AppResult<VoiceRecording> {
+        val made: MediaRecorder
+        val target: File
+        synchronized(this) {
+            made = recorder ?: return fail(AppError.NotFound)
+            target = file ?: return fail(AppError.NotFound)
+            recorder = null
+        }
+        meter?.cancel()
+        val length = System.currentTimeMillis() - started
+        val fine = runCatching { made.stop() }.isSuccess
+        made.release()
+        // A tap is not a message.
+        if (!fine || length < MIN_MS) {
+            target.delete()
+            file = null
+            _state.value = RecorderState.Idle
+            return fail(AppError.InvalidInput("tooShort"))
+        }
+        val recording = VoiceRecording(Uri.fromFile(target), length, bars())
+        _state.value = RecorderState.Recorded(recording)
+        return AppResult.Success(recording)
+    }
+
+    override fun cancel() = reset(delete = true)
+
+    override fun handOff() = reset(delete = false)
+
+    @Synchronized
+    private fun reset(delete: Boolean) {
+        meter?.cancel()
+        recorder?.let { runCatching { it.stop() }; it.release() }
+        recorder = null
+        if (delete) file?.delete()
+        file = null
+        _state.value = RecorderState.Idle
+    }
+
+    /** 48 bars, 0 to 100. */
+    private fun bars(): List<Int> {
+        val all = synchronized(levels) { levels.toList() }
+        if (all.isEmpty()) return List(BARS) { 0 }
+        return List(BARS) { i ->
+            val from = i * all.size / BARS
+            val to = maxOf(from + 1, (i + 1) * all.size / BARS)
+            ((all.subList(from, minOf(to, all.size)).maxOrNull() ?: 0f) * 100).toInt().coerceIn(0, 100)
+        }
+    }
+
+    private companion object {
+        const val MIN_MS = 700L
+        const val MAX_MS = 15 * 60 * 1000
+        const val BARS = 48
+    }
+}
+
+/** One voice message at a time, from the device copy of the file. */
+internal class DeviceVoicePlayer(
+    private val context: Context,
+    private val files: StoredFiles,
+    private val scope: CoroutineScope,
+) : VoicePlayer {
+    private val _state = MutableStateFlow(PlaybackState(null, false, false, 0, 0, 1f, null))
+    override val state: StateFlow<PlaybackState> = _state
+    private var player: ExoPlayer? = null
+    private var ticker: Job? = null
+    private var loading: Job? = null
+    private var source: String? = null
+
+    private fun player(): ExoPlayer = player ?: ExoPlayer.Builder(context).build().also { made ->
+        made.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+        made.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _state.update { it.copy(playing = isPlaying) }
+                if (isPlaying) tick() else ticker?.cancel()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                _state.update { it.copy(buffering = state == Player.STATE_BUFFERING, durationMs = made.duration.coerceAtLeast(0)) }
+                if (state == Player.STATE_ENDED) {
+                    made.pause()
+                    made.seekTo(0)
+                    _state.update { it.copy(playing = false, positionMs = 0) }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _state.update { it.copy(playing = false, buffering = false, error = AppError.Unknown) }
+            }
+        })
+        player = made
+    }
+
+    override fun play(messageId: MessageId, ref: MediaRef) {
+        if (source == ref.path && _state.value.messageId == messageId) return resume()
+        loading?.cancel()
+        _state.value = PlaybackState(messageId, false, true, 0, 0, _state.value.speed, null)
+        loading = scope.launch(Dispatchers.Main) {
+            val file = try {
+                withContext(Dispatchers.IO) { files.get(ref.path) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(buffering = false, error = e.toAppError()) }
+                return@launch
+            }
+            start(Uri.fromFile(file), ref.path)
+        }
+    }
+
+    override fun preview(recording: VoiceRecording) {
+        loading?.cancel()
+        _state.value = PlaybackState(null, false, true, 0, recording.durationMs, _state.value.speed, null)
+        scope.launch(Dispatchers.Main) { start(recording.uri, recording.uri.toString()) }
+    }
+
+    private fun start(uri: Uri, key: String) {
+        val made = player()
+        source = key
+        made.setMediaItem(MediaItem.fromUri(uri))
+        made.setPlaybackSpeed(_state.value.speed)
+        made.prepare()
+        made.play()
+    }
+
+    private fun resume() {
+        scope.launch(Dispatchers.Main) { player?.play() }
+    }
+
+    override fun pause() {
+        scope.launch(Dispatchers.Main) { player?.pause() }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        scope.launch(Dispatchers.Main) {
+            player?.seekTo(positionMs)
+            _state.update { it.copy(positionMs = positionMs) }
+        }
+    }
+
+    override fun setSpeed(speed: Float) {
+        _state.update { it.copy(speed = speed) }
+        scope.launch(Dispatchers.Main) { player?.setPlaybackSpeed(speed) }
+    }
+
+    override fun stop() {
+        loading?.cancel()
+        scope.launch(Dispatchers.Main) {
+            ticker?.cancel()
+            player?.release()
+            player = null
+            source = null
+            _state.value = PlaybackState(null, false, false, 0, 0, _state.value.speed, null)
+        }
+    }
+
+    private fun tick() {
+        ticker?.cancel()
+        ticker = scope.launch(Dispatchers.Main) {
+            while (isActive) {
+                player?.let { p -> _state.update { it.copy(positionMs = p.currentPosition, durationMs = p.duration.coerceAtLeast(0)) } }
+                delay(80)
+            }
+        }
+    }
+}

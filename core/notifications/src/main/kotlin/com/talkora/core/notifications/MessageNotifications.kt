@@ -228,6 +228,7 @@ internal class MessageNotifications(private val context: Context, private val so
                 "video" -> "\uD83C\uDFA5 Video"
                 "sticker" -> "\uD83D\uDE0A Sticker"
                 "once" -> "\u2460 View once"
+                "voice" -> "\uD83C\uDFA4 Voice message"
                 "file" -> "\uD83D\uDCC4 Document"
                 else -> null
             }

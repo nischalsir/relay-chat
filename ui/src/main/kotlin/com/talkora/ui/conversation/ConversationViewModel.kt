@@ -558,7 +558,7 @@ class ConversationViewModel @Inject constructor(
         val recorded = (voiceRecorder.state.value as? RecorderState.Recorded)?.recording ?: return
         val replyId = localState.value.replyingTo?.id
         voicePlayer.stop()
-        voiceRecorder.cancel()
+        voiceRecorder.handOff()
         localState.update { it.copy(replyingTo = null) }
         viewModelScope.launch {
             val res = messageRepository.sendVoice(conversationId, recorded, replyId)

@@ -36,6 +36,7 @@ internal data class MediaInfo(
     val sticker: Boolean = false,
     val once: Boolean = false,
     val opened: Boolean = false,
+    val waveform: List<Int>? = null,
 )
 
 internal val mediaJson = Json {
@@ -66,7 +67,9 @@ internal class MediaOutbox(
             // Nothing of a view-once picture may be seen before it is opened.
             val media = if (info.once) ready.copy(thumbnail = null) else ready
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
-            val path = "$folder/" + when (kind) { MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; else -> "file" }
+            val path = "$folder/" + when (kind) {
+                MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; MessageKind.VOICE -> "voice"; else -> "file"
+            }
             val thumbPath = media.thumbnail?.let { "$folder/thumb.jpg" }
             coroutineScope {
                 media.thumbnail?.let { launch { upload(thumbPath!!, it, "image/jpeg") {} } }
@@ -74,8 +77,8 @@ internal class MediaOutbox(
             }
             val card = remote.sendMedia(
                 row,
-                MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs, info.hd,
-                    info.sticker, info.once),
+                MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs ?: info.durationMs, info.hd,
+                    info.sticker, info.once, waveform = info.waveform),
             )
             // What was just sent need not be downloaded again.
             if (!info.once) files.keep("$BUCKET/$path", media.file)

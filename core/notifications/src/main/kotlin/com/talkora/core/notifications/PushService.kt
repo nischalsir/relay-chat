@@ -6,6 +6,7 @@ import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallPhase
+import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.data.Avatars
 import com.talkora.core.data.CallWaker
@@ -39,6 +40,7 @@ internal class PushHandler @Inject constructor(
     private val waker: CallWaker,
     private val calls: CallManager,
     private val avatars: Avatars,
+    private val locks: PrivacyLocks,
 ) {
     suspend fun handle(data: Map<String, String>) {
         // Someone else may have signed in on this phone since.
@@ -53,12 +55,14 @@ internal class PushHandler @Inject constructor(
                 val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(9_000) { sync.delivered(conversation, seq) } } }
                 if (AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
                 val request = data["request"] == "true"
+                val hidden = conversation in locks.chats.value
                 notifications.add(
                     MessageNotifications.Incoming(
-                        conversation, data["messageId"] ?: return@coroutineScope, data["senderId"].orEmpty(), data["senderName"].orEmpty(),
-                        if (request) "Wants to send you a message" else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
+                        conversation, data["messageId"] ?: return@coroutineScope, data["senderId"].orEmpty(),
+                        if (hidden) "Locked chat" else data["senderName"].orEmpty(),
+                        if (hidden) "New message" else if (request) "Wants to send you a message" else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
-                        avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request,
+                        if (hidden) null else avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request || hidden,
                     ),
                 )
                 confirming?.await()

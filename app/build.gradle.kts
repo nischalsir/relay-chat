@@ -19,8 +19,8 @@ android {
         applicationId = "com.talkora.com"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 10
-        versionName = "0.6.0"
+        versionCode = 11
+        versionName = "0.7.0"
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
         for ((name, key) in listOf("APP_ID" to "fcmAppId", "API_KEY" to "fcmApiKey", "PROJECT" to "fcmProject", "SENDER" to "fcmSender")) {
             buildConfigField("String", "FCM_$name", "\"${localProperties.getProperty("talkora.$key", "")}\"")
@@ -69,6 +69,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.biometric)
     implementation(project(":ui"))
     implementation(project(":core:contracts"))
     implementation(libs.androidx.core.ktx)

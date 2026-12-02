@@ -91,6 +91,7 @@ class TalkoraUiViewModelsTest {
         val vm = ChatsViewModel(
             InMemoryConversationRepository(backend),
             InMemoryPresenceRepository(backend),
+            com.talkora.core.testing.InMemoryLocks(),
         )
         val job = backgroundScope.launch { vm.uiState.collect {} }
         advanceUntilIdle()

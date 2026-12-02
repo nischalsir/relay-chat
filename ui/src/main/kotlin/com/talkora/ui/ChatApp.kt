@@ -1,5 +1,14 @@
 package com.talkora.ui
 
+import com.talkora.core.contracts.AppLockState
+import com.talkora.ui.components.unlockWithPhone
+import com.talkora.ui.components.AppLockGate
+import com.talkora.ui.conversation.StarredViewModel
+import com.talkora.ui.conversation.StarredScreen
+import com.talkora.ui.chats.LockedChatsViewModel
+import com.talkora.ui.chats.LockedChatsScreen
+import com.talkora.ui.chats.LocksViewModel
+import com.talkora.ui.chats.AppLockSection
 import com.talkora.ui.profile.PermissionsScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import android.net.Uri
@@ -97,6 +106,8 @@ private object Routes {
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
+    const val STARRED = "starred"
+    const val LOCKED = "locked"
     const val APPEARANCE = "appearance"
     const val CHAT_APPEARANCE = "appearance/{conversationId}"
     const val EDIT_PROFILE = "edit_profile"
@@ -359,6 +370,17 @@ private fun AuthenticatedAppShell(
                                     onCamera = takePhoto,
                                     requestCount = requests.size,
                                     onRequests = { navController.navigate(Routes.REQUESTS) },
+                                    onLockedChats = {
+                                        if (AppLockState.chatsOpen.value) navController.navigate(Routes.LOCKED)
+                                        else unlockWithPhone(context, "Open locked chats") { why ->
+                                            if (why == null) {
+                                                AppLockState.chatsOpen.value = true
+                                                navController.navigate(Routes.LOCKED)
+                                            } else if (why.isNotBlank()) {
+                                                android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
                                     onFixDelivery = { navController.navigate(Routes.SETTINGS_PERMISSIONS) },
                                     onSettingsClick = { selectedTab = MainNavTab.PROFILE },
                                     onOpenUserProfile = { cid, _ ->
@@ -392,6 +414,7 @@ private fun AuthenticatedAppShell(
                                     onPermissionsClick = { navController.navigate(Routes.SETTINGS_PERMISSIONS) },
                                     onAccountSecurityClick = { navController.navigate(Routes.SETTINGS_SECURITY) },
                                     onSignOut = profileVm::signOut,
+                                    onStarredClick = { navController.navigate(Routes.STARRED) },
                                 )
                             }
                         }
@@ -472,6 +495,27 @@ private fun AuthenticatedAppShell(
                     },
                     onDismissError = { vm.dismissError(); callsVm.dismissError() },
                     onCall = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
+                )
+            }
+
+            composable(Routes.STARRED) {
+                val vm: StarredViewModel = hiltViewModel()
+                val lockedChats by AppLockState.chatsOpen.collectAsStateWithLifecycle()
+                val locksVm: LockedChatsViewModel = hiltViewModel()
+                val hidden by locksVm.chats.collectAsStateWithLifecycle()
+                StarredScreen(
+                    vm = vm,
+                    lockedChats = if (lockedChats) emptySet() else hidden.map { it.id.value }.toSet(),
+                    onBack = { navController.popBackStack() },
+                    onOpen = { navController.navigate(Routes.conversation(it.value)) },
+                )
+            }
+
+            composable(Routes.LOCKED) {
+                LockedChatsScreen(
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
+                    onOpen = { navController.navigate(Routes.conversation(it.value)) },
                 )
             }
 
@@ -635,6 +679,7 @@ private fun AuthenticatedAppShell(
                     onBack = { navController.popBackStack() },
                     onUpdateSettings = vm::updateSettings,
                     onOpenBlockedUsers = { navController.navigate(Routes.SETTINGS_BLOCKED) },
+                    lockSettings = { AppLockSection(hiltViewModel<LocksViewModel>()) },
                 )
             }
 
@@ -665,6 +710,13 @@ private fun AuthenticatedAppShell(
                     onDismissFeedback = vm::clearFeedback,
                 )
             }
+        }
+
+        val appLocked by AppLockState.locked.collectAsStateWithLifecycle()
+        AppLockGate(appLocked) {
+            // Same fingerprint or PIN, so locked chats are open too.
+            AppLockState.locked.value = false
+            AppLockState.chatsOpen.value = true
         }
 
         // Full-screen (or minimized banner) Audio/Video Call Overlay

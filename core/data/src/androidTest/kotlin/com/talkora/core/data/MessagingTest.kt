@@ -44,10 +44,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -791,6 +793,54 @@ class MessagingTest {
     }
 
     @Test
+    fun voiceIsRecordedSentAndPlayed() = runBlocking {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
+        val p = pair()
+        val recorder = DeviceVoiceRecorder(context, p.a.scope)
+        assertTrue(recorder.start() is AppResult.Success)
+        delay(1_600)
+        val recording = (recorder.stop() as AppResult.Success).value
+        assertTrue("${recording.durationMs} ms", recording.durationMs >= 1_500)
+        assertEquals(48, recording.waveform.size)
+        assertTrue(p.a.messages.sendVoice(p.c, recording, null) is AppResult.Success)
+        val got = p.b.page(p.c, "arrives") { (it.singleOrNull()?.content as? MessageContent.Voice)?.media?.ref != null }.single()
+        val voice = got.content as MessageContent.Voice
+        assertEquals(recording.waveform, voice.waveform)
+        assertTrue("${voice.media.durationMs}", (voice.media.durationMs ?: 0) >= 1_500)
+        assertEquals("Voice message", p.b.inbox("the list says what it is") { it.single().lastMessage != null }.single().lastMessage!!.let {
+            if (it.kind == MessageKind.VOICE) "Voice message" else it.kind.name
+        })
+        val player = DeviceVoicePlayer(context, p.b.files, p.b.scope)
+        player.play(got.id, voice.media.ref!!)
+        // A test runs in the background, where Android gives no sound, so this checks it is ready to play.
+        val ready = withTimeoutOrNull(15_000) { player.state.first { it.messageId == got.id && it.durationMs >= 1_500 && !it.buffering } }
+        assertNotNull("player: ${player.state.value}", ready)
+        assertNull(player.state.value.error)
+        player.stop()
+        // A tap is not a message.
+        assertTrue(recorder.start() is AppResult.Success)
+        assertTrue(recorder.stop() is AppResult.Failure)
+    }
+
+    @Test
+    fun starsPinsAndSearch() = runBlocking {
+        val p = pair()
+        val id = p.a.say(p.c, "Meet at the Trail head")
+        p.a.say(p.c, "something else")
+        p.b.page(p.c, "arrives") { it.size == 2 }
+        assertEquals(done, p.b.messages.star(p.c, id, true))
+        p.b.page(p.c, "shown as starred") { l -> l.first { it.id == id }.starred }
+        assertEquals(listOf(id), (p.b.messages.starred() as AppResult.Success).value.map { it.message.id })
+        assertFalse("only mine", p.a.page(p.c, "sender") { it.size == 2 }.any { it.starred })
+        assertEquals(done, p.a.messages.pin(p.c, id))
+        p.b.inbox("pinned for both") { it.single().pinnedMessage == id }
+        assertEquals(listOf(id), (p.b.messages.search(p.c, "TRAIL") as AppResult.Success).value.map { it.id })
+        assertEquals(done, p.a.messages.deleteForEveryone(p.c, id))
+        p.b.inbox("unsending unpins it") { it.single().pinnedMessage == null }
+        assertTrue((p.b.messages.search(p.c, "trail") as AppResult.Success).value.isEmpty())
+    }
+
+    @Test
     fun badFilesAreRefused() = runBlocking {
         val p = pair()
         assertTrue((p.a.sendFile(p.c, temp("note.txt", "hi".toByteArray()), MessageKind.IMAGE) as AppResult.Failure).error is AppError.UnsupportedType)
@@ -813,7 +863,8 @@ class MessagingTest {
             db.close()
             found.map {
                 it.replace(", `media` TEXT, `localPath` TEXT", "")
-                    .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL", "")
+                    .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT", "")
+                    .replace(", `starred` INTEGER NOT NULL", "")
             }
         }
         assertTrue(sql.none { "localPath" in it || "nickname" in it })
@@ -826,7 +877,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

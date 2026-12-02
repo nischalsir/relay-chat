@@ -65,7 +65,7 @@ internal class MediaPreparer(private val context: Context) {
                     if (!it.isNull(1)) size = it.getLong(1)
                 }
             }
-            val mime = resolver.getType(source)
+            val mime = if (kind == MessageKind.VOICE) "audio/mp4" else resolver.getType(source)
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
                 ?: "application/octet-stream"
             val wrong = when (kind) {

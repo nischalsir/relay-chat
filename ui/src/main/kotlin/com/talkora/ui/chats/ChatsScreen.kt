@@ -86,6 +86,7 @@ fun ChatsScreen(
     onCamera: () -> Unit,
     requestCount: Int,
     onRequests: () -> Unit,
+    onLockedChats: () -> Unit = {},
     onFixDelivery: () -> Unit,
     onSettingsClick: () -> Unit,
     onOpenUserProfile: (ConversationId, UserId) -> Unit,
@@ -204,6 +205,9 @@ fun ChatsScreen(
         DeliveryHelp(onFixDelivery)
         AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            LockedBanner(uiState.lockedCount, onLockedChats, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
 
         when {

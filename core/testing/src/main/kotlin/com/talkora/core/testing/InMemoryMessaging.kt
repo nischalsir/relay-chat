@@ -170,6 +170,24 @@ class InMemoryMessageRepository(private val b: InMemoryBackend) : MessageReposit
     override suspend fun markRead(id: ConversationId, upTo: MessageId) =
         b.changeConversation(id) { it.copy(unreadCount = 0) }
 
+    override suspend fun star(id: ConversationId, messageId: MessageId, starred: Boolean): AppResult<Unit> {
+        b.change(id, messageId) { it.copy(starred = starred) }
+        return ok
+    }
+
+    override suspend fun pin(id: ConversationId, messageId: MessageId?): AppResult<Unit> {
+        b.changeConversation(id) { it.copy(pinnedMessage = messageId) }
+        return ok
+    }
+
+    override suspend fun starred(): AppResult<List<StarredMessage>> = AppResult.Success(
+        b.messages.value.flatMap { (id, list) -> list.filter { it.starred }.map { StarredMessage(id, id.value, it) } },
+    )
+
+    override suspend fun search(id: ConversationId, words: String): AppResult<List<Message>> = AppResult.Success(
+        b.messages.value[id].orEmpty().filter { (it.content as? MessageContent.Text)?.text?.contains(words, ignoreCase = true) == true },
+    )
+
     override suspend fun openOnce(id: ConversationId, messageId: MessageId): AppResult<OpenedOnce> = fail(AppError.NotFound)
 
     override fun closeOnce(opened: OpenedOnce) = Unit

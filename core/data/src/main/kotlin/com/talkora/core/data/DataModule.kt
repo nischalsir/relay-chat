@@ -16,6 +16,7 @@ import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.PresenceRepository
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.SettingsRepository
+import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.SoundRepository
 import com.talkora.core.contracts.StickerRepository
 import com.talkora.core.contracts.VoicePlayer
@@ -30,7 +31,10 @@ import io.github.jan.supabase.SupabaseClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Singleton
 
 @Module
@@ -68,7 +72,7 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4)
             .build()
 
     @Provides
@@ -129,6 +133,22 @@ internal object DataModule {
         DeviceStickers(context, files, preparer)
 
     @Provides @Singleton
+    fun locks(@ApplicationContext context: Context): PrivacyLocks = DeviceLocks(context)
+
+    /** Photos and videos keep sending when the app is left. */
+    @Provides @IntoSet
+    fun uploads(@ApplicationContext context: Context, dao: ChatDao): AppStartup = AppStartup {
+        val visible = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) }
+        scope.launch {
+            combine(dao.observeNextMedia().map { it != null }.distinctUntilChanged(), visible) { busy, shown -> busy to shown }
+                .collect { (busy, shown) ->
+                    if (busy && shown) UploadService.start(context)
+                    if (!busy) UploadService.stop(context)
+                }
+        }
+    }
+
+    @Provides @Singleton
     fun sounds(@ApplicationContext context: Context): SoundRepository = DeviceSounds(context)
 
     @Provides
@@ -152,17 +172,17 @@ internal object DataModule {
     }
 
     @Provides
-    fun features() = Features(media = true, voice = false, calls = true)
+    fun features() = Features(media = true, voice = true, calls = true)
 
     @Provides @Singleton
     fun media(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): MediaRepository =
         StoredMediaRepository(context, files, dao)
 
     @Provides @Singleton
-    fun recorder(): VoiceRecorder = NoVoiceRecorder()
+    fun recorder(@ApplicationContext context: Context): VoiceRecorder = DeviceVoiceRecorder(context, scope)
 
     @Provides @Singleton
-    fun player(): VoicePlayer = NoVoicePlayer()
+    fun player(@ApplicationContext context: Context, files: StoredFiles): VoicePlayer = DeviceVoicePlayer(context, files, scope)
 
     @Provides
     fun callHints(engine: SyncEngine): CallHints = engine

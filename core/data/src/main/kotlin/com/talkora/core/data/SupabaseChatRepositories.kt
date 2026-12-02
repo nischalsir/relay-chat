@@ -17,7 +17,9 @@ import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.MessagePage
 import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.MessageStatus
+import com.talkora.core.contracts.CallOutcome
 import com.talkora.core.contracts.OpenedOnce
+import com.talkora.core.contracts.StarredMessage
 import com.talkora.core.contracts.OutgoingMedia
 import com.talkora.core.contracts.ReplyPreview
 import com.talkora.core.contracts.TransferState
@@ -176,6 +178,7 @@ internal class SupabaseConversationRepository(
             realName = row.realName.ifEmpty { row.title },
             accepted = row.accepted,
             otherAccepted = row.otherAccepted,
+            pinnedMessage = row.pinnedMessageId?.let(::MessageId),
         )
     }
 }
@@ -204,7 +207,7 @@ internal class SupabaseMessageRepository(
                 val progress = outbox.progress.value
                 MessagePage(
                     messages = rows.take(count).map { toMessage(it, conversation, progress) },
-                    hasMore = rows.size > count || conversation?.hasOlder == true && conversation.syncedChange > 0,
+                    hasMore = rows.size > count || conversation?.hasOlder == true && (conversation.syncedChange > 0 || rows.isNotEmpty()),
                     loadingMore = id.value in busy,
                     error = failed[id.value],
                 )
@@ -237,7 +240,7 @@ internal class SupabaseMessageRepository(
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (dao.conversation(id.value) == null) return fail(AppError.NotFound)
         for (item in items) {
-            if (item.kind !in setOf(MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE)) return fail(AppError.InvalidInput("kind"))
+            if (item.kind !in setOf(MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE, MessageKind.VOICE)) return fail(AppError.InvalidInput("kind"))
             if (item.caption.length > MAX_TEXT) return fail(AppError.InvalidInput("caption"))
         }
         val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
@@ -246,6 +249,7 @@ internal class SupabaseMessageRepository(
             val info = MediaInfo(
                 hd = item.hd && item.kind != MessageKind.FILE, sticker = item.sticker && item.kind == MessageKind.IMAGE,
                 once = item.once && item.kind != MessageKind.FILE,
+                durationMs = item.durationMs, waveform = item.waveform?.take(64)?.map { it.coerceIn(0, 100) },
             )
             waiting(newMessageId(now()), id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply.takeIf { index == 0 }, false).copy(
                 media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = item.source.toString(),
@@ -284,7 +288,12 @@ internal class SupabaseMessageRepository(
         id: ConversationId,
         recording: VoiceRecording,
         replyTo: MessageId?,
-    ): AppResult<MessageId> = fail(AppError.UnsupportedType("voice"))
+    ): AppResult<MessageId> = when (
+        val sent = sendMedia(id, listOf(OutgoingMedia(recording.uri, MessageKind.VOICE, durationMs = recording.durationMs, waveform = recording.waveform)), replyTo)
+    ) {
+        is AppResult.Success -> AppResult.Success(sent.value.single())
+        is AppResult.Failure -> sent
+    }
 
     override suspend fun retry(id: ConversationId, messageId: MessageId): AppResult<Unit> =
         if (dao.moveState(messageId.value, MessageRow.FAILED, MessageRow.SENDING) == 1) done else fail(AppError.NotFound)
@@ -385,6 +394,32 @@ internal class SupabaseMessageRepository(
         opened.file.path?.let { File(it).delete() }
     }
 
+    override suspend fun star(id: ConversationId, messageId: MessageId, starred: Boolean): AppResult<Unit> {
+        if (dao.message(messageId.value)?.state != MessageRow.STORED) return fail(AppError.NotFound)
+        return apply { remote.star(messageId.value, starred) }
+    }
+
+    override suspend fun pin(id: ConversationId, messageId: MessageId?): AppResult<Unit> = attempt {
+        remote.pin(id.value, messageId?.value)
+        dao.setPinned(id.value, messageId?.value)
+    }
+
+    override suspend fun starred(): AppResult<List<StarredMessage>> = attempt {
+        remote.starred().map { found ->
+            val conversation = dao.conversation(found.conversationId)
+            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(found.card.toRow(), conversation, emptyMap()))
+        }
+    }
+
+    override suspend fun search(id: ConversationId, words: String): AppResult<List<Message>> {
+        val wanted = words.trim()
+        if (wanted.length < 2) return AppResult.Success(emptyList())
+        return attempt {
+            val conversation = dao.conversation(id.value)
+            remote.search(id.value, wanted).map { toMessage(it.toRow(), conversation, emptyMap()) }
+        }
+    }
+
     override fun observeGallery(id: ConversationId): Flow<List<Message>> =
         combine(dao.gallery(id.value), dao.observeConversation(id.value)) { rows, conversation ->
             rows.map { toMessage(it, conversation, emptyMap()) }
@@ -447,7 +482,24 @@ internal class SupabaseMessageRepository(
         row.type == "image" -> MessageContent.Image(attachment(row, progress), row.text.orEmpty())
         row.type == "video" -> MessageContent.Video(attachment(row, progress), row.text.orEmpty())
         row.type == "file" -> MessageContent.File(attachment(row, progress))
+        row.type == "voice" -> attachment(row, progress).let { MessageContent.Voice(it, info(row).waveform.orEmpty()) }
+        row.type == "call" -> callOf(row)
         else -> MessageContent.Text(row.text.orEmpty())
+    }
+
+    private fun info(row: MessageRow) = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: MediaInfo()
+
+    private fun callOf(row: MessageRow): MessageContent.Call {
+        val media = row.media?.let { Json.parseToJsonElement(it).jsonObject }
+        val outcome = CallOutcome.entries.firstOrNull { it.name.equals(media?.get("outcome")?.jsonPrimitive?.content, ignoreCase = true) }
+            ?: CallOutcome.FAILED
+        val mine = row.senderId == account.userId
+        return MessageContent.Call(
+            video = media?.get("video")?.jsonPrimitive?.content == "true",
+            // To the person called, a call they never answered is a missed one.
+            outcome = if (!mine && (outcome == CallOutcome.CANCELLED || outcome == CallOutcome.BUSY)) CallOutcome.MISSED else outcome,
+            durationSeconds = media?.get("duration_seconds")?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+        )
     }
 
     private fun toMessage(row: MessageRow, conversation: ConversationRow?, progress: Map<String, Float>): Message {
@@ -470,9 +522,10 @@ internal class SupabaseMessageRepository(
             reactions = reactions(row.reactions),
             sentAt = Instant.ofEpochMilli(row.sentAt),
             edited = row.edited,
-            status = if (mine) statusOf(row.state, row.seq, conversation) else null,
+            status = if (mine && row.type != "call") statusOf(row.state, row.seq, conversation) else null,
             canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
-            canDeleteForEveryone = mine && !row.unsent && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
+            canDeleteForEveryone = mine && !row.unsent && row.type != "call" && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
+            starred = row.starred,
         )
     }
 

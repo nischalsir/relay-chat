@@ -48,6 +48,7 @@ internal data class ConversationRow(
     val otherAccepted: Boolean = true,
     val nickname: String? = null,
     val realName: String = "",
+    val pinnedMessageId: String? = null,
 )
 
 @Entity(tableName = "messages", indices = [Index("conversationId", "seq"), Index("state")])
@@ -76,6 +77,7 @@ internal data class MessageRow(
     val media: String? = null,
     /** The waiting file on this device. */
     val localPath: String? = null,
+    val starred: Boolean = false,
 ) {
     companion object {
         const val STORED = 0
@@ -106,6 +108,9 @@ internal interface ChatDao {
 
     @Query("SELECT nickname FROM conversations WHERE otherUserId = :user LIMIT 1")
     fun nickname(user: String): Flow<String?>
+
+    @Query("UPDATE conversations SET pinnedMessageId = :message WHERE id = :id")
+    suspend fun setPinned(id: String, message: String?)
 
     @Query("UPDATE conversations SET accepted = 1 WHERE id = :id")
     suspend fun setAccepted(id: String)
@@ -242,11 +247,19 @@ internal interface ChatDao {
     }
 }
 
-@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 3, exportSchema = false)
+@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 4, exportSchema = false)
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
 
     companion object {
+        /** Adds pinned and starred messages. */
+        val toVersion4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN pinnedMessageId TEXT")
+                db.execSQL("ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** Adds requests and private names. */
         val toVersion3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {

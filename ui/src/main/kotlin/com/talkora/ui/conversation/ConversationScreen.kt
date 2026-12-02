@@ -1,5 +1,9 @@
 package com.talkora.ui.conversation
 
+import com.talkora.core.contracts.AppLockState
+import com.talkora.ui.components.LockedCover
+import com.talkora.ui.components.unlockWithPhone
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import android.content.ActivityNotFoundException
@@ -225,6 +229,53 @@ fun ConversationScreen(
     var panel by remember { mutableStateOf(ComposerPanel.NONE) }
     BackHandler(enabled = panel != ComposerPanel.NONE) { panel = ComposerPanel.NONE }
     val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val tools: ChatToolsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val search by tools.search.collectAsStateWithLifecycle()
+    val chatLocked by tools.locked.collectAsStateWithLifecycle()
+    val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
+    val toolNote by tools.note.collectAsStateWithLifecycle()
+    LaunchedEffect(toolNote) {
+        toolNote?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            tools.noteShown()
+        }
+    }
+    if (chatLocked && !chatsOpen) {
+        LockedCover("This chat is locked", "Unlock to read it.", onUnlocked = { AppLockState.chatsOpen.value = true })
+        return
+    }
+    // Going to a message: older pages are fetched until it is there.
+    var jumpTo by remember { mutableStateOf<MessageId?>(null) }
+    var flashId by remember { mutableStateOf<MessageId?>(null) }
+    val latest by rememberUpdatedState(uiState)
+    LaunchedEffect(jumpTo) {
+        val target = jumpTo ?: return@LaunchedEffect
+        delay(120)
+        repeat(60) {
+            val state = latest
+            val at = state.page.messages.indexOfFirst { it.id == target }
+            if (at >= 0) {
+                listState.animateScrollToItem(at + if (state.typingUsers.isNotEmpty()) 1 else 0)
+                flashId = target
+                jumpTo = null
+                return@LaunchedEffect
+            }
+            if (!state.page.hasMore) {
+                android.widget.Toast.makeText(context, "That message is no longer in this chat.", android.widget.Toast.LENGTH_SHORT).show()
+                jumpTo = null
+                return@LaunchedEffect
+            }
+            if (!state.page.loadingMore) onLoadOlder()
+            delay(250)
+        }
+        jumpTo = null
+    }
+    LaunchedEffect(flashId) {
+        if (flashId != null) {
+            delay(1800)
+            flashId = null
+        }
+    }
     val myStickers by stickersVm.mine.collectAsStateWithLifecycle()
 
     val galleryPicker = rememberLauncherForActivityResult(
@@ -377,6 +428,8 @@ fun ConversationScreen(
                     },
                     onDelete = { onDeleteForMe(uiState.selectedMessageIds) },
                 )
+            } else if (search.open) {
+                ChatSearchBar(search, tools::find, tools::closeSearch)
             } else {
                 ConversationHeader(
                     title = peerName,
@@ -392,6 +445,21 @@ fun ConversationScreen(
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
+                    onSearch = tools::openSearch,
+                    chatLocked = chatLocked,
+                    onToggleLock = {
+                        unlockWithPhone(context, if (chatLocked) "Unlock this chat" else "Lock this chat") { why ->
+                            if (why == null) {
+                                tools.setLocked(!chatLocked)
+                                AppLockState.chatsOpen.value = true
+                                android.widget.Toast.makeText(
+                                    context, if (chatLocked) "Chat unlocked" else "Chat locked. Find it under Locked chats.", android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            } else if (why.isNotBlank()) {
+                                android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
                     onTogglePin = onTogglePin,
                     onToggleMute = onToggleMute,
                     onReport = {
@@ -437,8 +505,25 @@ fun ConversationScreen(
                 }
             }
 
+            if (!search.open && !selectionMode) {
+                val pinned = uiState.summary?.pinnedMessage
+                PinnedBar(
+                    text = pinned?.let { id -> uiState.page.messages.firstOrNull { it.id == id }?.content?.previewSummary() ?: "Tap to see it" },
+                    onOpen = { jumpTo = pinned },
+                    onUnpin = { tools.pin(null) },
+                )
+            }
             // Message list + floating attachment & composer area
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (search.open) {
+                ChatSearchResults(
+                    search, myName, peerName,
+                    onPick = { found ->
+                        tools.closeSearch()
+                        jumpTo = found.id
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            } else Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Crossfade(look?.background ?: ChatBackdrops.NONE, animationSpec = tween(320), label = "backdrop") {
                     ChatBackdropView(it, Modifier.fillMaxSize())
                 }
@@ -496,7 +581,10 @@ fun ConversationScreen(
                                         message.status != MessageStatus.FAILED && message.status != MessageStatus.SENDING,
                                     onReply = { onStartReply(message) },
                                 ) {
-                                Box(Modifier.bounceIn(isNew, message.fromMe)) {
+                                val flash by animateColorAsState(
+                                    if (message.id == flashId) colors.accent.copy(alpha = 0.16f) else Color.Transparent, tween(400), label = "flash",
+                                )
+                                Box(Modifier.background(flash).bounceIn(isNew, message.fromMe)) {
                                 MessageItemRow(
                                     message = message,
                                     myUserId = uiState.myUserId,
@@ -710,6 +798,7 @@ fun ConversationScreen(
                                         canAttach = canAttach,
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
+                                        onMic = if (features.voice && canAttach) ({ requestVoiceRecord() }) else null,
                                     )
                                 }
                             }
@@ -763,6 +852,16 @@ fun ConversationScreen(
                 }
             },
             onSelect = { onToggleSelect(msg.id) },
+            starred = msg.starred,
+            onStar = if (msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED) {
+                { tools.star(msg) }
+            } else null,
+            pinned = uiState.summary?.pinnedMessage == msg.id,
+            onPin = if (msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED &&
+                uiState.summary?.let { it.accepted && it.otherAccepted } != false
+            ) {
+                { tools.pin(if (uiState.summary?.pinnedMessage == msg.id) null else msg.id) }
+            } else null,
             onDeleteForMe = { onDeleteForMe(listOf(msg.id)) },
             onDeleteForEveryone = if (msg.canDeleteForEveryone) {
                 { onDeleteForEveryone(msg.id) }
@@ -914,6 +1013,9 @@ private fun ConversationHeader(
     onOpenTheme: () -> Unit,
     onOpenDetails: () -> Unit,
     onCameraCapture: () -> Unit,
+    onSearch: () -> Unit,
+    chatLocked: Boolean,
+    onToggleLock: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleMute: () -> Unit,
     onReport: () -> Unit,
@@ -1019,6 +1121,11 @@ private fun ConversationHeader(
                         onClick = { onMenuToggle(false); onOpenDetails() },
                     )
                     DropdownMenuItem(
+                        text = { Text("Search", color = colors.textPrimary) },
+                        leadingIcon = { Icon(TalkoraIcons.Search, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onSearch() },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Theme & background", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onOpenTheme() },
@@ -1037,6 +1144,11 @@ private fun ConversationHeader(
                         text = { Text("Mute / Unmute", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.BellOff, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onToggleMute() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (chatLocked) "Unlock chat" else "Lock chat", color = colors.textPrimary) },
+                        leadingIcon = { Icon(TalkoraIcons.Lock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onToggleLock() },
                     )
                     DropdownMenuItem(
                         text = { Text("Report user", color = colors.destructive) },
@@ -1182,6 +1294,7 @@ private fun TextComposerRow(
     canAttach: Boolean,
     onPanel: (ComposerPanel) -> Unit,
     onCamera: () -> Unit,
+    onMic: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val focus = remember { FocusRequester() }
@@ -1254,14 +1367,19 @@ private fun TextComposerRow(
         val fly = remember { Animatable(0f) }
         val scope = rememberCoroutineScope()
         val reduced = rememberReducedMotion()
-        val ready by animateFloatAsState(if (draftText.isNotBlank()) 1f else 0.9f, Bounce.lively(), label = "sendReady")
+        val mic = draftText.isBlank() && onMic != null
+        val ready by animateFloatAsState(if (draftText.isNotBlank() || mic) 1f else 0.9f, Bounce.lively(), label = "sendReady")
         val sendColor by animateColorAsState(
-            targetValue = if (draftText.isNotBlank()) colors.accent else colors.accent.copy(alpha = 0.45f),
+            targetValue = if (draftText.isNotBlank() || mic) colors.accent else colors.accent.copy(alpha = 0.45f),
             animationSpec = tween(160),
             label = "sendColor",
         )
         Surface(
             onClick = {
+                if (mic) {
+                    onMic?.invoke()
+                    return@Surface
+                }
                 onSend()
                 // The plane leaves and a new one comes in.
                 if (!reduced) scope.launch {
@@ -1270,7 +1388,7 @@ private fun TextComposerRow(
                     fly.animateTo(0f, Bounce.lively())
                 }
             },
-            enabled = draftText.isNotBlank(),
+            enabled = draftText.isNotBlank() || mic,
             interactionSource = sendInteraction,
             shape = CircleShape,
             color = sendColor,
@@ -1281,8 +1399,8 @@ private fun TextComposerRow(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = TalkoraIcons.Send,
-                    contentDescription = "Send message",
+                    imageVector = if (mic) TalkoraIcons.Mic else TalkoraIcons.Send,
+                    contentDescription = if (mic) "Record voice message" else "Send message",
                     tint = colors.onAccent,
                     modifier = Modifier
                         .size(20.dp)

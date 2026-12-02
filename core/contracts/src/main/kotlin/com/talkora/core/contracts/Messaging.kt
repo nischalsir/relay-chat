@@ -24,6 +24,8 @@ data class ConversationSummary(
     val accepted: Boolean = true,
     /** False while they have not answered mine: only a few text messages are allowed. */
     val otherAccepted: Boolean = true,
+    /** Shown at the top of the chat, for both people. */
+    val pinnedMessage: MessageId? = null,
 )
 
 data class LastMessage(
@@ -76,6 +78,8 @@ data class Message(
     val status: MessageStatus?,
     val canEdit: Boolean,
     val canDeleteForEveryone: Boolean,
+    /** Starred by me; nobody else knows. */
+    val starred: Boolean = false,
 )
 
 sealed interface MessageContent {
@@ -140,6 +144,9 @@ data class OutgoingMedia(
     /** Can be opened a single time, by the other person only. */
     val once: Boolean = false,
     val sticker: Boolean = false,
+    /** Voice messages only. */
+    val durationMs: Long? = null,
+    val waveform: List<Int>? = null,
 )
 
 /** A view-once picture or video, for as long as it is being looked at. */
@@ -173,6 +180,13 @@ interface MessageRepository {
     /** Opens a view-once message. It cannot be opened again, here or anywhere. Pass the result to [closeOnce]. */
     suspend fun openOnce(id: ConversationId, messageId: MessageId): AppResult<OpenedOnce>
     fun closeOnce(opened: OpenedOnce)
+    suspend fun star(id: ConversationId, messageId: MessageId, starred: Boolean): AppResult<Unit>
+    /** Null unpins. */
+    suspend fun pin(id: ConversationId, messageId: MessageId?): AppResult<Unit>
+    /** Everything I starred, newest first, fetched from the server. */
+    suspend fun starred(): AppResult<List<StarredMessage>>
+    /** At least two letters. Newest first, at most 50. */
+    suspend fun search(id: ConversationId, words: String): AppResult<List<Message>>
     fun observeGallery(id: ConversationId): Flow<List<Message>>
 }
 
@@ -193,3 +207,5 @@ interface PresenceRepository {
 interface ActiveConversation {
     fun set(id: ConversationId?)
 }
+
+data class StarredMessage(val conversationId: ConversationId, val chatTitle: String, val message: Message)

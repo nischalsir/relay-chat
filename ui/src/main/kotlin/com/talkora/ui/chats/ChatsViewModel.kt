@@ -40,6 +40,7 @@ data class ChatsUiState(
     val onlineUsers: Set<UserId> = emptySet(),
     val totalUnread: Int = 0,
     val unreadChatsCount: Int = 0,
+    val lockedCount: Int = 0,
     val loading: Boolean = true,
     val error: String? = null,
 )
@@ -49,6 +50,7 @@ data class ChatsUiState(
 class ChatsViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val presenceRepository: PresenceRepository,
+    private val locks: com.talkora.core.contracts.PrivacyLocks,
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(ChatFilter.ALL)
@@ -79,6 +81,7 @@ class ChatsViewModel @Inject constructor(
         onlineUsersFlow,
         conversationRepository.observeTotalUnread(),
         errorMessage,
+        locks.chats,
     ) { values ->
         val filter = values[0] as ChatFilter
         @Suppress("UNCHECKED_CAST")
@@ -89,12 +92,15 @@ class ChatsViewModel @Inject constructor(
         val online = values[3] as Set<UserId>
         val totalUnread = values[4] as Int
         val err = values[5] as String?
+        @Suppress("UNCHECKED_CAST")
+        val locked = values[6] as Set<String>
+        val open = active.filterNot { it.id.value in locked }
 
         val filtered = when (filter) {
-            ChatFilter.ALL -> active
-            ChatFilter.FAVORITES -> active.filter { it.pinned }
-            ChatFilter.UNREAD -> active.filter { it.unreadCount > 0 }
-            ChatFilter.ARCHIVED -> archived
+            ChatFilter.ALL -> open
+            ChatFilter.FAVORITES -> open.filter { it.pinned }
+            ChatFilter.UNREAD -> open.filter { it.unreadCount > 0 }
+            ChatFilter.ARCHIVED -> archived.filterNot { it.id.value in locked }
         }
 
         ChatsUiState(
@@ -102,7 +108,8 @@ class ChatsViewModel @Inject constructor(
             conversations = filtered,
             onlineUsers = online,
             totalUnread = totalUnread,
-            unreadChatsCount = active.count { it.unreadCount > 0 },
+            unreadChatsCount = open.count { it.unreadCount > 0 },
+            lockedCount = (active + archived).count { it.id.value in locked },
             loading = false,
             error = err,
         )
