@@ -12,7 +12,7 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | 4. Real-time messaging | Live and tested, with unsend | |
 | 5. Photo, video and voice | Photos and videos (Standard or HD), documents (unchanged, named), stickers, view once, voice messages (AAC, waveform, 1x/1.5x/2x): tested. Sending continues after leaving the app (foreground service, ends when done): tested on emulator | |
 | 6. Notifications | Real FCM delivery to a closed app tested on an emulator (message, unsend, call). Reply and Mark as read: built, untested. Not yet tested on Xiaomi | Check on the phone |
-| 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed. **Not tested between two phones; no TURN relay. Not production-ready** | TURN secrets, two phones |
+| 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed, audio to video. Cloudflare TURN relay live (secrets set 2026-12-02): the cloud hands out relay logins during a call only, and a relay-only call carries sound both ways (RelayTest). **Not yet tested between two phones on different networks** | Two phones |
 | 8. Security, testing, optimisation | Not started | Distribution decision |
 | 9. Production preparation | Not started | Custom SMTP, plan decision |
 
@@ -65,6 +65,13 @@ Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/sca
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
+
+2026-12-02, TURN relay:
+
+| Check | Result |
+|---|---|
+| Cloud | `ice-servers` refuses without a live call (403); during a call both people get Cloudflare TURN servers with a short-lived login (`relay: true`) |
+| RelayTest (emulator, real Cloudflare TURN, relay-only) | Pass: only relay addresses offered, connected, sound both ways |
 
 2026-12-02, release 0.10.1:
 
