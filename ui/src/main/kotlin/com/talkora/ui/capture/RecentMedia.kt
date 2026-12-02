@@ -251,6 +251,8 @@ fun AttachSheet(
     }
     LaunchedEffect(Unit) { vm.load() }
     val sheet = rememberModalBottomSheetState()
+    // Picking the first one pulls the sheet up, so the caption and send button are in view.
+    LaunchedEffect(chosen.isNotEmpty()) { if (chosen.isNotEmpty() && sheet.currentValue != SheetValue.Expanded) runCatching { sheet.expand() } }
     val full = sheet.targetValue == SheetValue.Expanded
 
     ModalBottomSheet(
