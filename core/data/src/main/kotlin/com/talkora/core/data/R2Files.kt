@@ -54,8 +54,13 @@ internal class R2Files(
         when {
             code == 200 -> {
                 val url = answer["url"]?.jsonPrimitive?.contentOrNull ?: throw IOException("no link")
-                val put = Request.Builder().url(url).put(ProgressBody(file, mime.toMediaType(), progress)).build()
-                call(put).use { if (!it.isSuccessful) throw IOException("upload ${it.code}") }
+                // The link is signed for this exact size and for never replacing a finished file.
+                val put = Request.Builder().url(url).header("If-None-Match", "*")
+                    .put(ProgressBody(file, mime.toMediaType(), progress)).build()
+                call(put).use {
+                    // 412: an earlier attempt already got the file there.
+                    if (!it.isSuccessful && it.code != 412) throw IOException("upload ${it.code}")
+                }
             }
             // A file that is already finished: an earlier attempt got it there.
             code == 400 && answer.error == "invalid_media" -> Unit

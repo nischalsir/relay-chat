@@ -5,7 +5,8 @@
 -- What was uploaded, by whom. The media-link function marks it done once it has seen the file in R2.
 create table private.uploads (
   path text primary key,
-  user_id uuid not null references auth.users (id) on delete cascade,
+  -- Kept when the uploader deletes their account: the file is still theirs to deliver, and still in R2.
+  user_id uuid references auth.users (id) on delete set null,
   size bigint not null check (size between 1 and 52428800),
   mime text not null check (char_length(mime) between 1 and 100),
   at timestamptz not null default now(),
@@ -63,6 +64,8 @@ begin
   select u.* into existing from private.uploads u where u.path = upload_done.path for update;
   if not found then return false; end if;
   if existing.size is distinct from upload_done.size then
+    -- Whatever did arrive goes too.
+    insert into private.file_deletions (path, store) values (upload_done.path, 'r2') on conflict do nothing;
     delete from private.uploads u where u.path = upload_done.path;
     return false;
   end if;
@@ -131,6 +134,23 @@ create trigger note_media_recipient after insert on private.message_envelopes
   for each row execute function private.note_media_recipient();
 
 -- Downloading ------------------------------------------------------------------------------------------------
+-- As before, but a message whose sender has deleted their account (sender_id null) stays readable: the view-once
+-- test used to come out null there, which hid every file that person had sent.
+create or replace function private.can_read_media(object_name text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(private.is_member(private.media_conversation(object_name), (select auth.uid())), false)
+    and (
+      (split_part(object_name, '/', 2) = (select auth.uid())::text and not exists (
+        select 1 from private.messages s where s.id = split_part(object_name, '/', 3)::uuid and s.media ->> 'once' = 'true'))
+      or exists (
+        select 1 from private.messages m
+        where m.id = split_part(object_name, '/', 3)::uuid
+          and m.deleted_at is null
+          -- Whoever sent it cannot look again.
+          and not coalesce(m.media ->> 'once' = 'true' and m.sender_id = (select auth.uid()), false)
+          and (m.media ->> 'path' = object_name or m.media ->> 'thumb_path' = object_name or m.preview ->> 'image_path' = object_name)))
+$$;
+
 create function private.allow_download(path text) returns text
 language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -153,7 +173,9 @@ begin
   if path is null or not coalesce(private.can_read_media(path), false) then return; end if;
   select m.id into message from private.messages m
     where m.id = split_part(media_received.path, '/', 3)::uuid and m.media ->> 'path' = media_received.path
-      and m.media ->> 'once' is distinct from 'true' and m.files_gone_at is null;
+      and m.media ->> 'once' is distinct from 'true' and m.files_gone_at is null
+    -- Phones reporting at the same moment take turns, so the last one sees all the others' receipts.
+    for update;
   if message is null then return; end if;
   insert into private.media_receipts (message_id, user_id, device_id) values (message, uid, coalesce(device, 0))
     on conflict do nothing;

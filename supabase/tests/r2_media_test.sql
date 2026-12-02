@@ -65,7 +65,7 @@ reset role;
 select pg_temp.act_as('a');
 select lives_ok($$ select allow_upload(pg_temp.p('a', 1, 'f1'), 300000, 'application/octet-stream') $$, 'a member may upload to their own folder');
 select lives_ok($$ select allow_upload(pg_temp.p('a', 1, 'f1'), 300000, 'application/octet-stream') $$, 'asking again after a lost connection is fine');
-select lives_ok($$ select allow_upload(pg_temp.p('a', 1, 'f2'), 52428800, 'application/octet-stream') $$, '50 MB is allowed');
+select lives_ok($$ select allow_upload(pg_temp.p('a', 11, 'f2'), 52428800, 'application/octet-stream') $$, '50 MB is allowed');
 select throws_ok($$ select allow_upload(pg_temp.p('a', 1, 'f3'), 52428801, 'application/octet-stream') $$, 'P0001', 'too_large', 'more is not');
 select throws_ok($$ select allow_upload(pg_temp.p('a', 1, 'f3'), 0, 'application/octet-stream') $$, 'P0001', 'invalid_media', 'nor an empty file');
 select throws_ok($$ select allow_upload(pg_temp.p('b', 1, 'f1'), 10, 'application/octet-stream') $$, 'P0001', 'invalid_media', 'not to another''s folder');
@@ -78,8 +78,9 @@ select throws_ok($$ select allow_upload(pg_temp.p('c', 1, 'f1'), 10, 'applicatio
 reset role;
 
 -- Done, as checked by the function --------------------------------------------------------------------
-select is(pg_temp.done(pg_temp.p('a', 1, 'f2'), 999), false, 'a different size is refused');
-select is((select count(*)::int from private.uploads where path = pg_temp.p('a', 1, 'f2')), 0, 'and forgotten');
+select is(pg_temp.done(pg_temp.p('a', 11, 'f2'), 999), false, 'a different size is refused');
+select is((select count(*)::int from private.uploads where path = pg_temp.p('a', 11, 'f2')), 0, 'and forgotten');
+select is((select store from private.file_deletions where path = pg_temp.p('a', 11, 'f2')), 'r2', 'and what did arrive is removed from R2');
 select is(pg_temp.done(pg_temp.p('a', 1, 'f1'), 300000), true, 'the right size is done');
 select is(pg_temp.done(pg_temp.p('a', 1, 'f1'), 300000), true, 'twice is fine');
 select is(pg_temp.done(pg_temp.p('a', 1, 'nothing'), 1), false, 'a file never asked for is not');
@@ -202,6 +203,22 @@ reset role;
 update private.messages set sent_at = now() - interval '31 days' where id = pg_temp.m(9);
 select private.expire_files();
 select is((select store from private.file_deletions where path = pg_temp.p('a', 9, 'photo')), 'supabase', 'and leaves Supabase after 30 days');
+
+-- A sender who deletes their account ----------------------------------------------------------------------
+select pg_temp.act_as('a');
+select allow_upload(pg_temp.p('a', 10, 'f1'), 1000, 'application/octet-stream');
+reset role;
+select pg_temp.done(pg_temp.p('a', 10, 'f1'), 1000);
+select pg_temp.act_as('a');
+select send_encrypted(pg_temp.m(10), pg_temp.c(), 1, jsonb_build_array(pg_temp.env('a', 2), pg_temp.env('b', 1), pg_temp.env('b', 2), pg_temp.env('b', 3)),
+  null, false, jsonb_build_object('path', pg_temp.p('a', 10, 'f1')));
+reset role;
+delete from auth.users where id = pg_temp.u('a');
+select pg_temp.act_as('b');
+select is(allow_download(pg_temp.p('a', 10, 'f1')), 'r2', 'a file from someone who has left is still fetched from R2');
+reset role;
+select private.retire_files(pg_temp.m(10));
+select is((select store from private.file_deletions where path = pg_temp.p('a', 10, 'f1')), 'r2', 'and is removed from R2 when it goes');
 
 select * from finish();
 rollback;

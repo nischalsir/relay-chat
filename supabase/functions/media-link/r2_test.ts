@@ -1,5 +1,5 @@
 import { AwsClient } from 'npm:aws4fetch@1'
-import { objectUrl, signedUrl, validPath } from './r2.ts'
+import { objectUrl, signedUrl, uploadHeaders, validPath } from './r2.ts'
 
 const conversation = '11111111-1111-1111-1111-111111111111'
 const sender = '22222222-2222-2222-2222-222222222222'
@@ -27,6 +27,17 @@ Deno.test('a signed upload link lasts five minutes and is signed for R2', async 
   check((url.searchParams.get('X-Amz-Signature') ?? '').length === 64, url)
   check((url.searchParams.get('X-Amz-Credential') ?? '').endsWith('/auto/s3/aws4_request'), url)
   check(url.pathname === `/bucket/${path}`, url)
+})
+
+Deno.test('an upload link is only good for a file of the agreed size, and only once', async () => {
+  const client = new AwsClient({ accessKeyId: 'KEY', secretAccessKey: 'SECRET', service: 's3', region: 'auto' })
+  const url = new URL(await signedUrl(client, objectUrl('acct', 'bucket', path), 'PUT', 300, uploadHeaders(1234)))
+  check(url.searchParams.get('X-Amz-SignedHeaders') === 'content-length;host;if-none-match', url)
+})
+
+Deno.test('upload headers name the size and refuse to replace', () => {
+  const got = uploadHeaders(1234)
+  check(got['content-length'] === '1234' && got['if-none-match'] === '*', JSON.stringify(got))
 })
 
 Deno.test('a download link differs from an upload link', async () => {

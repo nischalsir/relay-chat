@@ -1,7 +1,7 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { AwsClient } from 'npm:aws4fetch@1'
-import { objectUrl, signedUrl, validPath } from './r2.ts'
+import { objectUrl, signedUrl, uploadHeaders, validPath } from './r2.ts'
 
 // Short-lived links to chat files in Cloudflare R2. The database decides who may upload or download what;
 // this function only signs. The R2 keys never leave the server.
@@ -47,7 +47,7 @@ export default {
       if (!Number.isSafeInteger(size)) return fail(400, 'invalid_media')
       const { error } = await ctx.supabase.rpc('allow_upload', { path, size, mime })
       if (error) return refusal(error.message)
-      return Response.json({ url: await signedUrl(store.client, store.url(path), 'PUT', LIFETIME_SECONDS) })
+      return Response.json({ url: await signedUrl(store.client, store.url(path), 'PUT', LIFETIME_SECONDS, uploadHeaders(size)) })
     }
 
     if (action === 'done') {

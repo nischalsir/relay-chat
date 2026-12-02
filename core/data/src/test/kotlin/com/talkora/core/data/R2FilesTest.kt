@@ -66,6 +66,9 @@ class R2FilesTest {
         assertEquals("PUT", put.method)
         assertEquals("https://r2.example/put?sig=1", put.url.toString())
         assertArrayEquals(file.readBytes(), putBody)
+        // Signed into the link: the size, and never replacing a finished file.
+        assertEquals("*", put.header("If-None-Match"))
+        assertEquals(200_000L, put.body!!.contentLength())
         assertEquals("done", json(net.sent[2].second)["action"]!!.jsonPrimitive.content)
         assertEquals(1f, progress.last())
     }
@@ -79,6 +82,16 @@ class R2FilesTest {
 
         assertEquals(listOf("POST", "POST"), net.sent.map { it.first.method })
         assertEquals("done", json(net.sent[1].second)["action"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a retried upload whose file already reached R2 goes on to done`() = runTest {
+        val net = FakeNet(200 to """{"url":"https://r2.example/put?sig=1"}""", 412 to "", 200 to """{"ok":true}""")
+        val file = File.createTempFile("r2test", null).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        files(net).upload(path, file, "image/jpeg") {}
+
+        assertEquals("done", json(net.sent[2].second)["action"]!!.jsonPrimitive.content)
     }
 
     @Test(expected = IOException::class)
