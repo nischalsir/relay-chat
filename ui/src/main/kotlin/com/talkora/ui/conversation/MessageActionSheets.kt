@@ -626,7 +626,7 @@ fun FullScreenMediaViewerDialog(
     var opening by remember { mutableStateOf(false) }
     var noApp by remember { mutableStateOf(false) }
     LaunchedEffect(message.id, attachment.ref) {
-        if (isVideo && video == null) attachment.ref?.let { ref -> onDownload(ref) { video = it } }
+        if (isVideo && video == null && canPassOn(attachment.transfer)) attachment.ref?.let { ref -> onDownload(ref) { video = it } }
     }
 
     Dialog(
@@ -668,7 +668,8 @@ fun FullScreenMediaViewerDialog(
                         color = Color.White.copy(alpha = 0.7f),
                     )
                 }
-                attachment.ref?.let { ref ->
+                // An expired file is not on this phone and cannot be fetched: nothing to save.
+                attachment.ref?.takeIf { canPassOn(attachment.transfer) }?.let { ref ->
                     SoftCircleIconButton(
                         icon = TalkoraIcons.Download,
                         contentDescription = "Save to device",

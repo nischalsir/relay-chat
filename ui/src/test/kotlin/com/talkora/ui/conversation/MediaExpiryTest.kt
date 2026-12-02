@@ -25,6 +25,14 @@ class MediaExpiryTest {
     }
 
     @Test
+    fun `your own file, expired on another phone of yours, points to the phone that sent it`() {
+        assertEquals(
+            "This photo is no longer on the server. Send it again from the phone you sent it with.",
+            expiredExplanation(MessageKind.IMAGE, "Sam", fromMe = true),
+        )
+    }
+
+    @Test
     fun `an expired file cannot be forwarded saved or shared`() {
         assertFalse(canPassOn(TransferState.Expired))
     }

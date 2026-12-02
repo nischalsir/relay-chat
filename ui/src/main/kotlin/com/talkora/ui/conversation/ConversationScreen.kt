@@ -1116,7 +1116,7 @@ fun ConversationScreen(
             onDismissRequest = { expiredOf = null },
             containerColor = colors.surfaceElevated,
             title = { Text("Expired", color = colors.textPrimary) },
-            text = { Text(expiredExplanation(kindOf(message.content), peerName), color = colors.textSecondary) },
+            text = { Text(expiredExplanation(kindOf(message.content), peerName, message.fromMe), color = colors.textSecondary) },
             confirmButton = { TextButton(onClick = { expiredOf = null }) { Text("OK", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
         )
     }
