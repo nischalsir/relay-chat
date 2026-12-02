@@ -676,6 +676,18 @@ private fun MediaThumbnailCard(
                     Icon(TalkoraIcons.AlertCircle, "Failed", tint = Color.White, modifier = Modifier.size(16.dp))
                 }
             }
+            TransferState.Expired -> {
+                Text(
+                    text = "Expired",
+                    fontSize = 12.sp,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
             else -> Unit
         }
     }
@@ -742,6 +754,7 @@ private fun FileAttachmentCard(
                     when (val t = attachment.transfer) {
                         is TransferState.InProgress -> append(if (t.fraction > 0f) " · ${(t.fraction * 100).toInt()}%" else if (attachment.ref == null) " · Sending" else " · Downloading")
                         is TransferState.Failed -> append(" · Failed")
+                        TransferState.Expired -> append(" · Expired")
                         else -> Unit
                     }
                 },
@@ -874,7 +887,8 @@ private fun VoiceBubbleContent(
         // Underneath, starting where the waveform starts: the length on the left, the time and ticks on the right, on one line.
         Row(Modifier.fillMaxWidth().padding(start = 92.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = formatDurationMs(if (isThisActive && heard > 0) heard.toLong() else totalMs),
+                text = if (attachment.transfer == TransferState.Expired) "Expired"
+                else formatDurationMs(if (isThisActive && heard > 0) heard.toLong() else totalMs),
                 fontSize = 11.sp,
                 color = sub,
                 modifier = Modifier.weight(1f),

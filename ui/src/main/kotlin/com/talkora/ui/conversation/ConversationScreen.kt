@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.talkora.core.contracts.Message
 import com.talkora.core.contracts.MessageContent
+import com.talkora.core.contracts.TransferState
 import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.Presence
@@ -423,6 +424,8 @@ fun ConversationScreen(
     }
 
     var askOnce by remember { mutableStateOf<Message?>(null) }
+    // A file this phone never got, which the server no longer has.
+    var expiredOf by remember { mutableStateOf<Message?>(null) }
     // Several picked messages: for me only, or (when all are mine) for everyone.
     var askDelete by remember { mutableStateOf<Set<MessageId>?>(null) }
     // The explanation is shown the first time only; after that a tap opens it.
@@ -467,7 +470,8 @@ fun ConversationScreen(
                     onStar = one?.takeIf(usable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
                     onDelete = { askDelete = uiState.selectedMessageIds },
-                    onForward = one?.takeIf { usable(it) && it.content.attachment()?.once != true }?.let { m -> { onOpenForward(m) } },
+                    onForward = one?.takeIf { usable(it) && it.content.attachment()?.once != true && canPassOn(it.content.attachment()?.transfer) }
+                        ?.let { m -> { onOpenForward(m) } },
                     menu = buildList {
                         if (one != null) {
                             if (one.fromMe && one.status != null && usable(one)) add(MenuAction("Info") { tools.info(one) { shownInfo = it }; onClearSelection() })
@@ -688,6 +692,7 @@ fun ConversationScreen(
                                                     runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}"))) }
                                                 }
                                             }
+                                            attached?.transfer == TransferState.Expired -> expiredOf = message
                                             message.content is MessageContent.File -> openDocument(message)
                                             message.content is MessageContent.Gif -> touchedId = if (touchedId == message.id) null else message.id
                                             attached?.once == true -> if (hints.getBoolean("onceExplained", false)) onOpenOnce(message) else askOnce = message
@@ -695,7 +700,10 @@ fun ConversationScreen(
                                             else -> onOpenMediaViewer(message)
                                         }
                                     },
-                                    onVoiceToggle = { ref -> onToggleVoicePlay(message.id, ref) },
+                                    onVoiceToggle = { ref ->
+                                        if (message.content.attachment()?.transfer == TransferState.Expired) expiredOf = message
+                                        else onToggleVoicePlay(message.id, ref)
+                                    },
                                     onVoiceSeek = onSeekVoice,
                                     onSpeedCycle = onCycleSpeed,
                                     // Who reacted; one's own can be removed there.
@@ -969,7 +977,7 @@ fun ConversationScreen(
             onEdit = if (msg.canEdit) {
                 { onStartEdit(msg) }
             } else null,
-            onForward = if (msg.content.attachment()?.once == true) null else ({ onOpenForward(msg) }),
+            onForward = if (msg.content.attachment()?.once == true || !canPassOn(msg.content.attachment()?.transfer)) null else ({ onOpenForward(msg) }),
             onKeepSticker = msg.content.attachment()?.takeIf { it.sticker }?.ref?.let { ref ->
                 {
                     stickersVm.keep(ref) { ok ->
@@ -1100,6 +1108,16 @@ fun ConversationScreen(
                 }
             },
             confirmButton = {},
+        )
+    }
+
+    expiredOf?.let { message ->
+        AlertDialog(
+            onDismissRequest = { expiredOf = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Expired", color = colors.textPrimary) },
+            text = { Text(expiredExplanation(kindOf(message.content), peerName), color = colors.textSecondary) },
+            confirmButton = { TextButton(onClick = { expiredOf = null }) { Text("OK", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
         )
     }
 
