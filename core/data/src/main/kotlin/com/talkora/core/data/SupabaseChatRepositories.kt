@@ -234,6 +234,7 @@ internal class SupabaseMessageRepository(
     private val account: Account,
     private val preparer: MediaPreparer,
     private val outbox: MediaOutbox,
+    private val e2e: com.talkora.core.data.e2e.E2e? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) : MessageRepository {
     private val shown = MutableStateFlow(emptyMap<String, Int>())
@@ -281,14 +282,16 @@ internal class SupabaseMessageRepository(
     override suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId?): AppResult<MessageId> {
         if (place.latitude !in -90.0..90.0 || place.longitude !in -180.0..180.0) return fail(AppError.InvalidInput("place"))
         val messageId = newMessageId(now())
+        val where = buildJsonObject {
+            put("lat", place.latitude)
+            put("lng", place.longitude)
+            place.accuracyMeters?.let { put("accuracy", it) }
+            place.address?.take(200)?.let { put("address", it) }
+        }
         return attempt {
-            val card = remote.sendLocation(messageId, id.value, buildJsonObject {
-                put("lat", place.latitude)
-                put("lng", place.longitude)
-                place.accuracyMeters?.let { put("accuracy", it) }
-                place.address?.take(200)?.let { put("address", it) }
-            }, replyTo?.value)
-            engine.store(card.toRow())
+            val card = sendEncrypted(messageId, id, "location", where, replyTo, forwarded = false)
+                ?: remote.sendLocation(messageId, id.value, where, replyTo?.value).toRow()
+            engine.store(card)
             engine.nudge()
             MessageId(messageId)
         }
@@ -301,11 +304,29 @@ internal class SupabaseMessageRepository(
         if (!gif.url.startsWith("https://") || gif.width <= 0 || gif.height <= 0) return fail(AppError.InvalidInput("gif"))
         val messageId = newMessageId(now())
         return attempt {
-            val card = remote.sendGif(messageId, id.value, gifJson(gif), replyTo?.value, forwarded)
-            engine.store(card.toRow())
+            val card = sendEncrypted(messageId, id, "gif", gifJson(gif), replyTo, forwarded)
+                ?: remote.sendGif(messageId, id.value, gifJson(gif), replyTo?.value, forwarded).toRow()
+            engine.store(card)
             engine.nudge()
             MessageId(messageId)
         }
+    }
+
+    /** A GIF or a place, end-to-end encrypted when the chat is; null to send it the old way. */
+    private suspend fun sendEncrypted(
+        messageId: String, id: ConversationId, type: String, what: kotlinx.serialization.json.JsonObject, replyTo: MessageId?, forwarded: Boolean,
+    ): MessageRow? {
+        val e2e = e2e ?: return null
+        if (!e2e.willEncrypt(id.value)) return null
+        val me = account.userId ?: return null
+        val row = waiting(messageId, id, me, type, null, replyTo?.let { dao.message(it.value) }, forwarded)
+        val content = buildJsonObject {
+            put("v", 1)
+            put("t", type)
+            put("media", what)
+        }
+        val card = e2e.send(row, content, null) ?: return null
+        return card.toRow().copy(type = type, media = what.toString(), encrypted = true)
     }
 
     private fun gifJson(gif: Gif) = buildJsonObject {

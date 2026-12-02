@@ -35,6 +35,10 @@ internal data class E2eSessionRow(val name: String, val device: Int, val record:
 @Entity(tableName = "e2e_identities", primaryKeys = ["name", "device"])
 internal data class E2eIdentityRow(val name: String, val device: Int, val key: ByteArray, val changed: Boolean)
 
+/** The key of an encrypted file, by where it is stored ("chat-media/..."). */
+@Entity(tableName = "e2e_file_keys", primaryKeys = ["path"])
+internal data class E2eFileKeyRow(val path: String, val key: ByteArray, val digest: ByteArray)
+
 /** Blocking on purpose: libsignal calls its stores from inside its own functions. Never on the main thread. */
 @Dao
 internal interface E2eDao {
@@ -82,6 +86,12 @@ internal interface E2eDao {
 
     @Upsert
     fun putIdentity(row: E2eIdentityRow)
+
+    @Query("SELECT * FROM e2e_file_keys WHERE path = :path")
+    fun fileKey(path: String): E2eFileKeyRow?
+
+    @Upsert
+    fun putFileKeys(rows: List<E2eFileKeyRow>)
 
     @Query("DELETE FROM e2e_local")
     fun clearLocal()

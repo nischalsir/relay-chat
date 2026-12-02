@@ -152,8 +152,8 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE type = 'encrypted' AND unsent = 0 AND hidden = 0 ORDER BY sentAt LIMIT :limit")
     suspend fun waitingToOpen(limit: Int): List<MessageRow>
 
-    @Query("UPDATE messages SET type = :type, text = :text, preview = :preview, encrypted = 1 WHERE id = :id AND type = 'encrypted'")
-    suspend fun opened(id: String, type: String, text: String?, preview: String?)
+    @Query("UPDATE messages SET type = :type, text = :text, preview = :preview, media = :media, encrypted = 1 WHERE id = :id AND type = 'encrypted'")
+    suspend fun opened(id: String, type: String, text: String?, preview: String?, media: String?)
 
     @Query("UPDATE messages SET e2eTries = e2eTries + 1 WHERE id = :id")
     suspend fun triedToOpen(id: String)
@@ -277,8 +277,9 @@ internal interface ChatDao {
         ConversationRow::class, MessageRow::class, OwnerRow::class,
         com.talkora.core.data.e2e.E2eLocalRow::class, com.talkora.core.data.e2e.E2eRecordRow::class,
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
+        com.talkora.core.data.e2e.E2eFileKeyRow::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 internal abstract class LocalDatabase : RoomDatabase() {
@@ -286,6 +287,13 @@ internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun e2e(): com.talkora.core.data.e2e.E2eDao
 
     companion object {
+        /** Adds the keys of encrypted files. */
+        val toVersion8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_file_keys` (`path` TEXT NOT NULL, `key` BLOB NOT NULL, `digest` BLOB NOT NULL, PRIMARY KEY(`path`))")
+            }
+        }
+
         /** Adds end-to-end encryption: this phone's keys and sessions, and which messages were encrypted. */
         val toVersion7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {

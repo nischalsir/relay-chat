@@ -31,6 +31,7 @@ import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.storage.Storage
+import io.github.jan.supabase.storage.storage
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,9 +126,9 @@ class MessagingTest {
         val database = Room.databaseBuilder(context, LocalDatabase::class.java, installation.database).build()
         val remote = ChatRemote(client)
         private val preparer = MediaPreparer(context)
-        val files = StoredFiles(context, client, File(context.cacheDir, installation.database))
-        private val outbox = MediaOutbox(client, remote, preparer, files)
+        val files = StoredFiles(context, client, File(context.cacheDir, installation.database), database.e2e())
         val e2e = com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client))
+        private val outbox = MediaOutbox(client, remote, preparer, files, e2e)
         val engine = SyncEngine(client, remote, database, account, outbox, visible, scope, e2e)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
@@ -135,7 +136,7 @@ class MessagingTest {
         val profiles = SupabaseProfileRepository(client, account, database.chats()::nickname) { fail(AppError.Unknown) }
         val settings = SupabaseSettingsRepository(client, account, installation.store)
         val chats = SupabaseConversationRepository(remote, database.chats(), engine, account)
-        val messages = SupabaseMessageRepository(remote, database.chats(), engine, account, preparer, outbox)
+        val messages = SupabaseMessageRepository(remote, database.chats(), engine, account, preparer, outbox, e2e)
         val media = StoredMediaRepository(context, files, database.chats())
         val presence = SupabasePresenceRepository(client, remote, account, scope)
         private var closed = false
@@ -910,6 +911,62 @@ class MessagingTest {
     }
 
     @Test
+    fun encryptedFilesGifsAndPlaces() = runBlocking {
+        val p = pair()
+        p.a.e2e.sending = true
+        p.b.e2e.sending = true
+        for (d in listOf(p.a, p.b)) withTimeout(20_000) { while (d.e2e.device() == null) { d.engine.nudge(); delay(300) } }
+        // A document comes back exactly as it was; the server holds only scrambled bytes of no known type.
+        val original = ByteArray(300_000) { (it * 31 % 251).toByte() }
+        assertTrue(p.a.sendFile(p.c, temp("notes.pdf", original), MessageKind.FILE) is AppResult.Success)
+        val doc = p.b.page(p.c, "the document arrives") { l -> l.any { it.content is MessageContent.File } }.first { it.content is MessageContent.File }
+        val ref = (doc.content as MessageContent.File).media.ref!!
+        assertEquals("notes.pdf", (doc.content as MessageContent.File).media.fileName)
+        assertArrayEquals(original, p.b.files.get(ref.path).readBytes())
+        val raw = p.b.client.storage.from(MediaOutbox.BUCKET).downloadAuthenticated(ref.path.substringAfter('/'))
+        assertFalse("the server copy is not the file", raw.contentEquals(original))
+        assertTrue(raw.size >= original.size + 48)
+        val onServer = p.b.remote.sync(p.c.value, 0, 100).first { it.id == doc.id.value }
+        assertEquals("encrypted", onServer.type)
+        assertFalse("no name, size or type on the server", onServer.media.toString().contains("notes") || onServer.media.toString().contains("mime"))
+        // A photo with its caption and thumbnail.
+        assertTrue(p.a.sendFile(p.c, bigPhoto(), MessageKind.IMAGE, "sunset") is AppResult.Success)
+        val photo = p.b.page(p.c, "the photo arrives") { l -> l.any { it.content is MessageContent.Image } }.first { it.content is MessageContent.Image }
+        assertEquals("sunset", (photo.content as MessageContent.Image).caption)
+        assertEquals(1600, BitmapFactory.decodeFile(p.b.files.get((photo.content as MessageContent.Image).media.ref!!.path).path).let { maxOf(it.width, it.height) })
+        // View once, end to end.
+        assertTrue(p.a.messages.sendMedia(p.c, listOf(OutgoingMedia(Uri.fromFile(bigPhoto()), MessageKind.IMAGE, "once only", once = true)), null) is AppResult.Success)
+        val once = p.b.page(p.c, "the view-once photo arrives") { l -> l.any { (it.content as? MessageContent.Image)?.media?.once == true } }.first { (it.content as? MessageContent.Image)?.media?.once == true }
+        val opened = (p.b.messages.openOnce(p.c, once.id) as AppResult.Success).value
+        assertEquals(1600, BitmapFactory.decodeFile(opened.file.path).let { maxOf(it.width, it.height) })
+        p.b.messages.closeOnce(opened)
+        assertTrue("not a second time", p.b.messages.openOnce(p.c, once.id) is AppResult.Failure)
+        p.a.page(p.c, "the sender sees it was opened") { l -> l.any { it.id == once.id && (it.content as? MessageContent.Image)?.media?.opened == true } }
+        // A GIF and a place.
+        assertTrue(p.a.messages.sendGif(p.c, com.talkora.core.contracts.Gif(com.talkora.core.contracts.GifKind.GIF, "https://static.klipy.com/ii/e2e.webp", null, 200, 100, "e2e", "E2E")) is AppResult.Success)
+        assertTrue(p.a.messages.sendLocation(p.c, com.talkora.core.contracts.Place(27.7, 85.3, 10, "Patan")) is AppResult.Success)
+        val later = p.b.page(p.c, "both arrive") { l -> l.any { it.content is MessageContent.Gif } && l.any { it.content is MessageContent.Location } }
+        assertEquals("https://static.klipy.com/ii/e2e.webp", (later.first { it.content is MessageContent.Gif }.content as MessageContent.Gif).gif.url)
+        assertEquals("Patan", (later.first { it.content is MessageContent.Location }.content as MessageContent.Location).place.address)
+        // Forwarded, it is encrypted again with a new key.
+        assertEquals(done, p.b.messages.forward(p.c, photo.id, listOf(p.c)))
+        val forwarded = p.a.page(p.c, "the forwarded photo arrives") { l -> l.any { it.forwarded && it.content is MessageContent.Image } }
+            .first { it.forwarded && it.content is MessageContent.Image }
+        assertEquals(1600, BitmapFactory.decodeFile(p.a.files.get((forwarded.content as MessageContent.Image).media.ref!!.path).path).let { maxOf(it.width, it.height) })
+        // A link preview's picture is encrypted too.
+        val picture = temp("preview.jpg", java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it)
+        }.toByteArray())
+        val link = "https://example.com/e2e"
+        assertTrue(p.a.messages.sendText(p.c, "see $link", null,
+            com.talkora.core.contracts.LinkPreview(link, "Encrypted page", null, "example.com", localImage = Uri.fromFile(picture))) is AppResult.Success)
+        val shown = p.b.page(p.c, "the preview arrives") { l -> l.any { it.preview?.image != null } }.first { it.preview?.image != null }.preview!!
+        assertEquals("Encrypted page", shown.title)
+        assertEquals(64, BitmapFactory.decodeFile(p.b.files.get(shown.image!!.path).path).width)
+        assertTrue(p.b.remote.sync(p.c.value, 0, 100).all { it.type == "encrypted" || it.type == "call" || it.type == "notice" })
+    }
+
+    @Test
     fun gifsStickersAndMemes() = runBlocking {
         val p = pair()
         val gif = com.talkora.core.contracts.Gif(
@@ -1037,7 +1094,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

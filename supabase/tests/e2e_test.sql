@@ -141,6 +141,49 @@ update private.e2e_devices set last_seen = now() - interval '40 days' where user
 select private.e2e_drop_stale();
 select is((select count(*)::int from private.e2e_devices where user_id = pg_temp.u('b')), 0, 'a phone unused for a month is dropped');
 
+-- Encrypted files -------------------------------------------------------------------------------------------
+reset role;
+create function pg_temp.f(n int, name text) returns text language sql stable as
+  $$ select pg_temp.c() || '/' || pg_temp.u('b') || '/' || pg_temp.m(n) || '/' || name $$;
+grant execute on function pg_temp.f(int, text) to public;
+insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.f(20, 'f1')), ('chat-media', pg_temp.f(20, 'f2')),
+  ('chat-media', pg_temp.f(21, 'f1')), ('chat-media', pg_temp.f(22, 'p'));
+select pg_temp.act_as('a');
+select pg_temp.reg();
+reset role;
+select pg_temp.act_as('b');
+select pg_temp.reg();
+select is((select media ->> 'path' from send_encrypted(pg_temp.m(20), pg_temp.c(), (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])),
+  (select jsonb_agg(pg_temp.env(case when d.user_id = pg_temp.u('a') then 'a' else 'b' end, d.device_id)) from e2e_devices_of(array[pg_temp.u('a'), pg_temp.u('b')]) d
+    where not (d.user_id = pg_temp.u('b') and d.device_id = (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])))),
+  null, false, jsonb_build_object('path', pg_temp.f(20, 'f1'), 'thumb_path', pg_temp.f(20, 'f2')))),
+  pg_temp.f(20, 'f1'), 'an encrypted file is attached by where it is');
+select is((select media ->> 'thumb_path' from sync_messages(pg_temp.c(), 0) where id = pg_temp.m(20)), pg_temp.f(20, 'f2'), 'and its thumbnail');
+select is((select count(*)::int from jsonb_object_keys((select media from sync_messages(pg_temp.c(), 0) where id = pg_temp.m(20)))), 2,
+  'the server knows nothing else about it');
+reset role;
+create function pg_temp.send(n int, files jsonb) returns text language plpgsql as $$
+declare d int := (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')]));
+begin
+  return (select type from send_encrypted(pg_temp.m(n), pg_temp.c(), d,
+    (select jsonb_agg(pg_temp.env(case when x.user_id = pg_temp.u('a') then 'a' else 'b' end, x.device_id)) from e2e_devices_of(array[pg_temp.u('a'), pg_temp.u('b')]) x
+      where not (x.user_id = pg_temp.u('b') and x.device_id = d)), null, false, files));
+end $$;
+grant execute on function pg_temp.send(int, jsonb) to public;
+select pg_temp.act_as('b');
+select throws_ok($$ select pg_temp.send(23, jsonb_build_object('path', pg_temp.f(23, 'f1'))) $$, 'P0001', 'invalid_media', 'a file that was never uploaded');
+select throws_ok($$ select pg_temp.send(24, jsonb_build_object('path', pg_temp.f(20, 'f1'))) $$, 'P0001', 'invalid_media', 'or one of another message');
+select is(pg_temp.send(21, jsonb_build_object('path', pg_temp.f(21, 'f1'), 'once', true)), 'encrypted', 'view once');
+select is(pg_temp.send(22, jsonb_build_object('preview_path', pg_temp.f(22, 'p'))), 'encrypted', 'a link preview picture');
+select is((select preview ->> 'image_path' from sync_messages(pg_temp.c(), 0) where id = pg_temp.m(22)), pg_temp.f(22, 'p'), 'kept as the preview picture');
+reset role;
+select pg_temp.act_as('a');
+select is(private.can_read_media(pg_temp.f(20, 'f1')), true, 'the other person may fetch the file');
+select is((select media ->> 'once' from open_once(pg_temp.m(21))), 'true', 'and open the view-once one, once');
+select throws_ok(format('select open_once(%L)', pg_temp.m(21)), 'P0001', null, 'not twice');
+reset role;
+select is((select count(*)::int from private.file_deletions where path = pg_temp.f(21, 'f1')), 1, 'its file is then removed');
+
 set local role anon;
 select throws_ok($$ select e2e_counts(1) $$, '42501', null, 'anon cannot');
 reset role;

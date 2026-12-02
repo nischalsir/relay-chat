@@ -36,7 +36,13 @@ import java.util.concurrent.ConcurrentHashMap
  * Stored files on the device, fetched with the signed-in user's own access. A path is never reused for
  * different content, so a kept file never goes stale.
  */
-internal class StoredFiles(context: Context, private val client: SupabaseClient, root: File = context.cacheDir) {
+internal class StoredFiles(
+    context: Context,
+    private val client: SupabaseClient,
+    root: File = context.cacheDir,
+    /** Keys of end-to-end encrypted files: those are decrypted before anything can use them. */
+    private val keys: com.talkora.core.data.e2e.E2eDao? = null,
+) {
     private val folder = File(root, "stored")
     private val shared = File(root, "shared")
     private val once = File(root, "once")
@@ -104,7 +110,18 @@ internal class StoredFiles(context: Context, private val client: SupabaseClient,
                 if (bytes.await() == 0L) throw IOException("empty")
             }
             val file = fileFor(path)
-            if (!part.renameTo(file)) throw IOException("rename")
+            val key = keys?.fileKey(path)
+            if (key != null) {
+                // Checked and decrypted; the encrypted copy is not kept.
+                val plain = File.createTempFile("open", null, folder)
+                try {
+                    com.talkora.core.data.e2e.FileCrypt.decrypt(part, plain, com.talkora.core.data.e2e.FileKey(key.key, key.digest))
+                    if (!plain.renameTo(file)) throw IOException("rename")
+                } finally {
+                    plain.delete()
+                    part.delete()
+                }
+            } else if (!part.renameTo(file)) throw IOException("rename")
             _version.update { it + 1 }
             return file
         } catch (e: Throwable) {

@@ -1,5 +1,6 @@
 package com.talkora.core.data
 
+import kotlinx.coroutines.async
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.MessageKind
@@ -37,6 +38,11 @@ internal data class MediaInfo(
     val once: Boolean = false,
     val opened: Boolean = false,
     val waveform: List<Int>? = null,
+    /** Encrypted files only: their keys and checksums. Never sent to the server readable. */
+    val key: String? = null,
+    val digest: String? = null,
+    @SerialName("thumb_key") val thumbKey: String? = null,
+    @SerialName("thumb_digest") val thumbDigest: String? = null,
 )
 
 internal val mediaJson = Json {
@@ -50,6 +56,7 @@ internal class MediaOutbox(
     private val remote: ChatRemote,
     private val preparer: MediaPreparer,
     private val files: StoredFiles,
+    private val e2e: com.talkora.core.data.e2e.E2e? = null,
 ) {
     private val _progress = MutableStateFlow(emptyMap<String, Float>())
 
@@ -67,6 +74,7 @@ internal class MediaOutbox(
             // Nothing of a view-once picture may be seen before it is opened.
             val media = if (info.once) ready.copy(thumbnail = null) else ready
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
+            sendEncrypted(row, info, media, folder)?.let { return AppResult.Success(it) }
             val path = "$folder/" + when (kind) {
                 MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; MessageKind.VOICE -> "voice"; else -> "file"
             }
@@ -96,6 +104,44 @@ internal class MediaOutbox(
         } finally {
             _progress.update { it - row.id }
         }
+    }
+
+    /**
+     * End-to-end encrypted, when the chat is: the files are encrypted here and uploaded under neutral names; their
+     * description and keys go inside the encrypted message. Null means it goes the old way.
+     */
+    private suspend fun sendEncrypted(row: MessageRow, info: MediaInfo, media: PreparedMedia, folder: String): MessageRow? {
+        val e2e = e2e ?: return null
+        if (!e2e.willEncrypt(row.conversationId)) return null
+        val path = "$folder/f1"
+        val thumbPath = media.thumbnail?.let { "$folder/f2" }
+        val (key, thumbKey) = coroutineScope {
+            val thumb = media.thumbnail?.let { t -> async<com.talkora.core.data.e2e.FileKey> { e2e.upload(thumbPath!!, t) } }
+            e2e.upload(path, media.file) { done -> _progress.update { it + (row.id to done) } } to thumb?.await()
+        }
+        val sent = MediaInfo(
+            path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs ?: info.durationMs,
+            info.hd, info.sticker, info.once, waveform = info.waveform,
+            key = key.text, digest = key.digestText, thumbKey = thumbKey?.text, thumbDigest = thumbKey?.digestText,
+        )
+        val described = mediaJson.encodeToString(MediaInfo.serializer(), sent)
+        val content = kotlinx.serialization.json.buildJsonObject {
+            put("v", kotlinx.serialization.json.JsonPrimitive(1))
+            put("t", kotlinx.serialization.json.JsonPrimitive(row.type))
+            row.text?.takeIf { it.isNotBlank() }?.let { put("text", kotlinx.serialization.json.JsonPrimitive(it)) }
+            put("media", kotlinx.serialization.json.Json.parseToJsonElement(described))
+        }
+        val where = kotlinx.serialization.json.buildJsonObject {
+            put("path", kotlinx.serialization.json.JsonPrimitive(path))
+            thumbPath?.let { put("thumb_path", kotlinx.serialization.json.JsonPrimitive(it)) }
+            if (info.once) put("once", kotlinx.serialization.json.JsonPrimitive(true))
+        }
+        val card = e2e.send(row, content, where) ?: return null
+        e2e.remember(com.talkora.core.data.e2e.E2e.fileKeysOf(kotlinx.serialization.json.Json.parseToJsonElement(described) as kotlinx.serialization.json.JsonObject, null))
+        if (!info.once) files.keep("$BUCKET/$path", media.file)
+        media.thumbnail?.let { files.keep("$BUCKET/$thumbPath", it) }
+        preparer.discard(row.id)
+        return card.toRow().copy(type = row.type, text = row.text, media = described, encrypted = true)
     }
 
     suspend fun fetchAhead(row: MessageRow) {

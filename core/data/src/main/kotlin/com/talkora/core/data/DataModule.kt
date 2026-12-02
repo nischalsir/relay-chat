@@ -72,7 +72,7 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8)
             .build()
 
     @Provides
@@ -106,17 +106,19 @@ internal object DataModule {
     @Provides @Singleton
     fun messages(
         remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account, preparer: MediaPreparer, outbox: MediaOutbox,
-    ): MessageRepository = SupabaseMessageRepository(remote, dao, engine, account, preparer, outbox)
+        e2e: com.talkora.core.data.e2e.E2e,
+    ): MessageRepository = SupabaseMessageRepository(remote, dao, engine, account, preparer, outbox, e2e)
 
     @Provides @Singleton
     fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)
 
     @Provides @Singleton
-    fun outbox(client: SupabaseClient, remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles) =
-        MediaOutbox(client, remote, preparer, files)
+    fun outbox(client: SupabaseClient, remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e) =
+        MediaOutbox(client, remote, preparer, files, e2e)
 
     @Provides @Singleton
-    fun files(@ApplicationContext context: Context, client: SupabaseClient) = StoredFiles(context, client)
+    fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase) =
+        StoredFiles(context, client, keys = database.e2e())
 
     @Provides @Singleton
     fun presence(client: SupabaseClient, remote: ChatRemote, account: Account): PresenceRepository =

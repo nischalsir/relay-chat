@@ -159,13 +159,14 @@ internal class SyncEngine(
 
     private suspend fun refreshLocked(me: String) {
         flushReads()
-        checkKeys(me)
         dao.replaceInbox(remote.inbox().map { withOpenedLast(it.toRow()) })
         for (row in dao.allConversations()) {
             if (row.syncedChange < row.changeCounter) catchUp(row)
             confirmDelivery(row.id, me)
         }
-        // Encrypted messages are opened here, and other phones that could not open ours are answered.
+        // After the chats, so they show first. Encrypted messages are opened here, and other phones that could not
+        // open ours are answered.
+        checkKeys(me)
         attempt { e2e.openWaiting(me) }
         attempt { e2e.answerRequests() }
         for (row in dao.allConversations()) {
@@ -210,6 +211,13 @@ internal class SyncEngine(
         when {
             row.unsent -> row.copy(encrypted = true)
             known == null -> row
+            // A view-once one that was opened: nothing of it is kept, here either.
+            known.type != "encrypted" && row.media?.contains("\"opened\":true") == true -> row.copy(
+                type = known.type, text = null, preview = null, localPath = null, encrypted = true, e2eTries = known.e2eTries,
+                media = mediaJson.encodeToString(MediaInfo.serializer(), MediaInfo(once = true, opened = true, mimeType = known.media?.let {
+                    runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it).mimeType }.getOrNull()
+                }.orEmpty())),
+            )
             known.type != "encrypted" -> row.copy(type = known.type, text = known.text, preview = known.preview, media = known.media,
                 localPath = known.localPath, encrypted = true, e2eTries = known.e2eTries)
             else -> row.copy(e2eTries = known.e2eTries)
@@ -241,7 +249,8 @@ internal class SyncEngine(
     /** A view-once picture is fetched before it is opened, so that opening it does not wait. */
     private fun fetchAhead(cards: List<MessageCard>) {
         val me = account.userId ?: return
-        cards.filter { it.flag("once") && !it.flag("opened") && it.senderId != me && !it.hidden && it.deletedAt == null }
+        // Not an encrypted one: its key is only known once the message is opened.
+        cards.filter { it.type != "encrypted" && it.flag("once") && !it.flag("opened") && it.senderId != me && !it.hidden && it.deletedAt == null }
             .forEach { card -> scope.launch { attempt { media.fetchAhead(card.toRow()) } } }
     }
 

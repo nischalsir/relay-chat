@@ -1,6 +1,7 @@
 package com.talkora.core.data.e2e
 
 import android.util.Base64
+import java.io.File
 import com.talkora.core.data.LocalDatabase
 import com.talkora.core.data.MessageRow
 import io.github.jan.supabase.exceptions.RestException
@@ -131,17 +132,77 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
      * Sends a waiting text message encrypted. Null means the other person has no keys yet (an older app), and it
      * should go the old way.
      */
-    suspend fun sendText(row: MessageRow, members: List<String>): MessageRow? = lock.withLock {
+    suspend fun sendText(row: MessageRow, members: List<String>): MessageRow? {
+        if (!willEncrypt(row.conversationId)) return null
+        // A link preview's picture is encrypted like any file.
+        val previewJson = row.preview?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        val picture = previewJson?.get("local_image")?.jsonPrimitive?.contentOrNull?.let { File(it) }?.takeIf { it.isFile }
+        var previewPath: String? = null
+        var previewKey: FileKey? = null
+        if (picture != null) {
+            val path = "${row.conversationId}/${row.senderId}/${row.id}/p"
+            previewKey = upload(path, picture)
+            previewPath = path
+        }
+        val content = buildJsonObject {
+            put("v", 1)
+            put("t", row.type)
+            row.text?.let { put("text", it) }
+            if (previewJson != null) put("preview", buildJsonObject {
+                for (k in listOf("url", "title", "description", "site")) previewJson[k]?.let { put(k, it) }
+                if (previewPath != null) {
+                    put("image_path", previewPath)
+                    put("image_key", previewKey!!.text)
+                    put("image_digest", previewKey.digestText)
+                }
+            })
+        }
+        val files = previewPath?.let { buildJsonObject { put("preview_path", it) } }
+        val card = send(row, content, files) ?: return null
+        // This phone shows its own picture, not a download of it.
+        return card.toRow().copy(type = row.type, text = row.text, preview = row.preview, encrypted = true)
+    }
+
+    /** Keys of files this phone sent, so it can open them again later. */
+    suspend fun remember(keys: List<E2eFileKeyRow>) {
+        if (keys.isNotEmpty()) io { dao.putFileKeys(keys) }
+    }
+
+    /** Whether a message to this chat would go out encrypted now (sending is on, and the other person has keys). */
+    suspend fun willEncrypt(conversation: String): Boolean {
+        if (!sending) return false
+        val local = io { dao.local() } ?: return false
+        val other = chats.conversation(conversation)?.otherUserId ?: return false
+        return runCatching { remote.devicesOf(listOf(other)).isNotEmpty() }.getOrDefault(false) && local.userId.isNotEmpty()
+    }
+
+    /** Encrypts a file, uploads only the encrypted copy, and gives its key. */
+    suspend fun upload(path: String, file: File, progress: (Float) -> Unit = {}): FileKey {
+        val sealed = File.createTempFile("seal", null, file.parentFile)
+        try {
+            val key = io { FileCrypt.encrypt(file, sealed) }
+            remote.upload(path, sealed, progress)
+            return key
+        } finally {
+            sealed.delete()
+        }
+    }
+
+    /**
+     * Sends [content] encrypted to every phone in the chat, with the encrypted files' locations ([files]: path,
+     * thumb_path, preview_path, once). Null if it could not go encrypted after all (sending off, or no keys).
+     */
+    suspend fun send(row: MessageRow, content: JsonObject, files: JsonObject?): com.talkora.core.data.MessageCard? = lock.withLock {
         if (!sending) return@withLock null
         val local = io { dao.local() } ?: return@withLock null
         val store = store ?: return@withLock null
-        val plain = contentOf(row).toString().toByteArray()
+        val other = chats.conversation(row.conversationId)?.otherUserId ?: return@withLock null
+        val members = listOf(local.userId, other)
+        val plain = content.toString().toByteArray()
         repeat(2) { attempt ->
             val envelopes = io { encryptFor(store, local, members, plain) } ?: return@withLock null
             try {
-                val card = remote.send(row.id, row.conversationId, local.deviceId, envelopes, row.replyToId, row.forwarded)
-                // The server keeps nothing readable; this phone keeps what was written.
-                return@withLock card.toRow().copy(type = row.type, text = row.text, preview = row.preview, encrypted = true)
+                return@withLock remote.send(row.id, row.conversationId, local.deviceId, envelopes, row.replyToId, row.forwarded, files)
             } catch (e: RestException) {
                 val m = e.message.orEmpty()
                 when {
@@ -207,8 +268,13 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             }
             if (plain != null) {
                 val content = runCatching { Json.parseToJsonElement(plain.decodeToString()).jsonObject }.getOrNull()
-                chats.opened(row.id, typeOf(content), textOf(content), previewOf(content))
-                chats.quoteOpened(row.id, typeOf(content), textOf(content).take(200))
+                val type = typeOf(content)
+                val media = content?.get("media") as? JsonObject
+                // The keys first: the chat may fetch the files the moment the message shows.
+                val keys = fileKeysOf(media, content?.get("preview") as? JsonObject)
+                if (keys.isNotEmpty()) io { dao.putFileKeys(keys) }
+                chats.opened(row.id, type, textOf(content), previewOf(content), media?.toString())
+                chats.quoteOpened(row.id, type, textOf(content)?.take(200))
                 opened += row.id
             } else if (row.e2eTries < MAX_TRIES && !(row.senderId == me && e == null && row.e2eTries > 0)) {
                 chats.triedToOpen(row.id)
@@ -276,6 +342,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             put("v", 1)
             put("t", row.type)
             row.text?.let { put("text", it) }
+            row.media?.let { m -> runCatching { Json.parseToJsonElement(m).jsonObject }.getOrNull()?.let { put("media", it) } }
             row.preview?.let { p ->
                 runCatching { Json.parseToJsonElement(p).jsonObject }.getOrNull()?.let { o ->
                     put("preview", buildJsonObject { for (k in listOf("url", "title", "description", "site")) o[k]?.let { put(k, it) } })
@@ -283,14 +350,33 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             }
         }
 
-        private fun typeOf(content: JsonObject?): String = if (content?.get("t")?.jsonPrimitive?.contentOrNull == "text") "text" else "text"
+        private val KINDS = setOf("text", "image", "video", "file", "voice", "gif", "location")
 
-        private fun textOf(content: JsonObject?): String = when {
-            content == null -> "This message could not be read."
-            content["t"]?.jsonPrimitive?.contentOrNull == "text" -> content["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            else -> "This message needs a newer version of Relay."
+        private fun typeOf(content: JsonObject?): String = content?.get("t")?.jsonPrimitive?.contentOrNull?.takeIf { it in KINDS } ?: "text"
+
+        /** The words, or a photo's caption. */
+        private fun textOf(content: JsonObject?): String? {
+            val t = content?.get("t")?.jsonPrimitive?.contentOrNull
+            return when {
+                content == null -> "This message could not be read."
+                t !in KINDS -> "This message needs a newer version of Relay."
+                else -> content["text"]?.jsonPrimitive?.contentOrNull ?: if (t == "text") "" else null
+            }
         }
 
         private fun previewOf(content: JsonObject?): String? = (content?.get("preview") as? JsonObject)?.toString()
+
+        /** Where each encrypted file of a message is, with its key. */
+        fun fileKeysOf(media: JsonObject?, preview: JsonObject?): List<E2eFileKeyRow> {
+            fun s(o: JsonObject?, k: String) = o?.get(k)?.jsonPrimitive?.contentOrNull
+            return listOfNotNull(
+                Triple(s(media, "path"), s(media, "key"), s(media, "digest")),
+                Triple(s(media, "thumb_path"), s(media, "thumb_key"), s(media, "thumb_digest")),
+                Triple(s(preview, "image_path"), s(preview, "image_key"), s(preview, "image_digest")),
+            ).mapNotNull { (path, key, digest) ->
+                if (path.isNullOrEmpty()) return@mapNotNull null
+                FileKey.of(key, digest)?.let { E2eFileKeyRow("${com.talkora.core.data.MediaOutbox.BUCKET}/$path", it.key, it.digest) }
+            }
+        }
     }
 }
