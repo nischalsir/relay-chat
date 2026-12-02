@@ -36,9 +36,9 @@ create temp table chat (id uuid);
 grant all on chat to public;
 create function pg_temp.p(who text, n int, file text) returns text language sql stable as
   $$ select (select id from chat limit 1) || '/' || pg_temp.u(who) || '/' || pg_temp.m(n) || '/' || file $$;
--- What Storage records after an upload.
+-- What the server records after an upload to R2 that the media-link function has checked.
 create function pg_temp.stored(path text, mime text, size bigint) returns void language sql as $$
-  insert into storage.objects (bucket_id, name, metadata) values ('chat-media', path, jsonb_build_object('mimetype', mime, 'size', size)) $$;
+  insert into private.uploads (path, user_id, size, mime, done) values (path, split_part(path, '/', 2)::uuid, size, mime, true) $$;
 grant execute on function pg_temp.p(text, int, text) to public;
 
 select pg_temp.act_as('a');
@@ -48,13 +48,15 @@ select is((select public from storage.buckets where id = 'chat-media'), false, '
 
 -- Uploading ----------------------------------------------------------------------------------------
 select pg_temp.act_as('a');
-select lives_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 1, 'x.jpg')) $$, 'a member uploads to their own folder');
-select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('b', 1, 'x.jpg')) $$, '42501', null, 'not to another''s');
-select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', 'x.jpg') $$, '42501', null, 'not to the root');
-select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 1, '../x.jpg')) $$, '42501', null, 'no path tricks');
+select lives_ok($$ select allow_upload(pg_temp.p('a', 1, 'x.jpg'), 10, 'image/jpeg') $$, 'a member uploads to their own folder');
+select throws_ok($$ select allow_upload(pg_temp.p('b', 1, 'x.jpg'), 10, 'image/jpeg') $$, 'P0001', 'invalid_media', 'not to another''s');
+select throws_ok($$ select allow_upload('x.jpg', 10, 'image/jpeg') $$, 'P0001', 'invalid_media', 'not to the root');
+select throws_ok($$ select allow_upload(pg_temp.p('a', 1, '../x.jpg'), 10, 'image/jpeg') $$, 'P0001', 'invalid_media', 'no path tricks');
+select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 1, 'y.jpg')) $$, '42501', null,
+  'nobody uploads to Supabase Storage any more');
 reset role;
 select pg_temp.act_as('c');
-select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('c', 1, 'x.jpg')) $$, '42501', null, 'an outsider cannot upload');
+select throws_ok($$ select allow_upload(pg_temp.p('c', 1, 'x.jpg'), 10, 'image/jpeg') $$, 'P0001', 'invalid_media', 'an outsider cannot upload');
 reset role;
 
 -- Sending ------------------------------------------------------------------------------------------
@@ -91,14 +93,14 @@ select throws_ok($$ select edit_message(pg_temp.m(5), 'x') $$, 'P0001', 'not_all
 reset role;
 select pg_temp.act_as('c');
 select throws_ok($$ select send_media_message(pg_temp.m(9), (select id from chat), 'image', '{}') $$, 'P0001', 'not_found', 'an outsider cannot send');
-select is((select count(*)::int from storage.objects where bucket_id = 'chat-media'), 0, 'or see any file');
+select throws_ok($$ select allow_download(pg_temp.p('a', 1, 'photo.jpg')) $$, 'P0001', 'not_found', 'or load any file');
 reset role;
 
 -- Reading ------------------------------------------------------------------------------------------
 select pg_temp.act_as('b');
-select isnt_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 1, 'photo.jpg') $$, 'the other member can load the photo');
-select isnt_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 1, 'thumb.jpg') $$, 'and its thumbnail');
-select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 3, 'big.jpg') $$, 'but not an upload that was never sent');
+select is(allow_download(pg_temp.p('a', 1, 'photo.jpg')), 'r2', 'the other member can load the photo');
+select is(allow_download(pg_temp.p('a', 1, 'thumb.jpg')), 'r2', 'and its thumbnail');
+select throws_ok($$ select allow_download(pg_temp.p('a', 3, 'big.jpg')) $$, 'P0001', 'not_found', 'but not an upload that was never sent');
 select is((select last_message ->> 'type' from get_inbox()), 'video', 'the chat list knows the kind');
 
 -- Unsend -------------------------------------------------------------------------------------------
@@ -109,18 +111,18 @@ select is((select media is null and text is null from sync_messages((select id f
 reset role;
 select is((select count(*)::int from private.file_deletions where path like '%' || pg_temp.m(1) || '%'), 2, 'both files are queued for removal');
 select pg_temp.act_as('b');
-select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 1, 'photo.jpg') $$, 'and can no longer be loaded at once');
+select throws_ok($$ select allow_download(pg_temp.p('a', 1, 'photo.jpg')) $$, 'P0001', null, 'and can no longer be loaded at once');
 select hide_message(pg_temp.m(5));
 select is((select media from sync_messages((select id from chat), 0) where id = pg_temp.m(5)), null, 'a hidden message sends no media');
 select throws_ok($$ select * from files_to_remove(10) $$, '42501', null, 'users cannot list files to remove');
 reset role;
 
 -- Cleanup ------------------------------------------------------------------------------------------
-update storage.objects set created_at = now() - interval '2 days' where name in (pg_temp.p('a', 3, 'big.jpg'), pg_temp.p('a', 5, 'clip.mp4'));
+update private.uploads set at = now() - interval '2 days' where path in (pg_temp.p('a', 3, 'big.jpg'), pg_temp.p('a', 5, 'clip.mp4'));
 set local role service_role;
-select ok(pg_temp.p('a', 3, 'big.jpg') in (select * from files_to_remove(100)), 'an old unused upload is removed');
-select ok(pg_temp.p('a', 5, 'clip.mp4') not in (select * from files_to_remove(100)), 'a file in use is not');
-select ok(pg_temp.p('a', 1, 'photo.jpg') in (select * from files_to_remove(100)), 'an unsent one is');
+select ok(pg_temp.p('a', 3, 'big.jpg') in (select path from files_to_remove(100)), 'an old unused upload is removed');
+select ok(pg_temp.p('a', 5, 'clip.mp4') not in (select path from files_to_remove(100)), 'a file in use is not');
+select ok(pg_temp.p('a', 1, 'photo.jpg') in (select path from files_to_remove(100)), 'an unsent one is');
 reset role;
 
 -- View once and stickers ---------------------------------------------------------------------------
@@ -132,7 +134,7 @@ select pg_temp.act_as('a');
 select is((select media ->> 'once' from send_media_message(pg_temp.m(70), (select id from chat), 'image', jsonb_build_object(
   'path', pg_temp.p('a', 70, 'photo'), 'thumb_path', pg_temp.p('a', 70, 'thumb.jpg'), 'once', true), 'only you')), 'true', 'a view-once photo');
 select is((select media ? 'thumb_path' from page_messages((select id from chat), null) where id = pg_temp.m(70)), false, 'has no small copy to peek at');
-select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 70, 'photo') $$, 'its sender cannot look again');
+select throws_ok($$ select allow_download(pg_temp.p('a', 70, 'photo')) $$, 'P0001', 'not_found', 'its sender cannot look again');
 select throws_ok($$ select open_once(pg_temp.m(70)) $$, 'P0001', 'not_allowed', 'or open it');
 select is((select media ->> 'sticker' from send_media_message(pg_temp.m(71), (select id from chat), 'image', jsonb_build_object(
   'path', pg_temp.p('a', 71, 'photo'), 'sticker', true))), 'true', 'a sticker');
@@ -143,10 +145,10 @@ select pg_temp.act_as('c');
 select throws_ok($$ select open_once(pg_temp.m(70)) $$, 'P0001', 'not_found', 'an outsider cannot open it');
 reset role;
 select pg_temp.act_as('b');
-select isnt_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 70, 'photo') $$, 'the other can load it');
+select is(allow_download(pg_temp.p('a', 70, 'photo')), 'r2', 'the other can load it');
 select is((select media from open_once(pg_temp.m(70))), '{"once": true, "opened": true}'::jsonb, 'and open it');
 select is((select text from page_messages((select id from chat), null) where id = pg_temp.m(70)), null, 'its caption goes too');
-select is_empty($$ select 1 from storage.objects where name = pg_temp.p('a', 70, 'photo') $$, 'then never again');
+select throws_ok($$ select allow_download(pg_temp.p('a', 70, 'photo')) $$, 'P0001', null, 'then never again');
 select throws_ok($$ select open_once(pg_temp.m(70)) $$, 'P0001', 'already_opened', 'not twice');
 select throws_ok($$ select open_once(pg_temp.m(72)) $$, 'P0001', 'not_allowed', 'other photos are not opened this way');
 reset role;
@@ -177,7 +179,7 @@ select pg_temp.act_as('b');
 select block_user(pg_temp.u('a'));
 reset role;
 select pg_temp.act_as('a');
-select throws_ok($$ insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.p('a', 20, 'x.jpg')) $$, '42501', null, 'the blocked cannot upload');
+select throws_ok($$ select allow_upload(pg_temp.p('a', 20, 'x.jpg'), 10, 'image/jpeg') $$, 'P0001', 'invalid_media', 'the blocked cannot upload');
 
 select * from finish();
 rollback;

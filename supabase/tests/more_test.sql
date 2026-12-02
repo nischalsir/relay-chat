@@ -42,7 +42,7 @@ insert into chat select open_direct_conversation(pg_temp.u('b'));
 reset role;
 
 -- Voice ------------------------------------------------------------------------------------------------
-insert into storage.objects (bucket_id, name, metadata) select 'chat-media', pg_temp.p(n), jsonb_build_object('mimetype', m, 'size', 9000)
+insert into private.uploads (path, user_id, size, mime, done) select pg_temp.p(n), split_part(pg_temp.p(n), '/', 2)::uuid, 9000, m, true
   from (values (1, 'audio/mp4'), (2, 'audio/mp4'), (3, 'text/html')) v(n, m);
 select pg_temp.act_as('a');
 select is((select media -> 'waveform' from send_media_message(pg_temp.m(1), pg_temp.c(), 'voice',
@@ -50,7 +50,7 @@ select is((select media -> 'waveform' from send_media_message(pg_temp.m(1), pg_t
 select is((select media ? 'waveform' from send_media_message(pg_temp.m(2), pg_temp.c(), 'voice',
   jsonb_build_object('path', pg_temp.p(2), 'waveform', jsonb_build_array(0, 500, 'x')))), false, 'a bad shape is dropped');
 reset role;
-insert into storage.objects (bucket_id, name, metadata) select 'chat-media', pg_temp.p(5), jsonb_build_object('mimetype', 'audio/mp4', 'size', 9000);
+insert into private.uploads (path, user_id, size, mime, done) select pg_temp.p(5), split_part(pg_temp.p(5), '/', 2)::uuid, 9000, 'audio/mp4', true;
 select pg_temp.act_as('a');
 select is((select (media ->> 'once')::boolean from send_media_message(pg_temp.m(5), pg_temp.c(), 'voice', jsonb_build_object('path', pg_temp.p(5), 'once', true))), true, 'a voice message can be heard once');
 reset role;

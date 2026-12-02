@@ -155,8 +155,8 @@ reset role;
 create function pg_temp.f(n int, name text) returns text language sql stable as
   $$ select pg_temp.c() || '/' || pg_temp.u('b') || '/' || pg_temp.m(n) || '/' || name $$;
 grant execute on function pg_temp.f(int, text) to public;
-insert into storage.objects (bucket_id, name) values ('chat-media', pg_temp.f(20, 'f1')), ('chat-media', pg_temp.f(20, 'f2')),
-  ('chat-media', pg_temp.f(21, 'f1')), ('chat-media', pg_temp.f(22, 'p'));
+insert into private.uploads (path, user_id, size, mime, done) select f, pg_temp.u('b'), 1000, 'application/octet-stream', true
+  from unnest(array[pg_temp.f(20, 'f1'), pg_temp.f(20, 'f2'), pg_temp.f(21, 'f1'), pg_temp.f(22, 'p')]) f;
 select pg_temp.act_as('a');
 select pg_temp.reg();
 reset role;

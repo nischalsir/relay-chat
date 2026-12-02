@@ -133,8 +133,8 @@ reset role;
 
 -- HD -----------------------------------------------------------------------------------------------
 reset role;
-insert into storage.objects (bucket_id, name, metadata) select 'chat-media', pg_temp.c() || '/' || pg_temp.u('a') || '/' || pg_temp.m(60 + n) || '/photo',
-  jsonb_build_object('mimetype', 'image/jpeg', 'size', 1000) from generate_series(1, 2) n;
+insert into private.uploads (path, user_id, size, mime, done) select pg_temp.c() || '/' || pg_temp.u('a') || '/' || pg_temp.m(60 + n) || '/photo',
+  pg_temp.u('a'), 1000, 'image/jpeg', true from generate_series(1, 2) n;
 select pg_temp.act_as('a');
 select is((select media -> 'hd' from send_media_message(pg_temp.m(61), pg_temp.c(), 'image', jsonb_build_object(
   'path', pg_temp.c() || '/' || pg_temp.u('a') || '/' || pg_temp.m(61) || '/photo', 'hd', true))), 'true'::jsonb, 'an HD photo says so');
