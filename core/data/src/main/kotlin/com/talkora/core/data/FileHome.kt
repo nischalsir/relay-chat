@@ -23,10 +23,32 @@ internal class FileHome(cacheRoot: File, filesRoot: File) {
         val old = File(cache, nameOf(path)).takeIf { it.exists() } ?: return null
         file.parentFile?.mkdirs()
         if (!old.renameTo(file)) {
-            old.copyTo(file, overwrite = true)
+            // Across disks: copied whole first, so a half copy is never taken for the file.
+            val part = File.createTempFile("part", null, file.parentFile)
+            try {
+                old.copyTo(part, overwrite = true)
+                if (!part.renameTo(file)) return null
+            } finally {
+                part.delete()
+            }
             old.delete()
         }
         return file
+    }
+
+    /**
+     * Run at start. Chat files an older version left in the cache are all moved now, not when first looked at: the
+     * cache may be cleared before then, and the server copy may be gone by that time. [descriptions] are the media and
+     * link preview JSON of the messages on this phone; any chat file path in them counts. Downloads cut off by the app
+     * closing are cleared: those from before [startedAt], so a download begun since is left alone.
+     */
+    fun settle(descriptions: List<String>, startedAt: Long) {
+        if (cache.list()?.isNotEmpty() == true) {
+            descriptions.asSequence().flatMap { OBJECT.findAll(it) }.forEach { kept(MediaOutbox.BUCKET + "/" + it.value) }
+        }
+        media.listFiles()
+            ?.filter { (it.name.startsWith("part") || it.name.startsWith("open")) && it.lastModified() < startedAt }
+            ?.forEach { it.delete() }
     }
 
     /** A folder for partial downloads next to where [path] will be kept, so the final rename stays on one disk. */
@@ -46,6 +68,8 @@ internal class FileHome(cacheRoot: File, filesRoot: File) {
 
     companion object {
         private const val GONE = ".gone"
+        private const val UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        private val OBJECT = Regex("$UUID/$UUID/$UUID/[A-Za-z0-9._-]{1,80}")
 
         fun isChat(path: String) = path.startsWith(MediaOutbox.BUCKET + "/")
 

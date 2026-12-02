@@ -148,6 +148,10 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun message(id: String): MessageRow?
 
+    /** What describes the files on this phone: media and link preview JSON. */
+    @Query("SELECT media FROM messages WHERE media IS NOT NULL UNION ALL SELECT preview FROM messages WHERE preview IS NOT NULL")
+    suspend fun fileDescriptions(): List<String>
+
     /** Encrypted messages this phone has not opened yet. */
     @Query("SELECT * FROM messages WHERE type = 'encrypted' AND unsent = 0 AND hidden = 0 ORDER BY sentAt LIMIT :limit")
     suspend fun waitingToOpen(limit: Int): List<MessageRow>

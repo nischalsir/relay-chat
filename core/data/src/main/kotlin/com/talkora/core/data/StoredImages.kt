@@ -46,6 +46,7 @@ internal class StoredFiles(
     private val r2: R2Files? = null,
 ) {
     private val home = FileHome(root, filesRoot)
+    private val startedAt = System.currentTimeMillis()
     private val shared = File(root, "shared")
     private val once = File(root, "once")
     private val captures = File(root, "capture")
@@ -170,6 +171,12 @@ internal class StoredFiles(
     /** Left behind if the app was closed while one was being looked at. */
     fun forgetOnce() {
         once.deleteRecursively()
+    }
+
+    /** See [FileHome.settle]. */
+    suspend fun settle(descriptions: suspend () -> List<String>) = withContext(Dispatchers.IO) {
+        runCatching { home.settle(descriptions(), startedAt) }.onFailure { android.util.Log.w("StoredFiles", "settle", it) }
+        _version.update { it + 1 }
     }
 
     /** Part of signing out. */

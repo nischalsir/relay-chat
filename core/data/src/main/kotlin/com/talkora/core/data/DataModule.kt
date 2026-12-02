@@ -193,8 +193,9 @@ internal object DataModule {
 
     /** Sync runs from the start of the process, not from the first screen that shows chats. */
     @Provides @IntoSet
-    fun startup(images: StoredImages, engine: SyncEngine, files: StoredFiles) = AppStartup {
+    fun startup(images: StoredImages, engine: SyncEngine, files: StoredFiles, dao: ChatDao) = AppStartup {
         files.forgetOnce()
+        scope.launch { files.settle { dao.fileDescriptions() } }
         SingletonImageLoader.setSafe { images.loader() }
         engine.nudge()
     }
