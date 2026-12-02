@@ -227,7 +227,8 @@ fun MessageItemRow(
 
                         when (val content = message.content) {
                             is MessageContent.Text -> {
-                                TextWithMeta(content.text, textColor) { BubbleMeta(message, metaColor, darkBubble) }
+                                message.preview?.let { LinkPreviewCard(it, isMe, darkBubble) }
+                                TextWithMeta(linkified(content.text, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                             }
 
                             is MessageContent.Image -> if (content.media.once) {
@@ -296,6 +297,10 @@ fun MessageItemRow(
                                     onSeek = onVoiceSeek,
                                     onSpeedCycle = onSpeedCycle,
                                 )
+                            }
+
+                            is MessageContent.Location -> {
+                                LocationCard(content.place, isMe, onClick = if (selectionMode) onClick else onMediaClick)
                             }
 
                             is MessageContent.Call -> {
@@ -1002,7 +1007,7 @@ private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
 
 /** The time sits at the end of the last line when it fits there, and below it when not. */
 @Composable
-private fun TextWithMeta(text: String, color: Color, meta: @Composable () -> Unit) {
+private fun TextWithMeta(text: androidx.compose.ui.text.AnnotatedString, color: Color, meta: @Composable () -> Unit) {
     val last = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
     androidx.compose.ui.layout.Layout(
         content = {
@@ -1022,6 +1027,86 @@ private fun TextWithMeta(text: String, color: Color, meta: @Composable () -> Uni
         layout(width, height) {
             words.place(0, 0)
             stamp.place(width - stamp.width, height - stamp.height)
+        }
+    }
+}
+
+private val webAddress = Regex("""https?://[^\s<>"]+[^\s<>".,;:!?)\]'"]""")
+
+/** Addresses in a message can be tapped. */
+@Composable
+private fun linkified(text: String, color: Color): androidx.compose.ui.text.AnnotatedString = remember(text, color) {
+    androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        webAddress.findAll(text).forEach { found ->
+            addLink(
+                androidx.compose.ui.text.LinkAnnotation.Url(
+                    found.value,
+                    androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = color, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)),
+                ),
+                found.range.first, found.range.last + 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkPreviewCard(preview: com.talkora.core.contracts.LinkPreview, mine: Boolean, darkBubble: Boolean) {
+    val colors = TalkoraTheme.colors
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    Column(
+        Modifier
+            .padding(bottom = 6.dp)
+            .widthIn(max = 270.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(ink.copy(alpha = if (darkBubble) 0.14f else 0.06f))
+            .clickable { runCatching { uri.openUri(preview.url) } },
+    ) {
+        val image = preview.localImage ?: preview.image
+        if (image != null) {
+            AsyncImage(
+                model = image, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(140.dp),
+            )
+        }
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            preview.title?.let { Text(it, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            preview.description?.let { Text(it, fontSize = 13.sp, color = ink.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            preview.site?.let { Text(it, fontSize = 12.sp, color = ink.copy(alpha = 0.6f), maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun LocationCard(place: com.talkora.core.contracts.Place, mine: Boolean, onClick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    Column(Modifier.width(240.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+        Box(
+            Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFDDEFD9), Color(0xFFCFE3F3)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val line = Color.White.copy(alpha = 0.7f)
+                val step = 28.dp.toPx()
+                var x = -step / 2
+                while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x + size.height * 0.4f, size.height), 3.dp.toPx()); x += step * 2 }
+                var y = step
+                while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y - 10.dp.toPx()), 2.dp.toPx()); y += step * 1.5f }
+            }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFE5484D)), contentAlignment = Alignment.Center) {
+                Icon(TalkoraIcons.MapPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+        }
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+            Text(place.address ?: "Shared location", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                "%.5f, %.5f".format(java.util.Locale.US, place.latitude, place.longitude) + (place.accuracyMeters?.let { " \u00B7 \u00B1$it m" } ?: ""),
+                fontSize = 12.sp, color = ink.copy(alpha = 0.65f),
+            )
+            Text("Open in Maps", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (mine && ink.luminance() > 0.5f) ink else colors.accent, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }

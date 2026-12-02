@@ -107,6 +107,8 @@ private object Routes {
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
     const val STARRED = "starred"
+    const val MY_CODE = "my_code"
+    const val SCAN_CODE = "scan_code"
     const val LOCKED = "locked"
     const val APPEARANCE = "appearance"
     const val CHAT_APPEARANCE = "appearance/{conversationId}"
@@ -271,6 +273,7 @@ private fun AuthenticatedAppShell(
     var callMinimized by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val withCallPermission = rememberCallPermission()
+    val addByCode: com.talkora.ui.profile.AddByCodeViewModel = hiltViewModel()
     fun accept(call: CallState) = withCallPermission(call.video) { callViewModel.accept(call.id) }
     if (LocalFeatures.current.calls) AskForNotificationsOnce()
 
@@ -303,6 +306,12 @@ private fun AuthenticatedAppShell(
                     snapshotFlow { activeCall }.first { it?.id == startTarget.id }
                 }
                 if (startTarget.answer && call?.phase == CallPhase.INCOMING_RINGING) accept(call)
+                onTargetConsumed()
+            }
+            is StartTarget.AddUser -> {
+                addByCode.open(startTarget.username.lowercase(), null) { id ->
+                    navController.navigate(Routes.conversation(id.value)) { launchSingleTop = true }
+                }
                 onTargetConsumed()
             }
             null -> Unit
@@ -415,6 +424,7 @@ private fun AuthenticatedAppShell(
                                     onAccountSecurityClick = { navController.navigate(Routes.SETTINGS_SECURITY) },
                                     onSignOut = profileVm::signOut,
                                     onStarredClick = { navController.navigate(Routes.STARRED) },
+                                    onMyCodeClick = { navController.navigate(Routes.MY_CODE) },
                                 )
                             }
                         }
@@ -498,6 +508,30 @@ private fun AuthenticatedAppShell(
                 )
             }
 
+            composable(Routes.MY_CODE) {
+                val profileVm: com.talkora.ui.profile.ProfileViewModel = hiltViewModel()
+                val me by profileVm.uiState.collectAsStateWithLifecycle()
+                val profile = me.me
+                if (profile != null) {
+                    com.talkora.ui.profile.MyCodeScreen(
+                        name = profile.displayName, username = profile.username, photo = profile.photo,
+                        onBack = { navController.popBackStack() },
+                        onScan = { navController.navigate(Routes.SCAN_CODE) },
+                    )
+                }
+            }
+
+            composable(Routes.SCAN_CODE) {
+                val profileVm: com.talkora.ui.profile.ProfileViewModel = hiltViewModel()
+                val me by profileVm.uiState.collectAsStateWithLifecycle()
+                com.talkora.ui.profile.ScanCodeScreen(
+                    vm = hiltViewModel(),
+                    me = me.me?.username,
+                    onBack = { navController.popBackStack() },
+                    onOpened = { id -> navController.navigate(Routes.conversation(id.value)) { popUpTo(Routes.HOME) } },
+                )
+            }
+
             composable(Routes.STARRED) {
                 val vm: StarredViewModel = hiltViewModel()
                 val lockedChats by AppLockState.chatsOpen.collectAsStateWithLifecycle()
@@ -562,6 +596,7 @@ private fun AuthenticatedAppShell(
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 val lookVm: AppearanceViewModel = hiltViewModel()
                 val look by lookVm.uiState.collectAsStateWithLifecycle()
+                val textScale by lookVm.textScale.collectAsStateWithLifecycle()
                 ChatTheming(look.look) { ConversationScreen(
                     look = look.look,
                     onAcceptRequest = vm::acceptRequest,
@@ -621,6 +656,12 @@ private fun AuthenticatedAppShell(
                     onResumeRecording = vm::resumeVoiceRecording,
                     onSendVoiceNow = vm::sendVoiceNow,
                     onSetDisappearing = vm::setDisappearing,
+                    onLocate = vm::locate,
+                    onSendPlace = vm::sendPlace,
+                    onCancelPlace = vm::cancelPlace,
+                    onDismissLinkPreview = vm::dismissLinkPreview,
+                    onClearChat = { remove -> vm.clearChat(remove) { if (remove) navController.popBackStack() } },
+                    textScale = textScale,
                 ) }
             }
 

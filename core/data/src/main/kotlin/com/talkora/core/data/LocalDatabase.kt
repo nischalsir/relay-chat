@@ -80,6 +80,8 @@ internal data class MessageRow(
     val localPath: String? = null,
     val starred: Boolean = false,
     val expiresAt: Long? = null,
+    /** A link preview: the server's, or the one waiting to go with it. */
+    val preview: String? = null,
 ) {
     companion object {
         const val STORED = 0
@@ -249,11 +251,18 @@ internal interface ChatDao {
     }
 }
 
-@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 5, exportSchema = false)
+@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 6, exportSchema = false)
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
 
     companion object {
+        /** Adds link previews. */
+        val toVersion6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN preview TEXT")
+            }
+        }
+
         /** Adds disappearing messages. */
         val toVersion5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {

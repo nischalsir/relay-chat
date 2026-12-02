@@ -60,10 +60,12 @@ interface ConversationRepository {
     suspend fun mute(id: ConversationId, until: Instant?): AppResult<Unit>
     /** 86400, 604800 or 7776000 seconds; null keeps messages. Both people see it change. */
     suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit>
+    /** For me only. [remove] also takes it off the list until a new message comes. */
+    suspend fun clear(id: ConversationId, remove: Boolean): AppResult<Unit>
 }
 
 /** STICKER and VIEW_ONCE only describe a message in a list; they are sent as IMAGE or VIDEO. */
-enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM, STICKER, VIEW_ONCE }
+enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM, STICKER, VIEW_ONCE, LOCATION }
 
 enum class MessageStatus { SENDING, FAILED, SENT, DELIVERED, READ }
 
@@ -84,6 +86,7 @@ data class Message(
     val canDeleteForEveryone: Boolean,
     /** Starred by me; nobody else knows. */
     val starred: Boolean = false,
+    val preview: LinkPreview? = null,
 )
 
 sealed interface MessageContent {
@@ -94,6 +97,7 @@ sealed interface MessageContent {
     /** [waveform] has up to 64 values from 0 to 100. */
     data class Voice(val media: Attachment, val waveform: List<Int>) : MessageContent
     data class Call(val video: Boolean, val outcome: CallOutcome, val durationSeconds: Int) : MessageContent
+    data class Location(val place: Place) : MessageContent
     data class System(val text: String) : MessageContent
     data object Deleted : MessageContent
 }
@@ -159,7 +163,13 @@ data class OpenedOnce(val file: Uri, val video: Boolean, val voice: Boolean = fa
 interface MessageRepository {
     fun observe(id: ConversationId): Flow<MessagePage>
     suspend fun loadOlder(id: ConversationId): AppResult<Unit>
-    suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId? = null): AppResult<MessageId>
+    suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId? = null, preview: LinkPreview? = null): AppResult<MessageId>
+    suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId? = null): AppResult<MessageId>
+    /** When my message reached them and when they read it. */
+    suspend fun info(id: ConversationId, messageId: MessageId): AppResult<MessageInfo>
+    suspend fun schedule(id: ConversationId, text: String, at: Instant, replyTo: MessageId? = null): AppResult<Unit>
+    suspend fun cancelScheduled(id: ConversationId, messageId: MessageId): AppResult<Unit>
+    suspend fun scheduled(id: ConversationId): AppResult<List<ScheduledMessage>>
     suspend fun sendMedia(
         id: ConversationId,
         items: List<OutgoingMedia>,
@@ -214,3 +224,28 @@ interface ActiveConversation {
 }
 
 data class StarredMessage(val conversationId: ConversationId, val chatTitle: String, val message: Message)
+
+data class Place(val latitude: Double, val longitude: Double, val accuracyMeters: Int? = null, val address: String? = null)
+
+/** What a link leads to, found by the sender's phone. [localImage] is only on that phone. */
+data class LinkPreview(
+    val url: String,
+    val title: String?,
+    val description: String?,
+    val site: String?,
+    val image: MediaRef? = null,
+    val localImage: android.net.Uri? = null,
+)
+
+data class MessageInfo(val sentAt: Instant, val deliveredAt: Instant?, val readAt: Instant?)
+
+data class ScheduledMessage(val id: MessageId, val text: String, val sendAt: Instant, val failed: String?)
+
+/** Fetches a page's title and picture. Null when there is nothing worth showing. */
+interface LinkPreviews {
+    suspend fun fetch(url: String): LinkPreview?
+}
+
+interface DeviceLocation {
+    suspend fun current(): AppResult<Place>
+}

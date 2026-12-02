@@ -36,14 +36,15 @@ internal class MessageNotifications(private val context: Context, private val so
         )
     }
 
-    /** Android never changes a channel's sound, so each sound has its own channel and only the chosen one exists. */
+    /** Android never changes a channel's sound, so each sound has its own channel and only the ones in use exist. */
     @Synchronized
-    fun channel(): String {
-        val sound = AppSounds.message(sounds.message.value)
-        val id = NotificationChannels.MESSAGES + "_" + sound.id
+    fun channel(conversation: String? = null): String {
+        val own = conversation?.let { sounds.chats.value[it] }
+        val sound = AppSounds.message(own ?: sounds.message.value)
+        val id = if (own != null) NotificationChannels.MESSAGES + "_chat_" + conversation + "_" + sound.id else NotificationChannels.MESSAGES + "_" + sound.id
         if (manager.getNotificationChannelCompat(id) == null) {
             val channel = NotificationChannelCompat.Builder(id, NotificationManagerCompat.IMPORTANCE_HIGH)
-                .setName("Messages").setVibrationEnabled(true)
+                .setName(if (own != null) "Messages (own sound)" else "Messages").setVibrationEnabled(true)
             val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
             when {
@@ -52,8 +53,10 @@ internal class MessageNotifications(private val context: Context, private val so
             }
             manager.createNotificationChannel(channel.build())
         }
+        val general = NotificationChannels.MESSAGES + "_" + AppSounds.message(sounds.message.value).id
+        val used = sounds.chats.value.map { (chat, sid) -> NotificationChannels.MESSAGES + "_chat_" + chat + "_" + AppSounds.message(sid).id }.toSet() + general + id
         manager.notificationChannelsCompat.map { it.id }
-            .filter { it.startsWith(NotificationChannels.MESSAGES) && it != id }.forEach(manager::deleteNotificationChannel)
+            .filter { it.startsWith(NotificationChannels.MESSAGES) && it !in used }.forEach(manager::deleteNotificationChannel)
         return id
     }
 
@@ -155,7 +158,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
-        val channel = channel()
+        val channel = channel(conversationId)
         val hidden = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_message).setContentTitle("Relay").setContentText("New message").build()
         val notification: Notification = NotificationCompat.Builder(context, channel)
@@ -229,6 +232,7 @@ internal class MessageNotifications(private val context: Context, private val so
                 "sticker" -> "\uD83D\uDE0A Sticker"
                 "once" -> "\u2460 View once"
                 "voice" -> "\uD83C\uDFA4 Voice message"
+                "location" -> "\uD83D\uDCCD Location"
                 "file" -> "\uD83D\uDCC4 Document"
                 else -> null
             }

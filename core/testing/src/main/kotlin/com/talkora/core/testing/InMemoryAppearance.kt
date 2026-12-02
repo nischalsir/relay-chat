@@ -17,4 +17,6 @@ class InMemoryAppearance : AppearanceRepository {
     override suspend fun setDefault(look: ChatLook) = all.update { it + ("default" to look) }
     override suspend fun set(id: ConversationId, look: ChatLook?) = all.update { if (look == null) it - id.value else it + (id.value to look) }
     override suspend fun importPhoto(source: Uri): AppResult<String> = AppResult.Success("photo:$source")
+    override val textScale = MutableStateFlow(1f)
+    override fun setTextScale(scale: Float) { textScale.value = scale }
 }

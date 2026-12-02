@@ -236,6 +236,7 @@ fun ConversationDetailsScreen(
                 onClick = { naming = true },
                 showDivider = true,
             )
+            com.talkora.ui.profile.ChatSoundRow(uiState.conversationId)
             SettingsRow(
                 icon = TalkoraIcons.Image,
                 title = "Theme & background",

@@ -13,4 +13,6 @@ object AppWindow {
     val focused = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** A call is ringing or under way: the live connection stays up. */
     val inCall = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The video call is in a small floating window. */
+    val pip = kotlinx.coroutines.flow.MutableStateFlow(false)
 }

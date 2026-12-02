@@ -709,6 +709,30 @@ object TalkoraIcons {
         }
     }
 
+    val MapPin: ImageVector by lazy {
+        strokeIcon("MapPin") {
+            strokePath {
+                moveTo(12f, 21f)
+                curveTo(12f, 21f, 5f, 14.6f, 5f, 9.5f)
+                curveTo(5f, 5.6f, 8.1f, 3f, 12f, 3f)
+                curveTo(15.9f, 3f, 19f, 5.6f, 19f, 9.5f)
+                curveTo(19f, 14.6f, 12f, 21f, 12f, 21f)
+                close()
+                moveTo(12f, 7f); arcToRelative(2.5f, 2.5f, 0f, true, true, 0f, 5f); arcToRelative(2.5f, 2.5f, 0f, true, true, 0f, -5f); close()
+            }
+        }
+    }
+
+    val Info: ImageVector by lazy {
+        strokeIcon("Info") {
+            strokePath {
+                moveTo(12f, 3f); arcToRelative(9f, 9f, 0f, true, true, 0f, 18f); arcToRelative(9f, 9f, 0f, true, true, 0f, -18f); close()
+                moveTo(12f, 11f); lineTo(12f, 16.5f)
+                moveTo(12f, 7.6f); lineTo(12f, 7.8f)
+            }
+        }
+    }
+
     val Star: ImageVector by lazy {
         strokeIcon("Star") {
             strokePath {

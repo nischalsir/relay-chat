@@ -1,5 +1,6 @@
 package com.talkora.ui.calls
 
+import androidx.compose.runtime.collectAsState
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -115,6 +116,23 @@ fun ActiveCallOverlay(
         CallPhase.ACTIVE -> formatDurationSeconds(elapsedSeconds)
         CallPhase.RECONNECTING -> "Reconnecting..."
         CallPhase.ENDED -> call.outcome?.let { "Call ${it.label(call.outgoing).lowercase()}" } ?: "Call ended"
+    }
+
+    // In the small floating window: only the other person.
+    val floating by com.talkora.core.contracts.AppWindow.pip.collectAsState()
+    if (floating) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            if (call.video && call.remoteVideoOn) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx -> videoSurfaces.createRemoteView(ctx) },
+                    onRelease = { view -> videoSurfaces.release(view) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(call.peer.displayName, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        return
     }
 
     if (minimized && call.phase != CallPhase.INCOMING_RINGING && call.phase != CallPhase.ENDED) {

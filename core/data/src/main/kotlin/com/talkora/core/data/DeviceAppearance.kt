@@ -22,6 +22,16 @@ internal class DeviceAppearance(context: Context, private val photos: MediaPrepa
         store.all.mapNotNull { (key, value) -> (value as? String)?.let(::read)?.let { key to it } }.toMap(),
     )
 
+    private val sizes = context.getSharedPreferences("text_size", Context.MODE_PRIVATE)
+    private val _textScale = MutableStateFlow(sizes.getFloat("scale", 1f))
+    override val textScale: kotlinx.coroutines.flow.StateFlow<Float> = _textScale
+
+    override fun setTextScale(scale: Float) {
+        val wanted = scale.coerceIn(0.85f, 1.3f)
+        sizes.edit().putFloat("scale", wanted).apply()
+        _textScale.value = wanted
+    }
+
     override fun observeDefault(): Flow<ChatLook?> = looks.map { it[DEFAULT] }.distinctUntilChanged()
 
     override fun observe(id: ConversationId): Flow<ChatLook?> = looks.map { it[id.value] }.distinctUntilChanged()

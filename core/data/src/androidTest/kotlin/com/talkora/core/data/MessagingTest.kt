@@ -860,6 +860,49 @@ class MessagingTest {
     }
 
     @Test
+    fun placesPreviewsInfoScheduleAndClear() = runBlocking {
+        val p = pair()
+        // A place.
+        assertTrue(p.a.messages.sendLocation(p.c, com.talkora.core.contracts.Place(27.7172, 85.324, 15, "Thamel, Kathmandu")) is AppResult.Success)
+        val place = (p.b.page(p.c, "a place arrives") { l -> l.any { it.content is MessageContent.Location } }
+            .first { it.content is MessageContent.Location }.content as MessageContent.Location).place
+        assertEquals("Thamel, Kathmandu", place.address)
+        assertEquals(27.7172, place.latitude, 0.0001)
+        // A link with its preview and picture.
+        val picture = temp("preview.jpg", java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it)
+        }.toByteArray())
+        val link = "https://example.com/page"
+        assertTrue(p.a.messages.sendText(p.c, "look at $link", null,
+            com.talkora.core.contracts.LinkPreview(link, "Example page", "Words about it", "example.com", localImage = android.net.Uri.fromFile(picture))) is AppResult.Success)
+        val shown = p.b.page(p.c, "the preview arrives") { l -> l.any { it.preview?.image != null } }.first { it.preview != null }.preview!!
+        assertEquals("Example page", shown.title)
+        assertTrue(runCatching { p.b.files.get(shown.image!!.path) }.isSuccess)
+        // When it got there.
+        val mine = p.a.page(p.c, "sent") { l -> l.size == 2 && l.all { it.status != MessageStatus.SENDING } }.first()
+        p.b.messages.markRead(p.c, p.b.page(p.c, "both") { it.size == 2 }.first().id)
+        val info = withTimeout(15_000) {
+            var found = (p.a.messages.info(p.c, mine.id) as AppResult.Success).value
+            while (found.readAt == null) { delay(300); found = (p.a.messages.info(p.c, mine.id) as AppResult.Success).value }
+            found
+        }
+        assertNotNull(info.deliveredAt)
+        // Scheduled for later, then cancelled.
+        assertEquals(done, p.a.messages.schedule(p.c, "later on", java.time.Instant.now().plusSeconds(3600)))
+        val waiting = (p.a.messages.scheduled(p.c) as AppResult.Success).value
+        assertEquals(listOf("later on"), waiting.map { it.text })
+        assertEquals(done, p.a.messages.cancelScheduled(p.c, waiting.single().id))
+        assertTrue((p.a.messages.scheduled(p.c) as AppResult.Success).value.isEmpty())
+        // Cleared for b only, then deleted, then back with a new message.
+        assertEquals(done, p.b.chats.clear(p.c, remove = true))
+        p.b.inbox("gone from the list") { it.isEmpty() }
+        assertEquals(2, p.a.page(p.c, "a keeps it") { it.size == 2 }.size)
+        p.a.say(p.c, "still there?")
+        p.b.inbox("back with the new message") { it.size == 1 }
+        assertEquals(listOf("still there?"), p.b.page(p.c, "only the new one") { it.size == 1 }.map { (it.content as MessageContent.Text).text })
+    }
+
+    @Test
     fun starsPinsAndSearch() = runBlocking {
         val p = pair()
         val id = p.a.say(p.c, "Meet at the Trail head")
@@ -901,7 +944,7 @@ class MessagingTest {
             found.map {
                 it.replace(", `media` TEXT, `localPath` TEXT", "")
                     .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT, `disappearSeconds` INTEGER", "")
-                    .replace(", `starred` INTEGER NOT NULL, `expiresAt` INTEGER", "")
+                    .replace(", `starred` INTEGER NOT NULL, `expiresAt` INTEGER, `preview` TEXT", "")
             }
         }
         assertTrue(sql.none { "localPath" in it || "nickname" in it })
@@ -914,7 +957,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

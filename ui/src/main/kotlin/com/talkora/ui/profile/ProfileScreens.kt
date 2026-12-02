@@ -77,6 +77,7 @@ fun ProfileScreen(
     onAccountSecurityClick: () -> Unit,
     onSignOut: () -> Unit,
     onStarredClick: () -> Unit = {},
+    onMyCodeClick: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val me = uiState.me
@@ -165,6 +166,13 @@ fun ProfileScreen(
                 title = "Starred messages",
                 subtitle = "Messages you keep",
                 onClick = onStarredClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.PersonCircle,
+                title = "My QR code",
+                subtitle = "Add friends without typing names",
+                onClick = onMyCodeClick,
                 showDivider = true,
             )
             SettingsRow(

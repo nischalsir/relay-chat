@@ -97,6 +97,7 @@ private class Choice(val label: String, val icon: ImageVector, val tint: Color, 
 @Composable
 internal fun AttachPanel(
     onGallery: () -> Unit, onCamera: () -> Unit, onVideo: () -> Unit, onDocument: () -> Unit, onAudio: () -> Unit, onContact: () -> Unit,
+    onLocation: () -> Unit = {},
 ) {
     val choices = listOf(
         Choice("Gallery", TalkoraIcons.Image, Color(0xFF2F7BEA), onGallery),
@@ -105,6 +106,7 @@ internal fun AttachPanel(
         Choice("Contact", TalkoraIcons.PersonCircle, Color(0xFF16A6D9), onContact),
         Choice("Audio", TalkoraIcons.Waveform, Color(0xFFF2554A), onAudio),
         Choice("Video", TalkoraIcons.Video, Color(0xFFF08C1C), onVideo),
+        Choice("Location", TalkoraIcons.MapPin, Color(0xFF1FA855), onLocation),
     )
     val colors = TalkoraTheme.colors
     Column(

@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.foundation.combinedClickable
 import com.talkora.ui.components.TalkoraAvatar
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -211,6 +212,12 @@ fun ConversationScreen(
     onResumeRecording: () -> Unit = {},
     onSendVoiceNow: (Boolean) -> Unit = {},
     onSetDisappearing: (Int?) -> Unit = {},
+    onLocate: () -> Unit = {},
+    onSendPlace: () -> Unit = {},
+    onCancelPlace: () -> Unit = {},
+    onDismissLinkPreview: () -> Unit = {},
+    onClearChat: (Boolean) -> Unit = {},
+    textScale: Float = 1f,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -241,6 +248,7 @@ fun ConversationScreen(
     val chatLocked by tools.locked.collectAsStateWithLifecycle()
     val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
     val toolNote by tools.note.collectAsStateWithLifecycle()
+    val scheduledItems by tools.scheduled.collectAsStateWithLifecycle()
     LaunchedEffect(toolNote) {
         toolNote?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
@@ -312,6 +320,9 @@ fun ConversationScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onStageMedia(uri, MessageKind.FILE, documentName(context, uri)) }
 
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.values.any { it }) onLocate()
+    }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -397,6 +408,10 @@ fun ConversationScreen(
     var askOnce by remember { mutableStateOf<Message?>(null) }
     var voiceOnce by remember { mutableStateOf(false) }
     var showDisappear by remember { mutableStateOf(false) }
+    var showSchedule by remember { mutableStateOf(false) }
+    var showScheduled by remember { mutableStateOf(false) }
+    var shownInfo by remember { mutableStateOf<com.talkora.core.contracts.MessageInfo?>(null) }
+    var confirmClear by remember { mutableStateOf<Boolean?>(null) }
 
     // Messages that were here when the chat opened do not bounce in.
     val seen = remember { mutableSetOf<MessageId>() }
@@ -457,6 +472,8 @@ fun ConversationScreen(
                     onCameraCapture = { camera = false },
                     onSearch = tools::openSearch,
                     onDisappearing = { showDisappear = true },
+                    onClear = { confirmClear = false },
+                    onDelete = { confirmClear = true },
                     chatLocked = chatLocked,
                     onToggleLock = {
                         unlockWithPhone(context, if (chatLocked) "Unlock this chat" else "Lock this chat") { why ->
@@ -544,7 +561,9 @@ fun ConversationScreen(
                         title = "Start the conversation",
                         subtitle = "Say hello to $peerName.",
                     )
-                } else {
+                } else androidx.compose.runtime.CompositionLocalProvider(
+                    LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale),
+                ) {
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
@@ -618,6 +637,14 @@ fun ConversationScreen(
                                     onMediaClick = {
                                         val attached = message.content.attachment()
                                         when {
+                                            message.content is MessageContent.Location -> (message.content as MessageContent.Location).place.let { p ->
+                                                val label = android.net.Uri.encode(p.address ?: "Shared location")
+                                                runCatching {
+                                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}($label)")))
+                                                }.onFailure {
+                                                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}"))) }
+                                                }
+                                            }
                                             message.content is MessageContent.File -> openDocument(message)
                                             attached?.once == true -> askOnce = message
                                             attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
@@ -768,6 +795,24 @@ fun ConversationScreen(
                         val isRecorderIdle = uiState.recorderState is RecorderState.Idle ||
                             uiState.recorderState is RecorderState.Failed
 
+                        if (scheduledItems.isNotEmpty()) {
+                            Surface(
+                                onClick = { showScheduled = true },
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.surfaceElevated.copy(alpha = 0.95f),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(TalkoraIcons.Clock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (scheduledItems.size == 1) "1 scheduled message" else "${scheduledItems.size} scheduled messages",
+                                        style = MaterialTheme.typography.labelMedium, color = colors.textPrimary,
+                                    )
+                                }
+                            }
+                        }
+                        uiState.linkPreview?.let { LinkPreviewDraft(it, onDismissLinkPreview) }
                         // Composer row: Text input OR Active Voice Recording OR Recorded Voice Preview
                         AnimatedContent(
                             targetState = uiState.recorderState,
@@ -812,6 +857,7 @@ fun ConversationScreen(
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
                                         onMic = if (features.voice && canAttach) ({ requestVoiceRecord() }) else null,
+                                        onSchedule = if (canAttach && uiState.editingMessage == null) ({ showSchedule = true }) else null,
                                     )
                                 }
                             }
@@ -866,6 +912,9 @@ fun ConversationScreen(
             },
             onSelect = { onToggleSelect(msg.id) },
             starred = msg.starred,
+            onInfo = if (msg.fromMe && msg.status != null && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED && msg.content !is MessageContent.Deleted) {
+                { tools.info(msg) { shownInfo = it } }
+            } else null,
             onStar = if (msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED) {
                 { tools.star(msg) }
             } else null,
@@ -919,6 +968,12 @@ fun ConversationScreen(
                                     onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
                                     onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
                                     onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
+                                    onLocation = {
+                                        panel = ComposerPanel.NONE
+                                        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                        if (ok) onLocate() else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    },
                                 )
             },
             onDismiss = { panel = ComposerPanel.NONE },
@@ -954,6 +1009,68 @@ fun ConversationScreen(
     }
     LaunchedEffect(uiState.openedOnce, uiState.error) { if (uiState.openedOnce != null || uiState.error != null) askOnce = null }
     uiState.openedOnce?.let { OnceViewer(it, onCloseOnce) }
+
+    LaunchedEffect(uiState.page.messages.firstOrNull()?.id) { tools.refreshScheduled() }
+    if (showSchedule) {
+        ScheduleDialog(onDismiss = { showSchedule = false }) { at ->
+            tools.schedule(uiState.draftText.trim(), at) {
+                showSchedule = false
+                onDraftChange("")
+            }
+        }
+    }
+    if (showScheduled) ScheduledSheet(scheduledItems, onCancel = tools::cancelScheduled, onDismiss = { showScheduled = false })
+    shownInfo?.let { MessageInfoDialog(it) { shownInfo = null } }
+    confirmClear?.let { remove ->
+        AlertDialog(
+            onDismissRequest = { confirmClear = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text(if (remove) "Delete this chat?" else "Clear this chat?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    if (remove) "Its messages and the chat leave your list, on all your phones. $peerName keeps their copy. A new message brings the chat back."
+                    else "All messages here are removed for you, on all your phones. $peerName keeps their copy.",
+                    color = colors.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = null
+                    onClearChat(remove)
+                }) { Text(if (remove) "Delete chat" else "Clear chat", color = colors.destructive, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
+    if (uiState.locating) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = colors.surfaceElevated,
+            title = { Text("Finding where you are", color = colors.textPrimary) },
+            text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(14.dp)); Text("This can take a few seconds.", color = colors.textSecondary) } },
+            confirmButton = {},
+        )
+    }
+    uiState.pendingPlace?.let { place ->
+        AlertDialog(
+            onDismissRequest = onCancelPlace,
+            containerColor = colors.surfaceElevated,
+            title = { Text("Send your location?", color = colors.textPrimary) },
+            text = {
+                Column {
+                    Text(place.address ?: "Your current location", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Text(
+                        "%.5f, %.5f".format(java.util.Locale.US, place.latitude, place.longitude) + (place.accuracyMeters?.let { "  \u00B7 within $it m" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("$peerName sees this place once. It does not follow you.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                }
+            },
+            confirmButton = { TextButton(onClick = onSendPlace) { Text("Send", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = onCancelPlace) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
 
     if (showDisappear) {
         val current = uiState.summary?.disappearSeconds
@@ -1064,6 +1181,8 @@ private fun ConversationHeader(
     onCameraCapture: () -> Unit,
     onSearch: () -> Unit,
     onDisappearing: () -> Unit,
+    onClear: () -> Unit,
+    onDelete: () -> Unit,
     chatLocked: Boolean,
     onToggleLock: () -> Unit,
     onTogglePin: () -> Unit,
@@ -1186,6 +1305,16 @@ private fun ConversationHeader(
                         text = { Text(if (chatLocked) "Unlock chat" else "Lock chat", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Lock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onToggleLock() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Clear chat", color = colors.textPrimary) },
+                        leadingIcon = { Icon(TalkoraIcons.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onClear() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete chat", color = colors.destructive) },
+                        leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onDelete() },
                     )
                     DropdownMenuItem(
                         text = { Text("Report user", color = colors.destructive) },
@@ -1336,6 +1465,7 @@ private fun TextComposerRow(
     onPanel: (ComposerPanel) -> Unit,
     onCamera: () -> Unit,
     onMic: (() -> Unit)? = null,
+    onSchedule: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val focus = remember { FocusRequester() }
@@ -1416,21 +1546,29 @@ private fun TextComposerRow(
             label = "sendColor",
         )
         Surface(
-            onClick = {
-                if (mic) {
-                    onMic?.invoke()
-                    return@Surface
-                }
-                onSend()
-            },
-            enabled = draftText.isNotBlank() || mic,
+            onClick = {},
+            enabled = false,
             interactionSource = sendInteraction,
             shape = CircleShape,
             color = sendColor,
             modifier = Modifier
                 .pressScale(sendInteraction, pressedScale = 0.86f)
                 .graphicsLayer { scaleX = ready; scaleY = ready }
-                .size(52.dp),
+                .size(52.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    interactionSource = sendInteraction,
+                    indication = null,
+                    enabled = draftText.isNotBlank() || mic,
+                    onLongClick = if (!mic && onSchedule != null) onSchedule else null,
+                    onLongClickLabel = "Schedule",
+                ) {
+                if (mic) {
+                    onMic?.invoke()
+                    return@combinedClickable
+                }
+                onSend()
+                },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

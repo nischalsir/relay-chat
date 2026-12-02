@@ -110,6 +110,7 @@ fun MessageContextSheet(
     onStar: (() -> Unit)? = null,
     pinned: Boolean = false,
     onPin: (() -> Unit)? = null,
+    onInfo: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     ModalBottomSheet(
@@ -190,6 +191,13 @@ fun MessageContextSheet(
                     subtitle = if (pinned) null else "Both of you see it at the top",
                     showChevron = false,
                     onClick = { onPin(); onDismiss() },
+                )
+                if (onInfo != null) SettingsRow(
+                    icon = TalkoraIcons.Info,
+                    title = "Info",
+                    subtitle = "When it was delivered and read",
+                    showChevron = false,
+                    onClick = { onInfo(); onDismiss() },
                 )
                 SettingsRow(
                     icon = TalkoraIcons.Check,

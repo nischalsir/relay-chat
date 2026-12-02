@@ -1,0 +1,260 @@
+package com.talkora.ui.profile
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.EncodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.ConversationRepository
+import com.talkora.core.contracts.ProfileRepository
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.toUserMessage
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.TalkoraTheme
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
+import javax.inject.Inject
+
+/** relay://add/<username>: what the code and the shared link carry. */
+object Invite {
+    const val SCHEME = "relay"
+    const val HOST = "add"
+    fun link(username: String) = "$SCHEME://$HOST/$username"
+    fun username(text: String): String? {
+        val raw = text.trim()
+        val name = when {
+            raw.startsWith("$SCHEME://$HOST/") -> raw.removePrefix("$SCHEME://$HOST/")
+            raw.startsWith("@") -> raw.removePrefix("@")
+            else -> return null
+        }.trim().lowercase()
+        return name.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
+    }
+}
+
+@HiltViewModel
+class AddByCodeViewModel @Inject constructor(
+    private val profiles: ProfileRepository,
+    private val conversations: ConversationRepository,
+) : ViewModel() {
+    var busy by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    fun open(username: String, me: String?, onOpened: (ConversationId) -> Unit) {
+        if (busy) return
+        if (username == me) {
+            problem = "That is your own code."
+            return
+        }
+        busy = true
+        problem = null
+        viewModelScope.launch {
+            val found = (profiles.search(username) as? AppResult.Success)?.value?.firstOrNull { it.username.equals(username, ignoreCase = true) }
+            if (found == null) {
+                busy = false
+                problem = "Nobody is called @$username on Relay."
+                return@launch
+            }
+            when (val opened = conversations.openDirect(found.id)) {
+                is AppResult.Success -> onOpened(opened.value)
+                is AppResult.Failure -> problem = opened.error.toUserMessage()
+            }
+            busy = false
+        }
+    }
+
+    fun clearProblem() {
+        problem = null
+    }
+}
+
+private fun qrBitmap(text: String, size: Int): Bitmap {
+    val matrix = QRCodeWriter().encode(
+        text, BarcodeFormat.QR_CODE, size, size,
+        mapOf(EncodeHintType.MARGIN to 1, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M),
+    )
+    val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) 0xFF111318.toInt() else 0xFFFFFFFF.toInt() }
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+}
+
+@Composable
+fun MyCodeScreen(name: String, username: String, photo: com.talkora.core.contracts.MediaRef?, onBack: () -> Unit, onScan: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    val context = LocalContext.current
+    val link = Invite.link(username)
+    val code = remember(link) { qrBitmap(link, 720).asImageBitmap() }
+    Column(
+        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SubScreenTopBar(title = "My QR code", onBack = onBack)
+        Spacer(Modifier.height(28.dp))
+        Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceElevated, shadowElevation = 3.dp) {
+            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                TalkoraAvatar(name = name, photo = photo, size = 64.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(name, style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+                Text("@$username", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                Spacer(Modifier.height(18.dp))
+                Image(code, contentDescription = "QR code for @$username", modifier = Modifier.size(240.dp).clip(RoundedCornerShape(12.dp)))
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "Friends scan this in Relay (Profile → My QR code → Scan) to start a chat with you.",
+            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                onClick = {
+                    val text = "Chat with me on Relay: @$username\n$link"
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share your Relay link"))
+                },
+                shape = RoundedCornerShape(24.dp), color = colors.surfaceSubtle, modifier = Modifier.weight(1f).height(52.dp),
+            ) { Box(contentAlignment = Alignment.Center) { Text("Share link", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary) } }
+            Surface(onClick = onScan, shape = RoundedCornerShape(24.dp), color = colors.accent, modifier = Modifier.weight(1f).height(52.dp)) {
+                Box(contentAlignment = Alignment.Center) { Text("Scan a code", style = MaterialTheme.typography.titleSmall, color = colors.onAccent) }
+            }
+        }
+    }
+}
+
+/** The camera, looking for a Relay code. */
+@Composable
+fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOpened: (ConversationId) -> Unit) {
+    val colors = TalkoraTheme.colors
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (allowed) CodeCamera { text -> Invite.username(text)?.let { vm.open(it, me, onOpened) } }
+        Box(
+            Modifier.align(Alignment.Center).size(250.dp).border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(28.dp)),
+        )
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(onClick = onBack, shape = RoundedCornerShape(22.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(20.dp)) }
+                }
+                Spacer(Modifier.width(12.dp))
+                Text("Scan a Relay code", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            when {
+                !allowed -> Text("Allow the camera to scan codes.", color = Color.White, textAlign = TextAlign.Center)
+                vm.busy -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                vm.problem != null -> Surface(onClick = vm::clearProblem, shape = RoundedCornerShape(14.dp), color = colors.destructive) {
+                    Text(vm.problem.orEmpty(), color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+                else -> Text("Point at a friend's code", color = Color.White.copy(alpha = 0.85f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeCamera(onText: (String) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val worker = remember { Executors.newSingleThreadExecutor() }
+    val reader = remember { MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) } }
+    var last by remember { mutableStateOf("") }
+    DisposableEffect(Unit) { onDispose { worker.shutdown() } }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            val view = PreviewView(ctx)
+            val future = ProcessCameraProvider.getInstance(ctx)
+            future.addListener({
+                val provider = future.get()
+                val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+                val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                analysis.setAnalyzer(worker) { image ->
+                    try {
+                        val plane = image.planes[0]
+                        val bytes = ByteArray(plane.buffer.remaining()).also { plane.buffer.get(it) }
+                        val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
+                        val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
+                        reader.reset()
+                        if (text != null && text != last) {
+                            last = text
+                            ContextCompat.getMainExecutor(ctx).execute { onText(text) }
+                        }
+                    } finally {
+                        image.close()
+                    }
+                }
+                runCatching {
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+            view
+        },
+        onRelease = { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } },
+    )
+}

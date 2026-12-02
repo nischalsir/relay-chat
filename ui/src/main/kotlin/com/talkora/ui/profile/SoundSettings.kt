@@ -145,3 +145,32 @@ private class Preview {
         player = null
     }
 }
+
+/** In a chat's details: its own notification sound, kept on this phone. */
+@Composable
+internal fun ChatSoundRow(conversation: com.talkora.core.contracts.ConversationId) {
+    val sounds = hiltViewModel<SoundsViewModel>().sounds
+    val chats by sounds.chats.collectAsStateWithLifecycle()
+    val general by sounds.message.collectAsStateWithLifecycle()
+    var choosing by remember { mutableStateOf(false) }
+    val own = chats[conversation.value]
+    SettingsRow(
+        icon = TalkoraIcons.Bell,
+        title = "Notification sound",
+        subtitle = own?.let { AppSounds.message(it).name } ?: "Same as other chats (${AppSounds.message(general).name})",
+        onClick = { choosing = true },
+        showDivider = true,
+    )
+    if (choosing) {
+        SoundSheet(
+            title = "Sound for this chat",
+            choices = listOf(AppSound(SAME, "Same as other chats", AppSounds.message(general).res)) + AppSounds.messages,
+            chosen = own ?: SAME,
+            ringtone = false,
+            onChoose = { sounds.setChat(conversation, it.takeIf { id -> id != SAME }) },
+            onDismiss = { choosing = false },
+        )
+    }
+}
+
+private const val SAME = "same"

@@ -49,6 +49,13 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             calls.current.map { hasCall(it?.phase) }.distinctUntilChanged().collect(::showOverLock)
         }
+        // A video call may float in a small window when the app is left.
+        lifecycleScope.launch {
+            calls.current.map { videoCall(it) }.distinctUntilChanged().collect { on ->
+                if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams(on)) }
+                if (!on && isInPictureInPictureMode && calls.current.value == null) moveTaskToBack(false)
+            }
+        }
         setContent { ChatApp(startTarget = target, onTargetConsumed = { target = null }) }
     }
 
@@ -90,6 +97,25 @@ class MainActivity : FragmentActivity() {
 
     private fun hasCall(phase: CallPhase?) = phase != null && phase != CallPhase.ENDED
 
+    private fun videoCall(call: com.talkora.core.contracts.CallState?) =
+        call != null && call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.RECONNECTING)
+
+    private fun pipParams(auto: Boolean): android.app.PictureInPictureParams =
+        android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(9, 16)).apply {
+            if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(auto)
+        }.build()
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Before Android 12 the window has to be asked for.
+        if (Build.VERSION.SDK_INT < 31 && videoCall(calls.current.value)) runCatching { enterPictureInPictureMode(pipParams(true)) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        AppWindow.pip.value = isInPictureInPictureMode
+    }
+
     private fun showOverLock(show: Boolean) {
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(show)
@@ -107,6 +133,7 @@ class MainActivity : FragmentActivity() {
         intent?.getStringExtra(LaunchExtras.CALL_ID)?.let {
             return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
         }
+        intent?.data?.takeIf { it.scheme == "relay" && it.host == "add" }?.lastPathSegment?.let { return StartTarget.AddUser(it) }
         return intent?.getStringExtra(LaunchExtras.CONVERSATION_ID)?.let { StartTarget.Conversation(ConversationId(it), null) }
     }
 }

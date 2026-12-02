@@ -91,6 +91,7 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
     MessageKind.VIEW_ONCE -> "\u2460 View once"
     MessageKind.CALL -> text.ifBlank { "Call" }
     MessageKind.SYSTEM -> text
+    MessageKind.LOCATION -> "\uD83D\uDCCD " + text.ifBlank { "Location" }
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
@@ -101,6 +102,7 @@ fun MessageContent.previewSummary(): String = when (this) {
     is MessageContent.Voice -> "Voice message"
     is MessageContent.Call -> if (video) "Video call" else "Audio call"
     is MessageContent.System -> text
+    is MessageContent.Location -> "\uD83D\uDCCD " + (place.address ?: "Location")
     MessageContent.Deleted -> "Message unsent"
 }
 

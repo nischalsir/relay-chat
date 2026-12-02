@@ -93,6 +93,9 @@ data class ConversationUiState(
     val showAttachmentBar: Boolean = true,
     val snackbarMessage: String? = null,
     val error: String? = null,
+    val linkPreview: com.talkora.core.contracts.LinkPreview? = null,
+    val locating: Boolean = false,
+    val pendingPlace: com.talkora.core.contracts.Place? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -109,6 +112,8 @@ class ConversationViewModel @Inject constructor(
     private val voiceRecorder: VoiceRecorder,
     private val voicePlayer: VoicePlayer,
     private val callManager: CallManager,
+    private val linkPreviews: com.talkora.core.contracts.LinkPreviews,
+    private val deviceLocation: com.talkora.core.contracts.DeviceLocation,
 ) : ViewModel() {
 
     val conversationId: ConversationId = ConversationId(
@@ -118,6 +123,10 @@ class ConversationViewModel @Inject constructor(
     private val localState = MutableStateFlow(LocalConversationState())
 
     private data class LocalConversationState(
+        val linkPreview: com.talkora.core.contracts.LinkPreview? = null,
+        val dismissedLink: String? = null,
+        val locating: Boolean = false,
+        val pendingPlace: com.talkora.core.contracts.Place? = null,
         val draftText: String = "",
         val replyingTo: Message? = null,
         val editingMessage: Message? = null,
@@ -211,6 +220,9 @@ class ConversationViewModel @Inject constructor(
             recorderState = recorder,
             playbackState = playback,
             draftText = local.draftText,
+            linkPreview = local.linkPreview,
+            locating = local.locating,
+            pendingPlace = local.pendingPlace,
             replyingTo = local.replyingTo,
             editingMessage = local.editingMessage,
             selectedMessageIds = local.selectedIds,
@@ -248,6 +260,70 @@ class ConversationViewModel @Inject constructor(
     fun onDraftChange(text: String) {
         localState.update { it.copy(draftText = text) }
         presenceRepository.setTyping(conversationId, text.isNotBlank())
+        lookForLink(text)
+    }
+
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    /** The first web address in what is being typed gets a preview, after a short pause. */
+    private fun lookForLink(text: String) {
+        val url = Regex("""https://[^\s<>"]+""").find(text)?.value?.trimEnd('.', ',', ')', '!', '?', ';', ':')
+        val shown = localState.value.linkPreview
+        if (url == null) {
+            previewJob?.cancel()
+            if (shown != null) localState.update { it.copy(linkPreview = null) }
+            return
+        }
+        if (url == shown?.url || url == localState.value.dismissedLink) return
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(700)
+            val found = linkPreviews.fetch(url)
+            if (localState.value.draftText.contains(url)) localState.update { it.copy(linkPreview = found) }
+        }
+    }
+
+    fun dismissLinkPreview() {
+        localState.update { it.copy(dismissedLink = it.linkPreview?.url, linkPreview = null) }
+    }
+
+    fun locate() {
+        if (localState.value.locating) return
+        localState.update { it.copy(locating = true) }
+        viewModelScope.launch {
+            when (val found = deviceLocation.current()) {
+                is AppResult.Success -> localState.update { it.copy(locating = false, pendingPlace = found.value) }
+                is AppResult.Failure -> localState.update {
+                    it.copy(
+                        locating = false,
+                        error = if ((found.error as? com.talkora.core.contracts.AppError.InvalidInput)?.field == "locationOff") "Turn on location in your phone's settings first."
+                        else if (found.error is com.talkora.core.contracts.AppError.Offline) "Your phone could not find where you are. Try near a window or outside."
+                        else found.error.toUserMessage(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelPlace() = localState.update { it.copy(pendingPlace = null) }
+
+    fun sendPlace() {
+        val place = localState.value.pendingPlace ?: return
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(pendingPlace = null, replyingTo = null) }
+        viewModelScope.launch {
+            val res = messageRepository.sendLocation(conversationId, place, replyId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun clearChat(remove: Boolean, done: () -> Unit) {
+        viewModelScope.launch {
+            when (val res = conversationRepository.clear(conversationId, remove)) {
+                is AppResult.Success -> done()
+                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
+        }
     }
 
     fun toggleAttachmentBar() {
@@ -280,14 +356,15 @@ class ConversationViewModel @Inject constructor(
         if (trimmed.isEmpty()) return
         val editing = state.editingMessage
         val replyId = state.replyingTo?.id
-        localState.update { it.copy(draftText = "", replyingTo = null, editingMessage = null) }
+        val preview = state.linkPreview?.takeIf { trimmed.contains(it.url) }
+        localState.update { it.copy(draftText = "", replyingTo = null, editingMessage = null, linkPreview = null, dismissedLink = null) }
         presenceRepository.setTyping(conversationId, false)
 
         viewModelScope.launch {
             val res = if (editing != null) {
                 messageRepository.edit(conversationId, editing.id, trimmed)
             } else {
-                messageRepository.sendText(conversationId, trimmed, replyId)
+                messageRepository.sendText(conversationId, trimmed, replyId, preview)
             }
             if (res is AppResult.Failure) {
                 localState.update { it.copy(error = res.error.toUserMessage()) }

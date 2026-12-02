@@ -72,7 +72,7 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6)
             .build()
 
     @Provides
@@ -131,6 +131,12 @@ internal object DataModule {
     @Provides @Singleton
     fun stickers(@ApplicationContext context: Context, files: StoredFiles, preparer: MediaPreparer) =
         DeviceStickers(context, files, preparer)
+
+    @Provides @Singleton
+    fun previews(@ApplicationContext context: Context): com.talkora.core.contracts.LinkPreviews = DeviceLinkPreviews(context)
+
+    @Provides @Singleton
+    fun places(@ApplicationContext context: Context): com.talkora.core.contracts.DeviceLocation = DevicePlaces(context)
 
     @Provides @Singleton
     fun locks(@ApplicationContext context: Context): PrivacyLocks = DeviceLocks(context)

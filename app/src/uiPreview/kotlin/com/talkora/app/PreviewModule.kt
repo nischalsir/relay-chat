@@ -55,6 +55,12 @@ object PreviewModule {
     fun locks(): PrivacyLocks = InMemoryLocks()
 
     @Provides @Singleton
+    fun previews(): LinkPreviews = object : LinkPreviews { override suspend fun fetch(url: String): LinkPreview? = null }
+
+    @Provides @Singleton
+    fun places(): DeviceLocation = object : DeviceLocation { override suspend fun current(): AppResult<Place> = AppResult.Success(Place(27.7172, 85.324, 20, "Kathmandu")) }
+
+    @Provides @Singleton
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton

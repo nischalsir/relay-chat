@@ -1,5 +1,6 @@
 package com.talkora.core.data
 
+import com.talkora.core.contracts.ConversationId
 import android.content.Context
 import com.talkora.core.contracts.AppSounds
 import com.talkora.core.contracts.SoundRepository
@@ -12,6 +13,15 @@ internal class DeviceSounds(context: Context) : SoundRepository {
     private val _ringtone = MutableStateFlow(AppSounds.ringtone(store.getString(RINGTONE, "").orEmpty()).id)
     override val message: StateFlow<String> = _message
     override val ringtone: StateFlow<String> = _ringtone
+    private val chatStore = context.getSharedPreferences("chat_sounds", Context.MODE_PRIVATE)
+    private val _chats = MutableStateFlow(chatStore.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
+    override val chats: StateFlow<Map<String, String>> = _chats
+
+    @Synchronized
+    override fun setChat(conversation: ConversationId, id: String?) {
+        chatStore.edit().apply { if (id == null) remove(conversation.value) else putString(conversation.value, id) }.apply()
+        _chats.value = if (id == null) _chats.value - conversation.value else _chats.value + (conversation.value to id)
+    }
 
     override fun setMessage(id: String) {
         store.edit().putString(MESSAGE, id).apply()

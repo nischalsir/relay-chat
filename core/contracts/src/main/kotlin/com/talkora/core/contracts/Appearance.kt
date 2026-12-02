@@ -15,4 +15,7 @@ interface AppearanceRepository {
     suspend fun set(id: ConversationId, look: ChatLook?)
     /** Copies a picked photo; returns the background to use. */
     suspend fun importPhoto(source: Uri): AppResult<String>
+    /** Size of message text: 0.85 to 1.3. */
+    val textScale: kotlinx.coroutines.flow.StateFlow<Float>
+    fun setTextScale(scale: Float)
 }

@@ -1,5 +1,9 @@
 package com.talkora.core.data
 
+import io.github.jan.supabase.storage.storage
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.result.PostgrestResult
@@ -36,6 +40,7 @@ internal data class MessageCard(
     val media: JsonObject? = null,
     val starred: Boolean = false,
     @SerialName("expires_at") val expiresAt: String? = null,
+    val preview: JsonObject? = null,
 ) {
     fun flag(name: String) = media?.get(name)?.jsonPrimitive?.contentOrNull == "true"
 
@@ -43,6 +48,7 @@ internal data class MessageCard(
         id, conversationId, seq, changeSeq, senderId, type, text, replyToId, replySenderId, replyType, replyText,
         forwarded, reactions.toString(), millis(sentAt), editedAt != null, deletedAt != null, hidden, MessageRow.STORED, media?.toString(), starred = starred,
         expiresAt = expiresAt?.let(::millis),
+        preview = preview?.toString(),
     )
 }
 
@@ -86,7 +92,7 @@ internal data class InboxCard(
             else -> last?.type
         },
         // A document is listed by its name.
-        lastText = if (last?.type == "notice") noticeText(last.text, null) else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
+        lastText = if (last?.type == "notice") noticeText(last.text, null) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,
@@ -103,6 +109,16 @@ internal data class InboxCard(
 
 @Serializable
 internal data class StarredCard(@SerialName("conversation_id") val conversationId: String, val card: MessageCard)
+
+@Serializable
+internal data class InfoCard(
+    @SerialName("sent_at") val sentAt: String,
+    @SerialName("delivered_at") val deliveredAt: String? = null,
+    @SerialName("read_at") val readAt: String? = null,
+)
+
+@Serializable
+internal data class ScheduledCard(val id: String, val body: String, @SerialName("send_at") val sendAt: String, val failed: String? = null)
 
 /** Postgres timestamps, with or without a zone offset. */
 internal fun millis(text: String): Long = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant().toEpochMilli()
@@ -126,13 +142,73 @@ internal class ChatRemote(private val client: SupabaseClient) {
         put("max_rows", rows)
     }.decodeList()
 
-    suspend fun send(row: MessageRow): MessageCard = rpc("send_message") {
-        put("message_id", row.id)
-        put("conversation_id", row.conversationId)
-        put("body", row.text)
-        put("reply_to_id", row.replyToId)
-        put("forwarded", row.forwarded)
+    suspend fun send(row: MessageRow): MessageCard {
+        val preview = row.preview?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        if (preview == null || row.forwarded) {
+            return rpc("send_message") {
+                put("message_id", row.id)
+                put("conversation_id", row.conversationId)
+                put("body", row.text)
+                put("reply_to_id", row.replyToId)
+                put("forwarded", row.forwarded)
+            }.decodeSingle()
+        }
+        // The picture goes first, next to where the message will be.
+        val image = preview["local_image"]?.jsonPrimitive?.contentOrNull?.let(::File)?.takeIf { it.isFile }?.let { file ->
+            val path = "${row.conversationId}/${row.senderId}/${row.id}/preview"
+            runCatching {
+                client.awaitSession()
+                try {
+                    client.storage.from(MediaOutbox.BUCKET).upload(path, file.readBytes()) { contentType = io.ktor.http.ContentType.Image.JPEG }
+                } catch (e: io.github.jan.supabase.exceptions.RestException) {
+                    if (e.statusCode != 409 && !e.message.orEmpty().contains("already exists", ignoreCase = true)) throw e
+                }
+                path
+            }.getOrNull()
+        }
+        return rpc("send_text") {
+            put("message_id", row.id)
+            put("conversation_id", row.conversationId)
+            put("body", row.text)
+            put("reply_to_id", row.replyToId)
+            put("preview", buildJsonObject {
+                for (key in listOf("url", "title", "description", "site")) preview[key]?.jsonPrimitive?.contentOrNull?.let { put(key, it) }
+                image?.let { put("image_path", it) }
+            })
+        }.decodeSingle()
+    }
+
+    suspend fun sendLocation(message: String, conversation: String, place: JsonObject, replyTo: String?): MessageCard = rpc("send_location") {
+        put("message_id", message)
+        put("conversation_id", conversation)
+        put("place", place)
+        put("reply_to_id", replyTo)
     }.decodeSingle()
+
+    suspend fun info(message: String): InfoCard = rpc("message_info") { put("message_id", message) }.decodeSingle()
+
+    suspend fun schedule(message: String, conversation: String, body: String, at: String, replyTo: String?) {
+        rpc("schedule_message") {
+            put("message_id", message)
+            put("conversation_id", conversation)
+            put("body", body)
+            put("send_at", at)
+            put("reply_to_id", replyTo)
+        }
+    }
+
+    suspend fun cancelScheduled(message: String) {
+        rpc("cancel_scheduled") { put("message_id", message) }
+    }
+
+    suspend fun scheduled(conversation: String): List<ScheduledCard> = rpc("list_scheduled") { put("conversation_id", conversation) }.decodeList()
+
+    suspend fun clear(conversation: String, remove: Boolean) {
+        rpc("clear_chat") {
+            put("conversation_id", conversation)
+            put("remove", remove)
+        }
+    }
 
     suspend fun sendMedia(row: MessageRow, media: MediaInfo): MessageCard = rpc("send_media_message") {
         put("message_id", row.id)

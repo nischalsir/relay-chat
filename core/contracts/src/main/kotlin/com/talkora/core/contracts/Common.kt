@@ -52,6 +52,8 @@ sealed interface StartTarget {
     data class Conversation(val id: ConversationId, val message: MessageId?) : StartTarget
     /** [answer]: "Answer" was pressed on the notification. */
     data class Call(val id: CallId, val answer: Boolean = false) : StartTarget
+    /** From a shared Relay link. */
+    data class AddUser(val username: String) : StartTarget
 }
 
 /** Extras on the app's launch intent. */

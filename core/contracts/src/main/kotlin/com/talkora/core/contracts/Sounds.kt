@@ -43,4 +43,8 @@ interface SoundRepository {
     val ringtone: StateFlow<String>
     fun setMessage(id: String)
     fun setRingtone(id: String)
+    /** Conversation id to sound id, for chats with their own sound. */
+    val chats: StateFlow<Map<String, String>>
+    /** Null goes back to the general sound. */
+    fun setChat(conversation: ConversationId, id: String?)
 }

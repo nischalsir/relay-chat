@@ -1,5 +1,7 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,6 +143,36 @@ class ChatToolsViewModel @Inject constructor(
     }
 
     fun setLocked(locked: Boolean) = locks.setChatLocked(conversationId, locked)
+
+    fun info(message: Message, done: (com.talkora.core.contracts.MessageInfo?) -> Unit) = viewModelScope.launch {
+        when (val found = messages.info(conversationId, message.id)) {
+            is AppResult.Success -> done(found.value)
+            is AppResult.Failure -> { _note.value = found.error.toUserMessage(); done(null) }
+        }
+    }
+
+    private val _scheduled = MutableStateFlow<List<com.talkora.core.contracts.ScheduledMessage>>(emptyList())
+    val scheduled: StateFlow<List<com.talkora.core.contracts.ScheduledMessage>> = _scheduled
+
+    fun refreshScheduled() = viewModelScope.launch {
+        (messages.scheduled(conversationId) as? AppResult.Success)?.let { _scheduled.value = it.value }
+    }
+
+    fun schedule(text: String, at: java.time.Instant, done: () -> Unit) = viewModelScope.launch {
+        when (val res = messages.schedule(conversationId, text, at)) {
+            is AppResult.Success -> {
+                done()
+                _note.value = "Scheduled for " + at.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a"))
+                refreshScheduled()
+            }
+            is AppResult.Failure -> _note.value = res.error.toUserMessage()
+        }
+    }
+
+    fun cancelScheduled(id: MessageId) = viewModelScope.launch {
+        messages.cancelScheduled(conversationId, id)
+        refreshScheduled()
+    }
 
     fun noteShown() {
         _note.value = null
@@ -345,6 +378,120 @@ fun StarredScreen(vm: StarredViewModel, lockedChats: Set<String>, onBack: () -> 
                     }
                     HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 20.dp))
                 }
+            }
+        }
+    }
+}
+
+private val infoFormat = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a")
+
+@Composable
+fun MessageInfoDialog(info: com.talkora.core.contracts.MessageInfo, onDismiss: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    fun at(time: java.time.Instant?) = time?.atZone(java.time.ZoneId.systemDefault())?.format(infoFormat) ?: "Not yet"
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceElevated,
+        title = { Text("Message info", color = colors.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("Sent" to info.sentAt, "Delivered" to info.deliveredAt, "Read" to info.readAt).forEach { (label, time) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.width(92.dp))
+                        Text(at(time), style = MaterialTheme.typography.bodyMedium, color = if (time == null) colors.textSecondary else colors.textPrimary)
+                    }
+                }
+                if (info.readAt == null) {
+                    Text("Read shows only if they share read receipts.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close", color = colors.accent) } },
+    )
+}
+
+/** Picks a day and a time for a message to go out. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Unit) {
+    val colors = TalkoraTheme.colors
+    val zone = java.time.ZoneId.systemDefault()
+    val start = remember { java.time.ZonedDateTime.now(zone).plusHours(1).withMinute(0).withSecond(0).withNano(0) }
+    var choosingTime by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val dateState = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = start.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) =
+                java.time.Instant.ofEpochMilli(utcTimeMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate() >= java.time.LocalDate.now(zone)
+        },
+    )
+    val timeState = androidx.compose.material3.rememberTimePickerState(start.hour, start.minute, false)
+    if (!choosingTime) {
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { choosingTime = true }) { Text("Next", color = colors.accent) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textSecondary) } },
+        ) { androidx.compose.material3.DatePicker(dateState, title = { Text("Send on", Modifier.padding(start = 24.dp, top = 16.dp)) }) }
+    } else {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = colors.surfaceElevated,
+            title = { Text("Send at", color = colors.textPrimary) },
+            text = { androidx.compose.material3.TimePicker(timeState) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val day = java.time.Instant.ofEpochMilli(dateState.selectedDateMillis ?: start.toInstant().toEpochMilli())
+                        .atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                    onSchedule(day.atTime(timeState.hour, timeState.minute).atZone(zone).toInstant())
+                }) { Text("Schedule", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { choosingTime = false }) { Text("Back", color = colors.textSecondary) } },
+        )
+    }
+}
+
+/** Messages waiting for their time, each with a way to stop it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduledSheet(items: List<com.talkora.core.contracts.ScheduledMessage>, onCancel: (MessageId) -> Unit, onDismiss: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
+        Column(Modifier.padding(bottom = 28.dp)) {
+            Text("Scheduled messages", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            if (items.isEmpty()) Text("Nothing waiting.", color = colors.textSecondary, modifier = Modifier.padding(24.dp))
+            items.forEach { item ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            item.sendAt.atZone(java.time.ZoneId.systemDefault()).format(infoFormat) + (item.failed?.let { "  \u00B7 could not send" } ?: ""),
+                            style = MaterialTheme.typography.labelMedium, color = if (item.failed != null) colors.destructive else colors.accent,
+                        )
+                        Text(item.text, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { onCancel(item.id) }) { Text("Cancel", color = colors.destructive) }
+                }
+            }
+        }
+    }
+}
+
+/** The preview that will go with the message being typed. */
+@Composable
+fun LinkPreviewDraft(preview: com.talkora.core.contracts.LinkPreview, onRemove: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceSubtle, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            (preview.localImage ?: preview.image)?.let {
+                coil3.compose.AsyncImage(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(preview.title ?: preview.site ?: preview.url, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                (preview.description ?: preview.site)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            Surface(onClick = onRemove, shape = RoundedCornerShape(16.dp), color = Color.Transparent, modifier = Modifier.size(36.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Close, contentDescription = "Remove preview", tint = colors.textSecondary, modifier = Modifier.size(16.dp)) }
             }
         }
     }

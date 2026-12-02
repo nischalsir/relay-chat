@@ -49,7 +49,7 @@ language sql stable security definer set search_path = '' as $$
     case when h.hidden then null else m.media end,
     exists (select 1 from private.starred s where s.user_id = uid and s.message_id = m.id),
     m.expires_at,
-    case when h.hidden then null else m.preview end)::public.message_card
+    case when h.hidden or m.deleted_at is not null then null else m.preview end)::public.message_card
   from (select exists (select 1 from private.hidden_messages y where y.user_id = uid and y.message_id = m.id) as hidden) h
   left join private.messages r on r.id = m.reply_to_id
   left join lateral (
@@ -120,6 +120,34 @@ begin
     perform realtime.send(jsonb_build_object('conversation_id', conversation, 'change_seq', 0), 'receipt', 'user:' || uid, true);
   end if;
 end $$;
+
+create or replace function private.can_read_media(object_name text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(private.is_member(private.media_conversation(object_name), (select auth.uid())), false)
+    and (
+      (split_part(object_name, '/', 2) = (select auth.uid())::text and not exists (
+        select 1 from private.messages s where s.id = split_part(object_name, '/', 3)::uuid and s.media ->> 'once' = 'true'))
+      or exists (
+        select 1 from private.messages m
+        where m.id = split_part(object_name, '/', 3)::uuid
+          and m.deleted_at is null
+          -- Whoever sent it cannot look again.
+          and not (m.media ->> 'once' = 'true' and m.sender_id = (select auth.uid()))
+          and (m.media ->> 'path' = object_name or m.media ->> 'thumb_path' = object_name or m.preview ->> 'image_path' = object_name)))
+$$;
+
+create or replace function private.files_to_remove(batch int) returns setof text
+language sql security definer set search_path = '' as $$
+  (select d.path from private.file_deletions d order by d.at limit batch)
+  union
+  (select o.name from storage.objects o
+    where o.bucket_id = 'chat-media' and o.created_at < now() - interval '1 day'
+      and not exists (
+        select 1 from private.messages m
+        where m.media ->> 'path' = o.name or m.media ->> 'thumb_path' = o.name
+          or (m.deleted_at is null and m.preview ->> 'image_path' = o.name))
+    limit batch)
+$$;
 
 create function private.check_location(media jsonb) returns jsonb
 language plpgsql immutable set search_path = '' as $$

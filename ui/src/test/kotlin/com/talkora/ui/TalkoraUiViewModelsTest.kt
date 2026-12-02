@@ -134,6 +134,10 @@ class TalkoraUiViewModelsTest {
             voiceRecorder = InMemoryVoiceRecorder(backend),
             voicePlayer = InMemoryVoicePlayer(backend),
             callManager = InMemoryCallManager(backend),
+            linkPreviews = object : com.talkora.core.contracts.LinkPreviews { override suspend fun fetch(url: String) = null },
+            deviceLocation = object : com.talkora.core.contracts.DeviceLocation {
+                override suspend fun current() = com.talkora.core.contracts.AppResult.Success(com.talkora.core.contracts.Place(1.0, 2.0))
+            },
         )
         val job = backgroundScope.launch { vm.uiState.collect {} }
         advanceUntilIdle()

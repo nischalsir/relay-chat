@@ -59,6 +59,8 @@ class InMemoryConversationRepository(private val b: InMemoryBackend) : Conversat
         return ok
     }
 
+    override suspend fun clear(id: ConversationId, remove: Boolean): AppResult<Unit> = ok
+
     override suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit> {
         b.changeConversation(id) { it.copy(disappearSeconds = seconds) }
         return ok
@@ -89,7 +91,7 @@ class InMemoryMessageRepository(private val b: InMemoryBackend) : MessageReposit
         return ok
     }
 
-    override suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId?): AppResult<MessageId> =
+    override suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId?, preview: com.talkora.core.contracts.LinkPreview?): AppResult<MessageId> =
         if (text.isBlank() || text.length > 4000) fail(AppError.InvalidInput("text"))
         else AppResult.Success(send(id, MessageContent.Text(text), replyTo))
 
@@ -108,6 +110,18 @@ class InMemoryMessageRepository(private val b: InMemoryBackend) : MessageReposit
         }
         return AppResult.Success(contents.map { send(id, it, replyTo) })
     }
+
+    override suspend fun sendLocation(id: ConversationId, place: com.talkora.core.contracts.Place, replyTo: MessageId?): AppResult<MessageId> =
+        AppResult.Success(send(id, MessageContent.Location(place), replyTo))
+
+    override suspend fun info(id: ConversationId, messageId: MessageId): AppResult<com.talkora.core.contracts.MessageInfo> =
+        AppResult.Success(com.talkora.core.contracts.MessageInfo(java.time.Instant.now(), java.time.Instant.now(), null))
+
+    override suspend fun schedule(id: ConversationId, text: String, at: java.time.Instant, replyTo: MessageId?): AppResult<Unit> = ok
+
+    override suspend fun cancelScheduled(id: ConversationId, messageId: MessageId): AppResult<Unit> = ok
+
+    override suspend fun scheduled(id: ConversationId): AppResult<List<com.talkora.core.contracts.ScheduledMessage>> = AppResult.Success(emptyList())
 
     override suspend fun sendVoice(
         id: ConversationId,

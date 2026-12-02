@@ -1,5 +1,7 @@
 package com.talkora.ui.appearance
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.sp
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -114,6 +116,10 @@ class AppearanceViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AppearanceUiState())
 
+    val textScale = appearance.textScale
+    fun setTextScale(scale: Float) = appearance.setTextScale(scale)
+    val general = id == null
+
     fun theme(theme: String) = change(uiState.value.look.copy(theme = theme))
 
     fun background(background: String) = change(uiState.value.look.copy(background = background))
@@ -175,6 +181,7 @@ fun AppearanceScreen(
                 TalkoraErrorBanner(message = it, onDismiss = onDismissError)
                 Spacer(Modifier.height(12.dp))
             }
+            TextSizeChooser()
             Heading("Bubble colour")
             Rows(ChatThemes.all, 4) { theme, modifier ->
                 val chosen = theme.id == uiState.look.theme
@@ -348,4 +355,30 @@ private fun Bubble(text: String, mine: Boolean, modifier: Modifier) {
             color = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText,
         )
     }
+}
+
+@Composable
+private fun TextSizeChooser() {
+    val vm: AppearanceViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    if (!vm.general) return
+    val colors = TalkoraTheme.colors
+    val scale by vm.textScale.collectAsStateWithLifecycle()
+    Heading("Text size")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(0.9f to "Small", 1f to "Default", 1.15f to "Large", 1.3f to "Largest").forEach { (value, label) ->
+            val on = kotlin.math.abs(scale - value) < 0.01f
+            Surface(
+                onClick = { vm.setTextScale(value) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (on) colors.accent else colors.surfaceSubtle,
+                modifier = Modifier.weight(1f).height(56.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text("Aa", fontSize = (15 * value).sp, fontWeight = FontWeight.SemiBold, color = if (on) colors.onAccent else colors.textPrimary)
+                    Text(label, fontSize = 11.sp, color = if (on) colors.onAccent else colors.textSecondary)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
 }

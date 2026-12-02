@@ -1,5 +1,12 @@
 package com.talkora.core.data
 
+import com.talkora.core.contracts.LinkPreview
+import com.talkora.core.contracts.Place
+import com.talkora.core.contracts.MessageInfo
+import com.talkora.core.contracts.ScheduledMessage
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
@@ -143,6 +150,13 @@ internal class SupabaseConversationRepository(
 
     override suspend fun mute(id: ConversationId, until: Instant?) = change(id) { it.copy(mutedUntil = until?.toEpochMilli()) }
 
+    override suspend fun clear(id: ConversationId, remove: Boolean): AppResult<Unit> = attempt {
+        remote.clear(id.value, remove)
+        dao.deleteMessagesOf(id.value)
+        if (remove) dao.deleteConversation(id.value)
+        engine.nudge()
+    }
+
     override suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit> {
         if (seconds != null && seconds !in setOf(86_400, 604_800, 7_776_000)) return fail(AppError.InvalidInput("seconds"))
         val row = dao.conversation(id.value) ?: return fail(AppError.NotFound)
@@ -243,9 +257,42 @@ internal class SupabaseMessageRepository(
         return result
     }
 
-    override suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId?): AppResult<MessageId> {
+    override suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId?, preview: LinkPreview?): AppResult<MessageId> {
         if (text.isBlank() || text.length > MAX_TEXT) return fail(AppError.InvalidInput("text"))
-        return queue(id, text, replyTo, forwarded = false)
+        return queue(id, text, replyTo, forwarded = false, preview = preview?.takeIf { it.url in text })
+    }
+
+    override suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId?): AppResult<MessageId> {
+        if (place.latitude !in -90.0..90.0 || place.longitude !in -180.0..180.0) return fail(AppError.InvalidInput("place"))
+        val messageId = newMessageId(now())
+        return attempt {
+            val card = remote.sendLocation(messageId, id.value, buildJsonObject {
+                put("lat", place.latitude)
+                put("lng", place.longitude)
+                place.accuracyMeters?.let { put("accuracy", it) }
+                place.address?.take(200)?.let { put("address", it) }
+            }, replyTo?.value)
+            engine.store(card.toRow())
+            engine.nudge()
+            MessageId(messageId)
+        }
+    }
+
+    override suspend fun info(id: ConversationId, messageId: MessageId): AppResult<MessageInfo> = attempt {
+        val found = remote.info(messageId.value)
+        MessageInfo(Instant.ofEpochMilli(millis(found.sentAt)), found.deliveredAt?.let { Instant.ofEpochMilli(millis(it)) },
+            found.readAt?.let { Instant.ofEpochMilli(millis(it)) })
+    }
+
+    override suspend fun schedule(id: ConversationId, text: String, at: Instant, replyTo: MessageId?): AppResult<Unit> {
+        if (text.isBlank() || text.length > MAX_TEXT) return fail(AppError.InvalidInput("text"))
+        return attempt { remote.schedule(newMessageId(now()), id.value, text, at.toString(), replyTo?.value) }
+    }
+
+    override suspend fun cancelScheduled(id: ConversationId, messageId: MessageId): AppResult<Unit> = attempt { remote.cancelScheduled(messageId.value) }
+
+    override suspend fun scheduled(id: ConversationId): AppResult<List<ScheduledMessage>> = attempt {
+        remote.scheduled(id.value).map { ScheduledMessage(MessageId(it.id), it.body, Instant.ofEpochMilli(millis(it.sendAt)), it.failed) }
     }
 
     /** Shown at once; compressed and uploaded in the background. */
@@ -449,12 +496,22 @@ internal class SupabaseMessageRepository(
             rows.map { toMessage(it, conversation, emptyMap()) }
         }.distinctUntilChanged()
 
-    private suspend fun queue(id: ConversationId, text: String, replyTo: MessageId?, forwarded: Boolean): AppResult<MessageId> {
+    private suspend fun queue(id: ConversationId, text: String, replyTo: MessageId?, forwarded: Boolean, preview: LinkPreview? = null): AppResult<MessageId> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (dao.conversation(id.value) == null) return fail(AppError.NotFound)
         val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
         if (replyTo != null && reply == null) return fail(AppError.NotFound)
-        val row = waiting(newMessageId(now()), id, me, "text", text, reply, forwarded)
+        val row = waiting(newMessageId(now()), id, me, "text", text, reply, forwarded).copy(
+            preview = preview?.let {
+                buildJsonObject {
+                    put("url", it.url)
+                    it.title?.let { v -> put("title", v) }
+                    it.description?.let { v -> put("description", v) }
+                    it.site?.let { v -> put("site", v) }
+                    it.localImage?.path?.let { v -> put("local_image", v) }
+                }.toString()
+            },
+        )
         dao.put(row)
         return AppResult.Success(MessageId(row.id))
     }
@@ -508,8 +565,30 @@ internal class SupabaseMessageRepository(
         row.type == "file" -> MessageContent.File(attachment(row, progress))
         row.type == "voice" -> attachment(row, progress).let { MessageContent.Voice(it, info(row).waveform.orEmpty()) }
         row.type == "call" -> callOf(row)
+        row.type == "location" -> row.media?.let { Json.parseToJsonElement(it).jsonObject }?.let { m ->
+            MessageContent.Location(
+                Place(
+                    m["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0, m["lng"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
+                    m["accuracy"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt(), m["address"]?.jsonPrimitive?.contentOrNull,
+                ),
+            )
+        } ?: MessageContent.Deleted
         row.type == "notice" -> MessageContent.System(noticeText(row.text, if (row.senderId == account.userId) "you" else "they"))
         else -> MessageContent.Text(row.text.orEmpty())
+    }
+
+    private fun previewOf(row: MessageRow): LinkPreview? {
+        if (row.unsent || row.hidden || row.type != "text") return null
+        val p = row.preview?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
+        val url = p["url"]?.jsonPrimitive?.contentOrNull ?: return null
+        return LinkPreview(
+            url = url,
+            title = p["title"]?.jsonPrimitive?.contentOrNull,
+            description = p["description"]?.jsonPrimitive?.contentOrNull,
+            site = p["site"]?.jsonPrimitive?.contentOrNull,
+            image = p["image_path"]?.jsonPrimitive?.contentOrNull?.let { MediaRef("${MediaOutbox.BUCKET}/$it") },
+            localImage = p["local_image"]?.jsonPrimitive?.contentOrNull?.let { Uri.fromFile(File(it)) },
+        )
     }
 
     private fun info(row: MessageRow) = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: MediaInfo()
@@ -551,6 +630,7 @@ internal class SupabaseMessageRepository(
             canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
             canDeleteForEveryone = mine && !row.unsent && row.type != "call" && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
             starred = row.starred,
+            preview = previewOf(row),
         )
     }
 
