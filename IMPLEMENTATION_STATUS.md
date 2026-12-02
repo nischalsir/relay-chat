@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.8.1: the app is called Relay (package id unchanged), earlier list and bottom bar, 26 bubble themes and 21 backgrounds.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.9.0: adds locations, link previews, message info, scheduled messages, clear/delete chat, sound per chat, text size, floating video call, QR code and relay:// invite links.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -65,6 +65,16 @@ Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/sca
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
+
+2026-12-02, release 0.9.0:
+
+| Check | Result |
+|---|---|
+| pgTAP | 459 pass, including `round9_test.sql`: location bounds, preview only for an https link in the text and only its own picture, message info for the sender only, scheduling rules, a due message sent as its sender, a scheduled message to someone who has since blocked kept and marked, clear and delete for one person only, a new message bringing a deleted chat back |
+| Device tests | DeviceTest 5 + MessagingTest 35 pass (new: place, preview with picture downloadable by the other person, info times, schedule and cancel, clear and delete) |
+| CallTest / unit | 11 / all pass |
+| By hand on emulator, against the cloud | Preview of https://example.com while typing and in the bubble; location from the phone with address; long-press send to schedule, sent by the server at the chosen minute; message info; QR code decodes to relay://add/<username>; opening that link opens the chat; largest text size; clear and delete |
+| Not tested | Floating video call (needs two phones on a video call); scanning with a real camera; per-chat sound on a real notification |
 
 2026-12-02, release 0.8.0:
 

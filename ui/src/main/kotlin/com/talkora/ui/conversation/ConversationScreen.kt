@@ -1546,9 +1546,6 @@ private fun TextComposerRow(
             label = "sendColor",
         )
         Surface(
-            onClick = {},
-            enabled = false,
-            interactionSource = sendInteraction,
             shape = CircleShape,
             color = sendColor,
             modifier = Modifier
