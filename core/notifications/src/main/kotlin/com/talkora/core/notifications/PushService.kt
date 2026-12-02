@@ -56,11 +56,15 @@ internal class PushHandler @Inject constructor(
                 if (AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
                 val request = data["request"] == "true"
                 val hidden = conversation in locks.chats.value
+                // Encrypted: the push carries nothing readable, so the phone opens the message first.
+                val opened = if (data["type"] == "encrypted" && !request && !hidden) sync.opened(data["messageId"].orEmpty()) else null
                 notifications.add(
                     MessageNotifications.Incoming(
                         conversation, data["messageId"] ?: return@coroutineScope, data["senderId"].orEmpty(),
                         if (hidden) "Locked chat" else data["senderName"].orEmpty(),
-                        if (hidden) "New message" else if (request) "Wants to send you a message" else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
+                        if (hidden) "New message" else if (request) "Wants to send you a message"
+                        else if (data["type"] == "encrypted") opened ?: "New message"
+                        else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
                         if (hidden) null else avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request || hidden,
                     ),

@@ -82,6 +82,10 @@ internal data class MessageRow(
     val expiresAt: Long? = null,
     /** A link preview: the server's, or the one waiting to go with it. */
     val preview: String? = null,
+    /** Came or went end-to-end encrypted. Its readable copy exists only on the phones. */
+    val encrypted: Boolean = false,
+    /** Times this phone asked for an encrypted message it could not open. */
+    val e2eTries: Int = 0,
 ) {
     companion object {
         const val STORED = 0
@@ -143,6 +147,23 @@ internal interface ChatDao {
 
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun message(id: String): MessageRow?
+
+    /** Encrypted messages this phone has not opened yet. */
+    @Query("SELECT * FROM messages WHERE type = 'encrypted' AND unsent = 0 AND hidden = 0 ORDER BY sentAt LIMIT :limit")
+    suspend fun waitingToOpen(limit: Int): List<MessageRow>
+
+    @Query("UPDATE messages SET type = :type, text = :text, preview = :preview, encrypted = 1 WHERE id = :id AND type = 'encrypted'")
+    suspend fun opened(id: String, type: String, text: String?, preview: String?)
+
+    @Query("UPDATE messages SET e2eTries = e2eTries + 1 WHERE id = :id")
+    suspend fun triedToOpen(id: String)
+
+    /** Replies to a message that was just opened can now quote it. */
+    @Query("UPDATE messages SET replyText = :text, replyType = :type WHERE replyToId = :id AND replyText IS NULL")
+    suspend fun quoteOpened(id: String, type: String, text: String?)
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND seq = :seq")
+    suspend fun messageAt(conversation: String, seq: Long): MessageRow?
 
     @Query("SELECT * FROM messages WHERE state = 1 AND type = 'text' ORDER BY sentAt, id LIMIT 1")
     fun observeNextText(): Flow<MessageRow?>
@@ -251,11 +272,32 @@ internal interface ChatDao {
     }
 }
 
-@Database(entities = [ConversationRow::class, MessageRow::class, OwnerRow::class], version = 6, exportSchema = false)
+@Database(
+    entities = [
+        ConversationRow::class, MessageRow::class, OwnerRow::class,
+        com.talkora.core.data.e2e.E2eLocalRow::class, com.talkora.core.data.e2e.E2eRecordRow::class,
+        com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
+    ],
+    version = 7,
+    exportSchema = false,
+)
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
+    abstract fun e2e(): com.talkora.core.data.e2e.E2eDao
 
     companion object {
+        /** Adds end-to-end encryption: this phone's keys and sessions, and which messages were encrypted. */
+        val toVersion7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN e2eTries INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_local` (`key` INTEGER NOT NULL, `userId` TEXT NOT NULL, `deviceId` INTEGER NOT NULL, `registrationId` INTEGER NOT NULL, `identity` BLOB NOT NULL, `signedRotatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_records` (`kind` TEXT NOT NULL, `id` INTEGER NOT NULL, `record` BLOB NOT NULL, PRIMARY KEY(`kind`, `id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_sessions` (`name` TEXT NOT NULL, `device` INTEGER NOT NULL, `record` BLOB NOT NULL, PRIMARY KEY(`name`, `device`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_identities` (`name` TEXT NOT NULL, `device` INTEGER NOT NULL, `key` BLOB NOT NULL, `changed` INTEGER NOT NULL, PRIMARY KEY(`name`, `device`))")
+            }
+        }
+
         /** Adds link previews. */
         val toVersion6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {

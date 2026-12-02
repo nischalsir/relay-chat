@@ -9,6 +9,9 @@ interface PushSync {
 
     /** Tells the sender that this phone has the message. Keeps trying for a few seconds. */
     suspend fun delivered(conversation: String, seq: Long)
+
+    /** For an encrypted message: fetches and opens it, and gives its text; null if that took too long. */
+    suspend fun opened(messageId: String): String? = null
 }
 
 /** See who is calling. */

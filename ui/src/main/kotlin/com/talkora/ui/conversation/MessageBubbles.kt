@@ -334,6 +334,20 @@ fun MessageItemRow(
                             }
 
                             is MessageContent.System -> Unit
+
+                            // Encrypted and not opened yet: the sender's phone was asked to send it again.
+                            MessageContent.Waiting -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(TalkoraIcons.Clock, contentDescription = null, tint = metaColor, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Waiting for this message. It will show when " + (if (isMe) "your other phone" else "their phone") + " is online.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontStyle = FontStyle.Italic,
+                                        color = textColor.copy(alpha = 0.8f),
+                                    )
+                                }
+                            }
                         }
                         if (message.content !is MessageContent.Text && !(message.content is MessageContent.Voice && !(message.content as MessageContent.Voice).media.once)) {
                             Box(

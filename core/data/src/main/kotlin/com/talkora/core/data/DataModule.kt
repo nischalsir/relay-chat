@@ -72,7 +72,7 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7)
             .build()
 
     @Provides
@@ -82,12 +82,21 @@ internal object DataModule {
     fun remote(client: SupabaseClient) = ChatRemote(client)
 
     @Provides @Singleton
+    fun e2e(database: LocalDatabase, client: SupabaseClient) =
+        com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client))
+
+    /** This phone's keys leave the server while it can still be told. */
+    @Provides @IntoSet
+    fun forgetKeys(e2e: com.talkora.core.data.e2e.E2e) = BeforeSignOut { e2e.forget() }
+
+    @Provides @Singleton
     fun engine(
         client: SupabaseClient, remote: ChatRemote, database: LocalDatabase, account: Account, outbox: MediaOutbox,
+        e2e: com.talkora.core.data.e2e.E2e,
     ): SyncEngine {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
-        return SyncEngine(client, remote, database, account, outbox, foreground, scope)
+        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e)
     }
 
     @Provides @Singleton

@@ -127,7 +127,8 @@ class MessagingTest {
         private val preparer = MediaPreparer(context)
         val files = StoredFiles(context, client, File(context.cacheDir, installation.database))
         private val outbox = MediaOutbox(client, remote, preparer, files)
-        val engine = SyncEngine(client, remote, database, account, outbox, visible, scope)
+        val e2e = com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client))
+        val engine = SyncEngine(client, remote, database, account, outbox, visible, scope, e2e)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
         )
@@ -860,6 +861,55 @@ class MessagingTest {
     }
 
     @Test
+    fun encryptedTextBetweenPhones() = runBlocking {
+        val p = pair()
+        p.a.e2e.sending = true
+        p.b.e2e.sending = true
+        // Keys are made at the first sync after signing in.
+        for (d in listOf(p.a, p.b)) withTimeout(20_000) { while (d.e2e.device() == null) { d.engine.nudge(); delay(300) } }
+        p.a.say(p.c, "only we can read this")
+        val got = p.b.page(p.c, "b opens it") { l -> l.any { (it.content as? MessageContent.Text)?.text == "only we can read this" } }
+        val id = got.first { (it.content as? MessageContent.Text)?.text == "only we can read this" }.id
+        // The server has no readable copy.
+        val onServer = p.b.remote.sync(p.c.value, 0, 100).first { it.id == id.value }
+        assertEquals("encrypted", onServer.type)
+        assertNull(onServer.text)
+        assertEquals("only we can read this", p.b.inbox("the chat list shows it") { it.single().lastMessage?.text == "only we can read this" }.single().lastMessage!!.text)
+        // A reply quotes it from the phone's own copy, and travels encrypted too.
+        p.b.say(p.c, "and only you", replyTo = id)
+        val reply = p.a.page(p.c, "a opens the reply") { l -> l.any { (it.content as? MessageContent.Text)?.text == "and only you" } }
+            .first { (it.content as? MessageContent.Text)?.text == "and only you" }
+        assertEquals("only we can read this", reply.replyTo?.text)
+        assertFalse("encrypted messages are not edited for now", reply.canEdit)
+        // A's second phone was not there when these were sent: it asks, a's first phone (and b's) answer.
+        val second = Device()
+        second.e2e.sending = true
+        assertEquals(done, second.auth.signIn(emails[p.idA]!!, PASSWORD))
+        second.ready()
+        withTimeout(20_000) { while (second.e2e.device() == null) { second.engine.nudge(); delay(300) } }
+        val later = withTimeout(60_000) {
+            var seen: List<Message> = emptyList()
+            while (seen.count { it.content is MessageContent.Text } < 2) {
+                p.a.engine.nudge(); p.b.engine.nudge(); second.engine.nudge()
+                delay(1_000)
+                seen = second.messages.observe(p.c).first().messages
+            }
+            seen
+        }
+        assertTrue(later.any { (it.content as? MessageContent.Text)?.text == "only we can read this" })
+        assertTrue(later.any { (it.content as? MessageContent.Text)?.text == "and only you" })
+        // New messages reach both of a's phones at once.
+        p.b.say(p.c, "to both your phones")
+        p.a.page(p.c, "phone one") { l -> l.any { (it.content as? MessageContent.Text)?.text == "to both your phones" } }
+        second.page(p.c, "phone two") { l -> l.any { (it.content as? MessageContent.Text)?.text == "to both your phones" } }
+        // From the second phone: b and a's first phone both read it.
+        second.say(p.c, "sent from my other phone")
+        p.b.page(p.c, "b reads it") { l -> l.any { (it.content as? MessageContent.Text)?.text == "sent from my other phone" } }
+        p.a.page(p.c, "so does my first phone") { l -> l.any { (it.content as? MessageContent.Text)?.text == "sent from my other phone" } }
+        Unit
+    }
+
+    @Test
     fun gifsStickersAndMemes() = runBlocking {
         val p = pair()
         val gif = com.talkora.core.contracts.Gif(
@@ -974,7 +1024,8 @@ class MessagingTest {
                 it.replace(", `media` TEXT, `localPath` TEXT", "")
                     .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT, `disappearSeconds` INTEGER", "")
                     .replace(", `starred` INTEGER NOT NULL, `expiresAt` INTEGER, `preview` TEXT", "")
-            }
+                    .replace(", `encrypted` INTEGER NOT NULL, `e2eTries` INTEGER NOT NULL", "")
+            }.filterNot { "e2e_" in it }
         }
         assertTrue(sql.none { "localPath" in it || "nickname" in it })
         context.deleteDatabase(name)
@@ -986,7 +1037,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

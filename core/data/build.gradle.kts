@@ -13,6 +13,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
+        // Signal's library uses newer Java APIs; this backports them to older Android versions.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -29,6 +31,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     api(project(":core:contracts"))
     implementation(platform(libs.supabase.bom))
     implementation(libs.supabase.auth)
@@ -41,6 +44,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.ktor.okhttp)
     implementation(libs.coil.core)
+    implementation(libs.libsignal.android)
     implementation(libs.coil.gif)
     implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.core.ktx)

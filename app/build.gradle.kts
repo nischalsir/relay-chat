@@ -19,8 +19,8 @@ android {
         applicationId = "com.talkora.com"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 16
-        versionName = "0.10.1"
+        versionCode = 17
+        versionName = "0.11.0"
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
         for ((name, key) in listOf("APP_ID" to "fcmAppId", "API_KEY" to "fcmApiKey", "PROJECT" to "fcmProject", "SENDER" to "fcmSender")) {
             buildConfigField("String", "FCM_$name", "\"${localProperties.getProperty("talkora.$key", "")}\"")
@@ -44,8 +44,7 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
-            // Phones. Emulators use the debug build.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            // Phones only (see splits below). Emulators use the debug build.
         }
         // Runs the UI on in-memory sample data. Installs beside the real app; has no backend.
         create("uiPreview") {
@@ -55,7 +54,30 @@ android {
             matchingFallbacks += "debug"
         }
     }
+    // One APK per kind of phone for releases: each carries only its own copy of the encryption library (about 14 MB).
+    splits {
+        abi {
+            isEnable = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+    packaging {
+        jniLibs {
+            // Signal's test build is not needed in the app.
+            excludes += "**/libsignal_jni_testing.so"
+            // Compressed in the APK: a much smaller download, unpacked once when installed.
+            useLegacyPackaging = true
+        }
+        resources {
+            // Signal's library also carries its code for Mac, Windows and Linux computers; a phone never uses it.
+            excludes += listOf("/*.dylib", "/*.dll", "**/*.dylib", "**/*.dll")
+        }
+    }
     compileOptions {
+        // Signal's library uses newer Java APIs; this backports them to older Android versions.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -71,6 +93,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.biometric)
     implementation(project(":ui"))
     implementation(project(":core:contracts"))

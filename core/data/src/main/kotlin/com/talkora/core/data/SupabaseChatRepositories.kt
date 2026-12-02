@@ -622,6 +622,7 @@ internal class SupabaseMessageRepository(
             )
         } ?: MessageContent.Deleted
         row.type == "gif" -> gifOf(row)?.let { MessageContent.Gif(it) } ?: MessageContent.Deleted
+        row.type == "encrypted" -> MessageContent.Waiting
         row.type == "notice" -> MessageContent.System(noticeText(row.text, if (row.senderId == account.userId) "you" else "they"))
         else -> MessageContent.Text(row.text.orEmpty())
     }
@@ -676,7 +677,8 @@ internal class SupabaseMessageRepository(
             sentAt = Instant.ofEpochMilli(row.sentAt),
             edited = row.edited,
             status = if (mine && row.type != "call") statusOf(row.state, row.seq, conversation) else null,
-            canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
+            // Editing encrypted messages comes later; the server cannot change what it cannot read.
+            canEdit = mine && stored && !row.unsent && !row.encrypted && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
             canDeleteForEveryone = mine && !row.unsent && row.type != "call" && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
             starred = row.starred,
             preview = previewOf(row),

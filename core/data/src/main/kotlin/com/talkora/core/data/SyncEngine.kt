@@ -45,7 +45,10 @@ internal class SyncEngine(
     /** Whether the app is on screen. */
     private val foreground: Flow<Boolean>,
     private val scope: CoroutineScope,
+    private val e2e: com.talkora.core.data.e2e.E2e,
 ) : CallHints, PushSync {
+    /** When this phone last checked its encryption keys. */
+    @Volatile private var keysCheckedAt = 0L
     private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
     override val calls: Flow<CallHint> = callHints
     private val dao = database.chats()
@@ -68,7 +71,7 @@ internal class SyncEngine(
                     coroutineScope {
                         // Only while someone could be looking, or a call needs it; pushes cover the rest.
                         launch { live().collectLatest { on -> if (on) listen(me) } }
-                        launch { send(dao.observeNextText()) { attempt { remote.send(it).toRow() } } }
+                        launch { send(dao.observeNextText()) { attempt { sendText(it, me) } } }
                         launch { send(dao.observeNextMedia()) { media.send(it) } }
                         launch { announce(me) }
                         launch { keepUp(me) }
@@ -81,6 +84,16 @@ internal class SyncEngine(
     suspend fun wipe() {
         withTimeoutOrNull(5_000) { ready.first { it == null } }
         withContext(kotlinx.coroutines.Dispatchers.IO) { database.clearAllTables() }
+    }
+
+    override suspend fun opened(messageId: String): String? = withTimeoutOrNull(10_000) {
+        nudge()
+        while (true) {
+            val row = dao.message(messageId)
+            if (row != null && row.type != "encrypted") return@withTimeoutOrNull row.text
+            delay(400)
+        }
+        @Suppress("UNREACHABLE_CODE") null
     }
 
     /** Asks for a sync soon. */
@@ -146,17 +159,67 @@ internal class SyncEngine(
 
     private suspend fun refreshLocked(me: String) {
         flushReads()
-        dao.replaceInbox(remote.inbox().map { it.toRow() })
+        checkKeys(me)
+        dao.replaceInbox(remote.inbox().map { withOpenedLast(it.toRow()) })
         for (row in dao.allConversations()) {
             if (row.syncedChange < row.changeCounter) catchUp(row)
             confirmDelivery(row.id, me)
+        }
+        // Encrypted messages are opened here, and other phones that could not open ours are answered.
+        attempt { e2e.openWaiting(me) }
+        attempt { e2e.answerRequests() }
+        for (row in dao.allConversations()) {
+            if (row.lastType == "encrypted") withOpenedLast(row).takeIf { it != row }?.let { dao.put(it) }
+        }
+    }
+
+    /** The chat list shows the newest message as this phone opened it; the server only knows it was encrypted. */
+    private suspend fun withOpenedLast(row: ConversationRow): ConversationRow {
+        if (row.lastType != "encrypted" || row.lastUnsent) return row
+        val opened = dao.messageAt(row.id, row.lastSeq)
+        return if (opened == null || opened.type == "encrypted") row.copy(lastText = "Waiting for this message")
+        else row.copy(lastType = opened.type, lastText = opened.text)
+    }
+
+    /** Keys are made on first sign-in and topped up now and then. A failure is tried again at the next sync. */
+    private suspend fun checkKeys(me: String) {
+        val now = System.currentTimeMillis()
+        if (now - keysCheckedAt < KEYS_EVERY) return
+        if (attempt { e2e.ensure(me) } is AppResult.Success) keysCheckedAt = now
+    }
+
+    /** Encrypted when the other person's phones have keys; otherwise the old way, for older versions of the app. */
+    private suspend fun sendText(row: MessageRow, me: String): MessageRow {
+        val other = dao.conversation(row.conversationId)?.otherUserId
+        if (other != null) e2e.sendText(row, listOf(me, other))?.let { return it }
+        return remote.send(row).toRow()
+    }
+
+    /**
+     * The server keeps nothing readable of an encrypted message, so what this phone has already opened (or wrote)
+     * is kept when the server's copy comes back; everything else (ticks, reactions, unsend) is the server's.
+     */
+    private suspend fun keepOpened(rows: List<MessageRow>): List<MessageRow> = rows.map { incoming ->
+        // A reply to an encrypted message quotes this phone's copy of it (never one that was unsent).
+        val quoted = if (incoming.replyToId != null && incoming.replyText == null && incoming.replyType == "encrypted") {
+            dao.message(incoming.replyToId)?.takeIf { it.type != "encrypted" && !it.unsent }
+        } else null
+        val row = if (quoted == null) incoming else incoming.copy(replyText = quoted.text?.take(200), replyType = quoted.type)
+        if (row.type != "encrypted") return@map row
+        val known = dao.message(row.id)
+        when {
+            row.unsent -> row.copy(encrypted = true)
+            known == null -> row
+            known.type != "encrypted" -> row.copy(type = known.type, text = known.text, preview = known.preview, media = known.media,
+                localPath = known.localPath, encrypted = true, e2eTries = known.e2eTries)
+            else -> row.copy(e2eTries = known.e2eTries)
         }
     }
 
     private suspend fun catchUp(row: ConversationRow) {
         if (row.syncedChange == 0L) {
             val page = remote.page(row.id, null, PAGE)
-            dao.storeFirstPage(row.id, page.map { it.toRow() }, row.changeCounter, more = page.size == PAGE)
+            dao.storeFirstPage(row.id, keepOpened(page.map { it.toRow() }), row.changeCounter, more = page.size == PAGE)
             fetchAhead(page)
             return
         }
@@ -168,7 +231,7 @@ internal class SyncEngine(
             // A full answer may end in the middle of one change, so that change is asked for again.
             val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last
             changes.filter { it.deletedAt != null || it.hidden }.forEach { gone -> dao.message(gone.id)?.let(media::forget) }
-            dao.storeChanges(row.id, changes.map { it.toRow() }, complete)
+            dao.storeChanges(row.id, keepOpened(changes.map { it.toRow() }), complete)
             fetchAhead(changes)
             if (changes.size < SYNC_ROWS) break
             after = complete
@@ -200,7 +263,7 @@ internal class SyncEngine(
     /** A single answer from the server, with any files it removed. */
     suspend fun store(answer: MessageRow) {
         if (answer.unsent || answer.hidden) dao.message(answer.id)?.let(media::forget)
-        dao.storeAnswer(answer)
+        dao.storeAnswer(keepOpened(listOf(answer)).single())
     }
 
     suspend fun reportRead(id: String, seq: Long) {
@@ -212,7 +275,7 @@ internal class SyncEngine(
         val row = dao.conversation(id) ?: return
         if (!row.hasOlder || row.syncedChange == 0L) return
         val page = remote.page(id, row.floorSeq, PAGE)
-        dao.storeOlder(id, page.map { it.toRow() }, more = page.size == PAGE)
+        dao.storeOlder(id, keepOpened(page.map { it.toRow() }), more = page.size == PAGE)
     }
 
     private suspend fun listen(me: String) {
@@ -327,6 +390,7 @@ internal class SyncEngine(
     }
 
     private companion object {
+        const val KEYS_EVERY = 3_600_000L
         const val PAGE = 50
         const val SYNC_ROWS = 200
         const val SAFETY_SYNC_MS = 30_000L

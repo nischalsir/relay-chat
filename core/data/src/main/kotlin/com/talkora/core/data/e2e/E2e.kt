@@ -1,0 +1,296 @@
+package com.talkora.core.data.e2e
+
+import android.util.Base64
+import com.talkora.core.data.LocalDatabase
+import com.talkora.core.data.MessageRow
+import io.github.jan.supabase.exceptions.RestException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.signal.libsignal.protocol.IdentityKey
+import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.SessionBuilder
+import org.signal.libsignal.protocol.SessionCipher
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.ecc.ECKeyPair
+import org.signal.libsignal.protocol.ecc.ECPublicKey
+import org.signal.libsignal.protocol.kem.KEMKeyPair
+import org.signal.libsignal.protocol.kem.KEMKeyType
+import org.signal.libsignal.protocol.kem.KEMPublicKey
+import org.signal.libsignal.protocol.message.CiphertextMessage
+import org.signal.libsignal.protocol.message.PreKeySignalMessage
+import org.signal.libsignal.protocol.message.SignalMessage
+import org.signal.libsignal.protocol.state.KyberPreKeyRecord
+import org.signal.libsignal.protocol.state.PreKeyBundle
+import org.signal.libsignal.protocol.state.PreKeyRecord
+import org.signal.libsignal.protocol.state.SignedPreKeyRecord
+import org.signal.libsignal.protocol.util.KeyHelper
+
+/**
+ * End-to-end encryption with the Signal protocol. Each phone has its own keys; a message is encrypted separately for
+ * every phone of the other person and for the sender's own other phones. Only those phones can read it.
+ */
+internal class E2e(private val database: LocalDatabase, private val remote: E2eRemote) {
+    private val dao = database.e2e()
+    private val chats = database.chats()
+    private val lock = Mutex()
+    private var store: SignalStore? = null
+
+    /**
+     * Whether new messages go out encrypted. Off until encrypted media, editing and on-phone search are built, so
+     * nothing that works today stops working; receiving encrypted messages always works.
+     */
+    @Volatile var sending = false
+
+    /** This phone's number on the server, once it has keys there. */
+    suspend fun device(): Int? = io { dao.local()?.deviceId }
+
+    /** Makes keys the first time, keeps one-time keys topped up, and replaces the signed key weekly. */
+    suspend fun ensure(me: String) = lock.withLock {
+        io {
+            val local = dao.local()?.takeIf { it.userId == me && runCatching { Sealer.open(it.identity) }.isSuccess }
+            if (local == null) register(me) else refill(local, me)
+        }
+    }
+
+    private suspend fun register(me: String) {
+        wipeKeys()
+        val identity = IdentityKeyPair.generate()
+        val registration = KeyHelper.generateRegistrationId(false)
+        val now = System.currentTimeMillis()
+        val signed = signedKey(identity, 1, now)
+        val last = kyberKey(identity, 1, now)
+        val device = remote.register(
+            registration, b64(identity.publicKey.serialize()),
+            signed.id, b64(signed.keyPair.publicKey.serialize()), b64(signed.signature),
+            last.id, b64(last.keyPair.publicKey.serialize()), b64(last.signature),
+        )
+        val local = E2eLocalRow(userId = me, deviceId = device, registrationId = registration, identity = Sealer.seal(identity.serialize()), signedRotatedAt = now)
+        dao.putRecord(E2eRecordRow(SignalStore.SIGNED, signed.id, Sealer.seal(signed.serialize())))
+        dao.putRecord(E2eRecordRow(SignalStore.KYBER_LAST, last.id, Sealer.seal(last.serialize())))
+        dao.putLocal(local)
+        store = SignalStore(dao, local)
+        upload(local, identity, ec = true, kyber = true)
+    }
+
+    private suspend fun refill(local: E2eLocalRow, me: String) {
+        val counts = try {
+            remote.counts(local.deviceId)
+        } catch (e: RestException) {
+            // The server forgot this phone (unused for a month, or the account was signed out elsewhere).
+            if (e.message.orEmpty().contains("unknown_device")) return register(me) else throw e
+        }
+        val identity = IdentityKeyPair(Sealer.open(local.identity))
+        if (store == null) store = SignalStore(dao, local)
+        if (counts.ec < LOW || counts.kyber < LOW) upload(local, identity, ec = counts.ec < LOW, kyber = counts.kyber < LOW)
+        val now = System.currentTimeMillis()
+        if (now - local.signedRotatedAt > WEEK) {
+            val signed = signedKey(identity, (dao.maxId(SignalStore.SIGNED) ?: 0) + 1, now)
+            val last = kyberKey(identity, (maxOf(dao.maxId(SignalStore.KYBER_LAST) ?: 0, dao.maxId(SignalStore.KYBER) ?: 0)) + 1, now)
+            remote.rotate(local.deviceId, signed.id, b64(signed.keyPair.publicKey.serialize()), b64(signed.signature),
+                last.id, b64(last.keyPair.publicKey.serialize()), b64(last.signature))
+            dao.putRecord(E2eRecordRow(SignalStore.SIGNED, signed.id, Sealer.seal(signed.serialize())))
+            dao.putRecord(E2eRecordRow(SignalStore.KYBER_LAST, last.id, Sealer.seal(last.serialize())))
+            // Old ones stay a month: messages started with them may still be on the way.
+            dao.records(SignalStore.SIGNED).map { SignedPreKeyRecord(Sealer.open(it.record)) }
+                .filter { now - it.timestamp > MONTH }.forEach { dao.removeRecord(SignalStore.SIGNED, it.id) }
+            dao.putLocal(local.copy(signedRotatedAt = now))
+            store = SignalStore(dao, dao.local()!!)
+        }
+    }
+
+    private suspend fun upload(local: E2eLocalRow, identity: IdentityKeyPair, ec: Boolean, kyber: Boolean) {
+        val now = System.currentTimeMillis()
+        val ecKeys = if (!ec) emptyList() else {
+            val first = (dao.maxId(SignalStore.PRE) ?: 0) + 1
+            (first until first + BATCH).map { PreKeyRecord(it, ECKeyPair.generate()) }
+        }
+        val kyberKeys = if (!kyber) emptyList() else {
+            val first = maxOf(dao.maxId(SignalStore.KYBER) ?: 0, dao.maxId(SignalStore.KYBER_LAST) ?: 0) + 1
+            (first until first + BATCH).map { kyberKey(identity, it, now) }
+        }
+        // Kept here first: a session may be started with them as soon as the server has them.
+        dao.putRecords(ecKeys.map { E2eRecordRow(SignalStore.PRE, it.id, Sealer.seal(it.serialize())) })
+        dao.putRecords(kyberKeys.map { E2eRecordRow(SignalStore.KYBER, it.id, Sealer.seal(it.serialize())) })
+        remote.upload(
+            local.deviceId,
+            ecKeys.map { it.id to b64(it.keyPair.publicKey.serialize()) },
+            kyberKeys.map { Triple(it.id, b64(it.keyPair.publicKey.serialize()), b64(it.signature)) },
+        )
+    }
+
+    /**
+     * Sends a waiting text message encrypted. Null means the other person has no keys yet (an older app), and it
+     * should go the old way.
+     */
+    suspend fun sendText(row: MessageRow, members: List<String>): MessageRow? = lock.withLock {
+        if (!sending) return@withLock null
+        val local = io { dao.local() } ?: return@withLock null
+        val store = store ?: return@withLock null
+        val plain = contentOf(row).toString().toByteArray()
+        repeat(2) { attempt ->
+            val envelopes = io { encryptFor(store, local, members, plain) } ?: return@withLock null
+            try {
+                val card = remote.send(row.id, row.conversationId, local.deviceId, envelopes, row.replyToId, row.forwarded)
+                // The server keeps nothing readable; this phone keeps what was written.
+                return@withLock card.toRow().copy(type = row.type, text = row.text, preview = row.preview, encrypted = true)
+            } catch (e: RestException) {
+                val m = e.message.orEmpty()
+                when {
+                    "no_keys" in m -> return@withLock null
+                    "devices_changed" in m && attempt == 0 -> Unit
+                    else -> throw e
+                }
+            }
+        }
+        null
+    }
+
+    /** One envelope for every phone in the chat but this one. Null if the other person has no phone with keys. */
+    private suspend fun encryptFor(store: SignalStore, local: E2eLocalRow, members: List<String>, plain: ByteArray): List<Envelope>? {
+        val devices = remote.devicesOf(members).filterNot { it.userId == local.userId && it.deviceId == local.deviceId }
+        if (devices.none { it.userId != local.userId }) return null
+        devices.groupBy { it.userId }.forEach { (user, list) ->
+            val missing = list.map { it.deviceId }.filter { !store.containsSession(SignalProtocolAddress(user, it)) }
+            if (missing.isNotEmpty()) startSessions(store, user, missing)
+        }
+        return devices.map { d ->
+            val message = SessionCipher(store, SignalProtocolAddress(d.userId, d.deviceId)).encrypt(plain)
+            Envelope(d.userId, d.deviceId, message.type, b64(message.serialize()))
+        }
+    }
+
+    private suspend fun startSessions(store: SignalStore, user: String, devices: List<Int>) {
+        for (b in remote.claim(user, devices)) {
+            val bundle = PreKeyBundle(
+                b.registrationId, b.deviceId,
+                b.preKeyId ?: PreKeyBundle.NULL_PRE_KEY_ID, b.preKey?.let { ECPublicKey(unb64(it)) },
+                b.signedId, ECPublicKey(unb64(b.signedKey)), unb64(b.signedSignature),
+                IdentityKey(unb64(b.identityKey)),
+                b.kyberId, KEMPublicKey(unb64(b.kyberKey)), unb64(b.kyberSignature),
+            )
+            SessionBuilder(store, SignalProtocolAddress(user, b.deviceId)).process(bundle)
+        }
+    }
+
+    /**
+     * Opens messages that arrived encrypted: fetches this phone's envelopes, decrypts them and keeps the readable
+     * message on this phone. What can't be opened is asked for again, a few times.
+     */
+    suspend fun openWaiting(me: String) = lock.withLock {
+        val local = io { dao.local() } ?: return@withLock
+        val store = store ?: return@withLock
+        val waiting = chats.waitingToOpen(200)
+        if (waiting.isEmpty()) return@withLock
+        val envelopes = remote.envelopes(local.deviceId, waiting.map { it.id }).associateBy { it.messageId }
+        val opened = mutableListOf<String>()
+        for (row in waiting) {
+            val e = envelopes[row.id]
+            val sender = e?.senderId ?: row.senderId
+            val plain = if (e == null || sender == null || e.senderDevice == null) null else io {
+                runCatching {
+                    val cipher = SessionCipher(store, SignalProtocolAddress(sender, e.senderDevice))
+                    val bytes = unb64(e.body)
+                    if (e.kind == CiphertextMessage.PREKEY_TYPE) cipher.decrypt(PreKeySignalMessage(bytes)) else cipher.decrypt(SignalMessage(bytes))
+                }.onFailure {
+                    // A broken session is dropped, so the next message starts a fresh one.
+                    store.deleteSession(SignalProtocolAddress(sender, e.senderDevice))
+                }.getOrNull()
+            }
+            if (plain != null) {
+                val content = runCatching { Json.parseToJsonElement(plain.decodeToString()).jsonObject }.getOrNull()
+                chats.opened(row.id, typeOf(content), textOf(content), previewOf(content))
+                chats.quoteOpened(row.id, typeOf(content), textOf(content).take(200))
+                opened += row.id
+            } else if (row.e2eTries < MAX_TRIES && !(row.senderId == me && e == null && row.e2eTries > 0)) {
+                chats.triedToOpen(row.id)
+                runCatching { remote.askAgain(local.deviceId, row.id) }
+            }
+        }
+        if (opened.isNotEmpty()) remote.ack(local.deviceId, opened)
+    }
+
+    /** Other phones that could not open a message from this phone get a fresh envelope. */
+    suspend fun answerRequests() = lock.withLock {
+        val local = io { dao.local() } ?: return@withLock
+        val store = store ?: return@withLock
+        for (ask in remote.asked(local.deviceId)) {
+            val row = chats.message(ask.messageId)?.takeIf { it.encrypted && it.text != null && !it.unsent } ?: continue
+            runCatching {
+                val address = SignalProtocolAddress(ask.userId, ask.deviceId)
+                io { store.deleteSession(address) }
+                startSessions(store, ask.userId, listOf(ask.deviceId))
+                val message = io { SessionCipher(store, address).encrypt(contentOf(row).toString().toByteArray()) }
+                remote.sendAgain(local.deviceId, row.id, ask.userId, ask.deviceId, message.type, b64(message.serialize()))
+            }
+        }
+    }
+
+    /** Signing out: this phone's keys leave the server and the phone. */
+    suspend fun forget() = lock.withLock {
+        val local = io { dao.local() }
+        if (local != null) runCatching { remote.forget(local.deviceId) }
+        io { wipeKeys() }
+    }
+
+    private fun wipeKeys() {
+        dao.clearLocal()
+        dao.clearRecords()
+        dao.clearSessions()
+        dao.clearIdentities()
+        store = null
+    }
+
+    private fun signedKey(identity: IdentityKeyPair, id: Int, now: Long): SignedPreKeyRecord {
+        val pair = ECKeyPair.generate()
+        return SignedPreKeyRecord(id, now, pair, identity.privateKey.calculateSignature(pair.publicKey.serialize()))
+    }
+
+    private fun kyberKey(identity: IdentityKeyPair, id: Int, now: Long): KyberPreKeyRecord {
+        val pair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+        return KyberPreKeyRecord(id, now, pair, identity.privateKey.calculateSignature(pair.publicKey.serialize()))
+    }
+
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    companion object {
+        private const val LOW = 20
+        private const val BATCH = 100
+        private const val MAX_TRIES = 3
+        private const val WEEK = 7L * 24 * 3_600_000
+        private const val MONTH = 30L * 24 * 3_600_000
+
+        fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        fun unb64(text: String): ByteArray = Base64.decode(text, Base64.NO_WRAP)
+
+        /** What travels inside the encryption: the kind of message and what it says. */
+        fun contentOf(row: MessageRow): JsonObject = buildJsonObject {
+            put("v", 1)
+            put("t", row.type)
+            row.text?.let { put("text", it) }
+            row.preview?.let { p ->
+                runCatching { Json.parseToJsonElement(p).jsonObject }.getOrNull()?.let { o ->
+                    put("preview", buildJsonObject { for (k in listOf("url", "title", "description", "site")) o[k]?.let { put(k, it) } })
+                }
+            }
+        }
+
+        private fun typeOf(content: JsonObject?): String = if (content?.get("t")?.jsonPrimitive?.contentOrNull == "text") "text" else "text"
+
+        private fun textOf(content: JsonObject?): String = when {
+            content == null -> "This message could not be read."
+            content["t"]?.jsonPrimitive?.contentOrNull == "text" -> content["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            else -> "This message needs a newer version of Relay."
+        }
+
+        private fun previewOf(content: JsonObject?): String? = (content?.get("preview") as? JsonObject)?.toString()
+    }
+}

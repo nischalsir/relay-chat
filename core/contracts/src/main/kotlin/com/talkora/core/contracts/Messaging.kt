@@ -100,6 +100,8 @@ sealed interface MessageContent {
     data class Location(val place: Place) : MessageContent
     data class Gif(val gif: com.talkora.core.contracts.Gif) : MessageContent
     data class System(val text: String) : MessageContent
+    /** An end-to-end encrypted message this phone has not been able to open yet; it was asked for again. */
+    data object Waiting : MessageContent
     data object Deleted : MessageContent
 }
 

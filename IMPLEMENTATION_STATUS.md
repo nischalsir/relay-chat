@@ -66,6 +66,16 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-02, release 0.11.0 (end-to-end encryption, step 1):
+
+| Check | Result |
+|---|---|
+| pgTAP | 546 pass, including `e2e_test.sql` (45): keys only for people sharing a chat, one-time keys handed out once then the last-resort Kyber key, every phone must get an envelope, a phone reads only its own envelope, envelopes deleted after delivery and on unsend, ask-again answered only by the sending phone, at most ten phones, unused phones dropped after 30 days, no edits of encrypted messages on the server |
+| Device tests | DeviceTest 5 + MessagingTest 37 pass, new `encryptedTextBetweenPhones`: encrypted both ways with real libsignal, no text on the server, chat list and reply quotes from the phone's copy, a second phone signing in later asks and gets the older messages re-sent, new messages reach both phones, messages from the second phone are read everywhere |
+| Unit | 31 pass |
+| Cloud, emulator | Signing in registers the phone: identity key, signed and Kyber last-resort keys, 100 one-time EC and 100 Kyber keys |
+| Not yet | Sending encrypted is off in the app (`E2e.sending`) until media, editing and on-phone search work encrypted (steps 2 and 3); receiving works. Not installed on the owner's phone yet (not reachable) |
+
 2026-12-02, TURN relay:
 
 | Check | Result |

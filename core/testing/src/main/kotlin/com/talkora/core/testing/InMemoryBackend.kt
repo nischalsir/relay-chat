@@ -153,6 +153,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
             is MessageContent.Location -> c.place.address ?: "Location"
             is MessageContent.Gif -> if (c.gif.kind == com.talkora.core.contracts.GifKind.MEME) "Meme" else ""
             is MessageContent.Voice, is MessageContent.Call, MessageContent.Deleted -> ""
+            MessageContent.Waiting -> "Waiting for this message"
         }
         LastMessage(text, m.content.kind, m.sentAt, m.fromMe, m.status, unsent = m.content is MessageContent.Deleted)
     }
@@ -167,7 +168,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
 
 val MessageContent.kind: MessageKind
     get() = when (this) {
-        is MessageContent.Text, MessageContent.Deleted -> MessageKind.TEXT
+        is MessageContent.Text, MessageContent.Deleted, MessageContent.Waiting -> MessageKind.TEXT
         is MessageContent.Image -> MessageKind.IMAGE
         is MessageContent.Video -> MessageKind.VIDEO
         is MessageContent.File -> MessageKind.FILE

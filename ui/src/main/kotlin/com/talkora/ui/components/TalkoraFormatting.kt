@@ -110,6 +110,7 @@ fun MessageContent.previewSummary(): String = when (this) {
         com.talkora.core.contracts.GifKind.MEME -> "Meme"
     }
     MessageContent.Deleted -> "Message unsent"
+    MessageContent.Waiting -> "Waiting for this message"
 }
 
 fun CallOutcome.label(outgoing: Boolean): String = when (this) {
