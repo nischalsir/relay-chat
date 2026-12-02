@@ -96,7 +96,7 @@ fun ProfileScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Profile",
+                text = "Settings",
                 style = MaterialTheme.typography.headlineLarge,
                 color = colors.textPrimary,
                 modifier = Modifier.weight(1f),

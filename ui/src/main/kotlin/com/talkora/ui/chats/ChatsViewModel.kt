@@ -51,7 +51,10 @@ class ChatsViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val presenceRepository: PresenceRepository,
     private val locks: com.talkora.core.contracts.PrivacyLocks,
+    drafts: com.talkora.core.contracts.Drafts = com.talkora.ui.conversation.NoDrafts,
 ) : ViewModel() {
+    /** What is left unsent, by chat. */
+    val drafts = drafts.all
 
     private val selectedFilter = MutableStateFlow(ChatFilter.ALL)
     private val errorMessage = MutableStateFlow<String?>(null)

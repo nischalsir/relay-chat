@@ -41,6 +41,8 @@ interface VoiceRecorder {
     fun cancel()
     /** The recording is being sent: back to idle, and the file is left for the sender. */
     fun handOff() = cancel()
+    /** A voice draft comes back, ready to play, send or delete. */
+    fun restore(recording: VoiceRecording) {}
     fun pause() {}
     fun resume() {}
 }
@@ -53,6 +55,8 @@ data class PlaybackState(
     val durationMs: Long,
     val speed: Float,
     val error: AppError?,
+    /** It played to the end. */
+    val finished: Boolean = false,
 )
 
 /** Plays one voice message at a time. */
@@ -60,6 +64,8 @@ interface VoicePlayer {
     val state: StateFlow<PlaybackState>
     fun play(messageId: MessageId, ref: MediaRef)
     fun preview(recording: VoiceRecording)
+    /** A file already on the phone, such as a voice message that plays only once. */
+    fun playFile(messageId: MessageId, file: android.net.Uri) {}
     fun pause()
     fun seekTo(positionMs: Long)
     fun setSpeed(speed: Float)

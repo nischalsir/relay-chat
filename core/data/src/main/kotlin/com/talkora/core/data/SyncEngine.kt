@@ -50,6 +50,8 @@ internal class SyncEngine(
     /** When this phone last checked its encryption keys. */
     @Volatile private var keysCheckedAt = 0L
     private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
+    /** Friends or requests changed. */
+    val friendHints = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     override val calls: Flow<CallHint> = callHints
     private val dao = database.chats()
     private val inboxLock = Mutex()
@@ -349,11 +351,13 @@ internal class SyncEngine(
                     }
                     launch { channel.broadcastFlow<JsonObject>("call").collect { callHints.emit(CallHint.CALL) } }
                     launch { channel.broadcastFlow<JsonObject>("signal").collect { callHints.emit(CallHint.SIGNAL) } }
+                    launch { channel.broadcastFlow<JsonObject>("friends").collect { friendHints.emit(Unit) } }
                     launch {
                         // Catch up on whatever happened while disconnected.
                         channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }.collect {
                             nudge()
                             callHints.emit(CallHint.CALL)
+                            friendHints.emit(Unit)
                         }
                     }
                     attempt { channel.subscribe() }

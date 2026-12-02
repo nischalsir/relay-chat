@@ -7,6 +7,15 @@ select no_plan();
 create function pg_temp.accept_everyone() returns trigger language plpgsql as $$ begin new.accepted := true; return new; end $$;
 create trigger accept_everyone before insert on private.conversation_members for each row execute function pg_temp.accept_everyone();
 
+-- And are friends (friends have their own test).
+create function pg_temp.befriend_everyone() returns trigger language plpgsql as $$
+begin
+  insert into private.friends (a, b) select least(new.id, u.id), greatest(new.id, u.id) from auth.users u
+    where u.id <> new.id and u.id::text like '00000000-0000-0000-0000-%' on conflict do nothing;
+  return null;
+end $$;
+create trigger befriend_everyone after insert on auth.users for each row execute function pg_temp.befriend_everyone();
+
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-00000000000a', 'ga@example.com', now()),
   ('00000000-0000-0000-0000-00000000000b', 'gb@example.com', now()),

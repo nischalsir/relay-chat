@@ -212,8 +212,9 @@ class CallTest {
     private suspend fun friends(count: Int = 2): List<Phone> = kotlinx.coroutines.coroutineScope {
         val all = (1..count).map { async { join() } }.awaitAll()
         for (i in all.indices) for (j in i + 1 until all.size) {
-            val c = all[i].client.postgrest.rpc("open_direct_conversation", buildJsonObject { put("user_id", all[j].id.value) }).decodeAs<String>()
-            all[j].client.postgrest.rpc("accept_request", buildJsonObject { put("conversation_id", c) })
+            all[i].client.postgrest.rpc("add_friend", buildJsonObject { put("user_id", all[j].id.value) })
+            all[j].client.postgrest.rpc("add_friend", buildJsonObject { put("user_id", all[i].id.value) })
+            all[i].client.postgrest.rpc("open_direct_conversation", buildJsonObject { put("user_id", all[j].id.value) })
         }
         all
     }
@@ -444,7 +445,7 @@ class CallTest {
     @Test
     fun aStrangerCannotCall() = runBlocking {
         val (a, b) = listOf(async { join() }, async { join() }).awaitAll()
-        assertEquals(AppResult.Failure(AppError.NotAccepted), a.controller.start(b.id, video = false))
+        assertEquals(AppResult.Failure(AppError.NotFriends), a.controller.start(b.id, video = false))
         delay(1_500)
         assertNull(b.controller.current.value)
     }

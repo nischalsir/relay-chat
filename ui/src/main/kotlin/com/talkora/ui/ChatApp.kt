@@ -103,6 +103,7 @@ private object Routes {
     const val HOME = "home"
     const val SEARCH = "search"
     const val NEW_CHAT = "new_chat"
+    const val ADD_FRIEND = "add_friend"
     const val CONVERSATION = "conversation/{conversationId}"
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
     const val NEW_CALL = "new_call"
@@ -269,6 +270,8 @@ private fun AuthenticatedAppShell(
     onTargetConsumed: () -> Unit,
 ) {
     val navController = rememberNavController()
+    // Which tab Home shows; a notification about friends opens Friends.
+    val homeTab = rememberSaveable { mutableStateOf(MainNavTab.CHATS) }
     val callViewModel: ActiveCallViewModel = hiltViewModel()
     val activeCall by callViewModel.currentCall.collectAsStateWithLifecycle()
     var callMinimized by remember { mutableStateOf(false) }
@@ -315,6 +318,11 @@ private fun AuthenticatedAppShell(
                 }
                 onTargetConsumed()
             }
+            StartTarget.Friends -> {
+                navController.popBackStack(Routes.HOME, inclusive = false)
+                homeTab.value = MainNavTab.FRIENDS
+                onTargetConsumed()
+            }
             null -> Unit
         }
     }
@@ -352,15 +360,18 @@ private fun AuthenticatedAppShell(
             predictivePopExitTransition = { _ -> TalkoraMotion.gestureExit(reducedMotion) },
         ) {
             composable(Routes.HOME) {
-                var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.CHATS) }
+                var selectedTab by homeTab
                 // Back returns to Chats before leaving the app.
                 BackHandler(enabled = selectedTab != MainNavTab.CHATS) { selectedTab = MainNavTab.CHATS }
                 val chatsVm: ChatsViewModel = hiltViewModel()
                 val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
+                val chatDrafts by chatsVm.drafts.collectAsStateWithLifecycle()
                 val callsVm: CallHistoryViewModel = hiltViewModel()
                 val callsState by callsVm.uiState.collectAsStateWithLifecycle()
                 val profileVm: ProfileViewModel = hiltViewModel()
                 val profileState by profileVm.uiState.collectAsStateWithLifecycle()
+                val friendsVm: com.talkora.ui.friends.FriendsViewModel = hiltViewModel()
+                val friendsState by friendsVm.uiState.collectAsStateWithLifecycle()
                 val requestsVm: RequestsViewModel = hiltViewModel()
                 val requests by requestsVm.requests.collectAsStateWithLifecycle()
                 val takePhoto = rememberPhotoToSend(chatsState.conversations) { id ->
@@ -390,7 +401,7 @@ private fun AuthenticatedAppShell(
                                         navController.navigate(Routes.conversation(cid.value))
                                     },
                                     onSearchClick = { navController.navigate(Routes.SEARCH) },
-                                    onNewChatClick = { navController.navigate(Routes.NEW_CHAT) },
+                                    onNewChatClick = { selectedTab = MainNavTab.FRIENDS },
                                     onCamera = takePhoto,
                                     requestCount = requests.size,
                                     onRequests = { navController.navigate(Routes.REQUESTS) },
@@ -406,7 +417,7 @@ private fun AuthenticatedAppShell(
                                         }
                                     },
                                     onFixDelivery = { navController.navigate(Routes.SETTINGS_PERMISSIONS) },
-                                    onSettingsClick = { selectedTab = MainNavTab.PROFILE },
+                                    onSettingsClick = { selectedTab = MainNavTab.SETTINGS },
                                     onOpenUserProfile = { cid, _ ->
                                         navController.navigate(Routes.conversationDetails(cid.value))
                                     },
@@ -415,6 +426,7 @@ private fun AuthenticatedAppShell(
                                     onToggleArchive = chatsVm::toggleArchive,
                                     onDismissError = chatsVm::dismissError,
                                     onDeleteChat = chatsVm::deleteChat,
+                                    drafts = chatDrafts,
                                 )
                             }
 
@@ -429,7 +441,24 @@ private fun AuthenticatedAppShell(
                                 )
                             }
 
-                            MainNavTab.PROFILE -> {
+                            MainNavTab.FRIENDS -> {
+                                val openFriend = { f: com.talkora.core.contracts.Friend ->
+                                    friendsVm.open(f.user, f.conversation) { cid -> navController.navigate(Routes.conversation(cid.value)) }
+                                }
+                                com.talkora.ui.friends.FriendsScreen(
+                                    state = friendsState,
+                                    online = chatsState.onlineUsers,
+                                    onAddFriend = { navController.navigate(Routes.ADD_FRIEND) },
+                                    onOpen = openFriend,
+                                    onAnswer = friendsVm::answer,
+                                    onCancel = friendsVm::cancel,
+                                    onRemove = friendsVm::remove,
+                                    onCall = { f, video -> withCallPermission(video) { callsVm.startCall(f.user, video) } },
+                                    onMyCode = { navController.navigate(Routes.MY_CODE) },
+                                )
+                            }
+
+                            MainNavTab.SETTINGS -> {
                                 ProfileScreen(
                                     uiState = profileState,
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
@@ -451,11 +480,41 @@ private fun AuthenticatedAppShell(
                         selectedTab = selectedTab,
                         totalUnread = chatsState.totalUnread,
                         onSelectTab = { selectedTab = it },
-                        onComposeClick = { navController.navigate(if (selectedTab == MainNavTab.CALLS) Routes.NEW_CALL else Routes.NEW_CHAT) },
+                        friendRequests = friendsState.incoming.size,
                         missedCalls = callsState.lastMissedAt > missedSeen,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
+            }
+
+            composable(Routes.ADD_FRIEND) {
+                val vm: com.talkora.ui.friends.FriendsViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                state.notice?.let { text ->
+                    LaunchedEffect(text) {
+                        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                        vm.dismiss()
+                    }
+                }
+                state.error?.let { text ->
+                    LaunchedEffect(text) {
+                        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+                        vm.dismiss()
+                    }
+                }
+                com.talkora.ui.friends.AddFriendScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onQuery = vm::onQuery,
+                    onAdd = vm::add,
+                    onAccept = { vm.answer(it, true) },
+                    onOpen = { p ->
+                        vm.open(p.id, state.all.orEmpty().firstOrNull { it.user == p.id }?.conversation) { cid ->
+                            navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) }
+                        }
+                    },
+                    onScan = { navController.navigate(Routes.SCAN_CODE) },
+                )
             }
 
             composable(Routes.SEARCH) {
@@ -611,6 +670,11 @@ private fun AuthenticatedAppShell(
             ) {
                 val vm: ConversationViewModel = hiltViewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
+                val friendsVm: com.talkora.ui.friends.FriendsViewModel = hiltViewModel()
+                val friendsState by friendsVm.uiState.collectAsStateWithLifecycle()
+                val peer = state.summary?.otherUser
+                // Known only once the list has loaded, so nothing flashes while it does.
+                val standing = if (peer == null || friendsState.all == null) null else friendsState.stateOf(peer)
                 val lookVm: AppearanceViewModel = hiltViewModel()
                 val look by lookVm.uiState.collectAsStateWithLifecycle()
                 val textScale by lookVm.textScale.collectAsStateWithLifecycle()
@@ -619,6 +683,14 @@ private fun AuthenticatedAppShell(
                     onAcceptRequest = vm::acceptRequest,
                     onDeclineRequest = { vm.declineRequest { navController.popBackStack() } },
                     onBlockRequest = { vm.blockRequest { navController.popBackStack() } },
+                    friendKnown = standing != null || (peer != null && friendsState.all != null),
+                    friendState = standing,
+                    onAddFriend = {
+                        peer?.let { id ->
+                            if (standing == com.talkora.core.contracts.FriendState.INCOMING) friendsVm.answer(id, true)
+                            else friendsVm.add(com.talkora.core.contracts.Profile(id, "", state.summary?.title.orEmpty(), "", null))
+                        }
+                    },
                     onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                     uiState = state,
                     onBack = { navController.popBackStack() },

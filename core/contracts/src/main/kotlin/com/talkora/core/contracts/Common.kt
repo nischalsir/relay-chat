@@ -15,6 +15,8 @@ sealed interface AppError {
     /** They have not accepted the message request yet. */
     data object NotAccepted : AppError
     data object Blocked : AppError
+    /** Only friends can chat or call. */
+    data object NotFriends : AppError
     data object InvalidCredentials : AppError
     /** Wrong or expired email code. */
     data object InvalidCode : AppError
@@ -54,6 +56,8 @@ sealed interface StartTarget {
     data class Call(val id: CallId, val answer: Boolean = false) : StartTarget
     /** From a shared Relay link. */
     data class AddUser(val username: String) : StartTarget
+    /** A friend request or answer. */
+    data object Friends : StartTarget
 }
 
 /** Extras on the app's launch intent. */
@@ -61,4 +65,5 @@ object LaunchExtras {
     const val CALL_ID = "talkora.call"
     const val ANSWER = "talkora.answer"
     const val CONVERSATION_ID = "talkora.conversation"
+    const val FRIENDS = "talkora.friends"
 }

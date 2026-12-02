@@ -8,6 +8,15 @@ select no_plan();
 create function pg_temp.accept_everyone() returns trigger language plpgsql as $$ begin new.accepted := true; return new; end $$;
 create trigger accept_everyone before insert on private.conversation_members for each row execute function pg_temp.accept_everyone();
 
+-- And are friends (friends have their own test).
+create function pg_temp.befriend_everyone() returns trigger language plpgsql as $$
+begin
+  insert into private.friends (a, b) select least(new.id, u.id), greatest(new.id, u.id) from auth.users u
+    where u.id <> new.id and u.id::text like '00000000-0000-0000-0000-%' on conflict do nothing;
+  return null;
+end $$;
+create trigger befriend_everyone after insert on auth.users for each row execute function pg_temp.befriend_everyone();
+
 -- a and b talk; c is an outsider; d is unconfirmed; e has no username.
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-00000000000a', 'ma@example.com', now()),
@@ -257,6 +266,13 @@ reset role;
 select pg_temp.act_as('b');
 select throws_ok($$ select send_message(pg_temp.m(11), (select id from chat), 'x') $$, 'P0001', 'blocked', 'the blocker cannot send either');
 select unblock_user(pg_temp.u('a'));
+-- Blocking ended their friendship; they add each other again.
+select is(add_friend(pg_temp.u('a')), 'requested', 'after unblocking they are not friends until they add each other again');
+reset role;
+select pg_temp.act_as('a');
+select is(add_friend(pg_temp.u('b')), 'friends', 'adding back someone who asked makes friends');
+reset role;
+select pg_temp.act_as('b');
 
 -- Realtime -----------------------------------------------------------------------------------------
 create function pg_temp.can(topic text, kind text, verb text) returns boolean language plpgsql as $$

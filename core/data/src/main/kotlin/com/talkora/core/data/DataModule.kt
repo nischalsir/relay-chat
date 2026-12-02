@@ -58,7 +58,7 @@ internal object DataModule {
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
-        files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, stickers: DeviceStickers,
+        files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, stickers: DeviceStickers, drafts: DeviceDrafts,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
@@ -66,6 +66,7 @@ internal object DataModule {
             files.clear()
             preparer.discardAll()
             looks.clear()
+            drafts.clear()
             stickers.clear()
         }, scope) { before.forEach { it.run() } }
 
@@ -98,6 +99,10 @@ internal object DataModule {
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
         return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e)
     }
+
+    @Provides @Singleton
+    fun friends(client: SupabaseClient, account: Account, engine: SyncEngine): com.talkora.core.contracts.FriendRepository =
+        SupabaseFriendRepository(client, account, engine.friendHints, scope)
 
     @Provides @Singleton
     fun conversations(remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account): ConversationRepository =
@@ -200,6 +205,12 @@ internal object DataModule {
 
     @Provides @Singleton
     fun recorder(@ApplicationContext context: Context): VoiceRecorder = DeviceVoiceRecorder(context, scope)
+
+    @Provides @Singleton
+    fun deviceDrafts(@ApplicationContext context: Context) = DeviceDrafts(context)
+
+    @Provides
+    fun drafts(store: DeviceDrafts): com.talkora.core.contracts.Drafts = store
 
     @Provides @Singleton
     fun player(@ApplicationContext context: Context, files: StoredFiles): VoicePlayer = DeviceVoicePlayer(context, files, scope)

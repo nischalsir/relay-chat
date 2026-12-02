@@ -129,6 +129,23 @@ internal class MessageNotifications(private val context: Context, private val so
         manager.notify(callId.hashCode(), notification)
     }
 
+    /** [request]: they want to be friends; otherwise they said yes. Opens the Friends tab. */
+    fun friend(senderId: String, name: String, request: Boolean, picture: Bitmap?) {
+        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+            .putExtra(LaunchExtras.FRIENDS, true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val notification = NotificationCompat.Builder(context, NotificationChannels.MESSAGES)
+            .setSmallIcon(R.drawable.ic_message)
+            .setContentTitle(name.ifBlank { "Relay" })
+            .setContentText(if (request) "Wants to be your friend" else "Accepted your friend request. Say hi!")
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setContentIntent(PendingIntent.getActivity(context, ("friend:" + senderId).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply { picture?.let(::setLargeIcon) }
+            .setAutoCancel(true)
+            .build()
+        manager.notify("friend:$senderId", FRIEND_ID, notification)
+    }
+
     private fun styleOf(conversationId: String): NotificationCompat.MessagingStyle? =
         system.activeNotifications.firstOrNull { it.tag == conversationId && it.id == ID }
             ?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }
@@ -221,6 +238,7 @@ internal class MessageNotifications(private val context: Context, private val so
 
     companion object {
         const val ID = 1
+        const val FRIEND_ID = 3
         private const val MESSAGE = "messageId"
         private const val MAX_LINES = 8
 

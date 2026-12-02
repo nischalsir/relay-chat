@@ -143,6 +143,13 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
     override fun handOff() = reset(delete = false)
 
     @Synchronized
+    override fun restore(recording: VoiceRecording) {
+        if (recorder != null) return
+        file = recording.uri.path?.let(::File)?.takeIf { it.exists() } ?: return
+        _state.value = RecorderState.Recorded(recording)
+    }
+
+    @Synchronized
     private fun reset(delete: Boolean) {
         meter?.cancel()
         recorder?.let { runCatching { it.stop() }; it.release() }
@@ -197,7 +204,7 @@ internal class DeviceVoicePlayer(
                 if (state == Player.STATE_ENDED) {
                     made.pause()
                     made.seekTo(0)
-                    _state.update { it.copy(playing = false, positionMs = 0) }
+                    _state.update { it.copy(playing = false, positionMs = 0, finished = true) }
                 }
             }
 
@@ -225,6 +232,13 @@ internal class DeviceVoicePlayer(
         }
     }
 
+    override fun playFile(messageId: MessageId, file: Uri) {
+        if (source == file.toString() && _state.value.messageId == messageId) return resume()
+        loading?.cancel()
+        _state.value = PlaybackState(messageId, false, true, 0, 0, _state.value.speed, null)
+        scope.launch(Dispatchers.Main) { start(file, file.toString()) }
+    }
+
     override fun preview(recording: VoiceRecording) {
         loading?.cancel()
         _state.value = PlaybackState(null, false, true, 0, recording.durationMs, _state.value.speed, null)
@@ -234,6 +248,7 @@ internal class DeviceVoicePlayer(
     private fun start(uri: Uri, key: String) {
         val made = player()
         source = key
+        _state.update { it.copy(finished = false) }
         made.setMediaItem(MediaItem.fromUri(uri))
         made.setPlaybackSpeed(_state.value.speed)
         made.prepare()

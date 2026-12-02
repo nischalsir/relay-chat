@@ -66,6 +66,17 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-02, release 0.14.0 (friends; recorder, view-once voice, hold to film, drafts):
+
+| Check | Result |
+|---|---|
+| pgTAP | 581 pass. `people_test.sql` now covers friends: strangers cannot open a chat or call (`not_friends`); asking, asking twice, cancelling, saying no (silent), accepting, removing (the chat stays readable but nothing can be sent, called or typed), asking back makes friends, blocking ends friendship and requests, an older app accepting a message request makes friends, friend notifications. Other files make their test people friends |
+| Device tests | DeviceTest 5 + MessagingTest 38 pass (new: `friendsFirstThenTheChat` with live updates both ways, `removedFriendsKeepTheChatButCannotWrite`); CallTest 12 (a stranger cannot call: `NotFriends`) |
+| Push function | 7 Deno tests; friend notifications are high priority |
+| Emulator, by hand | Friends tab with a red dot for a request; accept; tap a friend opens the chat; Add friend by username updates live from Requested to Message; remove friend shows "not friends" with Add friend in the chat. New recorder panel; leaving while recording keeps a voice draft that comes back ready to send; text draft; chat list shows "Draft:". View-once voice plays in its bubble and becomes "Opened". Holding the shutter in photo mode films until let go. Edit sits in the message action bar. No crashes |
+| Server change | Existing two-way chats became friendships; waiting message requests became friend requests |
+| Not yet | Not tested between two real phones; drafts are kept on the phone only |
+
 2026-12-02, release 0.13.0 (WhatsApp-style message menu, delete chat, camera to several chats):
 
 | Check | Result |

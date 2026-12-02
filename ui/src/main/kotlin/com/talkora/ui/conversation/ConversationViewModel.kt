@@ -1,5 +1,7 @@
 package com.talkora.ui.conversation
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -47,6 +49,13 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 
 /** Carries a photo from the camera on the chat list into the chat chosen for it. */
+/** For places without a store (tests). */
+object NoDrafts : com.talkora.core.contracts.Drafts {
+    override val all = kotlinx.coroutines.flow.MutableStateFlow(emptyMap<ConversationId, com.talkora.core.contracts.Draft>())
+    override fun setText(id: ConversationId, text: String) {}
+    override fun setVoice(id: ConversationId, voice: com.talkora.core.contracts.VoiceRecording?) {}
+}
+
 object SharedPhoto {
     private var waiting: Triple<ConversationId, Uri, MessageKind>? = null
 
@@ -89,6 +98,8 @@ data class ConversationUiState(
     val openingOnce: Boolean = false,
     val viewingMessage: Message? = null,
     val openedOnce: OpenedOnce? = null,
+    /** The once-only voice message playing in its bubble. */
+    val onceVoiceId: MessageId? = null,
     val forwardingMessage: Message? = null,
     val showAttachmentBar: Boolean = true,
     val snackbarMessage: String? = null,
@@ -114,6 +125,7 @@ class ConversationViewModel @Inject constructor(
     private val callManager: CallManager,
     private val linkPreviews: com.talkora.core.contracts.LinkPreviews,
     private val deviceLocation: com.talkora.core.contracts.DeviceLocation,
+    private val drafts: com.talkora.core.contracts.Drafts = NoDrafts,
 ) : ViewModel() {
 
     val conversationId: ConversationId = ConversationId(
@@ -135,6 +147,7 @@ class ConversationViewModel @Inject constructor(
         val openingOnce: Boolean = false,
         val viewingMessage: Message? = null,
         val openedOnce: OpenedOnce? = null,
+        val onceVoiceId: MessageId? = null,
         val forwardingMessage: Message? = null,
         val showAttachmentBar: Boolean = true,
         val snackbar: String? = null,
@@ -157,6 +170,21 @@ class ConversationViewModel @Inject constructor(
         activeConversation.set(conversationId)
         // A photo taken from the chat list, on its way to this chat.
         SharedPhoto.take(conversationId)?.let { (uri, kind) -> stageMedia(uri, kind, "") }
+        // What was left unsent here last time.
+        drafts.all.value[conversationId]?.let { draft ->
+            if (draft.text.isNotBlank()) localState.update { it.copy(draftText = draft.text) }
+            draft.voice?.let { if (voiceRecorder.state.value is RecorderState.Idle) voiceRecorder.restore(it) }
+        }
+        viewModelScope.launch {
+            localState.map { it.draftText }.distinctUntilChanged().collect { drafts.setText(conversationId, it) }
+        }
+        // A once-only voice message is gone when it has played through, or when something else plays.
+        viewModelScope.launch {
+            voicePlayer.state.collect { s ->
+                val id = localState.value.onceVoiceId ?: return@collect
+                if ((s.messageId == id && s.finished) || (s.messageId != null && s.messageId != id)) closeOnce()
+            }
+        }
     }
 
     override fun onCleared() {
@@ -165,8 +193,14 @@ class ConversationViewModel @Inject constructor(
         activeConversation.set(null)
         presenceRepository.setTyping(conversationId, false)
         voicePlayer.stop()
+        drafts.setText(conversationId, localState.value.draftText)
+        // A voice message being recorded is kept as a draft, as WhatsApp does.
         if (voiceRecorder.state.value is RecorderState.Recording) {
-            voiceRecorder.cancel()
+            kotlinx.coroutines.runBlocking { voiceRecorder.stop() }
+        }
+        (voiceRecorder.state.value as? RecorderState.Recorded)?.let {
+            drafts.setVoice(conversationId, it.recording)
+            voiceRecorder.handOff()
         }
     }
 
@@ -229,6 +263,7 @@ class ConversationViewModel @Inject constructor(
             pendingMedia = local.pendingMedia,
             viewingMessage = local.viewingMessage,
             openedOnce = local.openedOnce,
+            onceVoiceId = local.onceVoiceId,
             openingOnce = local.openingOnce,
             forwardingMessage = local.forwardingMessage,
             showAttachmentBar = local.showAttachmentBar,
@@ -559,19 +594,34 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun openOnce(message: Message) {
-        if (localState.value.openingOnce) return
+        val local = localState.value
+        // Already playing in its bubble: pause and go on, but never from the start again.
+        if (local.onceVoiceId == message.id) {
+            val file = local.openedOnce?.file ?: return
+            if (voicePlayer.state.value.playing) voicePlayer.pause() else voicePlayer.playFile(message.id, file)
+            return
+        }
+        if (local.openingOnce) return
         localState.update { it.copy(openingOnce = true) }
         viewModelScope.launch {
             when (val opened = messageRepository.openOnce(conversationId, message.id)) {
-                is AppResult.Success -> localState.update { it.copy(openedOnce = opened.value, openingOnce = false) }
+                is AppResult.Success -> if (opened.value.voice) {
+                    localState.value.openedOnce?.let(messageRepository::closeOnce)
+                    localState.update { it.copy(openedOnce = opened.value, onceVoiceId = message.id, openingOnce = false) }
+                    voicePlayer.playFile(message.id, opened.value.file)
+                } else {
+                    localState.update { it.copy(openedOnce = opened.value, openingOnce = false) }
+                }
                 is AppResult.Failure -> localState.update { it.copy(error = opened.error.toUserMessage(), openingOnce = false) }
             }
         }
     }
 
     fun closeOnce() {
-        localState.value.openedOnce?.let(messageRepository::closeOnce)
-        localState.update { it.copy(openedOnce = null) }
+        val local = localState.value
+        local.openedOnce?.let(messageRepository::closeOnce)
+        if (local.onceVoiceId != null && voicePlayer.state.value.messageId == local.onceVoiceId) voicePlayer.stop()
+        localState.update { it.copy(openedOnce = null, onceVoiceId = null) }
     }
 
     fun sendPendingMedia(caption: String, hd: Boolean = false, once: Boolean = false) {
@@ -648,6 +698,7 @@ class ConversationViewModel @Inject constructor(
             }
             voicePlayer.stop()
             voiceRecorder.handOff()
+            drafts.setVoice(conversationId, null)
             localState.update { it.copy(replyingTo = null) }
             val res = messageRepository.sendVoice(conversationId, recording, replyId, once)
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
@@ -664,6 +715,7 @@ class ConversationViewModel @Inject constructor(
     fun cancelVoiceRecording() {
         voicePlayer.stop()
         voiceRecorder.cancel()
+        drafts.setVoice(conversationId, null)
     }
 
     fun previewRecordedVoice() {
@@ -681,6 +733,7 @@ class ConversationViewModel @Inject constructor(
         val replyId = localState.value.replyingTo?.id
         voicePlayer.stop()
         voiceRecorder.handOff()
+        drafts.setVoice(conversationId, null)
         localState.update { it.copy(replyingTo = null) }
         viewModelScope.launch {
             val res = messageRepository.sendVoice(conversationId, recorded, replyId)

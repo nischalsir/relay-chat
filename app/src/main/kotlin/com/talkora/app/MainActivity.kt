@@ -133,6 +133,7 @@ class MainActivity : FragmentActivity() {
         intent?.getStringExtra(LaunchExtras.CALL_ID)?.let {
             return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
         }
+        if (intent?.getBooleanExtra(LaunchExtras.FRIENDS, false) == true) return StartTarget.Friends
         intent?.data?.takeIf { it.scheme == "relay" && it.host == "add" }?.lastPathSegment?.let { return StartTarget.AddUser(it) }
         return intent?.getStringExtra(LaunchExtras.CONVERSATION_ID)?.let { StartTarget.Conversation(ConversationId(it), null) }
     }

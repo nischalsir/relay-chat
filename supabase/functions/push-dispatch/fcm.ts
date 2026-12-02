@@ -1,6 +1,6 @@
 export type Push = {
   id: number
-  kind: 'message' | 'unsent' | 'read' | 'call' | 'call_over'
+  kind: 'message' | 'unsent' | 'read' | 'call' | 'call_over' | 'friend'
   recipient_id: string
   payload: Record<string, string>
   fids: string[]
@@ -32,7 +32,7 @@ export function buildMessage(push: Push, fid: string) {
   return {
     fid,
     data,
-    android: push.kind === 'message'
+    android: push.kind === 'message' || push.kind === 'friend'
       ? { priority: 'HIGH', ttl: '86400s' }
       // Ringing late is worse than not ringing, and stopping must be as quick as starting.
       : push.kind === 'call' || push.kind === 'call_over'

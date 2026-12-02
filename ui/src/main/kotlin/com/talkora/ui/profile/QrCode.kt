@@ -1,5 +1,7 @@
 package com.talkora.ui.profile
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -95,6 +97,7 @@ object Invite {
 class AddByCodeViewModel @Inject constructor(
     private val profiles: ProfileRepository,
     private val conversations: ConversationRepository,
+    private val friends: com.talkora.core.contracts.FriendRepository,
 ) : ViewModel() {
     var busy by mutableStateOf(false)
         private set
@@ -114,6 +117,18 @@ class AddByCodeViewModel @Inject constructor(
             if (found == null) {
                 busy = false
                 problem = "Nobody is called @$username on Relay."
+                return@launch
+            }
+            // A friend's chat opens; anyone else is asked to be friends (or becomes one, if they asked first).
+            val known = kotlinx.coroutines.withTimeoutOrNull(5_000) { friends.observe().filterNotNull().first() }
+                ?.firstOrNull { it.user == found.id }?.state
+            val friendsNow = known == com.talkora.core.contracts.FriendState.FRIEND || when (val added = friends.add(found.id)) {
+                is AppResult.Success -> added.value
+                is AppResult.Failure -> { problem = added.error.toUserMessage(); busy = false; return@launch }
+            }
+            if (!friendsNow) {
+                problem = "Friend request sent to @$username. You can chat once they accept."
+                busy = false
                 return@launch
             }
             when (val opened = conversations.openDirect(found.id)) {

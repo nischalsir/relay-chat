@@ -210,6 +210,10 @@ fun ConversationScreen(
     onAcceptRequest: () -> Unit,
     onDeclineRequest: () -> Unit,
     onBlockRequest: () -> Unit,
+    /** In a direct chat, once the friend list has loaded. */
+    friendKnown: Boolean = false,
+    friendState: com.talkora.core.contracts.FriendState? = null,
+    onAddFriend: () -> Unit = {},
     onOpenTheme: () -> Unit,
     onDismissFeedback: () -> Unit,
     onPauseRecording: () -> Unit = {},
@@ -459,6 +463,7 @@ fun ConversationScreen(
                     count = uiState.selectedMessageIds.size,
                     onClose = onClearSelection,
                     onReply = one?.takeIf { usable(it) && uiState.summary?.accepted != false }?.let { m -> { onClearSelection(); onStartReply(m) } },
+                    onEdit = one?.takeIf { it.canEdit }?.let { m -> { onClearSelection(); onStartEdit(m) } },
                     onStar = one?.takeIf(usable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
                     onDelete = { askDelete = uiState.selectedMessageIds },
@@ -466,7 +471,6 @@ fun ConversationScreen(
                     menu = buildList {
                         if (one != null) {
                             if (one.fromMe && one.status != null && usable(one)) add(MenuAction("Info") { tools.info(one) { shownInfo = it }; onClearSelection() })
-                            if (one.canEdit) add(MenuAction("Edit") { onClearSelection(); onStartEdit(one) })
                             if (usable(one) && uiState.summary?.let { it.accepted && it.otherAccepted } != false) {
                                 val pinnedNow = uiState.summary?.pinnedMessage == one.id
                                 add(MenuAction(if (pinnedNow) "Unpin" else "Pin") { tools.pin(if (pinnedNow) null else one.id); onClearSelection() })
@@ -652,6 +656,7 @@ fun ConversationScreen(
                                 ) {
                                 MessageItemRow(
                                     message = message,
+                                    onceVoiceId = uiState.onceVoiceId,
                                     myUserId = uiState.myUserId,
                                     senderName = if (message.fromMe) myName else peerName,
                                     senderPhoto = if (message.fromMe) myPhoto else peerPhoto,
@@ -816,6 +821,8 @@ fun ConversationScreen(
                     // Blocked notice OR normal attachment strip + composer
                     if (summary != null && !summary.accepted) {
                         RequestBar(peerName, onAcceptRequest, onDeclineRequest, onBlockRequest)
+                    } else if (!uiState.isBlocked && friendKnown && friendState != com.talkora.core.contracts.FriendState.FRIEND) {
+                        NotFriendsBar(peerName, friendState, onAddFriend)
                     } else if (uiState.isBlocked) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -1122,7 +1129,7 @@ fun ConversationScreen(
             }
         }
     }
-    uiState.openedOnce?.let { OnceViewer(it, onCloseOnce) }
+    uiState.openedOnce?.takeIf { !it.voice }?.let { OnceViewer(it, onCloseOnce) }
 
     LaunchedEffect(uiState.page.messages.firstOrNull()?.id) { tools.refreshScheduled() }
     if (showSchedule) {
@@ -1543,6 +1550,36 @@ private fun documentName(context: Context, uri: Uri): String = runCatching {
 }.getOrNull() ?: "Document"
 
 /** Instead of the composer, until a new person is answered. */
+/** Only friends can write; this says where the two stand and offers the next step. */
+@Composable
+private fun NotFriendsBar(name: String, state: com.talkora.core.contracts.FriendState?, onAdd: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceElevated,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (state) {
+                    com.talkora.core.contracts.FriendState.OUTGOING -> "Friend request sent. You can write once $name accepts."
+                    com.talkora.core.contracts.FriendState.INCOMING -> "$name wants to be your friend."
+                    else -> "You and $name are not friends. Add them to chat and call."
+                },
+                style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f),
+            )
+            if (state != com.talkora.core.contracts.FriendState.OUTGOING) {
+                Spacer(Modifier.width(10.dp))
+                ChoiceButton(
+                    if (state == com.talkora.core.contracts.FriendState.INCOMING) "Accept" else "Add friend",
+                    colors.accent, colors.onAccent, Modifier, onAdd,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun RequestBar(name: String, onAccept: () -> Unit, onDecline: () -> Unit, onBlock: () -> Unit) {
     val colors = TalkoraTheme.colors
@@ -1720,6 +1757,10 @@ private fun ComposerIcon(
     }
 }
 
+/**
+ * While recording, as WhatsApp lays it out: the time and the moving bars with view once on top; delete, a wide
+ * pause (or resume) button and send below.
+ */
 @Composable
 private fun VoiceRecorderPanel(
     state: RecorderState.Recording,
@@ -1731,58 +1772,66 @@ private fun VoiceRecorderPanel(
 ) {
     val colors = TalkoraTheme.colors
     Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = colors.surfaceSubtle,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = colors.surfaceElevated,
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
+        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     formatDurationMs(state.elapsedMs),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = if (state.paused) colors.textSecondary else colors.textPrimary,
                 )
-                Spacer(Modifier.width(14.dp))
-                LiveVoiceBars(state.levels, if (state.paused) colors.textSecondary else colors.accent, colors.textSecondary.copy(alpha = 0.35f), Modifier.weight(1f).height(34.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onCancel), contentAlignment = Alignment.Center) {
-                    Icon(TalkoraIcons.Trash, contentDescription = "Delete recording", tint = colors.textSecondary, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    onClick = onPauseResume,
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    border = androidx.compose.foundation.BorderStroke(2.dp, colors.destructive),
-                    modifier = Modifier.size(50.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            if (state.paused) TalkoraIcons.Mic else TalkoraIcons.Pause,
-                            contentDescription = if (state.paused) "Continue recording" else "Pause recording",
-                            tint = colors.destructive,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(0.25f))
+                LiveVoiceBars(
+                    state.levels, if (state.paused) colors.textSecondary else colors.textPrimary.copy(alpha = 0.7f),
+                    colors.textSecondary.copy(alpha = 0.45f), Modifier.weight(0.75f).height(40.dp),
+                )
+                Spacer(Modifier.width(12.dp))
                 Surface(
                     onClick = onOnce,
                     shape = CircleShape,
                     color = if (once) colors.accent else Color.Transparent,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(42.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Once, contentDescription = if (once) "Play once: on" else "Play once: off",
-                            tint = if (once) colors.onAccent else colors.textSecondary, modifier = Modifier.size(22.dp))
+                        Icon(
+                            TalkoraIcons.Once, contentDescription = if (once) "Play once: on" else "Play once: off",
+                            tint = if (once) colors.onAccent else colors.textPrimary, modifier = Modifier.size(26.dp),
+                        )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Surface(onClick = onSend, shape = CircleShape, color = colors.accent, modifier = Modifier.size(52.dp)) {
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(onClick = onCancel, shape = CircleShape, color = colors.destructiveSoft, modifier = Modifier.size(58.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = colors.onAccent, modifier = Modifier.size(20.dp))
+                        Icon(TalkoraIcons.Trash, contentDescription = "Delete recording", tint = colors.destructive, modifier = Modifier.size(26.dp))
+                    }
+                }
+                Surface(
+                    onClick = onPauseResume,
+                    shape = CircleShape,
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier.weight(1f).height(58.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (state.paused) TalkoraIcons.Mic else TalkoraIcons.Pause, contentDescription = null,
+                            tint = if (state.paused) colors.destructive else colors.textPrimary, modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            if (state.paused) "Resume" else "Pause", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
+                        )
+                    }
+                }
+                Surface(onClick = onSend, shape = CircleShape, color = Color(0xFF22C35E), modifier = Modifier.size(58.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = Color(0xFF0B1A10), modifier = Modifier.size(24.dp))
                     }
                 }
             }

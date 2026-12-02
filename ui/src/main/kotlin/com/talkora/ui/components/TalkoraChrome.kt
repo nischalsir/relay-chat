@@ -227,8 +227,9 @@ fun DeliveryTicks(
 
 enum class MainNavTab(val label: String) {
     CHATS("Chats"),
+    FRIENDS("Friends"),
     CALLS("Calls"),
-    PROFILE("Profile"),
+    SETTINGS("Settings"),
 }
 
 /**
@@ -241,8 +242,9 @@ fun TalkoraFloatingBottomBar(
     selectedTab: MainNavTab,
     totalUnread: Int,
     onSelectTab: (MainNavTab) -> Unit,
-    onComposeClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** People waiting for an answer to their friend request. */
+    friendRequests: Int = 0,
     /** Somebody called and was not answered since the Calls tab was last opened. */
     missedCalls: Boolean = false,
 ) {
@@ -316,8 +318,9 @@ fun TalkoraFloatingBottomBar(
                             val active = tab == selectedTab
                             val icon = when (tab) {
                                 MainNavTab.CHATS -> if (active) TalkoraIcons.ChatBubbleActive else TalkoraIcons.ChatBubble
+                                MainNavTab.FRIENDS -> TalkoraIcons.Friends
                                 MainNavTab.CALLS -> TalkoraIcons.Phone
-                                MainNavTab.PROFILE -> TalkoraIcons.PersonCircle
+                                MainNavTab.SETTINGS -> TalkoraIcons.Settings
                             }
                             val tint by animateColorAsState(
                                 targetValue = if (active) colors.textPrimary else colors.textSecondary,
@@ -346,13 +349,13 @@ fun TalkoraFloatingBottomBar(
                                         tint = tint,
                                         modifier = Modifier.size(21.dp).popOn(active, from = if (active) 0.7f else 0.92f, onFirst = false),
                                     )
-                                    if (!active && (tab == MainNavTab.CHATS && totalUnread > 0 || tab == MainNavTab.CALLS && missedCalls)) {
+                                    if (!active && (tab == MainNavTab.CHATS && totalUnread > 0 || tab == MainNavTab.CALLS && missedCalls || tab == MainNavTab.FRIENDS && friendRequests > 0)) {
                                         Box(
                                             modifier = Modifier
                                                 .size(8.dp)
                                                 .popOn(tab)
                                                 .clip(CircleShape)
-                                                .background(if (tab == MainNavTab.CALLS) colors.destructive else colors.accent),
+                                                .background(if (tab == MainNavTab.CALLS || tab == MainNavTab.FRIENDS) colors.destructive else colors.accent),
                                         )
                                     }
                                 }
@@ -370,32 +373,6 @@ fun TalkoraFloatingBottomBar(
                 }
             }
 
-            val fabInteraction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = onComposeClick,
-                interactionSource = fabInteraction,
-                shape = CircleShape,
-                color = colors.surfaceFloatingNav,
-                border = BorderStroke(1.dp, colors.surfaceBorder.copy(alpha = 0.7f)),
-                modifier = Modifier
-                    .pressScale(fabInteraction, pressedScale = 0.92f)
-                    .size(60.dp)
-                    .shadow(
-                        elevation = if (colors.isDark) 8.dp else 10.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.08f),
-                        spotColor = Color.Black.copy(alpha = 0.08f),
-                    ),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = TalkoraIcons.Plus,
-                        contentDescription = "New chat",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
         }
     }
 }

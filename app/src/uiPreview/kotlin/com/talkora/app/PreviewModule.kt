@@ -28,6 +28,12 @@ object PreviewModule {
     fun profiles(b: InMemoryBackend): ProfileRepository = InMemoryProfileRepository(b)
 
     @Provides @Singleton
+    fun drafts(): com.talkora.core.contracts.Drafts = com.talkora.core.testing.InMemoryDrafts()
+
+    @Provides @Singleton
+    fun friends(b: InMemoryBackend): com.talkora.core.contracts.FriendRepository = com.talkora.core.testing.InMemoryFriends(b)
+
+    @Provides @Singleton
     fun settings(b: InMemoryBackend): SettingsRepository = InMemorySettingsRepository(b)
 
     @Provides @Singleton

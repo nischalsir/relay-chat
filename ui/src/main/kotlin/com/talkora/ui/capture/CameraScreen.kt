@@ -1,5 +1,10 @@
 package com.talkora.ui.capture
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -301,11 +306,21 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                 RoundButton(TalkoraIcons.Image, "Gallery", Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }) {
                     if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
-                Shutter(video, recording != null) {
-                    if (!video) photo()
-                    else if (recording != null || context.has(Manifest.permission.RECORD_AUDIO)) record()
-                    else askSound.launch(Manifest.permission.RECORD_AUDIO)
-                }
+                Shutter(
+                    video, recording != null,
+                    onTap = {
+                        if (!video && recording == null) photo()
+                        else if (recording != null || context.has(Manifest.permission.RECORD_AUDIO)) record()
+                        else askSound.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    // In photo mode, holding records a video until let go, as WhatsApp does.
+                    onHold = {
+                        if (!video && recording == null) {
+                            if (context.has(Manifest.permission.RECORD_AUDIO)) record() else askSound.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onRelease = { if (!video && recording != null) record() },
+                )
                 RoundButton(
                     TalkoraIcons.CameraSwitch, "Switch camera",
                     Modifier.graphicsLayer { rotationZ = turn.value; alpha = if (recording == null) 1f else 0f },
@@ -319,7 +334,13 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                     }
                 }
             }
-            Row(Modifier.padding(vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!video && recording == null) {
+                Text(
+                    "Hold for video, tap for photo", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            Row(Modifier.padding(top = if (!video && recording == null) 6.dp else 18.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(true to "Video", false to "Photo").forEach { (mode, label) ->
                     val chosen = video == mode
                     val interaction = remember { MutableInteractionSource() }
@@ -340,8 +361,11 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
 }
 
 @Composable
-private fun Shutter(video: Boolean, recording: Boolean, onClick: () -> Unit) {
+private fun Shutter(video: Boolean, recording: Boolean, onTap: () -> Unit, onHold: () -> Unit, onRelease: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
+    val hold by androidx.compose.runtime.rememberUpdatedState(onHold)
+    val release by androidx.compose.runtime.rememberUpdatedState(onRelease)
     val inner by animateDpAsState(if (recording) 30.dp else 60.dp, Bounce.lively(), label = "shutter")
     val round by animateDpAsState(if (recording) 8.dp else 30.dp, label = "shutterRound")
     val color by animateColorAsState(if (video) Color(0xFFE5383B) else Color.White, tween(180), label = "shutterColor")
@@ -351,8 +375,31 @@ private fun Shutter(video: Boolean, recording: Boolean, onClick: () -> Unit) {
             .pressScale(interaction, 0.88f)
             .border(4.dp, Color.White, CircleShape)
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .semantics { contentDescription = if (recording) "Stop" else if (video) "Record" else "Take photo" },
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val press = androidx.compose.foundation.interaction.PressInteraction.Press(down.position)
+                    interaction.tryEmit(press)
+                    var lifted = false
+                    val quick = withTimeoutOrNull(350L) {
+                        lifted = waitForUpOrCancellation() != null
+                        true
+                    }
+                    if (quick == true) {
+                        interaction.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(press))
+                        if (lifted) tap()
+                    } else {
+                        hold()
+                        waitForUpOrCancellation()
+                        interaction.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(press))
+                        release()
+                    }
+                }
+            }
+            .semantics {
+                contentDescription = if (recording) "Stop" else if (video) "Record" else "Take photo"
+                onClick { tap(); true }
+            },
         contentAlignment = Alignment.Center,
     ) { Box(Modifier.size(inner).clip(RoundedCornerShape(round)).background(color)) }
 }

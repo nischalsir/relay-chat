@@ -351,6 +351,91 @@ object TalkoraIcons {
         }
     }
 
+    /** Two people: the Friends tab. */
+    val Friends: ImageVector by lazy {
+        strokeIcon("Friends") {
+            strokePath {
+                moveTo(9f, 5f)
+                arcTo(3.2f, 3.2f, 0f, true, true, 9f, 11.4f)
+                arcTo(3.2f, 3.2f, 0f, true, true, 9f, 5f)
+            }
+            strokePath {
+                moveTo(3f, 19.5f)
+                curveTo(3.6f, 16.2f, 6f, 14.4f, 9f, 14.4f)
+                curveTo(12f, 14.4f, 14.4f, 16.2f, 15f, 19.5f)
+            }
+            strokePath {
+                moveTo(15.5f, 5.3f)
+                curveTo(17.2f, 5.5f, 18.4f, 6.8f, 18.4f, 8.3f)
+                curveTo(18.4f, 9.8f, 17.2f, 11.1f, 15.5f, 11.3f)
+            }
+            strokePath {
+                moveTo(17.6f, 14.8f)
+                curveTo(19.4f, 15.5f, 20.6f, 17.2f, 21f, 19.5f)
+            }
+        }
+    }
+
+    /** A person with a plus: add a friend. */
+    val PersonAdd: ImageVector by lazy {
+        strokeIcon("PersonAdd") {
+            strokePath {
+                moveTo(10f, 4.8f)
+                arcTo(3.3f, 3.3f, 0f, true, true, 10f, 11.4f)
+                arcTo(3.3f, 3.3f, 0f, true, true, 10f, 4.8f)
+            }
+            strokePath {
+                moveTo(3.5f, 19.5f)
+                curveTo(4.1f, 16.2f, 6.7f, 14.4f, 10f, 14.4f)
+                curveTo(11.4f, 14.4f, 12.6f, 14.7f, 13.6f, 15.3f)
+            }
+            strokePath {
+                moveTo(18f, 13.5f)
+                lineTo(18f, 19.5f)
+                moveTo(15f, 16.5f)
+                lineTo(21f, 16.5f)
+            }
+        }
+    }
+
+    /** A gear: the Settings tab. */
+    val Settings: ImageVector by lazy {
+        strokeIcon("Settings") {
+            strokePath {
+                moveTo(12f, 9.2f)
+                arcTo(2.8f, 2.8f, 0f, true, true, 12f, 14.8f)
+                arcTo(2.8f, 2.8f, 0f, true, true, 12f, 9.2f)
+            }
+            strokePath {
+                moveTo(10.4f, 3.5f)
+                lineTo(13.6f, 3.5f)
+                lineTo(14.2f, 5.9f)
+                lineTo(16.3f, 7.1f)
+                lineTo(18.7f, 6.4f)
+                lineTo(20.3f, 9.2f)
+                lineTo(18.5f, 10.9f)
+                lineTo(18.5f, 13.1f)
+                lineTo(20.3f, 14.8f)
+                lineTo(18.7f, 17.6f)
+                lineTo(16.3f, 16.9f)
+                lineTo(14.2f, 18.1f)
+                lineTo(13.6f, 20.5f)
+                lineTo(10.4f, 20.5f)
+                lineTo(9.8f, 18.1f)
+                lineTo(7.7f, 16.9f)
+                lineTo(5.3f, 17.6f)
+                lineTo(3.7f, 14.8f)
+                lineTo(5.5f, 13.1f)
+                lineTo(5.5f, 10.9f)
+                lineTo(3.7f, 9.2f)
+                lineTo(5.3f, 6.4f)
+                lineTo(7.7f, 7.1f)
+                lineTo(9.8f, 5.9f)
+                close()
+            }
+        }
+    }
+
     val Video: ImageVector by lazy {
         strokeIcon("Video") {
             strokePath {

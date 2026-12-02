@@ -129,6 +129,7 @@ fun AppError.toUserMessage(): String = when (this) {
     AppError.PermissionDenied -> "You don't have permission to perform this action."
     AppError.NotFound -> "Item could not be found."
     AppError.NotAccepted -> "They have not accepted your request yet. Until then you can send a few text messages."
+    AppError.NotFriends -> "You can only message and call friends. Add them as a friend first."
     AppError.Blocked -> "This action isn't available because one of you has blocked the other."
     AppError.InvalidCredentials -> "Incorrect email or password."
     AppError.InvalidCode -> "That verification code is incorrect or expired."

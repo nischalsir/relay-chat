@@ -7,7 +7,7 @@ A private chat app for Android: messages, photos, videos, voice messages, GIFs, 
 1. Open the [latest release](https://github.com/nischalsir/relay-chat/releases/latest) on your Android phone.
 2. Under **Assets**, tap `Relay-<version>-arm64.apk` to download it. That fits almost every phone from the last several years. If it won't install, your phone is older: use `Relay-<version>-arm32.apk` instead.
 3. Open the downloaded file. If Android asks, allow your browser or file manager to **install unknown apps**.
-4. Open Relay, make an account, and search for your friends by their username.
+4. Open Relay, make an account, and add your friends in the **Friends** tab by their username or QR code. Once they accept, you can chat and call.
 
 Updating: install the newer APK over the old one. Your chats stay.
 
@@ -15,8 +15,9 @@ Relay needs Android 8.0 or newer.
 
 ## What it does
 
+- Friends: add people by username or QR code; chats and calls are only between friends
 - Text, photos and videos (several at once, with captions), documents, locations and contacts
-- Voice messages with pause while recording, play speeds and play-once
+- Voice messages with pause while recording, play speeds and play-once; unsent words and voice messages stay as drafts
 - GIFs, stickers and memes (search powered by KLIPY), your own stickers, and a photo editor (crop, rotate, draw, text, emoji)
 - Audio and video calls, switching an audio call to video, floating video window
 - Replies, reactions, editing, unsend, forwarding, pinned and starred messages, search in a chat
@@ -31,7 +32,7 @@ Relay needs Android 8.0 or newer.
 - What the server still knows: who talks to whom and when, how big messages are, reactions and read receipts.
 - Search runs on your phone. Messages from before encryption stay readable on the server for now.
 - Calls are encrypted end to end by WebRTC; when a direct connection is not possible they pass through a Cloudflare relay, which cannot read them.
-- Only people you have accepted can call you or see when you are online.
+- Only your friends can message you, call you or see when you are online.
 
 ## Building it yourself
 

@@ -1,5 +1,7 @@
 package com.talkora.core.data
 
+import com.talkora.core.contracts.FriendState
+import com.talkora.core.contracts.ConversationId
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -136,6 +138,7 @@ class MessagingTest {
         val profiles = SupabaseProfileRepository(client, account, database.chats()::nickname) { fail(AppError.Unknown) }
         val settings = SupabaseSettingsRepository(client, account, installation.store)
         val chats = SupabaseConversationRepository(remote, database.chats(), engine, account)
+        val friends = SupabaseFriendRepository(client, account, engine.friendHints, scope)
         val messages = SupabaseMessageRepository(remote, database.chats(), engine, account, preparer, outbox, e2e)
         val media = StoredMediaRepository(context, files, database.chats())
         val presence = SupabasePresenceRepository(client, remote, account, scope)
@@ -211,50 +214,63 @@ class MessagingTest {
         val b = Device()
         val idA = a.join()
         val idB = b.join()
-        return Pair(a, b, idA, idB, (a.chats.openDirect(idB) as AppResult.Success).value)
+        return Pair(a, b, idA, idB, ConversationId(""))
     }
 
-    private suspend fun pair(): Pair = strangers().also { p ->
-        assertEquals(done, p.b.chats.accept(p.c))
-        p.a.inbox("accepted") { it.single().otherAccepted }
+    /** Two friends and their chat. */
+    private suspend fun pair(): Pair {
+        val p = strangers()
+        assertEquals(AppResult.Success(false), p.a.friends.add(p.idB))
+        assertEquals(AppResult.Success(true), p.b.friends.add(p.idA))
+        return Pair(p.a, p.b, p.idA, p.idB, (p.a.chats.openDirect(p.idB) as AppResult.Success).value)
     }
 
     @Test
-    fun aRequestWaitsAndThenBecomesAChat() = runBlocking {
+    fun friendsFirstThenTheChat() = runBlocking {
         val p = strangers()
-        p.a.say(p.c, "hello stranger")
-        val request = withTimeout(20_000) { p.b.chats.observeRequests().first { it.isNotEmpty() } }.single()
-        assertEquals("hello stranger", request.lastMessage!!.text)
-        assertFalse(request.accepted)
-        assertTrue(p.b.inbox("not in the inbox") { true }.isEmpty())
-        assertEquals(0, p.b.chats.observeTotalUnread().first())
-        val id = p.b.page(p.c, "it can be read") { it.size == 1 }.single().id
-        p.b.messages.markRead(p.c, id)
-        delay(2_000)
-        assertEquals(MessageStatus.SENT, p.a.page(p.c, "the sender is told nothing") { it.size == 1 }.single().status)
-        assertTrue(p.a.sendFile(p.c, temp("doc.txt", "x".toByteArray()), MessageKind.FILE) is AppResult.Success)
-        p.a.page(p.c, "no documents yet") { l -> l.any { it.status == MessageStatus.FAILED } }
-        assertEquals(done, p.b.chats.accept(p.c))
-        assertTrue(p.b.inbox("now a chat") { it.size == 1 }.single().accepted)
+        assertEquals(fail(AppError.NotFriends), p.a.chats.openDirect(p.idB))
+        assertEquals(AppResult.Success(false), p.a.friends.add(p.idB))
+        val asked = withTimeout(20_000) { p.b.friends.observe().first { l -> l?.any { it.state == FriendState.INCOMING } == true } }!!.single()
+        assertEquals(p.idA, asked.user)
+        assertEquals(FriendState.OUTGOING, p.a.friends.observe().first { it != null }!!.single().state)
+        assertEquals(done, p.b.friends.answer(p.idA, true))
+        // The asker hears of it without doing anything.
+        withTimeout(20_000) { p.a.friends.observe().first { l -> l?.singleOrNull()?.state == FriendState.FRIEND } }
+        val c = (p.a.chats.openDirect(p.idB) as AppResult.Success).value
+        p.a.say(c, "friends now")
+        val chat = p.b.inbox("b has the chat, no request") { it.size == 1 }.single()
+        assertTrue(chat.accepted)
         assertTrue(p.b.chats.observeRequests().first().isEmpty())
-        p.a.inbox("the sender can go on") { it.single().otherAccepted }
-        p.a.page(p.c, "and sees it was read") { l -> l.any { it.id == id && it.status == MessageStatus.READ } }
-        p.b.say(p.c, "hi")
-        p.a.page(p.c, "the answer arrives") { it.size == 3 }
+        assertEquals(c, withTimeout(20_000) { p.b.friends.observe().first { l -> l?.singleOrNull()?.conversation != null } }!!.single().conversation)
+        p.b.say(c, "yes")
+        p.a.page(c, "the answer arrives") { it.size == 2 }
         Unit
     }
 
     @Test
-    fun aDeclinedRequestGoesAwayQuietly() = runBlocking {
-        val p = strangers()
-        p.a.say(p.c, "buy now")
-        withTimeout(20_000) { p.b.chats.observeRequests().first { it.isNotEmpty() } }
-        assertEquals(done, p.b.chats.decline(p.c))
-        p.a.say(p.c, "buy now!!")
-        p.a.page(p.c, "sent as far as they know") { l -> l.size == 2 && l.all { it.status == MessageStatus.SENT } }
-        delay(2_000)
-        assertTrue(p.b.chats.observeRequests().first().isEmpty())
-        assertFalse(p.a.inbox("a cannot tell") { true }.single().otherAccepted)
+    fun removedFriendsKeepTheChatButCannotWrite() = runBlocking {
+        val p = pair()
+        p.a.say(p.c, "before")
+        p.b.page(p.c, "it arrives") { it.size == 1 }
+        assertEquals(done, p.b.friends.remove(p.idA))
+        withTimeout(20_000) { p.a.friends.observe().first { it?.isEmpty() == true } }
+        p.a.messages.sendText(p.c, "after")
+        p.a.page(p.c, "it cannot be sent") { l -> l.any { it.text == "after" && it.status == MessageStatus.FAILED } }
+        assertEquals(1, p.b.page(p.c, "the old chat stays") { it.size == 1 }.size)
+        // Asked again and answered: they talk again.
+        assertEquals(AppResult.Success(false), p.b.friends.add(p.idA))
+        assertEquals(AppResult.Success(true), p.a.friends.add(p.idB))
+        p.b.say(p.c, "again")
+        p.a.page(p.c, "and it works") { l -> l.any { it.text == "again" } }
+        // Saying no tells the asker nothing.
+        val q = strangers()
+        assertEquals(AppResult.Success(false), q.a.friends.add(q.idB))
+        withTimeout(20_000) { q.b.friends.observe().first { it?.isNotEmpty() == true } }
+        assertEquals(done, q.b.friends.answer(q.idA, false))
+        withTimeout(20_000) { q.b.friends.observe().first { it?.isEmpty() == true } }
+        delay(1_000)
+        assertEquals(FriendState.OUTGOING, q.a.friends.observe().first { it != null }!!.single().state)
+        Unit
     }
 
     @Test
@@ -416,6 +432,9 @@ class MessagingTest {
         p.a.page(p.c, "does not jam the queue") { l -> l.count { it.status == MessageStatus.FAILED } == 2 }
         assertEquals(fail(AppError.Blocked), p.a.chats.openDirect(p.idB))
         assertEquals(done, p.b.profiles.unblock(p.idA))
+        // Blocking ended the friendship; they add each other again.
+        assertEquals(AppResult.Success(false), p.b.friends.add(p.idA))
+        assertEquals(AppResult.Success(true), p.a.friends.add(p.idB))
         assertEquals(done, p.a.messages.retry(p.c, id))
         p.b.page(p.c, "retry arrives") { it.texts() == listOf("blocked", "before") }
         val failed = p.a.page(p.c, "one left") { l -> l.count { it.status == MessageStatus.FAILED } == 1 }.first { it.status == MessageStatus.FAILED }
@@ -868,6 +887,8 @@ class MessagingTest {
         p.b.e2e.sending = true
         // Keys are made at the first sync after signing in.
         for (d in listOf(p.a, p.b)) withTimeout(20_000) { while (d.e2e.device() == null) { d.engine.nudge(); delay(300) } }
+        // And both have said they can read encrypted messages.
+        withTimeout(20_000) { while (!p.a.e2e.willEncrypt(p.c.value) || !p.b.e2e.willEncrypt(p.c.value)) { p.a.engine.nudge(); p.b.engine.nudge(); delay(300) } }
         p.a.say(p.c, "only we can read this")
         val got = p.b.page(p.c, "b opens it") { l -> l.any { (it.content as? MessageContent.Text)?.text == "only we can read this" } }
         val id = got.first { (it.content as? MessageContent.Text)?.text == "only we can read this" }.id
@@ -927,6 +948,8 @@ class MessagingTest {
         p.a.e2e.sending = true
         p.b.e2e.sending = true
         for (d in listOf(p.a, p.b)) withTimeout(20_000) { while (d.e2e.device() == null) { d.engine.nudge(); delay(300) } }
+        // And both have said they can read encrypted messages.
+        withTimeout(20_000) { while (!p.a.e2e.willEncrypt(p.c.value) || !p.b.e2e.willEncrypt(p.c.value)) { p.a.engine.nudge(); p.b.engine.nudge(); delay(300) } }
         // A document comes back exactly as it was; the server holds only scrambled bytes of no known type.
         val original = ByteArray(300_000) { (it * 31 % 251).toByte() }
         assertTrue(p.a.sendFile(p.c, temp("notes.pdf", original), MessageKind.FILE) is AppResult.Success)

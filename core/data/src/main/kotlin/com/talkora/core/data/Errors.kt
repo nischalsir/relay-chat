@@ -61,6 +61,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "not_found", "call_over", "already_opened" -> AppError.NotFound
     "blocked" -> AppError.Blocked
     "not_accepted" -> AppError.NotAccepted
+    "not_friends" -> AppError.NotFriends
     "invalid_nickname" -> AppError.InvalidInput("nickname")
     "not_allowed", "invalid_message", "invalid_media", "invalid_call", "in_call" -> AppError.PermissionDenied
     "invalid_text" -> AppError.InvalidInput("text")

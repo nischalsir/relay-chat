@@ -1,5 +1,6 @@
 package com.talkora.ui.chats
 
+import com.talkora.ui.components.formatDurationMs
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
@@ -97,6 +98,7 @@ fun ChatsScreen(
     onToggleArchive: (ConversationSummary) -> Unit,
     onDismissError: () -> Unit,
     onDeleteChat: (ConversationSummary) -> Unit = {},
+    drafts: Map<ConversationId, com.talkora.core.contracts.Draft> = emptyMap(),
 ) {
     val colors = TalkoraTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -220,8 +222,8 @@ fun ChatsScreen(
                 val (title, subtitle, actionLabel) = when (uiState.filter) {
                     ChatFilter.ALL -> Triple(
                         "No conversations yet",
-                        "Find someone by username to start your first private chat.",
-                        "Start a chat",
+                        "Chat with your friends. Add someone from the Friends tab, and once they accept you can talk.",
+                        "Find friends",
                     )
                     ChatFilter.FAVORITES -> Triple(
                         "No favorite chats",
@@ -261,6 +263,7 @@ fun ChatsScreen(
                             isOnline = summary.otherUser != null && summary.otherUser in uiState.onlineUsers,
                             onClick = { onConversationClick(summary.id) },
                             onLongClick = { actionTarget = summary },
+                            draft = drafts[summary.id],
                             modifier = Modifier.animateItem(placementSpec = Bounce.soft()),
                         )
                     }
@@ -398,6 +401,7 @@ private fun ChatRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    draft: com.talkora.core.contracts.Draft? = null,
 ) {
     val colors = TalkoraTheme.colors
     val hasUnread = summary.unreadCount > 0
@@ -453,7 +457,7 @@ private fun ChatRow(
             ) {
                 val call = com.talkora.ui.calls.LocalActiveCall.current
                     ?.takeIf { it.peer.id == summary.otherUser && it.phase != com.talkora.core.contracts.CallPhase.ENDED }
-                if (call == null && last != null && last.fromMe) {
+                if (call == null && draft == null && last != null && last.fromMe) {
                     DeliveryTicks(
                         status = last.status,
                         onBlueBubble = false,
@@ -474,6 +478,20 @@ private fun ChatRow(
                     Text(
                         text = " · " + com.talkora.ui.calls.rememberCallStatus(call),
                         style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (draft != null) {
+                    // Something left unsent here, as WhatsApp shows it.
+                    Text(
+                        "Draft: ", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        color = androidx.compose.ui.graphics.Color(0xFF2FB463), maxLines = 1,
+                    )
+                    if (draft.text.isBlank() && draft.voice != null) {
+                        Icon(TalkoraIcons.Mic, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.padding(end = 3.dp).size(15.dp))
+                    }
+                    Text(
+                        text = draft.text.ifBlank { draft.voice?.let { "Voice message " + formatDurationMs(it.durationMs) }.orEmpty() }.replace('\n', ' '),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 } else Text(

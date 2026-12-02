@@ -78,6 +78,13 @@ internal class PushHandler @Inject constructor(
                 delay(2_000)
             }
             "read" -> notifications.clear(conversation)
+            "friend" -> {
+                sync.nudge()
+                notifications.friend(
+                    data["senderId"].orEmpty(), data["senderName"].orEmpty(), data["what"] == "request",
+                    avatars.round("avatars/" + data["senderAvatar"].orEmpty()),
+                )
+            }
             "call" -> {
                 if (data["missed"] == "true") return missed(data)
                 if ((data["expiresAt"]?.toLongOrNull() ?: Long.MAX_VALUE) < System.currentTimeMillis()) return

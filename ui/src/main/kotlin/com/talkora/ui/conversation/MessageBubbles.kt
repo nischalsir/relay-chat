@@ -99,6 +99,8 @@ import com.talkora.ui.theme.popOn
 fun MessageItemRow(
     message: Message,
     myUserId: UserId?,
+    /** The once-only voice message now playing, which keeps its player until it ends. */
+    onceVoiceId: com.talkora.core.contracts.MessageId? = null,
     senderName: String,
     senderPhoto: MediaRef?,
     showAvatar: Boolean,
@@ -283,8 +285,27 @@ fun MessageItemRow(
                                 )
                             }
 
-                            is MessageContent.Voice -> if (content.media.once) {
+                            // A voice message heard once plays in its bubble like any other, then says it was opened.
+                            is MessageContent.Voice -> if (content.media.once && (isMe || (content.media.opened && message.id != onceVoiceId))) {
                                 OnceCard(content.media, isMe, isVideo = false, onClick = if (selectionMode) onClick else onMediaClick, label = "Voice message")
+                            } else if (content.media.once) {
+                                VoiceBubbleContent(
+                                    messageId = message.id,
+                                    attachment = content.media,
+                                    waveform = content.waveform,
+                                    onBlue = isMe,
+                                    senderName = senderName,
+                                    senderPhoto = senderPhoto,
+                                    meta = { BubbleMeta(message, metaColor, darkBubble) },
+                                    playbackState = playbackState,
+                                    onTogglePlay = { if (content.media.transfer is TransferState.Ready || message.id == onceVoiceId) onMediaClick() },
+                                    onSeek = {},
+                                    onSpeedCycle = onSpeedCycle,
+                                    onLongClick = onLongClick,
+                                    selecting = selectionMode,
+                                    onSelectClick = onClick,
+                                    once = true,
+                                )
                             } else {
                                 VoiceBubbleContent(
                                     messageId = message.id,
@@ -349,7 +370,10 @@ fun MessageItemRow(
                                 }
                             }
                         }
-                        if (message.content !is MessageContent.Text && !(message.content is MessageContent.Voice && !(message.content as MessageContent.Voice).media.once)) {
+                        if (message.content !is MessageContent.Text && !(message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.let { m ->
+                        // Played in the bubble, which shows its own time.
+                        !m.once || (!isMe && (!m.opened || message.id == onceVoiceId))
+                    })) {
                             Box(
                                 Modifier.align(Alignment.End).padding(
                                     if (picture || sticker) PaddingValues(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp) else PaddingValues(top = 2.dp),
@@ -758,6 +782,8 @@ private fun VoiceBubbleContent(
     onLongClick: () -> Unit = {},
     selecting: Boolean = false,
     onSelectClick: () -> Unit = {},
+    /** Plays only once: marked as such, and it cannot be skipped through. */
+    once: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     val isThisActive = playbackState.messageId == messageId
@@ -806,6 +832,8 @@ private fun VoiceBubbleContent(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
+                } else if (once) {
+                    Icon(TalkoraIcons.Once, contentDescription = "Plays once", tint = played, modifier = Modifier.size(30.dp))
                 } else {
                     TalkoraAvatar(name = senderName, photo = senderPhoto, size = 46.dp)
                     Box(
