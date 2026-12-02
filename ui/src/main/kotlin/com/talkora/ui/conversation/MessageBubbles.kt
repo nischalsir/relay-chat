@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -594,18 +595,20 @@ private fun MediaThumbnailCard(
             )
         }
 
-        // A photo is shown in full; a video by its still picture until it is played.
-        val model: Any? = attachment.localPreview ?: if (isVideo) attachment.thumbnail else attachment.ref ?: attachment.thumbnail
+        // A photo is shown in full once it is on this phone; until then, and for a video, its small preview.
+        val full = showsFullPicture(attachment.transfer)
+        val model: Any? = attachment.localPreview ?: if (!isVideo && full) attachment.ref ?: attachment.thumbnail else attachment.thumbnail
         if (model != null) {
             AsyncImage(
                 model = model,
                 contentDescription = attachment.fileName,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                // The small preview is softened, as a hint of what comes on tap.
+                modifier = Modifier.fillMaxSize().then(if (!full && attachment.localPreview == null && !isVideo) Modifier.blur(6.dp) else Modifier),
             )
         }
 
-        if (isVideo) {
+        if (isVideo && attachment.transfer == TransferState.Ready) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -648,22 +651,21 @@ private fun MediaThumbnailCard(
         }
 
         when (val transfer = attachment.transfer) {
+            // Sending or downloading: a ring that fills, with how far it has got.
             is TransferState.InProgress -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.35f)),
+                        .background(Color.Black.copy(alpha = 0.30f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(
-                        progress = { transfer.fraction.coerceIn(0f, 1f) },
-                        color = Color.White,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(34.dp),
-                    )
+                    TransferRing(transfer.fraction)
                 }
             }
+            // Not on this phone yet: tap to download, WhatsApp-style.
+            TransferState.NotDownloaded -> DownloadButton(attachment.sizeBytes)
             is TransferState.Failed -> {
+                if (attachment.ref != null) DownloadButton(attachment.sizeBytes)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -689,6 +691,55 @@ private fun MediaThumbnailCard(
                 )
             }
             else -> Unit
+        }
+    }
+}
+
+/** A round ring that fills as a file goes or comes, with the percentage inside; it spins until bytes move. */
+@Composable
+private fun TransferRing(fraction: Float) {
+    Box(
+        modifier = Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (fraction > 0f) {
+            CircularProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.25f),
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(48.dp),
+            )
+            Text(
+                text = "${(fraction.coerceIn(0f, 1f) * 100).toInt()}%",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
+        } else {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
+        }
+    }
+}
+
+/** The round download button over a picture not yet on this phone, with its size. */
+@Composable
+private fun DownloadButton(sizeBytes: Long) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(TalkoraIcons.Download, contentDescription = "Download", tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+        if (sizeBytes > 0) {
+            Text(
+                text = formatFileSize(sizeBytes),
+                fontSize = 12.sp,
+                color = Color.White,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
         }
     }
 }
@@ -771,7 +822,10 @@ private fun FileAttachmentCard(
                 tint = titleColor,
                 modifier = Modifier.padding(start = 8.dp).size(18.dp),
             )
-            is TransferState.InProgress -> CircularProgressIndicator(
+            is TransferState.InProgress -> if (attachment.transfer.let { it as TransferState.InProgress }.fraction > 0f) CircularProgressIndicator(
+                progress = { (attachment.transfer as TransferState.InProgress).fraction.coerceIn(0f, 1f) },
+                color = titleColor, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).size(18.dp),
+            ) else CircularProgressIndicator(
                 color = titleColor, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).size(18.dp),
             )
             else -> Unit

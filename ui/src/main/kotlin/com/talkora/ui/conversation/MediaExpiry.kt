@@ -25,3 +25,16 @@ internal fun kindOf(content: MessageContent): MessageKind = when (content) {
     is MessageContent.Voice -> MessageKind.VOICE
     else -> MessageKind.FILE
 }
+
+/** What tapping a photo or video does, WhatsApp-style: fetch it first, then open it. */
+internal enum class MediaTap { Open, Download, Wait, Expired }
+
+internal fun mediaTap(transfer: TransferState?): MediaTap = when (transfer) {
+    TransferState.Expired -> MediaTap.Expired
+    is TransferState.InProgress -> MediaTap.Wait
+    TransferState.NotDownloaded, is TransferState.Failed -> MediaTap.Download
+    TransferState.Ready, null -> MediaTap.Open
+}
+
+/** The bubble loads the full picture only once it is on this phone; until then, its small preview. */
+internal fun showsFullPicture(transfer: TransferState?): Boolean = transfer == TransferState.Ready || transfer == null

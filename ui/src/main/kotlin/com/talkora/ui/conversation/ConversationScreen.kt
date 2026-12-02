@@ -697,6 +697,10 @@ fun ConversationScreen(
                                             message.content is MessageContent.Gif -> touchedId = if (touchedId == message.id) null else message.id
                                             attached?.once == true -> if (hints.getBoolean("onceExplained", false)) onOpenOnce(message) else askOnce = message
                                             attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
+                                            // Not on this phone yet: the first tap downloads it, the next one opens it.
+                                            (message.content is MessageContent.Image || message.content is MessageContent.Video) &&
+                                                mediaTap(attached?.transfer) == MediaTap.Download -> attached?.ref?.let { ref -> onDownloadMedia(ref) {} }
+                                            mediaTap(attached?.transfer) == MediaTap.Wait -> Unit
                                             else -> onOpenMediaViewer(message)
                                         }
                                     },

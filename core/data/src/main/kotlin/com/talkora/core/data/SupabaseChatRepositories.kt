@@ -647,8 +647,8 @@ internal class SupabaseMessageRepository(
             transfer = when (row.state) {
                 MessageRow.SENDING, MessageRow.PREPARING -> TransferState.InProgress(progress[row.id] ?: 0f)
                 MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)
-                // Pictures load by themselves; a document is fetched when wanted.
-                else -> if (row.type == "file") outbox.transfer("${MediaOutbox.BUCKET}/${info.path}") else TransferState.Ready
+                // Fetched when wanted, so the bubble can offer it, show it coming, or say it has expired.
+                else -> if (fetchedWhenWanted(row.type, info)) outbox.transfer("${MediaOutbox.BUCKET}/${info.path}") else TransferState.Ready
             },
         )
     }
@@ -753,3 +753,7 @@ internal class CurrentConversation : ActiveConversation, OpenChat {
         _id.value = id
     }
 }
+
+/** Photos, videos, voice and documents wait for a tap. Stickers load by themselves; view once has its own way. */
+internal fun fetchedWhenWanted(type: String, info: MediaInfo): Boolean =
+    type in setOf("image", "video", "voice", "file") && !info.sticker && !info.once

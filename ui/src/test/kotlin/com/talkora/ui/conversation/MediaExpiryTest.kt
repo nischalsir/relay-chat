@@ -45,3 +45,32 @@ class MediaExpiryTest {
         assertTrue(canPassOn(null))
     }
 }
+
+class MediaTapTest {
+    @Test
+    fun `a photo or video not on this phone is downloaded on tap, not opened`() {
+        assertEquals(MediaTap.Download, mediaTap(TransferState.NotDownloaded))
+        assertEquals(MediaTap.Download, mediaTap(TransferState.Failed(AppError.Offline)))
+    }
+
+    @Test
+    fun `while it comes, a tap does nothing`() {
+        assertEquals(MediaTap.Wait, mediaTap(TransferState.InProgress(0.4f)))
+    }
+
+    @Test
+    fun `once here it opens, and an expired one explains itself`() {
+        assertEquals(MediaTap.Open, mediaTap(TransferState.Ready))
+        assertEquals(MediaTap.Open, mediaTap(null))
+        assertEquals(MediaTap.Expired, mediaTap(TransferState.Expired))
+    }
+
+    @Test
+    fun `the full picture is shown only once it is on this phone`() {
+        assertTrue(showsFullPicture(TransferState.Ready))
+        assertTrue(showsFullPicture(null))
+        assertFalse(showsFullPicture(TransferState.NotDownloaded))
+        assertFalse(showsFullPicture(TransferState.InProgress(0.5f)))
+        assertFalse(showsFullPicture(TransferState.Expired))
+    }
+}

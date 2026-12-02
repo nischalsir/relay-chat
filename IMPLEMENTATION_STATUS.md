@@ -66,6 +66,14 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-02, release 0.15.1 (tap to download, round progress):
+
+| Check | Result |
+|---|---|
+| Unit | All pass; new `MediaTapTest` and `FetchedWhenWantedTest` |
+| Change | Received photos and videos show a softened preview with a round download button and size; sending and downloading show a filling ring with the percentage. Photos, videos and voice now report their real state, so Expired shows on them too (before, only documents) |
+| Not yet | Not checked by hand between two phones before release |
+
 2026-12-02, release 0.15.0 (chat files on Cloudflare R2, deleted from the server once delivered):
 
 | Check | Result |
