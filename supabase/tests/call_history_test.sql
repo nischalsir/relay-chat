@@ -76,5 +76,13 @@ set local role anon;
 select throws_ok($$ select delete_calls() $$, '42501', null, 'anon cannot');
 reset role;
 
+-- A call entry in the chat cannot be deleted for everyone, not even by the one who called.
+select pg_temp.act_as('a');
+select throws_ok(format('select unsend_message(%L)', (select id from sync_messages(open_direct_conversation(pg_temp.u('b')), 0) where type = 'call' limit 1)),
+  'P0001', 'not_allowed', 'the caller cannot unsend a call');
+select lives_ok(format('select hide_message(%L)', (select id from sync_messages(open_direct_conversation(pg_temp.u('b')), 0) where type = 'call' limit 1)),
+  'but can remove it for themselves');
+reset role;
+
 select * from finish();
 rollback;
