@@ -1,5 +1,7 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.combinedClickable
 import com.talkora.ui.components.TalkoraAvatar
 import androidx.compose.ui.semantics.semantics
@@ -229,6 +231,15 @@ fun ConversationScreen(
     var composerHeight by remember { mutableStateOf(0) }
 
     var contextMenuMessage by remember { mutableStateOf<Message?>(null) }
+    var snapped by remember { mutableStateOf<android.net.Uri?>(null) }
+    // Long-press: the message is picked, and quick reactions float above it.
+    var reactingTo by remember { mutableStateOf<MessageId?>(null) }
+    var reactAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var moreReactions by remember { mutableStateOf<Message?>(null) }
+    var reactionsOf by remember { mutableStateOf<Message?>(null) }
+    LaunchedEffect(uiState.selectedMessageIds) {
+        if (uiState.selectedMessageIds.size != 1 || reactingTo !in uiState.selectedMessageIds) reactingTo = null
+    }
     var reportMessageId by remember { mutableStateOf<MessageId?>(null) }
     var showReportDialog by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
@@ -440,23 +451,38 @@ fun ConversationScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // Top bar (either Selection bar or signature Conversation header)
             if (selectionMode) {
-                SelectionTopBar(
+                val picked = uiState.page.messages.filter { it.id in uiState.selectedMessageIds }
+                val one = picked.singleOrNull()
+                val usable = { m: Message -> m.content !is MessageContent.Deleted && m.status != MessageStatus.SENDING && m.status != MessageStatus.FAILED }
+                val copyText = picked.reversed().mapNotNull { (it.content as? MessageContent.Text)?.text }.joinToString("\n")
+                MessageActionBar(
                     count = uiState.selectedMessageIds.size,
-                    onClear = onClearSelection,
-                    onCopy = {
-                        val text = uiState.page.messages
-                            .filter { it.id in uiState.selectedMessageIds }
-                            .reversed()
-                            .mapNotNull { (it.content as? MessageContent.Text)?.text }
-                            .joinToString("\n")
-                        if (text.isNotBlank()) copyToClipboard(context, text)
-                        onClearSelection()
-                    },
-                    onForward = {
-                        uiState.page.messages.firstOrNull { it.id in uiState.selectedMessageIds }
-                            ?.let(onOpenForward)
-                    },
+                    onClose = onClearSelection,
+                    onReply = one?.takeIf { usable(it) && uiState.summary?.accepted != false }?.let { m -> { onClearSelection(); onStartReply(m) } },
+                    onStar = one?.takeIf(usable)?.let { m -> { tools.star(m); onClearSelection() } },
+                    starred = one?.starred == true,
                     onDelete = { askDelete = uiState.selectedMessageIds },
+                    onForward = one?.takeIf { usable(it) && it.content.attachment()?.once != true }?.let { m -> { onOpenForward(m) } },
+                    menu = buildList {
+                        if (one != null) {
+                            if (one.fromMe && one.status != null && usable(one)) add(MenuAction("Info") { tools.info(one) { shownInfo = it }; onClearSelection() })
+                            if (one.canEdit) add(MenuAction("Edit") { onClearSelection(); onStartEdit(one) })
+                            if (usable(one) && uiState.summary?.let { it.accepted && it.otherAccepted } != false) {
+                                val pinnedNow = uiState.summary?.pinnedMessage == one.id
+                                add(MenuAction(if (pinnedNow) "Unpin" else "Pin") { tools.pin(if (pinnedNow) null else one.id); onClearSelection() })
+                            }
+                            one.content.attachment()?.takeIf { it.sticker }?.ref?.let { ref ->
+                                add(MenuAction("Add to my stickers") {
+                                    stickersVm.keep(ref) { ok ->
+                                        android.widget.Toast.makeText(context, if (ok) "Added to your stickers" else "Could not add it", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                    onClearSelection()
+                                })
+                            }
+                        }
+                        if (copyText.isNotBlank()) add(MenuAction("Copy") { copyToClipboard(context, copyText); onClearSelection() })
+                        if (one != null && !one.fromMe) add(MenuAction("Report", danger = true) { reportMessageId = one.id; showReportDialog = true; onClearSelection() })
+                    },
                 )
             } else if (search.open) {
                 ChatSearchBar(search, tools::find, tools::closeSearch)
@@ -620,7 +646,10 @@ fun ConversationScreen(
                                 val flash by animateColorAsState(
                                     if (message.id == flashId) colors.accent.copy(alpha = 0.16f) else Color.Transparent, tween(400), label = "flash",
                                 )
-                                Box(Modifier.background(flash).bounceIn(isNew, message.fromMe)) {
+                                Box(
+                                    Modifier.background(flash).bounceIn(isNew, message.fromMe)
+                                        .onGloballyPositioned { if (message.id == reactingTo) reactAnchor = it.boundsInWindow() },
+                                ) {
                                 MessageItemRow(
                                     message = message,
                                     myUserId = uiState.myUserId,
@@ -638,7 +667,10 @@ fun ConversationScreen(
                                     },
                                     onLongClick = {
                                         if (selectionMode) onToggleSelect(message.id)
-                                        else contextMenuMessage = message
+                                        else {
+                                            onToggleSelect(message.id)
+                                            if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING) reactingTo = message.id
+                                        }
                                     },
                                     onMediaClick = {
                                         val attached = message.content.attachment()
@@ -661,7 +693,8 @@ fun ConversationScreen(
                                     onVoiceToggle = { ref -> onToggleVoicePlay(message.id, ref) },
                                     onVoiceSeek = onSeekVoice,
                                     onSpeedCycle = onCycleSpeed,
-                                    onReactionClick = { emoji -> onReact(message, emoji) },
+                                    // Who reacted; one's own can be removed there.
+                                    onReactionClick = { _ -> reactionsOf = message },
                                     onRetryClick = { onRetry(message.id) },
                                     onCancelSendClick = { onCancelSend(message.id) },
                                     onCallBackClick = { video -> requestCall(video) },
@@ -896,7 +929,26 @@ fun ConversationScreen(
         }
     }
 
-    // Context action sheet on message long-press
+    // Quick reactions above the one picked message.
+    val reacting = reactingTo?.let { id -> uiState.page.messages.firstOrNull { it.id == id } }
+    val anchor = reactAnchor
+    if (reacting != null && anchor != null) {
+        val myReactions = uiState.myUserId?.let { me -> reacting.reactions.filterValues { me in it }.keys }.orEmpty()
+        ReactionStrip(
+            anchor = anchor, alignEnd = reacting.fromMe, mine = myReactions,
+            onPick = { emoji -> onReact(reacting, emoji); onClearSelection() },
+            onMore = { moreReactions = reacting; reactingTo = null },
+        )
+    }
+    moreReactions?.let { m ->
+        MoreReactionsSheet(onPick = { emoji -> onReact(m, emoji); moreReactions = null; onClearSelection() }, onDismiss = { moreReactions = null })
+    }
+    reactionsOf?.let { m ->
+        val fresh = uiState.page.messages.firstOrNull { it.id == m.id } ?: m
+        ReactionsSheet(fresh, uiState.myUserId, peerName, onRemove = { emoji -> onReact(fresh, emoji) }, onDismiss = { reactionsOf = null })
+    }
+
+    // Context action sheet on message long-press (kept for reference; long-press now picks the message instead)
     contextMenuMessage?.let { msg ->
         val textContent = (msg.content as? MessageContent.Text)?.text
         MessageContextSheet(
@@ -998,7 +1050,23 @@ fun ConversationScreen(
             newFile = onCreateCaptureUri,
             startWithVideo = video,
             onClose = { camera = null },
-            onCaptured = { uri, kind -> camera = null; onStageMedia(uri, kind, "") },
+            onCaptured = { uri, kind ->
+                camera = null
+                // A photo opens with the editing tools and caption at hand, as WhatsApp does; a video gets the preview.
+                if (kind == MessageKind.IMAGE) snapped = uri else onStageMedia(uri, kind, "")
+            },
+        )
+    }
+    snapped?.let { photo ->
+        com.talkora.ui.capture.PhotoEditor(
+            source = photo,
+            onDone = {},
+            onCancel = { snapped = null },
+            sending = com.talkora.ui.capture.SendOptions { uri, caption, hd, once ->
+                snapped = null
+                onStageAll(listOf(PendingMediaDraft(uri, MessageKind.IMAGE, "")))
+                onSendPendingMedia(caption, hd, once)
+            },
         )
     }
 

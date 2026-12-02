@@ -1,5 +1,7 @@
 package com.talkora.ui.chats
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -94,10 +96,12 @@ fun ChatsScreen(
     onToggleMute: (ConversationSummary) -> Unit,
     onToggleArchive: (ConversationSummary) -> Unit,
     onDismissError: () -> Unit,
+    onDeleteChat: (ConversationSummary) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+    var confirmDelete by remember { mutableStateOf<ConversationSummary?>(null) }
 
     Column(
         modifier = Modifier
@@ -319,8 +323,37 @@ fun ChatsScreen(
                         },
                     )
                 }
+                SettingsRow(
+                    icon = TalkoraIcons.Trash,
+                    title = "Delete chat",
+                    showChevron = false,
+                    onClick = {
+                        confirmDelete = target
+                        actionTarget = null
+                    },
+                )
             }
         }
+    }
+
+    confirmDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Delete this chat?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    "Its messages and the chat leave your list, on all your phones. ${target.title} keeps their copy and stays in your contacts. A new message brings the chat back.",
+                    color = colors.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = null; onDeleteChat(target) }) {
+                    Text("Delete chat", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
     }
 }
 

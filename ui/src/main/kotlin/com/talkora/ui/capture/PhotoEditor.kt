@@ -244,11 +244,17 @@ private val editorEmoji = (
     ).split(' ')
 
 /**
+ * Right after a photo is taken: the editing tools sit at the top, and a caption, view once and the send (or next)
+ * button at the bottom, so there is no separate edit step. With [next], people are chosen after.
+ */
+class SendOptions(val next: Boolean = false, val onSend: (uri: Uri, caption: String, hd: Boolean, once: Boolean) -> Unit)
+
+/**
  * Crop and turn a photo, draw on it, and add words and emoji. Gives back a new picture; the original is untouched.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
+fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sending: SendOptions? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var scene by remember { mutableStateOf<Scene?>(null) }
@@ -259,6 +265,9 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
     var writing by remember { mutableStateOf<Label?>(null) }
     var choosingEmoji by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var caption by remember { mutableStateOf("") }
+    var hd by remember { mutableStateOf(false) }
+    var once by remember { mutableStateOf(false) }
 
     LaunchedEffect(source) {
         val loaded = withContext(Dispatchers.IO) { SceneArt.load(context, source) }
@@ -286,13 +295,21 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
         onDismissRequest = { if (writing == null && !choosingEmoji) onCancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().then(if (sending != null) Modifier.imePadding() else Modifier)) {
             val current = scene
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 EditorButton(TalkoraIcons.Close, "Cancel", false) { onCancel() }
                 Spacer(Modifier.weight(1f))
                 if (tool != Tool.CROP) {
-                    EditorButton(TalkoraIcons.Undo, "Undo", false, enabled = undo.isNotEmpty()) { scene = undo.removeAt(undo.lastIndex) }
+                    if (sending != null) {
+                        Surface(
+                            onClick = { hd = !hd }, shape = CircleShape, color = if (hd) Color.White else Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = if (hd) "HD quality is on" else "HD quality" },
+                        ) {
+                            Text("HD", color = if (hd) Color.Black else Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    }
+                    if (undo.isNotEmpty() || sending == null) EditorButton(TalkoraIcons.Undo, "Undo", false, enabled = undo.isNotEmpty()) { scene = undo.removeAt(undo.lastIndex) }
                     EditorButton(TalkoraIcons.Crop, "Crop and rotate", false) { tool = Tool.CROP }
                     EditorButton(TalkoraIcons.Sticker, "Add emoji", false) { tool = Tool.NONE; choosingEmoji = true }
                     EditorButton(null, "Add text", false, glyph = "Aa") { tool = Tool.NONE; writing = Label(-1, "", false, color) }
@@ -342,23 +359,64 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
                     }
                 }
             } else if (tool == Tool.NONE) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.End) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sending != null) {
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.12f)).padding(start = 18.dp, end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
+                                if (caption.isEmpty()) Text(if (once) "Opens once, then it's gone" else "Add a caption...", color = Color.White.copy(alpha = 0.6f))
+                                BasicTextField(
+                                    value = caption, onValueChange = { caption = it.take(1000) }, maxLines = 4,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White), cursorBrush = SolidColor(Color.White),
+                                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Caption" },
+                                )
+                            }
+                            Surface(
+                                onClick = { once = !once }, shape = CircleShape, color = if (once) Color.White else Color.Transparent,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        TalkoraIcons.Once, contentDescription = if (once) "View once is on" else "View once",
+                                        tint = if (once) Color.Black else Color.White, modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     Surface(
                         onClick = {
                             val ready = scene ?: return@Surface
                             if (saving) return@Surface
                             saving = true
                             scope.launch {
-                                val uri = withContext(Dispatchers.IO) { runCatching { SceneArt.save(context, SceneArt.flatten(ready)) }.getOrNull() }
+                                // Untouched: the photo goes as it was taken.
+                                val uri = if (sending != null && undo.isEmpty()) source
+                                else withContext(Dispatchers.IO) { runCatching { SceneArt.save(context, SceneArt.flatten(ready)) }.getOrNull() }
                                 saving = false
-                                if (uri != null) onDone(uri) else onCancel()
+                                when {
+                                    uri == null -> onCancel()
+                                    sending != null -> sending.onSend(uri, caption.trim(), hd, once)
+                                    else -> onDone(uri)
+                                }
                             }
                         },
-                        shape = CircleShape, color = Color(0xFF2F7BEA), modifier = Modifier.size(56.dp).semantics { contentDescription = "Done" },
+                        shape = CircleShape, color = if (sending != null) Color(0xFF22B573) else Color(0xFF2F7BEA),
+                        modifier = Modifier.size(56.dp).semantics { contentDescription = if (sending == null) "Done" else if (sending.next) "Choose who to send to" else "Send" },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (saving) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                            else Icon(TalkoraIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                            else Icon(
+                                if (sending != null && !sending.next) TalkoraIcons.Send else TalkoraIcons.Check, contentDescription = null, tint = Color.White,
+                                modifier = Modifier.size(if (sending != null && !sending.next) 22.dp else 26.dp),
+                            )
                         }
                     }
                 }

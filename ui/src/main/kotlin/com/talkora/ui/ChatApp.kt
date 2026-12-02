@@ -80,7 +80,6 @@ import com.talkora.ui.components.TalkoraFloatingBottomBar
 import com.talkora.ui.conversation.ConversationDetailsScreen
 import com.talkora.ui.conversation.ConversationScreen
 import com.talkora.ui.conversation.ConversationViewModel
-import com.talkora.ui.conversation.SharedPhoto
 import com.talkora.ui.profile.AccountSecurityScreen
 import com.talkora.ui.profile.BlockedUsersScreen
 import com.talkora.ui.profile.EditProfileScreen
@@ -364,8 +363,7 @@ private fun AuthenticatedAppShell(
                 val profileState by profileVm.uiState.collectAsStateWithLifecycle()
                 val requestsVm: RequestsViewModel = hiltViewModel()
                 val requests by requestsVm.requests.collectAsStateWithLifecycle()
-                val takePhoto = rememberPhotoToSend(chatsState.conversations) { id, media, kind ->
-                    SharedPhoto.give(id, media, kind)
+                val takePhoto = rememberPhotoToSend(chatsState.conversations) { id ->
                     navController.navigate(Routes.conversation(id.value))
                 }
                 val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
@@ -416,6 +414,7 @@ private fun AuthenticatedAppShell(
                                     onToggleMute = chatsVm::toggleMute,
                                     onToggleArchive = chatsVm::toggleArchive,
                                     onDismissError = chatsVm::dismissError,
+                                    onDeleteChat = chatsVm::deleteChat,
                                 )
                             }
 

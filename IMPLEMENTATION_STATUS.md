@@ -66,6 +66,14 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-02, release 0.13.0 (WhatsApp-style message menu, delete chat, camera to several chats):
+
+| Check | Result |
+|---|---|
+| Emulator, by hand | Long-press picks a message: top bar with reply, star, delete, forward and ⋮ (info, edit, pin, copy, report, add sticker); quick reactions float above it, + opens more; tapping a reaction shows who reacted and removes one's own. Chat list long-press: Delete chat (with confirmation) removes the chat, not the contact. In-chat camera: photo opens with crop, emoji, text, draw, HD, caption and view once at hand, sent with caption. Chat-list camera: photo, edit and caption, then picked two chats; both received it with the caption. No crashes |
+| Unit | 31 pass |
+| Not yet | A video from the chat-list camera goes without a caption |
+
 2026-12-02, release 0.12.0 (end-to-end encryption, steps 2 and 3; encrypted sending on):
 
 | Check | Result |

@@ -134,6 +134,14 @@ class ChatsViewModel @Inject constructor(
         }
     }
 
+    /** The whole chat leaves the list (for this person only); the contact stays. */
+    fun deleteChat(summary: ConversationSummary) {
+        viewModelScope.launch {
+            val res = conversationRepository.clear(summary.id, remove = true)
+            if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
+        }
+    }
+
     fun toggleArchive(summary: ConversationSummary) {
         viewModelScope.launch {
             val res = conversationRepository.setArchived(summary.id, !summary.archived)
