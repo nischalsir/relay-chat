@@ -1,6 +1,5 @@
 package com.talkora.core.data
 
-import io.github.jan.supabase.storage.storage
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -125,7 +124,7 @@ internal data class ScheduledCard(val id: String, val body: String? = null, @Ser
 internal fun millis(text: String): Long = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant().toEpochMilli()
 
 /** The messaging functions on the server. */
-internal class ChatRemote(private val client: SupabaseClient) {
+internal class ChatRemote(private val client: SupabaseClient, private val r2: R2Files) {
     suspend fun inbox(): List<InboxCard> = rpc("get_inbox").decodeList()
 
     suspend fun openDirect(userId: String): String =
@@ -158,12 +157,7 @@ internal class ChatRemote(private val client: SupabaseClient) {
         val image = preview["local_image"]?.jsonPrimitive?.contentOrNull?.let(::File)?.takeIf { it.isFile }?.let { file ->
             val path = "${row.conversationId}/${row.senderId}/${row.id}/preview"
             runCatching {
-                client.awaitSession()
-                try {
-                    client.storage.from(MediaOutbox.BUCKET).upload(path, file.readBytes()) { contentType = io.ktor.http.ContentType.Image.JPEG }
-                } catch (e: io.github.jan.supabase.exceptions.RestException) {
-                    if (e.statusCode != 409 && !e.message.orEmpty().contains("already exists", ignoreCase = true)) throw e
-                }
+                r2.upload(path, file, "image/jpeg") {}
                 path
             }.getOrNull()
         }

@@ -126,11 +126,12 @@ class MessagingTest {
         }
         private val account = Account(client, installation.store, sessions, scope)
         val database = Room.databaseBuilder(context, LocalDatabase::class.java, installation.database).build()
-        val remote = ChatRemote(client)
+        val r2 = r2Files(client, BackendConfig(address, key))
+        val remote = ChatRemote(client, r2)
         private val preparer = MediaPreparer(context)
-        val files = StoredFiles(context, client, File(context.cacheDir, installation.database), database.e2e())
-        val e2e = com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client))
-        private val outbox = MediaOutbox(client, remote, preparer, files, e2e)
+        val files = StoredFiles(context, client, File(context.cacheDir, installation.database), database.e2e(), File(context.filesDir, installation.database), r2)
+        val e2e = com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client, r2))
+        private val outbox = MediaOutbox(client, remote, preparer, files, e2e, r2)
         val engine = SyncEngine(client, remote, database, account, outbox, visible, scope, e2e)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,

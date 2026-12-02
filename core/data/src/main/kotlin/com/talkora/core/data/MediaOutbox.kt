@@ -5,11 +5,6 @@ import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.MessageKind
 import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.exceptions.RestException
-import io.github.jan.supabase.storage.UploadStatus
-import io.github.jan.supabase.storage.storage
-import io.github.jan.supabase.storage.uploadAsFlow
-import io.ktor.http.ContentType
 import com.talkora.core.contracts.TransferState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -57,6 +52,7 @@ internal class MediaOutbox(
     private val preparer: MediaPreparer,
     private val files: StoredFiles,
     private val e2e: com.talkora.core.data.e2e.E2e? = null,
+    private val r2: R2Files,
 ) {
     private val _progress = MutableStateFlow(emptyMap<String, Float>())
 
@@ -154,6 +150,7 @@ internal class MediaOutbox(
     /** Whether the file is already on this device, or on its way. */
     fun transfer(path: String): TransferState = when {
         files.kept(path) != null -> TransferState.Ready
+        files.gone(path) -> TransferState.Expired
         else -> files.transfers.value[path] ?: TransferState.NotDownloaded
     }
 
@@ -163,8 +160,12 @@ internal class MediaOutbox(
     /** Queues a copy of [from] for another chat. It is not compressed again. */
     suspend fun copyFor(from: MessageRow, id: String): Pair<String, File> {
         val info = mediaJson.decodeFromString(MediaInfo.serializer(), from.media!!)
-        val file = files.get("$BUCKET/${info.path}")
-        val thumb = info.thumbPath?.let { files.get("$BUCKET/$it") }
+        // A file the server no longer has, and this phone never got, cannot be passed on.
+        val (file, thumb) = try {
+            files.get("$BUCKET/${info.path}") to info.thumbPath?.let { files.get("$BUCKET/$it") }
+        } catch (_: MediaGone) {
+            throw MediaFailure(com.talkora.core.contracts.AppError.NotFound)
+        }
         return from.media to preparer.reuse(id, file, thumb)
     }
 
@@ -174,18 +175,8 @@ internal class MediaOutbox(
         listOfNotNull(info.path, info.thumbPath).filter { it.isNotEmpty() }.forEach { files.remove("$BUCKET/$it") }
     }
 
-    private suspend fun upload(path: String, file: File, mime: String, progress: (Float) -> Unit) {
-        try {
-            client.storage.from(BUCKET).uploadAsFlow(path, file) { contentType = ContentType.parse(mime) }.collect { status ->
-                if (status is UploadStatus.Progress && status.contentLength > 0) {
-                    progress((status.totalBytesSend.toFloat() / status.contentLength).coerceIn(0f, 1f))
-                }
-            }
-        } catch (e: RestException) {
-            // An earlier attempt already got it there.
-            if (e.statusCode != 409 && !e.message.orEmpty().contains("already exists", ignoreCase = true)) throw e
-        }
-    }
+    private suspend fun upload(path: String, file: File, mime: String, progress: (Float) -> Unit) =
+        r2.upload(path, file, mime, progress)
 
     companion object {
         const val BUCKET = "chat-media"

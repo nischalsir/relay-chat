@@ -80,11 +80,14 @@ internal object DataModule {
     fun chats(database: LocalDatabase): ChatDao = database.chats()
 
     @Provides @Singleton
-    fun remote(client: SupabaseClient) = ChatRemote(client)
+    fun r2(client: SupabaseClient, config: BackendConfig) = r2Files(client, config)
 
     @Provides @Singleton
-    fun e2e(database: LocalDatabase, client: SupabaseClient) =
-        com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client))
+    fun remote(client: SupabaseClient, r2: R2Files) = ChatRemote(client, r2)
+
+    @Provides @Singleton
+    fun e2e(database: LocalDatabase, client: SupabaseClient, r2: R2Files) =
+        com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client, r2))
 
     /** This phone's keys leave the server while it can still be told. */
     @Provides @IntoSet
@@ -118,12 +121,12 @@ internal object DataModule {
     fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)
 
     @Provides @Singleton
-    fun outbox(client: SupabaseClient, remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e) =
-        MediaOutbox(client, remote, preparer, files, e2e)
+    fun outbox(client: SupabaseClient, remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e, r2: R2Files) =
+        MediaOutbox(client, remote, preparer, files, e2e, r2)
 
     @Provides @Singleton
-    fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase) =
-        StoredFiles(context, client, keys = database.e2e())
+    fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase, r2: R2Files) =
+        StoredFiles(context, client, keys = database.e2e(), r2 = r2)
 
     @Provides @Singleton
     fun presence(client: SupabaseClient, remote: ChatRemote, account: Account): PresenceRepository =

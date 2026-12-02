@@ -129,6 +129,8 @@ sealed interface TransferState {
     data class InProgress(val fraction: Float) : TransferState
     data object Ready : TransferState
     data class Failed(val error: AppError) : TransferState
+    /** The server no longer has it (delivered elsewhere, or 30 days old) and this phone never got it. */
+    data object Expired : TransferState
 }
 
 data class ReplyPreview(

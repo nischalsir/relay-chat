@@ -28,7 +28,6 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,8 +41,11 @@ internal class StoredFiles(
     root: File = context.cacheDir,
     /** Keys of end-to-end encrypted files: those are decrypted before anything can use them. */
     private val keys: com.talkora.core.data.e2e.E2eDao? = null,
+    filesRoot: File = context.filesDir,
+    /** Chat files are fetched through R2 links; without it (tests), straight from Supabase Storage. */
+    private val r2: R2Files? = null,
 ) {
-    private val folder = File(root, "stored")
+    private val home = FileHome(root, filesRoot)
     private val shared = File(root, "shared")
     private val once = File(root, "once")
     private val captures = File(root, "capture")
@@ -58,18 +60,21 @@ internal class StoredFiles(
     /** Downloads in progress, by path. */
     val transfers: StateFlow<Map<String, TransferState>> = _transfers
 
-    fun kept(path: String): File? = fileFor(path).takeIf { it.exists() }
+    fun kept(path: String): File? = home.kept(path)
+
+    /** The server no longer has it and this phone never got it. */
+    fun gone(path: String): Boolean = home.gone(path)
 
     fun keep(path: String, source: File) {
         runCatching {
-            folder.mkdirs()
-            source.copyTo(fileFor(path), overwrite = true)
+            home.workFolder(path)
+            source.copyTo(home.fileFor(path), overwrite = true)
             _version.update { it + 1 }
         }
     }
 
     fun remove(path: String) {
-        fileFor(path).delete()
+        home.remove(path)
         sharedFolder(path).deleteRecursively()
         _version.update { it + 1 }
     }
@@ -85,31 +90,26 @@ internal class StoredFiles(
     }
 
     private suspend fun download(path: String): File {
-        folder.mkdirs()
+        val folder = home.workFolder(path)
         val part = File.createTempFile("part", null, folder)
         _transfers.update { it + (path to TransferState.InProgress(0f)) }
         try {
-            client.awaitSession()
-            coroutineScope {
-                val channel = ByteChannel()
-                val bytes = async {
-                    part.outputStream().use { out ->
-                        val buffer = ByteArray(64 * 1024)
-                        var total = 0L
-                        while (true) {
-                            val count = channel.readAvailable(buffer)
-                            if (count < 0) break
-                            out.write(buffer, 0, count)
-                            total += count
-                        }
-                        total
-                    }
+            val chat = FileHome.isChat(path)
+            val objectPath = path.substringAfter('/')
+            val opened = if (chat && r2 != null) r2.open(objectPath) else R2Files.Opened.Legacy
+            when (opened) {
+                is R2Files.Opened.Url -> r2!!.fetch(opened.url, part) { done ->
+                    _transfers.update { it + (path to TransferState.InProgress(done)) }
                 }
-                client.storage.from(path.substringBefore('/')).downloadAuthenticated(path.substringAfter('/'), channel)
-                channel.flushAndClose()
-                if (bytes.await() == 0L) throw IOException("empty")
+                R2Files.Opened.Gone -> {
+                    home.markGone(path)
+                    _version.update { it + 1 }
+                    throw MediaGone()
+                }
+                R2Files.Opened.Legacy -> fetchFromSupabase(path, part)
             }
-            val file = fileFor(path)
+            if (part.length() == 0L) throw IOException("empty")
+            val file = home.fileFor(path)
             val key = keys?.fileKey(path)
             if (key != null) {
                 // Checked and decrypted; the encrypted copy is not kept.
@@ -123,12 +123,37 @@ internal class StoredFiles(
                 }
             } else if (!part.renameTo(file)) throw IOException("rename")
             _version.update { it + 1 }
+            // Kept for good: the server may let its copy go once every phone has said so.
+            if (chat && r2 != null) r2.received(objectPath, keys?.local()?.deviceId)
             return file
         } catch (e: Throwable) {
             part.delete()
             throw e
         } finally {
             _transfers.update { it - path }
+        }
+    }
+
+    private suspend fun fetchFromSupabase(path: String, part: File) {
+        client.awaitSession()
+        coroutineScope {
+            val channel = ByteChannel()
+            val bytes = async {
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = channel.readAvailable(buffer)
+                        if (count < 0) break
+                        out.write(buffer, 0, count)
+                        total += count
+                    }
+                    total
+                }
+            }
+            client.storage.from(path.substringBefore('/')).downloadAuthenticated(path.substringAfter('/'), channel)
+            channel.flushAndClose()
+            if (bytes.await() == 0L) throw IOException("empty")
         }
     }
 
@@ -149,15 +174,11 @@ internal class StoredFiles(
 
     /** Part of signing out. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        listOf(folder, shared, captures, once).forEach { it.deleteRecursively() }
+        (home.folders + listOf(shared, captures, once)).forEach { it.deleteRecursively() }
         _transfers.value = emptyMap()
         _version.update { it + 1 }
     }
 
-    private fun fileFor(path: String): File = File(
-        folder,
-        MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) },
-    )
 }
 
 /** Lets Coil show a [MediaRef]. */

@@ -80,3 +80,18 @@ internal fun createThrowawayClient(config: BackendConfig): SupabaseClient =
             autoSetupPlatform = false
         }
     }
+
+/** Chat files in Cloudflare R2, reached through the media-link function as the signed-in user. */
+internal fun r2Files(client: SupabaseClient, config: BackendConfig) = R2Files(
+    http = okhttp3.OkHttpClient.Builder()
+        .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .build(),
+    baseUrl = config.url,
+    apiKey = config.key,
+    token = {
+        client.awaitSession()
+        client.auth.currentAccessTokenOrNull()
+    },
+)

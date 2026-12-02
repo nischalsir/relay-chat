@@ -38,7 +38,11 @@ internal class StoredMediaRepository(
     }
 
     override fun observeTransfer(ref: MediaRef): Flow<TransferState> = files.transfers.map {
-        it[ref.path] ?: if (files.kept(ref.path) != null) TransferState.Ready else TransferState.NotDownloaded
+        it[ref.path] ?: when {
+            files.kept(ref.path) != null -> TransferState.Ready
+            files.gone(ref.path) -> TransferState.Expired
+            else -> TransferState.NotDownloaded
+        }
     }.distinctUntilChanged()
 
     /** A link other apps can open, under the file's own name so they recognise its type. */

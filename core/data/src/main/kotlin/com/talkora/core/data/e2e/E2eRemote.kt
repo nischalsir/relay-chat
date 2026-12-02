@@ -4,8 +4,6 @@ import com.talkora.core.data.MessageCard
 import com.talkora.core.data.awaitSession
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
-import io.github.jan.supabase.storage.storage
-import io.github.jan.supabase.storage.uploadAsFlow
 import io.github.jan.supabase.postgrest.result.PostgrestResult
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -64,7 +62,7 @@ internal data class AskedCard(
 internal data class Envelope(val user: String, val device: Int, val kind: Int, val body: String)
 
 /** Public keys are uploaded as base64; what is in a message never is readable here. */
-internal class E2eRemote(private val client: SupabaseClient) {
+internal class E2eRemote(private val client: SupabaseClient, private val r2: com.talkora.core.data.R2Files) {
     suspend fun register(
         registration: Int, identity: String, signedId: Int, signedKey: String, signedSignature: String,
         kyberId: Int, kyberKey: String, kyberSignature: String,
@@ -116,21 +114,8 @@ internal class E2eRemote(private val client: SupabaseClient) {
     }.decodeList()
 
     /** An encrypted file: the server gets bytes it can't read, under a neutral type. */
-    suspend fun upload(path: String, file: java.io.File, progress: (Float) -> Unit) {
-        client.awaitSession()
-        try {
-            client.storage.from(com.talkora.core.data.MediaOutbox.BUCKET)
-                .uploadAsFlow(path, file) { contentType = io.ktor.http.ContentType.Application.OctetStream }
-                .collect { status ->
-                    if (status is io.github.jan.supabase.storage.UploadStatus.Progress && status.contentLength > 0) {
-                        progress((status.totalBytesSend.toFloat() / status.contentLength).coerceIn(0f, 1f))
-                    }
-                }
-        } catch (e: io.github.jan.supabase.exceptions.RestException) {
-            // An earlier attempt already got it there.
-            if (e.statusCode != 409 && !e.message.orEmpty().contains("already exists", ignoreCase = true)) throw e
-        }
-    }
+    suspend fun upload(path: String, file: java.io.File, progress: (Float) -> Unit) =
+        r2.upload(path, file, "application/octet-stream", progress)
 
     suspend fun send(
         message: String, conversation: String, device: Int, envelopes: List<Envelope>, replyTo: String?, forwarded: Boolean,
