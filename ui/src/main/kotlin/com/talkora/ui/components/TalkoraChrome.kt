@@ -105,12 +105,12 @@ fun TalkoraFilterPill(
 ) {
     val colors = TalkoraTheme.colors
     val bg by animateColorAsState(
-        targetValue = if (selected) colors.accent else colors.surfaceSubtle,
+        targetValue = if (selected) colors.accentSoft else colors.surfaceSubtle,
         animationSpec = tween(180),
         label = "pillBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) colors.onAccent else colors.textPrimary,
+        targetValue = if (selected) colors.accent else colors.textSecondary,
         animationSpec = tween(180),
         label = "pillFg",
     )
@@ -123,12 +123,12 @@ fun TalkoraFilterPill(
         color = bg,
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.95f)
-            .height(36.dp),
+            .height(34.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
         ) {
             Text(
                 text = label,
@@ -212,7 +212,7 @@ fun DeliveryTicks(
         )
         MessageStatus.READ -> Triple(
             TalkoraIcons.DoubleCheck,
-            if (onBlueBubble) Color.White else colors.accent,
+            Color(0xFF34A8E8),
             "Read",
         )
     }
@@ -249,151 +249,78 @@ fun TalkoraFloatingBottomBar(
     val colors = TalkoraTheme.colors
     val calls = LocalFeatures.current.calls
     val tabs = remember(calls) { MainNavTab.entries.filter { it != MainNavTab.CALLS || calls } }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colors.background.copy(alpha = 0f),
-                        colors.background.copy(alpha = 0.86f),
-                        colors.background,
-                    ),
-                ),
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = colors.surfaceFloatingNav,
-                border = BorderStroke(1.dp, colors.surfaceBorder.copy(alpha = 0.7f)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(62.dp)
-                    .shadow(
-                        elevation = if (colors.isDark) 8.dp else 10.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.08f),
-                        spotColor = Color.Black.copy(alpha = 0.08f),
-                    ),
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                ) {
-                    val tabCount = tabs.size
-                    val tabWidth = maxWidth / tabCount
-                    val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
-                    val indicatorOffset by animateDpAsState(
-                        targetValue = tabWidth * selectedIndex,
-                        animationSpec = Bounce.soft(),
-                        label = "navIndicator",
-                    )
-
-                    // Smoothly sliding pill highlight behind active tab
-                    Box(
-                        modifier = Modifier
-                            .offset(x = indicatorOffset)
-                            .width(tabWidth)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.85f)),
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        tabs.forEach { tab ->
-                            val active = tab == selectedTab
-                            val icon = when (tab) {
-                                MainNavTab.CHATS -> if (active) TalkoraIcons.ChatBubbleActive else TalkoraIcons.ChatBubble
-                                MainNavTab.CALLS -> TalkoraIcons.Phone
-                                MainNavTab.PROFILE -> TalkoraIcons.PersonCircle
-                            }
-                            val tint by animateColorAsState(
-                                targetValue = if (active) colors.textPrimary else colors.textSecondary,
-                                animationSpec = tween(160),
-                                label = "tabTint",
-                            )
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        role = Role.Tab,
-                                    ) { onSelectTab(tab) }
-                                    .padding(vertical = 4.dp)
-                                    .semantics { contentDescription = tab.label },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Box(contentAlignment = Alignment.TopEnd) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = tint,
-                                        modifier = Modifier.size(21.dp).popOn(active, from = if (active) 0.7f else 0.92f, onFirst = false),
-                                    )
-                                    if (!active && (tab == MainNavTab.CHATS && totalUnread > 0 || tab == MainNavTab.CALLS && missedCalls)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .popOn(tab)
-                                                .clip(CircleShape)
-                                                .background(if (tab == MainNavTab.CALLS) colors.destructive else colors.accent),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = tint,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (selectedTab != MainNavTab.PROFILE) {
             val fabInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = onComposeClick,
                 interactionSource = fabInteraction,
-                shape = CircleShape,
-                color = colors.surfaceFloatingNav,
-                border = BorderStroke(1.dp, colors.surfaceBorder.copy(alpha = 0.7f)),
-                modifier = Modifier
-                    .pressScale(fabInteraction, pressedScale = 0.92f)
-                    .size(60.dp)
-                    .shadow(
-                        elevation = if (colors.isDark) 8.dp else 10.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.08f),
-                        spotColor = Color.Black.copy(alpha = 0.08f),
-                    ),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.accent,
+                shadowElevation = 6.dp,
+                modifier = Modifier.padding(end = 18.dp, bottom = 16.dp).pressScale(fabInteraction, pressedScale = 0.94f).size(58.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = TalkoraIcons.Plus,
-                        contentDescription = "New chat",
-                        tint = colors.textPrimary,
+                        imageVector = if (selectedTab == MainNavTab.CALLS) TalkoraIcons.Phone else TalkoraIcons.Plus,
+                        contentDescription = if (selectedTab == MainNavTab.CALLS) "New call" else "New chat",
+                        tint = colors.onAccent,
                         modifier = Modifier.size(24.dp),
                     )
+                }
+            }
+        }
+        Surface(color = colors.background, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                androidx.compose.material3.HorizontalDivider(color = colors.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 10.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    tabs.forEach { tab ->
+                        val active = tab == selectedTab
+                        val icon = when (tab) {
+                            MainNavTab.CHATS -> if (active) TalkoraIcons.ChatBubbleActive else TalkoraIcons.ChatBubble
+                            MainNavTab.CALLS -> TalkoraIcons.Phone
+                            MainNavTab.PROFILE -> TalkoraIcons.PersonCircle
+                        }
+                        val pill by animateColorAsState(if (active) colors.accentSoft else Color.Transparent, tween(180), label = "tabPill")
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelectTab(tab) }
+                                .semantics { contentDescription = tab.label },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Box(
+                                    Modifier.clip(CircleShape).background(pill).padding(horizontal = 20.dp, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(icon, contentDescription = null, tint = if (active) colors.textPrimary else colors.textSecondary, modifier = Modifier.size(22.dp))
+                                }
+                                if (tab == MainNavTab.CHATS && totalUnread > 0) {
+                                    Box(
+                                        Modifier.padding(end = 8.dp).defaultMinSize(minWidth = 18.dp).height(18.dp).clip(CircleShape).background(colors.accent)
+                                            .padding(horizontal = 5.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(formatUnreadCount(totalUnread), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.onAccent)
+                                    }
+                                } else if (tab == MainNavTab.CALLS && missedCalls) {
+                                    Box(Modifier.padding(end = 12.dp, top = 2.dp).size(9.dp).clip(CircleShape).background(colors.destructive))
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) colors.textPrimary else colors.textSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }

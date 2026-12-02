@@ -1,5 +1,8 @@
 package com.talkora.ui.conversation
 
+import com.talkora.ui.components.TalkoraAvatar
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.talkora.core.contracts.AppLockState
 import com.talkora.ui.components.LockedCover
 import com.talkora.ui.components.unlockWithPhone
@@ -439,6 +442,7 @@ fun ConversationScreen(
             } else {
                 ConversationHeader(
                     title = peerName,
+                    photo = peerPhoto,
                     presence = uiState.peerPresence,
                     isTyping = uiState.typingUsers.isNotEmpty(),
                     onBack = onBack,
@@ -531,7 +535,7 @@ fun ConversationScreen(
                     modifier = Modifier.weight(1f),
                 )
             } else Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Crossfade(look?.background ?: ChatBackdrops.NONE, animationSpec = tween(320), label = "backdrop") {
+                Crossfade(look?.background ?: ChatBackdrops.DEFAULT, animationSpec = tween(320), label = "backdrop") {
                     ChatBackdropView(it, Modifier.fillMaxSize())
                 }
                 if (uiState.page.messages.isEmpty() && !uiState.page.loadingMore && uiState.loaded) {
@@ -1047,6 +1051,7 @@ private fun ConversationHeader(
     title: String,
     presence: Presence,
     isTyping: Boolean,
+    photo: com.talkora.core.contracts.MediaRef?,
     onBack: () -> Unit,
     onTitleClick: () -> Unit,
     onAudioCall: () -> Unit,
@@ -1075,23 +1080,23 @@ private fun ConversationHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Back,
-            contentDescription = "Back",
-            onClick = onBack,
-            size = 40.dp,
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(
+        HeaderIcon(TalkoraIcons.Back, "Back", onBack)
+        Row(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onTitleClick)
-                .padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(vertical = 2.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        TalkoraAvatar(name = title, photo = photo, size = 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.Start,
         ) {
             Text(
                 text = title,
@@ -1128,32 +1133,14 @@ private fun ConversationHeader(
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        }
+        Row {
             if (LocalFeatures.current.calls && canCall) {
-                SoftCircleIconButton(
-                    icon = TalkoraIcons.Phone,
-                    contentDescription = "Audio call",
-                    onClick = onAudioCall,
-                    size = 40.dp,
-                    iconSize = 18.dp,
-                )
-                SoftCircleIconButton(
-                    icon = TalkoraIcons.Video,
-                    contentDescription = "Video call",
-                    onClick = onVideoCall,
-                    size = 40.dp,
-                    iconSize = 18.dp,
-                )
+                HeaderIcon(TalkoraIcons.Video, "Video call", onVideoCall)
+                HeaderIcon(TalkoraIcons.Phone, "Audio call", onAudioCall)
             }
             Box {
-                SoftCircleIconButton(
-                    icon = TalkoraIcons.MoreHorizontal,
-                    contentDescription = "Conversation options",
-                    onClick = { onMenuToggle(true) },
-                    size = 40.dp,
-                    iconSize = 18.dp,
-                )
+                HeaderIcon(TalkoraIcons.MoreVertical, "Conversation options") { onMenuToggle(true) }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { onMenuToggle(false) },
@@ -1282,8 +1269,11 @@ private fun DateSeparator(label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = TalkoraTheme.colors.textMuted,
-            modifier = Modifier.onBackdrop(),
+            color = TalkoraTheme.colors.textSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(TalkoraTheme.colors.surfaceElevated.copy(alpha = 0.92f))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
 }
@@ -1664,4 +1654,14 @@ private fun RecordedVoicePreviewBar(
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("Message", text))
+}
+
+@Composable
+private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp))
+    }
 }

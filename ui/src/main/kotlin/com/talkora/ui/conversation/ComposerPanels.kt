@@ -99,47 +99,49 @@ internal fun AttachPanel(
     onGallery: () -> Unit, onCamera: () -> Unit, onVideo: () -> Unit, onDocument: () -> Unit, onAudio: () -> Unit, onContact: () -> Unit,
 ) {
     val choices = listOf(
-        Choice("Gallery", TalkoraIcons.Image, Color(0xFF3B7DDD), onGallery),
-        Choice("Camera", TalkoraIcons.Camera, Color(0xFFE0446D), onCamera),
-        Choice("Video", TalkoraIcons.Video, Color(0xFFD9822B), onVideo),
-        Choice("Document", TalkoraIcons.Document, Color(0xFF7C5CDB), onDocument),
-        Choice("Audio", TalkoraIcons.Waveform, Color(0xFF2E9E6B), onAudio),
-        Choice("Contact", TalkoraIcons.PersonCircle, Color(0xFF2B95B8), onContact),
+        Choice("Gallery", TalkoraIcons.Image, Color(0xFF2F7BEA), onGallery),
+        Choice("Camera", TalkoraIcons.Camera, Color(0xFF3B4250), onCamera),
+        Choice("Document", TalkoraIcons.Document, Color(0xFF1E90E8), onDocument),
+        Choice("Contact", TalkoraIcons.PersonCircle, Color(0xFF16A6D9), onContact),
+        Choice("Audio", TalkoraIcons.Waveform, Color(0xFFF2554A), onAudio),
+        Choice("Video", TalkoraIcons.Video, Color(0xFFF08C1C), onVideo),
     )
     val colors = TalkoraTheme.colors
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        choices.chunked(3).forEachIndexed { line, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEachIndexed { column, choice ->
+        choices.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { choice ->
                     val interaction = remember { MutableInteractionSource() }
                     Column(
                         Modifier
                             .weight(1f)
-                            .popIn(line * 3 + column)
-                            .pressScale(interaction, 0.9f)
-                            .clip(RoundedCornerShape(22.dp))
+                            .pressScale(interaction, 0.92f)
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable(interactionSource = interaction, indication = null, onClick = choice.onClick)
                             .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = choice.tint.copy(alpha = if (colors.isDark) 0.2f else 0.12f),
-                            modifier = Modifier.fillMaxWidth().height(58.dp),
+                            shape = CircleShape,
+                            color = colors.surfaceElevated,
+                            shadowElevation = 1.dp,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.surfaceBorder),
+                            modifier = Modifier.size(62.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(choice.icon, contentDescription = null, tint = choice.tint, modifier = Modifier.size(25.dp))
+                                Icon(choice.icon, contentDescription = null, tint = choice.tint, modifier = Modifier.size(28.dp))
                             }
                         }
                         Text(
                             choice.label, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary,
-                            modifier = Modifier.padding(top = 7.dp),
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                     }
                 }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.shrinkVertically
@@ -144,6 +145,7 @@ fun MessageItemRow(
     val bubbleBg = if (isMe) colors.bubbleOutgoing else colors.bubbleIncoming
     val textColor = if (isMe) colors.bubbleOutgoingText else colors.bubbleIncomingText
     val metaColor = if (isMe) colors.bubbleOutgoingMeta else colors.bubbleIncomingTime
+    val darkBubble = isMe && colors.bubbleOutgoingText.luminance() > 0.5f
     val deleted = message.content is MessageContent.Deleted
     // A picture fills its bubble, with only a thin edge of colour.
     val media = when (val c = message.content) {
@@ -154,10 +156,10 @@ fun MessageItemRow(
     val sticker = media?.sticker == true
     val picture = media != null && !media.once && !sticker
     val bubbleShape = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomStart = if (!isMe && showAvatar) 5.dp else 18.dp,
-        bottomEnd = if (isMe && showAvatar) 5.dp else 18.dp,
+        topStart = 14.dp,
+        topEnd = 14.dp,
+        bottomStart = if (!isMe && showAvatar) 4.dp else 14.dp,
+        bottomEnd = if (isMe && showAvatar) 4.dp else 14.dp,
     )
 
     Box(
@@ -171,21 +173,13 @@ fun MessageItemRow(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 14.dp, vertical = 3.dp),
+            .padding(start = if (isMe) 56.dp else 10.dp, end = if (isMe) 10.dp else 56.dp, top = if (showAvatar) 2.dp else 1.dp, bottom = if (showAvatar) 4.dp else 1.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.Bottom,
         ) {
-            if (!isMe) {
-                if (showAvatar) {
-                    TalkoraAvatar(name = senderName, photo = senderPhoto, size = 26.dp)
-                } else {
-                    Spacer(Modifier.width(26.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-            }
 
             Column(
                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
@@ -193,16 +187,17 @@ fun MessageItemRow(
             ) {
                 Surface(
                     shape = bubbleShape,
-                    color = if (deleted) colors.surfaceSubtle else if (isMe || sticker) Color.Transparent else bubbleBg,
+                    color = if (deleted) colors.surfaceElevated else if (isMe || sticker) Color.Transparent else bubbleBg,
+                    shadowElevation = if (sticker || isMe || deleted) 0.dp else 0.5.dp,
                     modifier = Modifier
-                        .widthIn(max = if (picture) 258.dp else 286.dp)
+                        .widthIn(max = if (picture) 268.dp else 300.dp)
                         .then(if (isMe && !deleted && !sticker) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
                 ) {
                     Column(
                         // Edits and unsends change size smoothly.
                         modifier = Modifier
                             .animateContentSize(TalkoraMotion.snappySpring())
-                            .padding(if (sticker) PaddingValues(0.dp) else if (picture) PaddingValues(3.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)),
+                            .padding(if (sticker) PaddingValues(0.dp) else if (picture) PaddingValues(3.dp) else PaddingValues(start = 11.dp, end = 9.dp, top = 7.dp, bottom = 5.dp)),
                     ) {
                         if (message.forwarded && message.content !is MessageContent.Deleted) {
                             Row(
@@ -232,11 +227,7 @@ fun MessageItemRow(
 
                         when (val content = message.content) {
                             is MessageContent.Text -> {
-                                Text(
-                                    text = content.text,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = textColor,
-                                )
+                                TextWithMeta(content.text, textColor) { BubbleMeta(message, metaColor, darkBubble) }
                             }
 
                             is MessageContent.Image -> if (content.media.once) {
@@ -297,6 +288,7 @@ fun MessageItemRow(
                                     onBlue = isMe,
                                     senderName = senderName,
                                     senderPhoto = senderPhoto,
+                                    meta = { BubbleMeta(message, metaColor, darkBubble) },
                                     playbackState = playbackState,
                                     onTogglePlay = {
                                         content.media.ref?.let(onVoiceToggle)
@@ -324,6 +316,18 @@ fun MessageItemRow(
                             }
 
                             is MessageContent.System -> Unit
+                        }
+                        if (message.content !is MessageContent.Text && !(message.content is MessageContent.Voice && !(message.content as MessageContent.Voice).media.once)) {
+                            Box(
+                                Modifier.align(Alignment.End).padding(
+                                    if (picture || sticker) PaddingValues(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp) else PaddingValues(top = 2.dp),
+                                ).then(
+                                    if (sticker) Modifier.clip(RoundedCornerShape(8.dp)).background(colors.surfaceElevated).padding(horizontal = 6.dp, vertical = 2.dp)
+                                    else Modifier,
+                                ),
+                            ) {
+                                BubbleMeta(message, if (sticker) colors.textSecondary else metaColor, darkBubble && !sticker)
+                            }
                         }
 
                     }
@@ -367,28 +371,6 @@ fun MessageItemRow(
                     }
                 }
 
-                // Sent time, only while touched; delivery state under my newest message.
-                AnimatedVisibility(
-                    visible = showDetails || (showStatus && message.status != MessageStatus.FAILED),
-                    enter = expandVertically(TalkoraMotion.snappySpring()) + fadeIn(tween(TalkoraMotion.FAST_MS)),
-                    exit = shrinkVertically(TalkoraMotion.snappySpring()) + fadeOut(tween(100)),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp).onBackdrop(),
-                    ) {
-                        if (isMe && message.content !is MessageContent.Deleted) {
-                            DeliveryTicks(status = message.status, onBlueBubble = false)
-                        }
-                        Text(
-                            text = messageDetails(message, showDetails),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (message.status == MessageStatus.READ) colors.accent else colors.textMuted,
-                        )
-                    }
-                }
-
                 // Failed send retry / cancel strip
                 if (isMe && message.status == MessageStatus.FAILED) {
                     Row(
@@ -418,14 +400,6 @@ fun MessageItemRow(
                 }
             }
 
-            if (isMe) {
-                Spacer(Modifier.width(8.dp))
-                if (showAvatar) {
-                    TalkoraAvatar(name = senderName, photo = senderPhoto, size = 26.dp)
-                } else {
-                    Spacer(Modifier.width(26.dp))
-                }
-            }
         }
     }
 }
@@ -744,6 +718,7 @@ private fun VoiceBubbleContent(
     onBlue: Boolean,
     senderName: String,
     senderPhoto: MediaRef?,
+    meta: @Composable () -> Unit,
     playbackState: PlaybackState,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -758,11 +733,12 @@ private fun VoiceBubbleContent(
 
     val bubble = if (onBlue) colors.bubbleOutgoing else colors.bubbleIncoming
     val ink = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
-    val played = if (onBlue) colors.bubbleOutgoingText else colors.accent
-    val unplayed = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.35f) else colors.textSecondary.copy(alpha = 0.35f)
+    val ownDark = onBlue && colors.bubbleOutgoingText.luminance() > 0.5f
+    val played = if (ownDark) colors.bubbleOutgoingText else colors.accent
+    val unplayed = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.3f) else colors.textSecondary.copy(alpha = 0.35f)
     val sub = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
 
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(264.dp).padding(start = 2.dp, top = 2.dp, bottom = 2.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(270.dp).padding(start = 0.dp, top = 2.dp, bottom = 0.dp)) {
         // Who spoke, with a microphone; the speed while it plays.
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             if (isThisActive) {
@@ -800,7 +776,7 @@ private fun VoiceBubbleContent(
             }
         }
         Spacer(Modifier.width(4.dp))
-        Column(Modifier.weight(1f).padding(end = 6.dp)) {
+        Column(Modifier.weight(1f).padding(end = 2.dp)) {
             WaveformBars(
                 bars = waveform,
                 progress = progress,
@@ -810,11 +786,15 @@ private fun VoiceBubbleContent(
                 onSeekFraction = { frac -> if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
                 modifier = Modifier.fillMaxWidth().height(30.dp),
             )
-            Text(
-                text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
-                fontSize = 12.sp,
-                color = sub,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
+                    fontSize = 12.sp,
+                    color = sub,
+                    modifier = Modifier.weight(1f),
+                )
+                meta()
+            }
         }
     }
 }
@@ -1003,3 +983,42 @@ private fun messageDetails(message: Message, withTime: Boolean): String = buildL
         }
     }
 }.joinToString(" · ")
+
+/** Time, and how far it has got: inside the bubble, at its end. */
+@Composable
+private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (message.starred) Text("\u2605", fontSize = 10.sp, color = color)
+        if (message.edited) Text("Edited", fontSize = 11.sp, color = color)
+        Text(message.sentAt.formatMessageClock(), fontSize = 11.sp, color = color)
+        if (message.fromMe && message.content !is MessageContent.Deleted && message.content !is MessageContent.Call) {
+            DeliveryTicks(status = message.status, onBlueBubble = darkBubble, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+/** The time sits at the end of the last line when it fits there, and below it when not. */
+@Composable
+private fun TextWithMeta(text: String, color: Color, meta: @Composable () -> Unit) {
+    val last = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
+    androidx.compose.ui.layout.Layout(
+        content = {
+            Text(text = text, style = MaterialTheme.typography.bodyLarge, color = color, onTextLayout = { last[0] = it })
+            meta()
+        },
+    ) { measurables, constraints ->
+        val words = measurables[0].measure(constraints.copy(minWidth = 0))
+        val stamp = measurables[1].measure(androidx.compose.ui.unit.Constraints())
+        val gap = 8.dp.roundToPx()
+        val layout = last[0]
+        val lastLine = layout?.let { (it.getLineRight(it.lineCount - 1) - it.getLineLeft(it.lineCount - 1)).toInt() } ?: words.width
+        val inline = lastLine + gap + stamp.width <= constraints.maxWidth
+        val width = (if (inline) maxOf(words.width, lastLine + gap + stamp.width) else maxOf(words.width, stamp.width))
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = if (inline) maxOf(words.height, stamp.height) + 2.dp.roundToPx() else words.height + stamp.height
+        layout(width, height) {
+            words.place(0, 0)
+            stamp.place(width - stamp.width, height - stamp.height)
+        }
+    }
+}

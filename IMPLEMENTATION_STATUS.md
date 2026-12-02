@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages, stickers, view once, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.7.0.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.8.0 with the new layout.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -65,6 +65,17 @@ Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/sca
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
+
+2026-12-02, release 0.8.0:
+
+| Check | Result |
+|---|---|
+| pgTAP | 427 pass, including `disappearing_test.sql` (choices, notice, no push, expiry, outsiders) and voice heard once |
+| Device tests (`core:data`) | DeviceTest 5 + MessagingTest 34 pass. New: disappearing setting and expiry stamp, recording pause not counted, voice heard once |
+| CallTest / unit tests | 11 / all pass |
+| By hand on emulator, against the cloud | New layout in light and dark; time and ticks inside bubbles; voice bubble and recorder with pause; disappearing menu and notice; with the app away for 75 s the message still arrived by notification and was confirmed delivered in 4 s |
+| Battery | Live connection and the 30 s safety sync run only while the app is on screen (and for 60 s after, or during a call); in the background only pushes wake it |
+| Not tested | Two real phones; Xiaomi; playing a draft while recording is paused (not built) |
 
 2026-12-02, release 0.7.0:
 

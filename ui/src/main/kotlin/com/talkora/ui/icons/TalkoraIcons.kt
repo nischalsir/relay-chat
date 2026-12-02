@@ -699,6 +699,16 @@ object TalkoraIcons {
         }
     }
 
+    val MoreVertical: ImageVector by lazy {
+        strokeIcon("MoreVertical") {
+            fillPath {
+                moveTo(12f, 5f); arcToRelative(1.6f, 1.6f, 0f, true, true, 0f, 0.01f); close()
+                moveTo(12f, 12f); arcToRelative(1.6f, 1.6f, 0f, true, true, 0f, 0.01f); close()
+                moveTo(12f, 19f); arcToRelative(1.6f, 1.6f, 0f, true, true, 0f, 0.01f); close()
+            }
+        }
+    }
+
     val Star: ImageVector by lazy {
         strokeIcon("Star") {
             strokePath {

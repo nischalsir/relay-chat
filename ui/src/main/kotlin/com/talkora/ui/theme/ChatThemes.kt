@@ -45,12 +45,22 @@ import java.io.File
 
 /** My bubbles: one gradient down the whole screen, so each bubble takes its colour from where it is. */
 @Immutable
-data class ChatTheme(val id: String, val name: String, val from: Color, val to: Color, val text: Color = Color.White)
+data class ChatTheme(
+    val id: String, val name: String, val from: Color, val to: Color, val text: Color = Color.White,
+    /** Buttons and links in the chat; worked out from [from] when null. */
+    val accent: Color? = null,
+    /** How it looks in dark mode, when different. */
+    val darkFrom: Color? = null, val darkTo: Color? = null, val darkText: Color = Color.White,
+)
 
 object ChatThemes {
     private val ink = Color(0xFF14130F)
 
     val all = listOf(
+        ChatTheme(
+            "talkora", "Talkora", Color(0xFFDCF6E8), Color(0xFFD3F1E3), ink, accent = Color(0xFF128F67),
+            darkFrom = Color(0xFF14503C), darkTo = Color(0xFF124636), darkText = Color(0xFFF1F7F4),
+        ),
         ChatTheme("lagoon", "Lagoon", Color(0xFF0F6E73), Color(0xFF15508A)),
         ChatTheme("ember", "Ember", Color(0xFFC2352B), Color(0xFF8E2A5B)),
         ChatTheme("forest", "Forest", Color(0xFF17643A), Color(0xFF0F5257)),
@@ -81,6 +91,8 @@ data class ChatBackdrop(
 
 object ChatBackdrops {
     const val NONE = "none"
+    /** What a chat shows until something else is chosen. */
+    const val DEFAULT = "doodles"
     const val PHOTO = "photo:"
 
     val all = listOf(
@@ -124,12 +136,15 @@ val LocalHasBackdrop = staticCompositionLocalOf { false }
 @Composable
 fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
     val base = TalkoraTheme.colors
-    val wanted = ChatThemes.of(look?.theme)
+    val chosen = ChatThemes.of(look?.theme)
+    val wanted = if (base.isDark && chosen.darkFrom != null) {
+        chosen.copy(from = chosen.darkFrom, to = chosen.darkTo ?: chosen.darkFrom, text = chosen.darkText, accent = null)
+    } else chosen
     // A new theme washes in instead of blinking.
     val from by animateColorAsState(wanted.from, tween(420), label = "bubbleFrom")
     val to by animateColorAsState(wanted.to, tween(420), label = "bubbleTo")
-    val accent = remember(wanted, base) { readable(wanted.from, base.background) }
-    val backdrop = (look?.background ?: ChatBackdrops.NONE) != ChatBackdrops.NONE
+    val accent = remember(wanted, base) { wanted.accent ?: if (base.isDark && chosen.darkFrom != null) base.accent else readable(wanted.from, base.background) }
+    val backdrop = (look?.background ?: ChatBackdrops.DEFAULT) != ChatBackdrops.NONE
     val onAccent = if (contrast(Color.White, accent) >= contrast(Color.Black, accent)) Color.White else Color.Black
     val colors = base.copy(
         accent = accent,
@@ -137,7 +152,7 @@ fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
         onAccent = onAccent,
         bubbleOutgoing = wanted.from,
         bubbleOutgoingText = wanted.text,
-        bubbleOutgoingMeta = wanted.text.copy(alpha = 0.92f),
+        bubbleOutgoingMeta = wanted.text.copy(alpha = 0.62f),
         // Solid on a picture, so words never compete with it.
         bubbleIncoming = if (!backdrop) base.bubbleIncoming else if (base.isDark) Color(0xFF20242C) else Color.White,
     )

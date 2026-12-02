@@ -82,7 +82,7 @@ import javax.inject.Inject
 
 data class AppearanceUiState(
     /** What is shown now. */
-    val look: ChatLook = ChatLook(ChatThemes.default.id, ChatBackdrops.NONE),
+    val look: ChatLook = ChatLook(ChatThemes.default.id, ChatBackdrops.DEFAULT),
     /** Null for the default look. */
     val chatName: String? = null,
     /** This chat has its own. */
@@ -107,7 +107,7 @@ class AppearanceViewModel @Inject constructor(
         error,
     ) { general, own, chat, problem ->
         AppearanceUiState(
-            look = own ?: general ?: ChatLook(ChatThemes.default.id, ChatBackdrops.NONE),
+            look = own ?: general ?: ChatLook(ChatThemes.default.id, ChatBackdrops.DEFAULT),
             chatName = chat?.title ?: id?.let { "this chat" },
             own = own != null,
             error = problem,
