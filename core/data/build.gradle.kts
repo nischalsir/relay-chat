@@ -41,6 +41,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.ktor.okhttp)
     implementation(libs.coil.core)
+    implementation(libs.coil.gif)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.core.ktx)
     implementation(libs.media3.common)
     implementation(libs.media3.effect)

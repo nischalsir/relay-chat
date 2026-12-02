@@ -1,5 +1,11 @@
 package com.talkora.ui.capture
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.SheetValue
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -84,44 +90,86 @@ import javax.inject.Inject
 
 data class RecentMedia(val id: Long, val uri: Uri, val kind: MessageKind, val durationMs: Long?)
 
+/** A folder of pictures on the phone, such as Camera or Screenshots. */
+data class MediaAlbum(val id: String, val name: String, val count: Int)
+
 /** The person's own photos and videos, newest first; only what they allowed. Nothing is copied until it is sent. */
 @HiltViewModel
 class RecentMediaViewModel @Inject constructor(@param:ApplicationContext private val context: Context) : ViewModel() {
     private val _items = MutableStateFlow(emptyList<RecentMedia>())
     val items: StateFlow<List<RecentMedia>> = _items
+    private val _albums = MutableStateFlow(emptyList<MediaAlbum>())
+    val albums: StateFlow<List<MediaAlbum>> = _albums
+    private val _album = MutableStateFlow<MediaAlbum?>(null)
+    /** Null means every recent one. */
+    val album: StateFlow<MediaAlbum?> = _album
 
     fun load() {
         if (!MediaAccess.any(context)) return
-        viewModelScope.launch { _items.value = withContext(Dispatchers.IO) { runCatching { query() }.getOrDefault(emptyList()) } }
+        val chosen = _album.value
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { query(chosen?.id) }.getOrDefault(emptyList<RecentMedia>() to emptyList()) }
+            _items.value = found.first
+            if (chosen == null) _albums.value = found.second
+        }
     }
 
-    private fun query(): List<RecentMedia> {
-        val columns = arrayOf(
-            MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Files.FileColumns.DURATION,
-        ).let { if (Build.VERSION.SDK_INT >= 29) it else it.copyOf(2).requireNoNulls() }
+    fun choose(album: MediaAlbum?) {
+        if (album == _album.value) return
+        _album.value = album
+        load()
+    }
+
+    private fun query(bucket: String?): Pair<List<RecentMedia>, List<MediaAlbum>> {
+        val q = Build.VERSION.SDK_INT >= 29
+        val columns = buildList {
+            add(MediaStore.Files.FileColumns._ID)
+            add(MediaStore.Files.FileColumns.MEDIA_TYPE)
+            if (q) {
+                add(MediaStore.Files.FileColumns.DURATION)
+                add(MediaStore.Files.FileColumns.BUCKET_ID)
+                add(MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME)
+            }
+        }.toTypedArray()
         val type = MediaStore.Files.FileColumns.MEDIA_TYPE
         val image = MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
         val video = MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+        var where = "$type IN ($image, $video)"
+        val args = if (bucket != null && q) {
+            where += " AND ${MediaStore.Files.FileColumns.BUCKET_ID} = ?"
+            arrayOf(bucket)
+        } else null
         val found = mutableListOf<RecentMedia>()
+        val folders = LinkedHashMap<String, Pair<String, Int>>()
         context.contentResolver.query(
-            MediaStore.Files.getContentUri("external"), columns, "$type IN ($image, $video)", null,
+            MediaStore.Files.getContentUri("external"), columns, where, args,
             MediaStore.Files.FileColumns.DATE_ADDED + " DESC",
         )?.use { rows ->
-            while (rows.moveToNext() && found.size < LIMIT) {
+            while (rows.moveToNext()) {
                 val id = rows.getLong(0)
                 val isVideo = rows.getInt(1) == video
+                if (q && bucket == null) {
+                    val key = rows.getString(3)
+                    if (key != null) {
+                        val name = rows.getString(4) ?: "Other"
+                        folders[key] = name to ((folders[key]?.second ?: 0) + 1)
+                    }
+                }
+                if (found.size >= LIMIT) {
+                    if (!q || bucket != null) break else continue
+                }
                 val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                 found += RecentMedia(
                     id, ContentUris.withAppendedId(base, id), if (isVideo) MessageKind.VIDEO else MessageKind.IMAGE,
-                    if (isVideo && columns.size > 2 && !rows.isNull(2)) rows.getLong(2) else null,
+                    if (isVideo && q && !rows.isNull(2)) rows.getLong(2) else null,
                 )
             }
         }
-        return found
+        return found to folders.map { (id, v) -> MediaAlbum(id, v.first, v.second) }
     }
 
     private companion object {
-        const val LIMIT = 400
+        const val LIMIT = 600
     }
 }
 
@@ -168,99 +216,234 @@ fun MediaThumb(item: RecentMedia, modifier: Modifier = Modifier) {
     }
 }
 
-/** What the paperclip opens: the choices, then the newest photos to tick. */
+/** A picked photo or video; [uri] is the edited copy when it was edited. */
+data class PickedMedia(val uri: Uri, val kind: MessageKind)
+
+/**
+ * What the paperclip opens: the choices, then the newest photos to tick. Pulled up, it fills the screen with a folder
+ * chooser. Ticked ones are numbered in order, and a bar below takes a caption and sends them.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttachSheet(
     choices: @Composable () -> Unit,
     onDismiss: () -> Unit,
-    onSend: (List<RecentMedia>) -> Unit,
+    onSend: (items: List<PickedMedia>, caption: String, hd: Boolean, once: Boolean) -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     val vm: RecentMediaViewModel = hiltViewModel()
     val items by vm.items.collectAsStateWithLifecycle()
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    val album by vm.album.collectAsStateWithLifecycle()
     var access by remember { mutableStateOf(MediaAccess.any(context)) }
     var chosen by remember { mutableStateOf(emptyList<RecentMedia>()) }
+    // Edited copies, by the photo they came from.
+    var edited by remember { mutableStateOf(emptyMap<Long, Uri>()) }
+    var editing by remember { mutableStateOf<RecentMedia?>(null) }
+    var caption by remember { mutableStateOf("") }
+    var hd by remember { mutableStateOf(false) }
+    var once by remember { mutableStateOf(false) }
+    var folders by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         access = MediaAccess.any(context)
         vm.load()
     }
     LaunchedEffect(Unit) { vm.load() }
+    val sheet = rememberModalBottomSheetState()
+    val full = sheet.targetValue == SheetValue.Expanded
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(),
+        sheetState = sheet,
         containerColor = colors.surfaceElevated,
+        dragHandle = if (full) null else ({ androidx.compose.material3.BottomSheetDefaults.DragHandle() }),
     ) {
-        Box {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                contentPadding = PaddingValues(bottom = if (chosen.isEmpty()) 24.dp else 104.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 420.dp),
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) { choices() }
-                if (!MediaAccess.full(context)) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Surface(
-                            onClick = { ask.launch(MediaAccess.wanted()) },
-                            shape = RoundedCornerShape(18.dp), color = colors.surfaceSubtle,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        // Always as tall as the screen, so it opens half way and can be pulled up.
+        Column(Modifier.fillMaxWidth().fillMaxHeight().then(if (full) Modifier.statusBarsPadding() else Modifier)) {
+            if (full) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(onClick = onDismiss, shape = CircleShape, color = Color.Transparent, modifier = Modifier.size(44.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(TalkoraIcons.Close, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = albums.isNotEmpty()) { folders = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(TalkoraIcons.Image, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    if (access) "Allow all photos to see more here" else "Allow photos to pick them right here",
-                                    style = MaterialTheme.typography.titleSmall, color = colors.textPrimary,
+                            Text(album?.name ?: "Recents", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1)
+                            if (albums.isNotEmpty()) Text("  ▾", color = colors.textSecondary, fontSize = 14.sp)
+                        }
+                        androidx.compose.material3.DropdownMenu(expanded = folders, onDismissRequest = { folders = false }, containerColor = colors.surfaceElevated) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Recents", color = colors.textPrimary) },
+                                onClick = { folders = false; vm.choose(null) },
+                            )
+                            albums.forEach { a ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("${a.name}  ·  ${a.count}", color = colors.textPrimary) },
+                                    onClick = { folders = false; vm.choose(a) },
                                 )
                             }
                         }
                     }
-                }
-                items(items, key = { it.id }) { item ->
-                    val place = chosen.indexOf(item)
-                    val on = place >= 0
-                    Box(
-                        Modifier
-                            .aspectRatio(1f)
-                            .clickable { chosen = if (on) chosen - item else if (chosen.size < MAX) chosen + item else chosen }
-                            .semantics { selected = on; contentDescription = if (item.kind == MessageKind.VIDEO) "Video" else "Photo" },
+                    Surface(
+                        onClick = { hd = !hd }, shape = RoundedCornerShape(8.dp),
+                        color = if (hd) colors.accent else Color.Transparent,
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, if (hd) colors.accent else colors.textSecondary),
+                        modifier = Modifier.padding(end = 10.dp).semantics { contentDescription = if (hd) "HD quality on" else "HD quality off" },
                     ) {
-                        MediaThumb(item, Modifier.fillMaxSize().graphicsLayer { scaleX = if (on) 0.88f else 1f; scaleY = scaleX })
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                                .size(24.dp)
-                                .popOn(on, from = 0.5f, onFirst = false)
-                                .clip(CircleShape)
-                                .background(if (on) colors.accent else Color.Black.copy(alpha = 0.3f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (on) Text("${place + 1}", color = colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Text(
+                            "HD", color = if (hd) colors.onAccent else colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }
-            if (chosen.isNotEmpty()) {
-                Surface(
-                    onClick = { onSend(chosen) },
-                    shape = CircleShape, color = colors.accent, shadowElevation = 8.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp).popOn(chosen.size, from = 0.9f),
+            Box(Modifier.weight(1f)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    contentPadding = PaddingValues(bottom = if (chosen.isEmpty()) 24.dp else 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    Row(Modifier.padding(horizontal = 26.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Next", color = colors.onAccent, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(10.dp))
-                        Text("${chosen.size}", color = colors.onAccent, style = MaterialTheme.typography.titleSmall)
+                    if (!full) item(span = { GridItemSpan(maxLineSpan) }) { choices() }
+                    if (!MediaAccess.full(context)) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Surface(
+                                onClick = { ask.launch(MediaAccess.wanted()) },
+                                shape = RoundedCornerShape(18.dp), color = colors.surfaceSubtle,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(TalkoraIcons.Image, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        if (access) "Allow all photos to see more here" else "Allow photos to pick them right here",
+                                        style = MaterialTheme.typography.titleSmall, color = colors.textPrimary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(items, key = { it.id }) { item ->
+                        val place = chosen.indexOfFirst { it.id == item.id }
+                        val on = place >= 0
+                        Box(
+                            Modifier
+                                .aspectRatio(1f)
+                                .clickable { chosen = if (on) chosen.filterNot { it.id == item.id } else if (chosen.size < MAX) chosen + item else chosen }
+                                .semantics { selected = on; contentDescription = if (item.kind == MessageKind.VIDEO) "Video" else "Photo" },
+                        ) {
+                            val shown = edited[item.id]
+                            if (shown != null) {
+                                AsyncImage(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else {
+                                MediaThumb(item, Modifier.fillMaxSize())
+                            }
+                            if (on) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(24.dp)
+                                    .popOn(on, from = 0.5f, onFirst = false)
+                                    .clip(CircleShape)
+                                    .background(if (on) colors.accent else Color.Black.copy(alpha = 0.3f))
+                                    .then(if (on) Modifier else Modifier.border(1.5.dp, Color.White, CircleShape)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (on) Text("${place + 1}", color = colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                if (chosen.isNotEmpty()) {
+                    val lastPhoto = chosen.lastOrNull { it.kind == MessageKind.IMAGE }
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(colors.surfaceElevated)
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            onClick = { lastPhoto?.let { editing = it } }, enabled = lastPhoto != null,
+                            shape = RoundedCornerShape(12.dp), color = colors.surfaceSubtle,
+                            modifier = Modifier.size(46.dp).semantics { contentDescription = "Edit photo" },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(TalkoraIcons.Edit, contentDescription = null, tint = colors.textPrimary.copy(alpha = if (lastPhoto != null) 1f else 0.35f), modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            Modifier.weight(1f).clip(CircleShape).background(colors.surfaceSubtle).padding(start = 16.dp, end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
+                                if (caption.isEmpty()) Text("Add a caption…", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary)
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = caption,
+                                    onValueChange = { caption = it.take(1000) },
+                                    maxLines = 4,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Caption" },
+                                )
+                            }
+                            Surface(
+                                onClick = { once = !once }, shape = CircleShape,
+                                color = if (once) colors.accent else Color.Transparent,
+                                modifier = Modifier.size(34.dp).semantics { contentDescription = if (once) "View once on" else "View once off" },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(TalkoraIcons.Once, contentDescription = null, tint = if (once) colors.onAccent else colors.textSecondary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box {
+                            Surface(
+                                onClick = { onSend(chosen.map { PickedMedia(edited[it.id] ?: it.uri, it.kind) }, caption, hd, once) },
+                                shape = CircleShape, color = colors.accent,
+                                modifier = Modifier.size(52.dp).semantics { contentDescription = "Send ${chosen.size}" },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(TalkoraIcons.Send, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Box(
+                                Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(colors.onAccent).border(1.5.dp, colors.accent, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("${chosen.size}", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        }
                     }
                 }
             }
         }
     }
+    editing?.let { item ->
+        PhotoEditor(
+            source = edited[item.id] ?: item.uri,
+            onDone = { uri ->
+                edited = edited + (item.id to uri)
+                editing = null
+            },
+            onCancel = { editing = null },
+        )
+    }
 }
 
 /** More than this at once would hold up everything after it. */
-private const val MAX = 20
+private const val MAX = 30

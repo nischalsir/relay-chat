@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.foundation.horizontalScroll
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -160,32 +161,41 @@ private val emojiStickers = (
 @Composable
 internal fun StickerPanel(
     mine: List<Uri>, onSticker: (Uri) -> Unit, onEmoji: (String) -> Unit, onCreate: (Uri) -> Unit, onRemove: (Uri) -> Unit,
+    onGif: (com.talkora.core.contracts.Gif) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
-    var own by rememberSaveable { mutableStateOf(mine.isNotEmpty()) }
+    val gifVm: GifViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    // Emoji, GIFs, Stickers, Memes, then one's own.
+    var tab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(if (mine.isNotEmpty()) 4 else 0) }
     var removing by remember { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onCreate) }
-    Column(Modifier.fillMaxWidth().height(310.dp)) {
+    Column(Modifier.fillMaxWidth().height(360.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf(false to "Emoji", true to "My stickers").forEach { (tab, label) ->
-                val chosen = own == tab
+            listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine").forEachIndexed { index, label ->
+                val chosen = tab == index
                 val interaction = remember { MutableInteractionSource() }
                 Surface(
-                    onClick = { own = tab }, interactionSource = interaction, shape = CircleShape,
+                    onClick = { tab = index }, interactionSource = interaction, shape = CircleShape,
                     color = if (chosen) colors.accentSoft else Color.Transparent, modifier = Modifier.pressScale(interaction, 0.93f),
                 ) {
                     Text(
                         label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                         color = if (chosen) colors.accent else colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
             }
         }
-        Crossfade(own, label = "stickerTab") { showOwn ->
+        Crossfade(tab, label = "stickerTab") { current ->
+            if (current in 1..3) {
+                val kind = listOf(com.talkora.core.contracts.GifKind.GIF, com.talkora.core.contracts.GifKind.STICKER, com.talkora.core.contracts.GifKind.MEME)[current - 1]
+                GifShelfView(kind, gifVm, onGif)
+                return@Crossfade
+            }
+            val showOwn = current == 4
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (showOwn) 4 else 6),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),

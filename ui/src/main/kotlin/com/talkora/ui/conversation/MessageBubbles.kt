@@ -153,8 +153,9 @@ fun MessageItemRow(
         is MessageContent.Video -> c.media
         else -> null
     }
-    val sticker = media?.sticker == true
-    val picture = media != null && !media.once && !sticker
+    val gifKind = (message.content as? MessageContent.Gif)?.gif?.kind
+    val sticker = media?.sticker == true || gifKind == com.talkora.core.contracts.GifKind.STICKER
+    val picture = (media != null && !media.once && !sticker) || (gifKind != null && !sticker)
     val bubbleShape = RoundedCornerShape(
         topStart = 14.dp,
         topEnd = 14.dp,
@@ -297,6 +298,10 @@ fun MessageItemRow(
                                     onSeek = onVoiceSeek,
                                     onSpeedCycle = onSpeedCycle,
                                 )
+                            }
+
+                            is MessageContent.Gif -> {
+                                GifMessageView(content.gif, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick, playable = !selectionMode)
                             }
 
                             is MessageContent.Location -> {

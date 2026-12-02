@@ -860,6 +860,35 @@ class MessagingTest {
     }
 
     @Test
+    fun gifsStickersAndMemes() = runBlocking {
+        val p = pair()
+        val gif = com.talkora.core.contracts.Gif(
+            com.talkora.core.contracts.GifKind.GIF, "https://static.klipy.com/ii/test/md.webp", "https://static.klipy.com/ii/test/md.gif",
+            320, 180, "happy-dance", "Happy dance",
+        )
+        assertTrue(p.a.messages.sendGif(p.c, gif) is AppResult.Success)
+        val got = p.b.page(p.c, "a GIF arrives") { l -> l.any { it.content is MessageContent.Gif } }.first { it.content is MessageContent.Gif }
+        val shown = (got.content as MessageContent.Gif).gif
+        assertEquals(gif.url, shown.url)
+        assertEquals(gif.gifUrl, shown.gifUrl)
+        assertEquals(320, shown.width)
+        assertEquals("Happy dance", shown.title)
+        assertEquals(MessageKind.GIF, p.b.inbox("listed as a GIF") { it.single().lastMessage?.kind == MessageKind.GIF }.single().lastMessage!!.kind)
+        // Passed on, it is the same picture.
+        assertEquals(done, p.b.messages.forward(p.c, got.id, listOf(p.c)))
+        val passed = p.a.page(p.c, "the forwarded GIF arrives") { l -> l.count { it.content is MessageContent.Gif } >= 2 }
+            .filter { it.content is MessageContent.Gif }
+        assertTrue(passed.any { it.forwarded && (it.content as MessageContent.Gif).gif.url == gif.url })
+        // A sticker is listed as a sticker; a meme by name.
+        assertTrue(p.a.messages.sendGif(p.c, gif.copy(kind = com.talkora.core.contracts.GifKind.STICKER, url = "https://static.klipy.com/ii/s.webp")) is AppResult.Success)
+        assertEquals(MessageKind.STICKER, p.b.inbox("listed as a sticker") { it.single().lastMessage?.kind == MessageKind.STICKER }.single().lastMessage!!.kind)
+        assertTrue(p.a.messages.sendGif(p.c, gif.copy(kind = com.talkora.core.contracts.GifKind.MEME, url = "https://static.klipy.com/ii/m.webp", gifUrl = null)) is AppResult.Success)
+        assertEquals("Meme", p.b.inbox("listed as a meme") { it.single().lastMessage?.text == "Meme" }.single().lastMessage!!.text)
+        // Only KLIPY's addresses are taken.
+        assertTrue(p.a.messages.sendGif(p.c, gif.copy(url = "https://evil.example.com/x.gif")) is AppResult.Failure)
+    }
+
+    @Test
     fun placesPreviewsInfoScheduleAndClear() = runBlocking {
         val p = pair()
         // A place.

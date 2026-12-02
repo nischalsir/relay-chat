@@ -61,6 +61,9 @@ object PreviewModule {
     fun places(): DeviceLocation = object : DeviceLocation { override suspend fun current(): AppResult<Place> = AppResult.Success(Place(27.7172, 85.324, 20, "Kathmandu")) }
 
     @Provides @Singleton
+    fun gifs(): GifSearch = InMemoryGifs()
+
+    @Provides @Singleton
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton

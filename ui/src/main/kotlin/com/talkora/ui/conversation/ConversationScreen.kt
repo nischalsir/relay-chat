@@ -183,6 +183,8 @@ fun ConversationScreen(
     onDismissPendingMedia: () -> Unit,
     onSendPendingMedia: (String, Boolean, Boolean) -> Unit,
     onSendSticker: (Uri) -> Unit,
+    onSendGif: (com.talkora.core.contracts.Gif) -> Unit = {},
+    onReplaceDraft: (PendingMediaDraft, Uri) -> Unit = { _, _ -> },
     onSendContact: (String, String) -> Unit,
     onOpenOnce: (Message) -> Unit,
     onCloseOnce: () -> Unit,
@@ -646,6 +648,7 @@ fun ConversationScreen(
                                                 }
                                             }
                                             message.content is MessageContent.File -> openDocument(message)
+                                            message.content is MessageContent.Gif -> touchedId = if (touchedId == message.id) null else message.id
                                             attached?.once == true -> askOnce = message
                                             attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
                                             else -> onOpenMediaViewer(message)
@@ -879,6 +882,7 @@ fun ConversationScreen(
                                     onEmoji = { stickersVm.emoji(it, onSendSticker) },
                                     onCreate = { stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
                                     onRemove = stickersVm::remove,
+                                    onGif = onSendGif,
                                 )
                             }
                         }
@@ -952,6 +956,7 @@ fun ConversationScreen(
             onRemove = onUnstage,
             onDismiss = onDismissPendingMedia,
             onSend = onSendPendingMedia,
+            onEdited = onReplaceDraft,
         )
     }
 
@@ -977,9 +982,10 @@ fun ConversationScreen(
                                 )
             },
             onDismiss = { panel = ComposerPanel.NONE },
-            onSend = { chosen ->
+            onSend = { chosen, caption, hd, once ->
                 panel = ComposerPanel.NONE
                 onStageAll(chosen.map { PendingMediaDraft(it.uri, it.kind, "") })
+                onSendPendingMedia(caption, hd, once)
             },
         )
     }

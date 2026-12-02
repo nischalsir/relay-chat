@@ -65,7 +65,7 @@ interface ConversationRepository {
 }
 
 /** STICKER and VIEW_ONCE only describe a message in a list; they are sent as IMAGE or VIDEO. */
-enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM, STICKER, VIEW_ONCE, LOCATION }
+enum class MessageKind { TEXT, IMAGE, VIDEO, FILE, VOICE, CALL, SYSTEM, STICKER, VIEW_ONCE, LOCATION, GIF }
 
 enum class MessageStatus { SENDING, FAILED, SENT, DELIVERED, READ }
 
@@ -98,6 +98,7 @@ sealed interface MessageContent {
     data class Voice(val media: Attachment, val waveform: List<Int>) : MessageContent
     data class Call(val video: Boolean, val outcome: CallOutcome, val durationSeconds: Int) : MessageContent
     data class Location(val place: Place) : MessageContent
+    data class Gif(val gif: com.talkora.core.contracts.Gif) : MessageContent
     data class System(val text: String) : MessageContent
     data object Deleted : MessageContent
 }
@@ -165,6 +166,7 @@ interface MessageRepository {
     suspend fun loadOlder(id: ConversationId): AppResult<Unit>
     suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId? = null, preview: LinkPreview? = null): AppResult<MessageId>
     suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId? = null): AppResult<MessageId>
+    suspend fun sendGif(id: ConversationId, gif: Gif, replyTo: MessageId? = null): AppResult<MessageId>
     /** When my message reached them and when they read it. */
     suspend fun info(id: ConversationId, messageId: MessageId): AppResult<MessageInfo>
     suspend fun schedule(id: ConversationId, text: String, at: Instant, replyTo: MessageId? = null): AppResult<Unit>
@@ -244,6 +246,38 @@ data class ScheduledMessage(val id: MessageId, val text: String, val sendAt: Ins
 /** Fetches a page's title and picture. Null when there is nothing worth showing. */
 interface LinkPreviews {
     suspend fun fetch(url: String): LinkPreview?
+}
+
+enum class GifKind { GIF, STICKER, MEME }
+
+/**
+ * A GIF, sticker or meme found through KLIPY. Only its address travels; each phone loads it from KLIPY.
+ * [url] is what is sent (animated WebP, or GIF on older phones; a still picture for a meme), [gifUrl] a GIF copy for phones
+ * that cannot play WebP. [previewUrl] is a smaller copy, used only while choosing.
+ */
+data class Gif(
+    val kind: GifKind,
+    val url: String,
+    val gifUrl: String?,
+    val width: Int,
+    val height: Int,
+    val slug: String?,
+    val title: String?,
+    val previewUrl: String? = null,
+    val previewWidth: Int? = null,
+    val previewHeight: Int? = null,
+)
+
+data class GifPage(val items: List<Gif>, val hasNext: Boolean)
+
+/** Finds GIFs, stickers and memes. */
+interface GifSearch {
+    /** False when the app was built without a KLIPY key. */
+    val available: Boolean
+    suspend fun trending(kind: GifKind, page: Int = 1): AppResult<GifPage>
+    suspend fun search(kind: GifKind, query: String, page: Int = 1): AppResult<GifPage>
+    /** Tells the provider one was sent, which helps its ranking. Never fails. */
+    suspend fun shared(gif: Gif, query: String?)
 }
 
 interface DeviceLocation {

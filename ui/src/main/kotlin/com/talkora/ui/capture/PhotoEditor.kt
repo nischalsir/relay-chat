@@ -1,0 +1,678 @@
+package com.talkora.ui.capture
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.media.ExifInterface
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.talkora.ui.icons.TalkoraIcons
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** A line drawn with a finger. Points and width are fractions of the picture's size. */
+internal data class Stroke(val color: Int, val width: Float, val points: List<Offset>)
+
+/** Words or an emoji placed on the picture, centred at ([x], [y]) as fractions of its size. */
+internal data class Label(
+    val id: Long, val text: String, val emoji: Boolean, val color: Int,
+    val x: Float = 0.5f, val y: Float = 0.45f, val scale: Float = 1f, val rotation: Float = 0f,
+)
+
+/** The picture as it is being edited. Crop and rotate change [picture]; the rest stays separate until saved. */
+internal data class Scene(val picture: Bitmap, val strokes: List<Stroke> = emptyList(), val labels: List<Label> = emptyList())
+
+/** Draws a scene the same way on screen and in the saved file. */
+internal object SceneArt {
+    const val MAX_SIDE = 2048
+
+    private fun size(label: Label, width: Float) = width * (if (label.emoji) 0.14f else 0.075f) * label.scale
+
+    private fun paint(label: Label, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = size(label, width)
+        color = label.color
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        if (!label.emoji) setShadowLayer(textSize * 0.09f, 0f, textSize * 0.03f, 0x73000000)
+    }
+
+    /** Half the width and height of a label before it is turned. */
+    fun half(label: Label, width: Float): Pair<Float, Float> {
+        val p = paint(label, width)
+        val lines = label.text.split('\n')
+        val w = lines.maxOf { p.measureText(it) }
+        val h = (p.fontSpacing * lines.size)
+        return (w / 2f + p.textSize * 0.2f) to (h / 2f + p.textSize * 0.15f)
+    }
+
+    fun hit(label: Label, at: Offset, width: Float, height: Float): Boolean {
+        val dx = at.x - label.x * width
+        val dy = at.y - label.y * height
+        val r = Math.toRadians(-label.rotation.toDouble())
+        val lx = dx * cos(r) - dy * sin(r)
+        val ly = dx * sin(r) + dy * cos(r)
+        val (hw, hh) = half(label, width)
+        val slack = 12f
+        return abs(lx) <= hw + slack && abs(ly) <= hh + slack
+    }
+
+    fun draw(canvas: android.graphics.Canvas, strokes: List<Stroke>, labels: List<Label>, width: Float, height: Float) {
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        for (s in strokes) {
+            if (s.points.isEmpty()) continue
+            pen.color = s.color
+            pen.strokeWidth = s.width * width
+            val path = Path()
+            val first = s.points.first()
+            path.moveTo(first.x * width, first.y * height)
+            if (s.points.size == 1) path.lineTo(first.x * width + 0.1f, first.y * height + 0.1f)
+            // Smoothed through the middle of each pair of points.
+            for (i in 1 until s.points.size) {
+                val a = s.points[i - 1]
+                val b = s.points[i]
+                path.quadTo(a.x * width, a.y * height, (a.x + b.x) / 2f * width, (a.y + b.y) / 2f * height)
+            }
+            s.points.last().let { path.lineTo(it.x * width, it.y * height) }
+            canvas.drawPath(path, pen)
+        }
+        for (l in labels) {
+            val p = paint(l, width)
+            val lines = l.text.split('\n')
+            canvas.save()
+            canvas.translate(l.x * width, l.y * height)
+            canvas.rotate(l.rotation)
+            val total = p.fontSpacing * lines.size
+            lines.forEachIndexed { i, line ->
+                val baseline = -total / 2f + p.fontSpacing * i - p.ascent()
+                canvas.drawText(line, 0f, baseline, p)
+            }
+            canvas.restore()
+        }
+    }
+
+    fun flatten(scene: Scene): Bitmap {
+        if (scene.strokes.isEmpty() && scene.labels.isEmpty()) return scene.picture
+        val out = scene.picture.copy(Bitmap.Config.ARGB_8888, true)
+        draw(android.graphics.Canvas(out), scene.strokes, scene.labels, out.width.toFloat(), out.height.toFloat())
+        return out
+    }
+
+    fun rotate(bitmap: Bitmap, degrees: Float): Bitmap =
+        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees) }, true)
+
+    /** [area] is left, top, right, bottom as fractions. */
+    fun crop(bitmap: Bitmap, area: RectF): Bitmap {
+        val l = (area.left * bitmap.width).roundToInt().coerceIn(0, bitmap.width - 1)
+        val t = (area.top * bitmap.height).roundToInt().coerceIn(0, bitmap.height - 1)
+        val r = (area.right * bitmap.width).roundToInt().coerceIn(l + 1, bitmap.width)
+        val b = (area.bottom * bitmap.height).roundToInt().coerceIn(t + 1, bitmap.height)
+        return Bitmap.createBitmap(bitmap, l, t, r - l, b - t)
+    }
+
+    /** Upright, and no bigger than [MAX_SIDE] on its long side. */
+    fun load(context: Context, uri: Uri): Bitmap? = runCatching {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val degrees = resolver.openInputStream(uri)?.use {
+            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } ?: 0f
+        val upright = if (degrees != 0f) rotate(decoded, degrees) else decoded
+        val long = max(upright.width, upright.height)
+        if (long <= MAX_SIDE) upright
+        else Bitmap.createScaledBitmap(upright, upright.width * MAX_SIDE / long, upright.height * MAX_SIDE / long, true)
+    }.getOrNull()
+
+    /** A new file in the app's own cache; it is sent like any other photo. */
+    fun save(context: Context, bitmap: Bitmap): Uri {
+        val folder = File(context.cacheDir, "edits").apply { mkdirs() }
+        // Old edits are not needed once sent.
+        folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 6 * 3_600_000L }?.forEach { it.delete() }
+        val file = File(folder, UUID.randomUUID().toString() + ".jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        return Uri.fromFile(file)
+    }
+}
+
+private enum class Tool { NONE, DRAW, CROP }
+
+private val palette = listOf(
+    0xFFFFFFFF, 0xFF111111, 0xFFF2554A, 0xFFF08C1C, 0xFFFFD23F, 0xFF1FA855, 0xFF2F7BEA, 0xFF8B5CF6, 0xFFE84393,
+).map { it.toInt() }
+
+private val editorEmoji = (
+    "😀 😂 🤣 😍 🥰 😘 😎 🤩 🥳 😇 😜 🤪 😏 😴 🥺 😭 😤 😡 🤯 😱 🤔 🤫 🙄 😬 🤗 🫠 " +
+        "👍 👎 👏 🙌 🙏 💪 ✌️ 🤞 👌 👋 🫶 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 💯 🔥 ✨ 🎉 🎂 🎁 🏆 ⚽ 🏏 🎮 🎵 ☕ 🍕 🍔 🍜 🥟 🍰 " +
+        "🐶 🐱 🐼 🦁 🐸 🐵 🦄 🦋 🌸 🌹 🌈 ☀️ 🌙 ⭐ ⛰️ 🏖️ 🚗 ✈️ 🚀 💀 👻 🤖 👀 💬 ✅ ❌ ➡️ ⬅️ ⬆️ ⬇️"
+    ).split(' ')
+
+/**
+ * Crop and turn a photo, draw on it, and add words and emoji. Gives back a new picture; the original is untouched.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var scene by remember { mutableStateOf<Scene?>(null) }
+    val undo = remember { mutableStateListOf<Scene>() }
+    var tool by remember { mutableStateOf(Tool.NONE) }
+    var color by remember { mutableIntStateOf(palette[2]) }
+    var pen by remember { mutableFloatStateOf(0.012f) }
+    var writing by remember { mutableStateOf<Label?>(null) }
+    var choosingEmoji by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(source) {
+        val loaded = withContext(Dispatchers.IO) { SceneArt.load(context, source) }
+        if (loaded == null) onCancel() else scene = Scene(loaded)
+    }
+
+    /** Keeps a few steps back, but not so many large pictures that memory runs out. */
+    fun change(next: Scene) {
+        scene?.let { undo.add(it) }
+        while (undo.size > 20 || undo.map { it.picture }.distinct().size > 3) undo.removeAt(0)
+        scene = next
+    }
+
+    fun write(label: Label?, text: String, textColor: Int) {
+        val now = scene ?: return
+        val clean = text.trimEnd().take(300)
+        when {
+            label == null && clean.isNotBlank() -> change(now.copy(labels = now.labels + Label(System.nanoTime(), clean, false, textColor)))
+            label != null && clean.isBlank() -> change(now.copy(labels = now.labels.filterNot { it.id == label.id }))
+            label != null -> change(now.copy(labels = now.labels.map { if (it.id == label.id) it.copy(text = clean, color = textColor) else it }))
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (writing == null && !choosingEmoji) onCancel() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
+            val current = scene
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                EditorButton(TalkoraIcons.Close, "Cancel", false) { onCancel() }
+                Spacer(Modifier.weight(1f))
+                if (tool != Tool.CROP) {
+                    EditorButton(TalkoraIcons.Undo, "Undo", false, enabled = undo.isNotEmpty()) { scene = undo.removeAt(undo.lastIndex) }
+                    EditorButton(TalkoraIcons.Crop, "Crop and rotate", false) { tool = Tool.CROP }
+                    EditorButton(TalkoraIcons.Sticker, "Add emoji", false) { tool = Tool.NONE; choosingEmoji = true }
+                    EditorButton(null, "Add text", false, glyph = "Aa") { tool = Tool.NONE; writing = Label(-1, "", false, color) }
+                    EditorButton(TalkoraIcons.Edit, "Draw", tool == Tool.DRAW) { tool = if (tool == Tool.DRAW) Tool.NONE else Tool.DRAW }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when {
+                    current == null -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
+                    tool == Tool.CROP -> CropView(
+                        scene = current,
+                        onRotate = { change(Scene(SceneArt.rotate(SceneArt.flatten(current), -90f))) },
+                        onApply = { area ->
+                            if (area.left > 0.001f || area.top > 0.001f || area.right < 0.999f || area.bottom < 0.999f) {
+                                change(Scene(SceneArt.crop(SceneArt.flatten(current), area)))
+                            }
+                            tool = Tool.NONE
+                        },
+                        onCancel = { tool = Tool.NONE },
+                    )
+                    else -> SceneView(
+                        scene = current,
+                        drawing = tool == Tool.DRAW,
+                        color = color,
+                        pen = pen,
+                        onChange = ::change,
+                        onLive = { scene = it },
+                        onEditLabel = { writing = it },
+                    )
+                }
+            }
+            if (tool == Tool.DRAW) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    palette.forEach { c -> Swatch(c, c == color) { color = c } }
+                    Spacer(Modifier.weight(1f))
+                    // Three pen sizes.
+                    val sizes = listOf(0.006f, 0.012f, 0.024f)
+                    Surface(onClick = { pen = sizes[(sizes.indexOf(pen) + 1) % sizes.size] }, shape = CircleShape, color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.size(36.dp).semantics { contentDescription = "Pen size" }) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(Modifier.size((6 + sizes.indexOf(pen) * 6).dp).clip(CircleShape).background(Color(color)))
+                        }
+                    }
+                }
+            } else if (tool == Tool.NONE) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.End) {
+                    Surface(
+                        onClick = {
+                            val ready = scene ?: return@Surface
+                            if (saving) return@Surface
+                            saving = true
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) { runCatching { SceneArt.save(context, SceneArt.flatten(ready)) }.getOrNull() }
+                                saving = false
+                                if (uri != null) onDone(uri) else onCancel()
+                            }
+                        },
+                        shape = CircleShape, color = Color(0xFF2F7BEA), modifier = Modifier.size(56.dp).semantics { contentDescription = "Done" },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (saving) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                            else Icon(TalkoraIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                }
+            }
+        }
+        writing?.let { label ->
+            TextEntry(
+                start = label,
+                onDone = { text, c ->
+                    write(label.takeIf { it.id >= 0 }, text, c)
+                    color = c
+                    writing = null
+                },
+            )
+        }
+        if (choosingEmoji) {
+            ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22)) {
+                LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(320.dp).padding(horizontal = 8.dp)) {
+                    items(editorEmoji) { e ->
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).clickable {
+                                choosingEmoji = false
+                                scene?.let { change(it.copy(labels = it.labels + Label(System.nanoTime(), e, true, android.graphics.Color.WHITE))) }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, fontSize = 28.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorButton(icon: ImageVector?, label: String, on: Boolean, enabled: Boolean = true, glyph: String? = null, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, enabled = enabled, shape = CircleShape,
+        color = if (on) Color.White else Color.White.copy(alpha = 0.12f),
+        modifier = Modifier.padding(horizontal = 3.dp).size(42.dp).semantics { contentDescription = label },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            val tint = if (on) Color.Black else Color.White.copy(alpha = if (enabled) 1f else 0.35f)
+            if (icon != null) Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            else Text(glyph.orEmpty(), color = tint, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun Swatch(c: Int, chosen: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(if (chosen) 28.dp else 24.dp)
+            .clip(CircleShape)
+            .background(Color(c))
+            .border(if (chosen) 3.dp else 1.5.dp, Color.White, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Colour" },
+    )
+}
+
+/** Where a picture of this shape sits, centred, inside a box. */
+private fun fit(pw: Int, ph: Int, bw: Float, bh: Float): RectF {
+    val s = min(bw / pw, bh / ph)
+    val w = pw * s
+    val h = ph * s
+    return RectF((bw - w) / 2f, (bh - h) / 2f, (bw + w) / 2f, (bh + h) / 2f)
+}
+
+@Composable
+private fun SceneView(
+    scene: Scene,
+    drawing: Boolean,
+    color: Int,
+    pen: Float,
+    onChange: (Scene) -> Unit,
+    onLive: (Scene) -> Unit,
+    onEditLabel: (Label) -> Unit,
+) {
+    val latest by rememberUpdatedState(scene)
+    val live = remember { mutableStateListOf<Offset>() }
+    var overTrash by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    val trashZone = with(LocalDensity.current) { 96.dp.toPx() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val boxW = constraints.maxWidth.toFloat()
+        val boxH = constraints.maxHeight.toFloat()
+        val area = fit(scene.picture.width, scene.picture.height, boxW, boxH)
+        val bitmapPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+        androidx.compose.foundation.Canvas(
+            Modifier.fillMaxSize().pointerInput(drawing, color, pen, area) {
+                fun norm(p: Offset) = Offset((p.x - area.left) / area.width(), (p.y - area.top) / area.height())
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (drawing) {
+                        live.clear()
+                        live.add(norm(down.position))
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            live.add(norm(change.position))
+                            change.consume()
+                        }
+                        if (live.isNotEmpty()) onChange(latest.copy(strokes = latest.strokes + Stroke(color, pen, live.toList())))
+                        live.clear()
+                        return@awaitEachGesture
+                    }
+                    val start = latest
+                    val local = down.position - Offset(area.left, area.top)
+                    var label = start.labels.lastOrNull { SceneArt.hit(it, local, area.width(), area.height()) } ?: return@awaitEachGesture
+                    var moved = false
+                    moving = true
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.none { it.pressed }) break
+                        val pan = event.calculatePan()
+                        val zoom = event.calculateZoom()
+                        val turn = event.calculateRotation()
+                        if (pan.getDistance() > 0.5f || abs(zoom - 1f) > 0.002f || abs(turn) > 0.1f) {
+                            moved = true
+                            label = label.copy(
+                                x = label.x + pan.x / area.width(),
+                                y = label.y + pan.y / area.height(),
+                                scale = (label.scale * zoom).coerceIn(0.3f, 6f),
+                                rotation = label.rotation + turn,
+                            )
+                            onLive(latest.copy(labels = latest.labels.map { if (it.id == label.id) label else it }))
+                        }
+                        overTrash = moved && (event.changes.firstOrNull()?.position?.y ?: 0f) > size.height - trashZone
+                        event.changes.forEach { it.consume() }
+                    }
+                    moving = false
+                    val dropped = overTrash
+                    overTrash = false
+                    when {
+                        !moved -> {
+                            onLive(start)
+                            if (!label.emoji) onEditLabel(label)
+                        }
+                        dropped -> {
+                            onLive(start)
+                            onChange(start.copy(labels = start.labels.filterNot { it.id == label.id }))
+                        }
+                        else -> {
+                            val end = latest
+                            onLive(start)
+                            onChange(end)
+                        }
+                    }
+                }
+            },
+        ) {
+            drawIntoCanvas { c ->
+                val n = c.nativeCanvas
+                n.drawBitmap(scene.picture, null, area, bitmapPaint)
+                n.save()
+                n.translate(area.left, area.top)
+                n.clipRect(0f, 0f, area.width(), area.height())
+                val inProgress = if (live.isNotEmpty()) listOf(Stroke(color, pen, live.toList())) else emptyList()
+                SceneArt.draw(n, scene.strokes + inProgress, scene.labels, area.width(), area.height())
+                n.restore()
+            }
+        }
+        if (moving) {
+            Surface(
+                shape = CircleShape, color = if (overTrash) Color(0xFFF2554A) else Color.Black.copy(alpha = 0.55f),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).size(if (overTrash) 60.dp else 50.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Trash, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(22.dp)) }
+            }
+        }
+        if (!drawing && scene.labels.isEmpty() && scene.strokes.isEmpty()) Unit
+    }
+}
+
+/** Drag the corners or the middle. */
+@Composable
+private fun CropView(scene: Scene, onRotate: () -> Unit, onApply: (RectF) -> Unit, onCancel: () -> Unit) {
+    var rect by remember(scene.picture) { mutableStateOf(RectF(0f, 0f, 1f, 1f)) }
+    val flat = remember(scene) { SceneArt.flatten(scene) }
+    val grab = with(LocalDensity.current) { 34.dp.toPx() }
+    Column(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+            val area = fit(flat.width, flat.height, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+            val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+            androidx.compose.foundation.Canvas(
+                Modifier.fillMaxSize().pointerInput(area) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val start = RectF(rect)
+                        fun x(f: Float) = area.left + f * area.width()
+                        fun y(f: Float) = area.top + f * area.height()
+                        val p = down.position
+                        val nearL = abs(p.x - x(start.left)) < grab
+                        val nearR = abs(p.x - x(start.right)) < grab
+                        val nearT = abs(p.y - y(start.top)) < grab
+                        val nearB = abs(p.y - y(start.bottom)) < grab
+                        val inside = p.x in x(start.left)..x(start.right) && p.y in y(start.top)..y(start.bottom)
+                        if (!(nearL || nearR || nearT || nearB || inside)) return@awaitEachGesture
+                        val edges = nearL || nearR || nearT || nearB
+                        val minSize = 0.1f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dx = (change.position.x - p.x) / area.width()
+                            val dy = (change.position.y - p.y) / area.height()
+                            rect = if (!edges) {
+                                val w = start.width()
+                                val h = start.height()
+                                val l = (start.left + dx).coerceIn(0f, 1f - w)
+                                val t = (start.top + dy).coerceIn(0f, 1f - h)
+                                RectF(l, t, l + w, t + h)
+                            } else {
+                                RectF(
+                                    if (nearL) (start.left + dx).coerceIn(0f, start.right - minSize) else start.left,
+                                    if (nearT) (start.top + dy).coerceIn(0f, start.bottom - minSize) else start.top,
+                                    if (nearR) (start.right + dx).coerceIn(start.left + minSize, 1f) else start.right,
+                                    if (nearB) (start.bottom + dy).coerceIn(start.top + minSize, 1f) else start.bottom,
+                                )
+                            }
+                            change.consume()
+                        }
+                    }
+                },
+            ) {
+                drawIntoCanvas { c ->
+                    val n = c.nativeCanvas
+                    n.drawBitmap(flat, null, area, paint)
+                    val l = area.left + rect.left * area.width()
+                    val t = area.top + rect.top * area.height()
+                    val r = area.left + rect.right * area.width()
+                    val b = area.top + rect.bottom * area.height()
+                    val shade = Paint().apply { color = 0x99000000.toInt() }
+                    n.drawRect(area.left, area.top, area.right, t, shade)
+                    n.drawRect(area.left, b, area.right, area.bottom, shade)
+                    n.drawRect(area.left, t, l, b, shade)
+                    n.drawRect(r, t, area.right, b, shade)
+                    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3f }
+                    n.drawRect(l, t, r, b, line)
+                    // Thirds, to help line things up.
+                    line.strokeWidth = 1f
+                    line.alpha = 120
+                    for (i in 1..2) {
+                        n.drawLine(l + (r - l) * i / 3f, t, l + (r - l) * i / 3f, b, line)
+                        n.drawLine(l, t + (b - t) * i / 3f, r, t + (b - t) * i / 3f, line)
+                    }
+                    val corner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 9f }
+                    val k = 46f
+                    n.drawLines(floatArrayOf(l, t, l + k, t, l, t, l, t + k, r, t, r - k, t, r, t, r, t + k, l, b, l + k, b, l, b, l, b - k, r, b, r - k, b, r, b, r, b - k), corner)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CropText("Cancel", onClick = onCancel)
+            Spacer(Modifier.weight(1f))
+            EditorButton(TalkoraIcons.Rotate, "Rotate", false, onClick = onRotate)
+            CropText("Square") {
+                val ratio = flat.width.toFloat() / flat.height
+                rect = if (ratio >= 1f) {
+                    val w = 1f / ratio
+                    RectF((1f - w) / 2f, 0f, (1f + w) / 2f, 1f)
+                } else {
+                    val h = ratio
+                    RectF(0f, (1f - h) / 2f, 1f, (1f + h) / 2f)
+                }
+            }
+            CropText("Reset") { rect = RectF(0f, 0f, 1f, 1f) }
+            Spacer(Modifier.weight(1f))
+            CropText("Done", bold = true, onClick = { onApply(RectF(rect)) })
+        }
+    }
+}
+
+@Composable
+private fun CropText(text: String, bold: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text, color = Color.White, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp,
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+    )
+}
+
+/** Typing words onto the picture, over a dimmed view of it. */
+@Composable
+private fun TextEntry(start: Label, onDone: (String, Int) -> Unit) {
+    var text by remember { mutableStateOf(start.text) }
+    var color by remember { mutableIntStateOf(start.color) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Dialog(
+        onDismissRequest = { onDone(text, color) },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).statusBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                CropText("Done", bold = true) { onDone(text, color) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.take(300) },
+                    textStyle = MaterialTheme.typography.headlineMedium.copy(color = Color(color), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Words on the photo" },
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            ) {
+                palette.forEach { c -> Swatch(c, c == color) { color = c } }
+            }
+        }
+    }
+}

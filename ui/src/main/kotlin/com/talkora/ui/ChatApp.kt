@@ -632,6 +632,8 @@ private fun AuthenticatedAppShell(
                     onDismissPendingMedia = vm::dismissPendingMedia,
                     onSendPendingMedia = vm::sendPendingMedia,
                     onSendSticker = vm::sendSticker,
+                    onSendGif = vm::sendGif,
+                    onReplaceDraft = vm::replaceDraft,
                     onSendContact = vm::sendContact,
                     onOpenOnce = vm::openOnce,
                     onCloseOnce = vm::closeOnce,

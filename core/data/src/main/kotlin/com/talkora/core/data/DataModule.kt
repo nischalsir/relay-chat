@@ -169,6 +169,9 @@ internal object DataModule {
     @Provides @Singleton
     fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)
 
+    @Provides @Singleton
+    fun gifs(config: KlipyConfig): com.talkora.core.contracts.GifSearch = KlipyGifs(config, animated = android.os.Build.VERSION.SDK_INT >= 28)
+
     /** Sync runs from the start of the process, not from the first screen that shows chats. */
     @Provides @IntoSet
     fun startup(images: StoredImages, engine: SyncEngine, files: StoredFiles) = AppStartup {

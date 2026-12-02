@@ -92,6 +92,7 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
     MessageKind.CALL -> text.ifBlank { "Call" }
     MessageKind.SYSTEM -> text
     MessageKind.LOCATION -> "\uD83D\uDCCD " + text.ifBlank { "Location" }
+    MessageKind.GIF -> text.ifBlank { "GIF" }
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
@@ -103,6 +104,11 @@ fun MessageContent.previewSummary(): String = when (this) {
     is MessageContent.Call -> if (video) "Video call" else "Audio call"
     is MessageContent.System -> text
     is MessageContent.Location -> "\uD83D\uDCCD " + (place.address ?: "Location")
+    is MessageContent.Gif -> when (gif.kind) {
+        com.talkora.core.contracts.GifKind.GIF -> "GIF"
+        com.talkora.core.contracts.GifKind.STICKER -> "Sticker"
+        com.talkora.core.contracts.GifKind.MEME -> "Meme"
+    }
     MessageContent.Deleted -> "Message unsent"
 }
 

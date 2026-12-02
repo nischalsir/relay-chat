@@ -376,8 +376,10 @@ fun MediaPreSendPreviewDialog(
     onRemove: (PendingMediaDraft) -> Unit,
     onDismiss: () -> Unit,
     onSend: (caption: String, hd: Boolean, once: Boolean) -> Unit,
+    onEdited: (PendingMediaDraft, android.net.Uri) -> Unit = { _, _ -> },
 ) {
     var caption by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<PendingMediaDraft?>(null) }
     var hd by rememberSaveable { mutableStateOf(false) }
     var once by rememberSaveable { mutableStateOf(false) }
     val pager = rememberPagerState { drafts.size }
@@ -416,6 +418,16 @@ fun MediaPreSendPreviewDialog(
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
+                if (draft.kind == MessageKind.IMAGE) {
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.Edit,
+                        contentDescription = "Edit photo",
+                        containerColor = Color.White.copy(alpha = 0.14f),
+                        iconTint = Color.White,
+                        onClick = { editing = draft },
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (draft.kind != MessageKind.FILE) QualityToggle(hd) { hd = !hd }
             }
 
@@ -559,6 +571,13 @@ fun MediaPreSendPreviewDialog(
                 }
             }
         }
+    }
+    editing?.let { d ->
+        com.talkora.ui.capture.PhotoEditor(
+            source = d.uri,
+            onDone = { uri -> editing = null; onEdited(d, uri) },
+            onCancel = { editing = null },
+        )
     }
 }
 

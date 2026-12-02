@@ -114,6 +114,9 @@ class InMemoryMessageRepository(private val b: InMemoryBackend) : MessageReposit
     override suspend fun sendLocation(id: ConversationId, place: com.talkora.core.contracts.Place, replyTo: MessageId?): AppResult<MessageId> =
         AppResult.Success(send(id, MessageContent.Location(place), replyTo))
 
+    override suspend fun sendGif(id: ConversationId, gif: com.talkora.core.contracts.Gif, replyTo: MessageId?): AppResult<MessageId> =
+        AppResult.Success(send(id, MessageContent.Gif(gif), replyTo))
+
     override suspend fun info(id: ConversationId, messageId: MessageId): AppResult<com.talkora.core.contracts.MessageInfo> =
         AppResult.Success(com.talkora.core.contracts.MessageInfo(java.time.Instant.now(), java.time.Instant.now(), null))
 

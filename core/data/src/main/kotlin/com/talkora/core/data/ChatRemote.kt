@@ -89,10 +89,11 @@ internal data class InboxCard(
         lastType = when {
             last?.flag("once") == true -> "view_once"
             last?.flag("sticker") == true -> "sticker"
+            last?.type == "gif" -> if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "sticker") "sticker" else "gif"
             else -> last?.type
         },
         // A document is listed by its name.
-        lastText = if (last?.type == "notice") noticeText(last.text, null) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
+        lastText = if (last?.type == "gif") (if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "meme") "Meme" else null) else if (last?.type == "notice") noticeText(last.text, null) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,
@@ -183,6 +184,14 @@ internal class ChatRemote(private val client: SupabaseClient) {
         put("conversation_id", conversation)
         put("place", place)
         put("reply_to_id", replyTo)
+    }.decodeSingle()
+
+    suspend fun sendGif(message: String, conversation: String, gif: JsonObject, replyTo: String?, forwarded: Boolean): MessageCard = rpc("send_gif") {
+        put("message_id", message)
+        put("conversation_id", conversation)
+        put("gif", gif)
+        put("reply_to_id", replyTo)
+        put("forwarded", forwarded)
     }.decodeSingle()
 
     suspend fun info(message: String): InfoCard = rpc("message_info") { put("message_id", message) }.decodeSingle()

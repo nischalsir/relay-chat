@@ -233,6 +233,8 @@ internal class MessageNotifications(private val context: Context, private val so
                 "once" -> "\u2460 View once"
                 "voice" -> "\uD83C\uDFA4 Voice message"
                 "location" -> "\uD83D\uDCCD Location"
+                "gif" -> "\uD83C\uDFAC GIF"
+                "meme" -> "\uD83D\uDE02 Meme"
                 "file" -> "\uD83D\uDCC4 Document"
                 else -> null
             }

@@ -1,5 +1,7 @@
 package com.talkora.core.data
 
+import com.talkora.core.contracts.Gif
+import com.talkora.core.contracts.GifKind
 import com.talkora.core.contracts.LinkPreview
 import com.talkora.core.contracts.Place
 import com.talkora.core.contracts.MessageInfo
@@ -68,11 +70,25 @@ private fun statusOf(state: Int, seq: Long?, conversation: ConversationRow?): Me
     else -> MessageStatus.SENT
 }
 
+internal fun gifOf(row: MessageRow): Gif? {
+    val m = row.media?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
+    return Gif(
+        kind = GifKind.entries.firstOrNull { it.name.equals(m["kind"]?.jsonPrimitive?.contentOrNull, ignoreCase = true) } ?: GifKind.GIF,
+        url = m["url"]?.jsonPrimitive?.contentOrNull ?: return null,
+        gifUrl = m["gif"]?.jsonPrimitive?.contentOrNull,
+        width = m["width"]?.jsonPrimitive?.content?.toIntOrNull() ?: return null,
+        height = m["height"]?.jsonPrimitive?.content?.toIntOrNull() ?: return null,
+        slug = m["slug"]?.jsonPrimitive?.contentOrNull,
+        title = m["title"]?.jsonPrimitive?.contentOrNull,
+    )
+}
+
 private fun MessageRow.shownKind(): MessageKind {
     val info = media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) }
     return when {
         info?.once == true -> MessageKind.VIEW_ONCE
         info?.sticker == true -> MessageKind.STICKER
+        type == "gif" -> if (gifOf(this)?.kind == GifKind.STICKER) MessageKind.STICKER else MessageKind.GIF
         else -> kindOf(type)
     }
 }
@@ -278,6 +294,30 @@ internal class SupabaseMessageRepository(
         }
     }
 
+    override suspend fun sendGif(id: ConversationId, gif: Gif, replyTo: MessageId?): AppResult<MessageId> =
+        postGif(id, gif, replyTo, forwarded = false)
+
+    private suspend fun postGif(id: ConversationId, gif: Gif, replyTo: MessageId?, forwarded: Boolean): AppResult<MessageId> {
+        if (!gif.url.startsWith("https://") || gif.width <= 0 || gif.height <= 0) return fail(AppError.InvalidInput("gif"))
+        val messageId = newMessageId(now())
+        return attempt {
+            val card = remote.sendGif(messageId, id.value, gifJson(gif), replyTo?.value, forwarded)
+            engine.store(card.toRow())
+            engine.nudge()
+            MessageId(messageId)
+        }
+    }
+
+    private fun gifJson(gif: Gif) = buildJsonObject {
+        put("kind", gif.kind.name.lowercase())
+        put("url", gif.url)
+        gif.gifUrl?.let { put("gif", it) }
+        put("width", gif.width)
+        put("height", gif.height)
+        gif.slug?.let { put("slug", it) }
+        gif.title?.let { put("title", it) }
+    }
+
     override suspend fun info(id: ConversationId, messageId: MessageId): AppResult<MessageInfo> = attempt {
         val found = remote.info(messageId.value)
         MessageInfo(Instant.ofEpochMilli(millis(found.sentAt)), found.deliveredAt?.let { Instant.ofEpochMilli(millis(it)) },
@@ -400,6 +440,14 @@ internal class SupabaseMessageRepository(
     ): AppResult<Unit> {
         val row = dao.message(messageId.value) ?: return fail(AppError.NotFound)
         if (row.unsent || row.hidden || row.state != MessageRow.STORED) return fail(AppError.NotFound)
+        if (row.type == "gif") {
+            val gif = gifOf(row) ?: return fail(AppError.NotFound)
+            for (target in to) {
+                val result = postGif(target, gif, null, forwarded = true)
+                if (result is AppResult.Failure) return result
+            }
+            return done
+        }
         if (row.type != "text") return forwardMedia(row, to)
         val text = row.text ?: return fail(AppError.NotFound)
         for (target in to) {
@@ -573,6 +621,7 @@ internal class SupabaseMessageRepository(
                 ),
             )
         } ?: MessageContent.Deleted
+        row.type == "gif" -> gifOf(row)?.let { MessageContent.Gif(it) } ?: MessageContent.Deleted
         row.type == "notice" -> MessageContent.System(noticeText(row.text, if (row.senderId == account.userId) "you" else "they"))
         else -> MessageContent.Text(row.text.orEmpty())
     }

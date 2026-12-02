@@ -26,6 +26,8 @@ android {
             buildConfigField("String", "FCM_$name", "\"${localProperties.getProperty("talkora.$key", "")}\"")
         }
         buildConfigField("String", "SUPABASE_KEY", "\"${localProperties.getProperty("talkora.supabaseKey", "")}\"")
+        // KLIPY wants each phone to ask it directly, so its key is in the app. Without one, GIFs say they are not set up.
+        buildConfigField("String", "KLIPY_KEY", "\"${localProperties.getProperty("talkora.klipyKey", "")}\"")
     }
     // The signing key lives outside the project. Losing it means nobody can update the app.
     val signing = Properties().apply {

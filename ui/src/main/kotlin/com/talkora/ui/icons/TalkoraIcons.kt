@@ -794,6 +794,37 @@ object TalkoraIcons {
         }
     }
 
+    val Undo: ImageVector by lazy {
+        strokeIcon("Undo") {
+            strokePath {
+                moveTo(9f, 14f); lineTo(4f, 9f); lineTo(9f, 4f)
+                moveTo(4f, 9f); lineTo(14.5f, 9f)
+                curveTo(17.5f, 9f, 20f, 11.5f, 20f, 14.5f)
+                curveTo(20f, 17.5f, 17.5f, 20f, 14.5f, 20f)
+                lineTo(11f, 20f)
+            }
+        }
+    }
+
+    val Crop: ImageVector by lazy {
+        strokeIcon("Crop") {
+            strokePath {
+                moveTo(6f, 2f); lineTo(6f, 18f); lineTo(22f, 18f)
+                moveTo(2f, 6f); lineTo(18f, 6f); lineTo(18f, 22f)
+            }
+        }
+    }
+
+    val Rotate: ImageVector by lazy {
+        strokeIcon("Rotate") {
+            strokePath {
+                moveTo(5f, 12f)
+                arcTo(7f, 7f, 0f, true, false, 7.5f, 6.6f)
+                moveTo(7.5f, 3f); lineTo(7.5f, 6.6f); lineTo(11f, 6.6f)
+            }
+        }
+    }
+
     val Eye: ImageVector by lazy {
         strokeIcon("Eye") {
             strokePath {

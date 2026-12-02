@@ -495,6 +495,10 @@ class ConversationViewModel @Inject constructor(
         localState.update { it.copy(pendingMedia = drafts) }
     }
 
+    fun replaceDraft(draft: PendingMediaDraft, uri: Uri) {
+        localState.update { s -> s.copy(pendingMedia = s.pendingMedia.map { if (it == draft) it.copy(uri = uri) else it }) }
+    }
+
     fun unstage(draft: PendingMediaDraft) {
         localState.update { it.copy(pendingMedia = it.pendingMedia - draft) }
     }
@@ -528,6 +532,17 @@ class ConversationViewModel @Inject constructor(
         localState.update { it.copy(replyingTo = null) }
         act {
             when (val sent = messageRepository.sendMedia(conversationId, listOf(OutgoingMedia(sticker, MessageKind.IMAGE, sticker = true)), replyId)) {
+                is AppResult.Success -> AppResult.Success(Unit)
+                is AppResult.Failure -> sent
+            }
+        }
+    }
+
+    fun sendGif(gif: com.talkora.core.contracts.Gif) {
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(replyingTo = null) }
+        act {
+            when (val sent = messageRepository.sendGif(conversationId, gif, replyId)) {
                 is AppResult.Success -> AppResult.Success(Unit)
                 is AppResult.Failure -> sent
             }

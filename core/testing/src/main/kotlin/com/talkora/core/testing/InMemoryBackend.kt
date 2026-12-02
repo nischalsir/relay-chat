@@ -151,6 +151,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
             is MessageContent.File -> c.media.fileName
             is MessageContent.System -> c.text
             is MessageContent.Location -> c.place.address ?: "Location"
+            is MessageContent.Gif -> if (c.gif.kind == com.talkora.core.contracts.GifKind.MEME) "Meme" else ""
             is MessageContent.Voice, is MessageContent.Call, MessageContent.Deleted -> ""
         }
         LastMessage(text, m.content.kind, m.sentAt, m.fromMe, m.status, unsent = m.content is MessageContent.Deleted)
@@ -174,6 +175,7 @@ val MessageContent.kind: MessageKind
         is MessageContent.Call -> MessageKind.CALL
         is MessageContent.System -> MessageKind.SYSTEM
         is MessageContent.Location -> MessageKind.LOCATION
+        is MessageContent.Gif -> if (gif.kind == com.talkora.core.contracts.GifKind.STICKER) MessageKind.STICKER else MessageKind.GIF
     }
 
 internal val ok: AppResult<Unit> = AppResult.Success(Unit)

@@ -149,8 +149,17 @@ internal class StoredImages(private val context: Context, private val files: Sto
         .components {
             add(Keyer<MediaRef> { ref, _ -> ref.path })
             add(Fetcher.Factory<MediaRef> { ref, _, _ -> StoredFetcher(ref) })
+            // GIFs, stickers and memes come straight from KLIPY's addresses.
+            add(coil3.network.okhttp.OkHttpNetworkFetcherFactory())
+            if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
         }
-        .diskCache(null)
+        // Only for those; a chat's own files are kept by StoredFiles. Scrolling back does not download them again.
+        .diskCache {
+            coil3.disk.DiskCache.Builder()
+                .directory(context.cacheDir.resolve("gifs").toOkioPath())
+                .maxSizeBytes(48L * 1024 * 1024)
+                .build()
+        }
         .crossfade(true)
         .build()
 
