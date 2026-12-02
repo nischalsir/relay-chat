@@ -184,6 +184,36 @@ select throws_ok(format('select open_once(%L)', pg_temp.m(21)), 'P0001', null, '
 reset role;
 select is((select count(*)::int from private.file_deletions where path = pg_temp.f(21, 'f1')), 1, 'its file is then removed');
 
+-- Edits, waiting envelopes and scheduling -------------------------------------------------------------------
+reset role;
+create function pg_temp.all_but(me text, dev int) returns jsonb language sql stable as $$
+  select jsonb_agg(jsonb_build_object('user', d.user_id, 'device', d.device_id, 'kind', 2, 'body', 'v2'))
+  from e2e_devices_of(array[pg_temp.u('a'), pg_temp.u('b')]) d where not (d.user_id = pg_temp.u(me) and d.device_id = dev) $$;
+grant execute on function pg_temp.all_but(text, int) to public;
+select pg_temp.act_as('b');
+select is((select edited_at is not null from edit_encrypted(pg_temp.m(20), (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])),
+  pg_temp.all_but('b', (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')]))))), true, 'an encrypted message is edited');
+reset role;
+select pg_temp.act_as('a');
+select ok(pg_temp.m(20) in (select e2e_pending((select max(device_id) from e2e_devices_of(array[pg_temp.u('a')])))), 'the edit waits for each phone');
+select is((select body from e2e_envelopes((select max(device_id) from e2e_devices_of(array[pg_temp.u('a')])), array[pg_temp.m(20)])), 'v2', 'as a new envelope');
+select throws_ok(format('select edit_encrypted(%L, %s, %L)', pg_temp.m(20), (select max(device_id) from e2e_devices_of(array[pg_temp.u('a')])),
+  pg_temp.all_but('a', (select max(device_id) from e2e_devices_of(array[pg_temp.u('a')])))), 'P0001', 'not_allowed', 'only by its sender');
+reset role;
+update private.messages set sent_at = now() - interval '2 days' where id = pg_temp.m(22);
+select pg_temp.act_as('b');
+select throws_ok(format('select edit_encrypted(%L, %s, %L)', pg_temp.m(22), (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])),
+  pg_temp.all_but('b', (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])))), 'P0001', 'not_allowed', 'and within a day');
+select lives_ok(format('select schedule_encrypted(%L, %L, %s, %L, now() + interval ''1 hour'')', pg_temp.m(30), pg_temp.c(),
+  (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])), pg_temp.all_but('b', (select max(device_id) from e2e_devices_of(array[pg_temp.u('b')])))),
+  'an encrypted message is scheduled');
+select is((select body from list_scheduled(pg_temp.c()) where id = pg_temp.m(30)), null, 'the server keeps no words for it');
+reset role;
+update private.scheduled_messages set send_at = now() - interval '1 second' where id = pg_temp.m(30);
+select is(private.send_due() >= 1, true, 'it goes out on time');
+select is((select type from private.messages where id = pg_temp.m(30)), 'encrypted', 'encrypted');
+select is((select count(*)::int from private.message_envelopes where message_id = pg_temp.m(30)) > 0, true, 'with its envelopes');
+
 set local role anon;
 select throws_ok($$ select e2e_counts(1) $$, '42501', null, 'anon cannot');
 reset role;

@@ -66,6 +66,16 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-02, release 0.12.0 (end-to-end encryption, steps 2 and 3; encrypted sending on):
+
+| Check | Result |
+|---|---|
+| pgTAP | 568 pass; `e2e_test.sql` 67: encrypted files only by location and only real uploads of the same message, view once through `open_once`, preview picture, encrypted edits (sender only, within a day), waiting envelopes per phone, encrypted scheduling with no words on the server and release on time. `round9_test.sql` now counts only its own scheduled messages |
+| Device tests | DeviceTest 5 + MessagingTest 38 pass with encrypted sending on for every test; `encryptedFilesGifsAndPlaces`: a document byte for byte with the server copy scrambled and nameless, photo with caption, view once, GIF, place, forwarding re-encrypted, preview picture; `encryptedTextBetweenPhones`: edits, on-phone search, scheduling, a phone joining later gets history (edited) |
+| CallTest / unit | 12 / 31 pass |
+| Found and fixed by running everything encrypted | messages briefly showing as waiting (now opened before they are stored); chat list text for encrypted photos, stickers, voice, memes and requests; GIF addresses and link previews checked on the phone since the server can't; a reply re-quoting a message unsent in the same sync; a reply to a document quoting its name; history depth for a chat first seen on a new phone |
+| Not yet | Safety numbers and key-change notices (step 4), PIN backup (step 5), refusing readable messages and removing old copies (step 6), call setup (step 7). Not tested between two real phones |
+
 2026-12-02, release 0.11.0 (end-to-end encryption, step 1):
 
 | Check | Result |

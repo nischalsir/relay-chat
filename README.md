@@ -26,8 +26,10 @@ Relay needs Android 8.0 or newer.
 
 ## Privacy, honestly
 
-- Messages and media travel encrypted (HTTPS) and are stored on Relay's server. **They are not yet end-to-end encrypted**: whoever runs the server could read them.
-- End-to-end encryption with the Signal protocol is being built. Since version 0.11 every phone has its own Signal keys and can read end-to-end encrypted messages; sending them switches on in a coming version, once photos, editing and search work encrypted too.
+- **Messages are end-to-end encrypted** with the Signal protocol (libsignal) from version 0.12: texts, photos, videos, voice messages, documents, stickers, GIFs, locations, link previews, edits and scheduled messages. Only the phones in the chat can read them; Relay's server stores scrambled envelopes and scrambled files, without names, types or captions.
+- Each phone has its own keys. A message goes encrypted only when every phone in the chat runs 0.12 or newer; until the other person updates, it goes the old way (encrypted on the way, but readable on the server).
+- What the server still knows: who talks to whom and when, how big messages are, reactions and read receipts.
+- Search runs on your phone. Messages from before encryption stay readable on the server for now.
 - Calls are encrypted end to end by WebRTC; when a direct connection is not possible they pass through a Cloudflare relay, which cannot read them.
 - Only people you have accepted can call you or see when you are online.
 

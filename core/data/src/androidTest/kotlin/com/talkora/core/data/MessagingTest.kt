@@ -326,7 +326,7 @@ class MessagingTest {
             val message = gone.first { it.id == oops }
             assertTrue(message.reactions.isEmpty())
             assertFalse(message.canEdit || message.canDeleteForEveryone)
-            d.page(p.c, "the quote is gone") { l -> l.first { it.text == "what was that?" }.replyTo!!.text == "" }
+            d.page(p.c, "the quote is gone") { l -> l.firstOrNull { it.text == "what was that?" }?.replyTo?.text == "" }
             assertEquals("keep", gone.first { it.id == keep }.text)
         }
         // Nothing is left in either device's database file.
@@ -881,7 +881,18 @@ class MessagingTest {
         val reply = p.a.page(p.c, "a opens the reply") { l -> l.any { (it.content as? MessageContent.Text)?.text == "and only you" } }
             .first { (it.content as? MessageContent.Text)?.text == "and only you" }
         assertEquals("only we can read this", reply.replyTo?.text)
-        assertFalse("encrypted messages are not edited for now", reply.canEdit)
+        assertTrue("b's own encrypted reply can be edited", p.b.page(p.c, "b has it") { l -> l.any { it.id == reply.id } }.first { it.id == reply.id }.canEdit)
+        assertEquals(done, p.b.messages.edit(p.c, reply.id, "and only you, edited"))
+        p.a.page(p.c, "the edit is opened on a") { l -> l.any { it.id == reply.id && (it.content as? MessageContent.Text)?.text == "and only you, edited" && it.edited } }
+        assertEquals("encrypted", p.a.remote.sync(p.c.value, 0, 100).first { it.id == reply.id.value }.type)
+        // Search runs on the phone, over what it opened.
+        val found = (p.a.messages.search(p.c, "only you, ed") as AppResult.Success).value
+        assertEquals(listOf(reply.id), found.map { it.id })
+        // Scheduled: the server keeps only envelopes; this phone keeps the words.
+        assertEquals(done, p.a.messages.schedule(p.c, "later, secretly", java.time.Instant.now().plusSeconds(3600)))
+        val scheduled = (p.a.messages.scheduled(p.c) as AppResult.Success).value.single()
+        assertEquals("later, secretly", scheduled.text)
+        assertNull(p.a.remote.scheduled(p.c.value).single().body)
         // A's second phone was not there when these were sent: it asks, a's first phone (and b's) answer.
         val second = Device()
         second.e2e.sending = true
@@ -898,7 +909,7 @@ class MessagingTest {
             seen
         }
         assertTrue(later.any { (it.content as? MessageContent.Text)?.text == "only we can read this" })
-        assertTrue(later.any { (it.content as? MessageContent.Text)?.text == "and only you" })
+        assertTrue(later.any { (it.content as? MessageContent.Text)?.text == "and only you, edited" })
         // New messages reach both of a's phones at once.
         p.b.say(p.c, "to both your phones")
         p.a.page(p.c, "phone one") { l -> l.any { (it.content as? MessageContent.Text)?.text == "to both your phones" } }

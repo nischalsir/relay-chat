@@ -22,6 +22,8 @@ internal data class DeviceCard(
     @SerialName("device_id") val deviceId: Int,
     @SerialName("registration_id") val registrationId: Int,
     @SerialName("identity_key") val identityKey: String,
+    /** What the phone understands; see [E2e.LEVEL]. */
+    val level: Int = 1,
 )
 
 @Serializable
@@ -165,6 +167,36 @@ internal class E2eRemote(private val client: SupabaseClient) {
             put("device_id", device)
             put("message_id", message)
         }
+    }
+
+    suspend fun setLevel(device: Int, level: Int) {
+        rpc("e2e_set_level") {
+            put("device_id", device)
+            put("level", level)
+        }
+    }
+
+    suspend fun pending(device: Int): List<String> = rpc("e2e_pending") { put("device_id", device) }.decodeList<String>()
+
+    suspend fun edit(message: String, device: Int, envelopes: List<Envelope>): MessageCard = rpc("edit_encrypted") {
+        put("message_id", message)
+        put("device_id", device)
+        put("envelopes", envelopesJson(envelopes))
+    }.decodeList<MessageCard>().single()
+
+    suspend fun schedule(message: String, conversation: String, device: Int, envelopes: List<Envelope>, at: String, replyTo: String?) {
+        rpc("schedule_encrypted") {
+            put("message_id", message)
+            put("conversation_id", conversation)
+            put("device_id", device)
+            put("envelopes", envelopesJson(envelopes))
+            put("send_at", at)
+            put("reply_to_id", replyTo)
+        }
+    }
+
+    private fun envelopesJson(envelopes: List<Envelope>) = buildJsonArray {
+        envelopes.forEach { e -> add(buildJsonObject { put("user", e.user); put("device", e.device); put("kind", e.kind); put("body", e.body) }) }
     }
 
     suspend fun asked(device: Int): List<AskedCard> = rpc("e2e_asked") { put("device_id", device) }.decodeList()

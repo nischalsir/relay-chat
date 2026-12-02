@@ -119,7 +119,7 @@ internal data class InfoCard(
 )
 
 @Serializable
-internal data class ScheduledCard(val id: String, val body: String, @SerialName("send_at") val sendAt: String, val failed: String? = null)
+internal data class ScheduledCard(val id: String, val body: String? = null, @SerialName("send_at") val sendAt: String, val failed: String? = null)
 
 /** Postgres timestamps, with or without a zone offset. */
 internal fun millis(text: String): Long = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant().toEpochMilli()

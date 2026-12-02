@@ -70,8 +70,13 @@ private fun statusOf(state: Int, seq: Long?, conversation: ConversationRow?): Me
     else -> MessageStatus.SENT
 }
 
+/** KLIPY's addresses only: anything else could be someone's tracking picture. The server checks readable ones. */
+internal val KLIPY_URL = Regex("^https://([a-z0-9-]+\\.)*klipy\\.com/[A-Za-z0-9/_.~%=&?+-]{1,400}$")
+
 internal fun gifOf(row: MessageRow): Gif? {
     val m = row.media?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
+    // An encrypted message is checked here, as the server cannot.
+    if (row.encrypted && listOfNotNull(m["url"]?.jsonPrimitive?.contentOrNull, m["gif"]?.jsonPrimitive?.contentOrNull).any { !KLIPY_URL.matches(it) }) return null
     return Gif(
         kind = GifKind.entries.firstOrNull { it.name.equals(m["kind"]?.jsonPrimitive?.contentOrNull, ignoreCase = true) } ?: GifKind.GIF,
         url = m["url"]?.jsonPrimitive?.contentOrNull ?: return null,
@@ -301,7 +306,9 @@ internal class SupabaseMessageRepository(
         postGif(id, gif, replyTo, forwarded = false)
 
     private suspend fun postGif(id: ConversationId, gif: Gif, replyTo: MessageId?, forwarded: Boolean): AppResult<MessageId> {
-        if (!gif.url.startsWith("https://") || gif.width <= 0 || gif.height <= 0) return fail(AppError.InvalidInput("gif"))
+        if (!KLIPY_URL.matches(gif.url) || gif.gifUrl?.let { !KLIPY_URL.matches(it) } == true || gif.width !in 1..4000 || gif.height !in 1..4000) {
+            return fail(AppError.InvalidInput("gif"))
+        }
         val messageId = newMessageId(now())
         return attempt {
             val card = sendEncrypted(messageId, id, "gif", gifJson(gif), replyTo, forwarded)
@@ -347,13 +354,21 @@ internal class SupabaseMessageRepository(
 
     override suspend fun schedule(id: ConversationId, text: String, at: Instant, replyTo: MessageId?): AppResult<Unit> {
         if (text.isBlank() || text.length > MAX_TEXT) return fail(AppError.InvalidInput("text"))
-        return attempt { remote.schedule(newMessageId(now()), id.value, text, at.toString(), replyTo?.value) }
+        val messageId = newMessageId(now())
+        return attempt {
+            val encrypted = e2e?.takeIf { it.willEncrypt(id.value) }?.schedule(messageId, id.value, text, at.toString(), replyTo?.value) == true
+            if (!encrypted) remote.schedule(messageId, id.value, text, at.toString(), replyTo?.value)
+        }
     }
 
     override suspend fun cancelScheduled(id: ConversationId, messageId: MessageId): AppResult<Unit> = attempt { remote.cancelScheduled(messageId.value) }
 
     override suspend fun scheduled(id: ConversationId): AppResult<List<ScheduledMessage>> = attempt {
-        remote.scheduled(id.value).map { ScheduledMessage(MessageId(it.id), it.body, Instant.ofEpochMilli(millis(it.sendAt)), it.failed) }
+        // Encrypted ones are known to the server only as envelopes; this phone kept their words.
+        val kept = e2e?.scheduledHere(id.value).orEmpty()
+        remote.scheduled(id.value).map {
+            ScheduledMessage(MessageId(it.id), it.body ?: kept[it.id] ?: "Scheduled on another phone", Instant.ofEpochMilli(millis(it.sendAt)), it.failed)
+        }
     }
 
     /** Shown at once; compressed and uploaded in the background. */
@@ -436,6 +451,11 @@ internal class SupabaseMessageRepository(
 
     override suspend fun edit(id: ConversationId, messageId: MessageId, text: String): AppResult<Unit> {
         if (text.isBlank() || text.length > MAX_TEXT) return fail(AppError.InvalidInput("text"))
+        val row = dao.message(messageId.value)
+        if (row != null && row.encrypted) {
+            val e2e = e2e ?: return fail(AppError.Unknown)
+            return attempt { engine.store(e2e.edit(row, text.trim())) }
+        }
         return apply { remote.edit(messageId.value, text) }
     }
 
@@ -556,7 +576,13 @@ internal class SupabaseMessageRepository(
         if (wanted.length < 2) return AppResult.Success(emptyList())
         return attempt {
             val conversation = dao.conversation(id.value)
-            remote.search(id.value, wanted).map { toMessage(it.toRow(), conversation, emptyMap()) }
+            // Encrypted messages can only be searched here, on the phone; older ones the server can still find.
+            val pattern = "%" + wanted.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            val here = dao.searchHere(id.value, pattern)
+            val there = runCatching { remote.search(id.value, wanted).map { it.toRow() } }.getOrDefault(emptyList())
+            (here + there.filter { t -> here.none { it.id == t.id } })
+                .sortedByDescending { it.sentAt }
+                .map { toMessage(it, conversation, emptyMap()) }
         }
     }
 
@@ -652,6 +678,8 @@ internal class SupabaseMessageRepository(
         if (row.unsent || row.hidden || row.type != "text") return null
         val p = row.preview?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
         val url = p["url"]?.jsonPrimitive?.contentOrNull ?: return null
+        // As the server requires of readable ones: an https link that is really in the words.
+        if (row.encrypted && (!url.startsWith("https://") || row.text?.contains(url) != true)) return null
         return LinkPreview(
             url = url,
             title = p["title"]?.jsonPrimitive?.contentOrNull,
@@ -699,7 +727,7 @@ internal class SupabaseMessageRepository(
             edited = row.edited,
             status = if (mine && row.type != "call") statusOf(row.state, row.seq, conversation) else null,
             // Editing encrypted messages comes later; the server cannot change what it cannot read.
-            canEdit = mine && stored && !row.unsent && !row.encrypted && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
+            canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
             canDeleteForEveryone = mine && !row.unsent && row.type != "call" && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
             starred = row.starred,
             preview = previewOf(row),

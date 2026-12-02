@@ -155,6 +155,13 @@ internal interface ChatDao {
     @Query("UPDATE messages SET type = :type, text = :text, preview = :preview, media = :media, encrypted = 1 WHERE id = :id AND type = 'encrypted'")
     suspend fun opened(id: String, type: String, text: String?, preview: String?, media: String?)
 
+    @Query("UPDATE messages SET text = :text, edited = 1 WHERE id = :id")
+    suspend fun editedHere(id: String, text: String)
+
+    /** Words in this chat's messages on this phone, newest first; LIKE with the wildcards in [pattern] escaped by '\'. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND unsent = 0 AND hidden = 0 AND type != 'encrypted' AND text LIKE :pattern ESCAPE '\\' ORDER BY sentAt DESC LIMIT 100")
+    suspend fun searchHere(conversation: String, pattern: String): List<MessageRow>
+
     @Query("UPDATE messages SET e2eTries = e2eTries + 1 WHERE id = :id")
     suspend fun triedToOpen(id: String)
 
@@ -277,7 +284,7 @@ internal interface ChatDao {
         ConversationRow::class, MessageRow::class, OwnerRow::class,
         com.talkora.core.data.e2e.E2eLocalRow::class, com.talkora.core.data.e2e.E2eRecordRow::class,
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
-        com.talkora.core.data.e2e.E2eFileKeyRow::class,
+        com.talkora.core.data.e2e.E2eFileKeyRow::class, com.talkora.core.data.e2e.E2eOutgoingRow::class,
     ],
     version = 8,
     exportSchema = false,
@@ -291,6 +298,7 @@ internal abstract class LocalDatabase : RoomDatabase() {
         val toVersion8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_file_keys` (`path` TEXT NOT NULL, `key` BLOB NOT NULL, `digest` BLOB NOT NULL, PRIMARY KEY(`path`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_outgoing` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `content` TEXT NOT NULL, PRIMARY KEY(`id`))")
             }
         }
 

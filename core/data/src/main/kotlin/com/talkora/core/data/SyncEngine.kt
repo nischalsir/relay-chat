@@ -159,7 +159,22 @@ internal class SyncEngine(
 
     private suspend fun refreshLocked(me: String) {
         flushReads()
-        dao.replaceInbox(remote.inbox().map { withOpenedLast(it.toRow()) })
+        val incoming = remote.inbox().map { it.toRow() }
+        val fetched = mutableListOf<Triple<ConversationRow, List<MessageRow>, Boolean>>()
+        // Chats already here whose newest message is encrypted are caught up (and opened) first, so the list shows
+        // the words straight away.
+        for (row in incoming) {
+            if (row.lastType != "encrypted") continue
+            val here = dao.conversation(row.id)
+            if (here == null) {
+                // A chat new to this phone (a request, say): its first messages are fetched and opened before it is listed.
+                val page = remote.page(row.id, null, PAGE)
+                fetched += Triple(row, keepOpened(page.map { it.toRow() }), page.size == PAGE)
+            } else if (here.syncedChange < row.changeCounter) catchUp(here.copy(changeCounter = row.changeCounter))
+        }
+        dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second.orEmpty()) })
+        // Now that those chats are listed, they also know how far their history goes.
+        for ((row, opened, more) in fetched) dao.storeFirstPage(row.id, opened, row.changeCounter, more)
         for (row in dao.allConversations()) {
             if (row.syncedChange < row.changeCounter) catchUp(row)
             confirmDelivery(row.id, me)
@@ -174,12 +189,30 @@ internal class SyncEngine(
         }
     }
 
+    /** Once the newest message of a chat is opened, the chat list says what it is. */
+    private suspend fun listOpened(conversation: String) {
+        val row = dao.conversation(conversation) ?: return
+        if (row.lastType == "encrypted") withOpenedLast(row).takeIf { it != row }?.let { dao.put(it) }
+    }
+
     /** The chat list shows the newest message as this phone opened it; the server only knows it was encrypted. */
-    private suspend fun withOpenedLast(row: ConversationRow): ConversationRow {
+    private suspend fun withOpenedLast(row: ConversationRow, fresh: List<MessageRow> = emptyList()): ConversationRow {
         if (row.lastType != "encrypted" || row.lastUnsent) return row
-        val opened = dao.messageAt(row.id, row.lastSeq)
-        return if (opened == null || opened.type == "encrypted") row.copy(lastText = "Waiting for this message")
-        else row.copy(lastType = opened.type, lastText = opened.text)
+        val opened = fresh.firstOrNull { it.seq == row.lastSeq } ?: dao.messageAt(row.id, row.lastSeq)
+        if (opened == null || opened.type == "encrypted") return row.copy(lastText = "Waiting for this message")
+        // Described the way the server describes readable ones.
+        val info = opened.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() }
+        val gif = if (opened.type == "gif") opened.media?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject }.getOrNull() } else null
+        val gifKind = (gif?.get("kind") as? kotlinx.serialization.json.JsonPrimitive)?.content
+        return when {
+            info?.once == true -> row.copy(lastType = "view_once", lastText = null)
+            info?.sticker == true || gifKind == "sticker" -> row.copy(lastType = "sticker", lastText = null)
+            opened.type == "gif" -> row.copy(lastType = "gif", lastText = if (gifKind == "meme") "Meme" else null)
+            opened.type == "location" -> row.copy(lastType = "location", lastText = gif?.get("address")?.toString()?.trim('"')
+                ?: opened.media?.let { runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject)["address"]?.toString()?.trim('"') }.getOrNull() } ?: "Location")
+            opened.type == "file" -> row.copy(lastType = "file", lastText = info?.fileName)
+            else -> row.copy(lastType = opened.type, lastText = opened.text)
+        }
     }
 
     /** Keys are made on first sign-in and topped up now and then. A failure is tried again at the next sync. */
@@ -200,12 +233,16 @@ internal class SyncEngine(
      * The server keeps nothing readable of an encrypted message, so what this phone has already opened (or wrote)
      * is kept when the server's copy comes back; everything else (ticks, reactions, unsend) is the server's.
      */
-    private suspend fun keepOpened(rows: List<MessageRow>): List<MessageRow> = rows.map { incoming ->
-        // A reply to an encrypted message quotes this phone's copy of it (never one that was unsent).
-        val quoted = if (incoming.replyToId != null && incoming.replyText == null && incoming.replyType == "encrypted") {
+    private suspend fun keepOpened(rows: List<MessageRow>): List<MessageRow> {
+      // Unsent in this same batch: not quoted any more.
+      val gone = rows.filter { it.unsent }.map { it.id }.toSet()
+      return rows.map { incoming ->
+        // A reply to an encrypted message quotes this phone's copy of it (a document by its name).
+        val quoted = if (incoming.replyToId != null && incoming.replyText == null && incoming.replyType == "encrypted" && incoming.replyToId !in gone) {
             dao.message(incoming.replyToId)?.takeIf { it.type != "encrypted" && !it.unsent }
         } else null
-        val row = if (quoted == null) incoming else incoming.copy(replyText = quoted.text?.take(200), replyType = quoted.type)
+        val quote = quoted?.let { q -> q.text ?: q.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it).fileName }.getOrNull() } }
+        val row = if (quoted == null) incoming else incoming.copy(replyText = quote?.take(200), replyType = quoted.type)
         if (row.type != "encrypted") return@map row
         val known = dao.message(row.id)
         when {
@@ -222,12 +259,23 @@ internal class SyncEngine(
                 localPath = known.localPath, encrypted = true, e2eTries = known.e2eTries)
             else -> row.copy(e2eTries = known.e2eTries)
         }
+    }.let { merged ->
+        val me = account.userId ?: return@let merged
+        val opened = attempt { e2e.openIncoming(merged, me) }
+        if (opened is AppResult.Success) {
+            // A view-once picture just opened is fetched now, so opening it later does not wait.
+            opened.value.filter { it.encrypted && it.senderId != me && it.media?.contains("\"once\":true") == true && it.media.contains("\"opened\":true").not() }
+                .forEach { row -> scope.launch { attempt { media.fetchAhead(row) } } }
+            opened.value
+        } else merged
+    }
     }
 
     private suspend fun catchUp(row: ConversationRow) {
         if (row.syncedChange == 0L) {
             val page = remote.page(row.id, null, PAGE)
             dao.storeFirstPage(row.id, keepOpened(page.map { it.toRow() }), row.changeCounter, more = page.size == PAGE)
+            listOpened(row.id)
             fetchAhead(page)
             return
         }
@@ -240,6 +288,7 @@ internal class SyncEngine(
             val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last
             changes.filter { it.deletedAt != null || it.hidden }.forEach { gone -> dao.message(gone.id)?.let(media::forget) }
             dao.storeChanges(row.id, keepOpened(changes.map { it.toRow() }), complete)
+            listOpened(row.id)
             fetchAhead(changes)
             if (changes.size < SYNC_ROWS) break
             after = complete
@@ -273,6 +322,7 @@ internal class SyncEngine(
     suspend fun store(answer: MessageRow) {
         if (answer.unsent || answer.hidden) dao.message(answer.id)?.let(media::forget)
         dao.storeAnswer(keepOpened(listOf(answer)).single())
+        listOpened(answer.conversationId)
     }
 
     suspend fun reportRead(id: String, seq: Long) {
