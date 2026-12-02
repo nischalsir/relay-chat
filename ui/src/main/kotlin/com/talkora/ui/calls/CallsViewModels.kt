@@ -122,6 +122,8 @@ class ActiveCallViewModel @Inject constructor(
         callManager.setMicMuted(!state.micMuted)
     }
 
+    fun turnIntoVideo() = callManager.turnIntoVideo()
+
     fun toggleCamera() {
         val state = currentCall.value ?: return
         callManager.setCameraOn(!state.cameraOn)

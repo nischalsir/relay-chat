@@ -1,5 +1,8 @@
 package com.talkora.ui.calls
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.collectAsState
 import android.app.Activity
 import androidx.activity.compose.BackHandler
@@ -94,29 +97,9 @@ fun ActiveCallOverlay(
     onToggleCamera: () -> Unit,
     onSwitchCamera: () -> Unit,
     onCycleAudioRoute: () -> Unit,
+    onTurnIntoVideo: () -> Unit = {},
 ) {
-    var elapsedSeconds by remember(call.id, call.connectedAt) {
-        mutableIntStateOf(
-            call.connectedAt?.let { Duration.between(it, Instant.now()).seconds.toInt().coerceAtLeast(0) } ?: 0,
-        )
-    }
-
-    LaunchedEffect(call.id, call.connectedAt, call.phase) {
-        val start = call.connectedAt ?: return@LaunchedEffect
-        while (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.RECONNECTING) {
-            elapsedSeconds = Duration.between(start, Instant.now()).seconds.toInt().coerceAtLeast(0)
-            delay(1_000)
-        }
-    }
-
-    val statusText = when (call.phase) {
-        CallPhase.INCOMING_RINGING -> if (call.video) "Incoming video call..." else "Incoming audio call..."
-        CallPhase.OUTGOING_RINGING -> "Calling..."
-        CallPhase.CONNECTING -> "Connecting..."
-        CallPhase.ACTIVE -> formatDurationSeconds(elapsedSeconds)
-        CallPhase.RECONNECTING -> "Reconnecting..."
-        CallPhase.ENDED -> call.outcome?.let { "Call ${it.label(call.outgoing).lowercase()}" } ?: "Call ended"
-    }
+    val statusText = rememberCallStatus(call)
 
     // In the small floating window: only the other person.
     val floating by com.talkora.core.contracts.AppWindow.pip.collectAsState()
@@ -135,21 +118,15 @@ fun ActiveCallOverlay(
         return
     }
 
-    if (minimized && call.phase != CallPhase.INCOMING_RINGING && call.phase != CallPhase.ENDED) {
-        MinimizedCallBanner(
-            peerName = call.peer.displayName,
-            statusText = statusText,
-            onExpand = onToggleMinimize,
-            onEnd = onEnd,
-        )
-        return
-    }
+    // Shown as a bar across the top of the app instead (CallTopBar).
+    if (minimized && call.phase != CallPhase.INCOMING_RINGING && call.phase != CallPhase.ENDED) return
 
-    // An audio call comes down from the top while the phone is in use; a video call takes the screen.
+    // An audio call comes down from the top while the phone is in use; a video call takes the screen. Tapping it opens it.
     val locked = LocalContext.current.isLocked()
-    val neverOpened = !call.outgoing && !call.video && call.connectedAt == null
+    var opened by remember(call.id) { mutableStateOf(false) }
+    val neverOpened = !call.outgoing && !call.video && call.connectedAt == null && !opened
     if (!locked && neverOpened && (call.phase == CallPhase.INCOMING_RINGING || call.phase == CallPhase.ENDED)) {
-        IncomingCallBanner(call = call, statusText = statusText, onAccept = onAccept, onDecline = onDecline)
+        IncomingCallBanner(call = call, statusText = statusText, onAccept = onAccept, onDecline = onDecline, onOpen = { opened = true })
         return
     }
 
@@ -160,6 +137,11 @@ fun ActiveCallOverlay(
 
     val showVideoLayout = call.video &&
         (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.RECONNECTING || call.phase == CallPhase.CONNECTING)
+    // Tapping the small picture swaps it with the big one.
+    var swapped by remember(call.id) { mutableStateOf(false) }
+    val bothPictures = showVideoLayout && call.remoteVideoOn && call.cameraOn
+    LaunchedEffect(bothPictures) { if (!bothPictures) swapped = false }
+    val bigIsMine = bothPictures && swapped || (showVideoLayout && call.cameraOn && !call.remoteVideoOn && call.phase == CallPhase.ACTIVE)
 
     LightStatusIcons()
 
@@ -174,13 +156,15 @@ fun ActiveCallOverlay(
                 ),
             ),
     ) {
-        // Remote video surface layer
-        if (showVideoLayout && call.remoteVideoOn) {
-            AndroidView(
-                factory = { ctx -> videoSurfaces.createRemoteView(ctx) },
-                onRelease = { view -> videoSurfaces.release(view) },
-                modifier = Modifier.fillMaxSize(),
-            )
+        // The big picture: the other person, or oneself after a swap.
+        if (showVideoLayout && (call.remoteVideoOn || bigIsMine)) {
+            androidx.compose.runtime.key(bigIsMine) {
+                AndroidView(
+                    factory = { ctx -> if (bigIsMine) videoSurfaces.createLocalView(ctx) else videoSurfaces.createRemoteView(ctx) },
+                    onRelease = { view -> videoSurfaces.release(view) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             // Subtle top & bottom scrims for crisp readability
             Box(
                 modifier = Modifier
@@ -227,7 +211,7 @@ fun ActiveCallOverlay(
                 Spacer(Modifier.size(42.dp))
             }
 
-            if (showVideoLayout && call.remoteVideoOn) {
+            if (showVideoLayout && (call.remoteVideoOn || bigIsMine)) {
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -267,7 +251,7 @@ fun ActiveCallOverlay(
         }
 
         // Center avatar & status (for audio calls, ringing, or when remote video is off)
-        if (!showVideoLayout || !call.remoteVideoOn) {
+        if (!showVideoLayout || !(call.remoteVideoOn || bigIsMine)) {
             val pulse = rememberInfiniteTransition(label = "ringPulse")
             val ringScale by pulse.animateFloat(
                 initialValue = 1f,
@@ -319,7 +303,9 @@ fun ActiveCallOverlay(
         }
 
         // Draggable local video Picture-in-Picture preview with spring snap on release
-        if (call.video && call.cameraOn && call.phase != CallPhase.ENDED) {
+        val smallIsMine = !bigIsMine && call.cameraOn
+        val smallIsTheirs = bigIsMine && call.remoteVideoOn
+        if (call.video && (smallIsMine || smallIsTheirs) && call.phase != CallPhase.ENDED) {
             val offsetX = remember { Animatable(0f) }
             val offsetY = remember { Animatable(0f) }
             val scope = rememberCoroutineScope()
@@ -353,11 +339,23 @@ fun ActiveCallOverlay(
                         }
                     },
             ) {
-                AndroidView(
-                    factory = { ctx -> videoSurfaces.createLocalView(ctx) },
-                    onRelease = { view -> videoSurfaces.release(view) },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Box(Modifier.fillMaxSize()) {
+                    androidx.compose.runtime.key(smallIsMine) {
+                        AndroidView(
+                            factory = { ctx -> if (smallIsMine) videoSurfaces.createLocalView(ctx) else videoSurfaces.createRemoteView(ctx) },
+                            onRelease = { view -> videoSurfaces.release(view) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    // Above the video surface, which would otherwise take the tap.
+                    if (bothPictures) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .semantics { contentDescription = "Swap pictures" }
+                                .clickable(interactionSource = null, indication = null) { swapped = !swapped },
+                        )
+                    }
+                }
             }
         }
 
@@ -422,6 +420,15 @@ fun ActiveCallOverlay(
                                 iconTint = if (call.micMuted) Color(0xFF111318) else Color.White,
                                 onClick = onToggleMic,
                             )
+                            if (!call.video && call.canAddVideo && call.phase == CallPhase.ACTIVE) {
+                                CallRoundAction(
+                                    icon = TalkoraIcons.Video,
+                                    label = "Video",
+                                    containerColor = Color.White.copy(alpha = 0.16f),
+                                    iconTint = Color.White,
+                                    onClick = onTurnIntoVideo,
+                                )
+                            }
                             if (call.video) {
                                 CallRoundAction(
                                     icon = if (call.cameraOn) TalkoraIcons.Video else TalkoraIcons.VideoOff,
@@ -521,7 +528,7 @@ private fun LightStatusIcons() {
 }
 
 @Composable
-private fun IncomingCallBanner(call: CallState, statusText: String, onAccept: () -> Unit, onDecline: () -> Unit) {
+private fun IncomingCallBanner(call: CallState, statusText: String, onAccept: () -> Unit, onDecline: () -> Unit, onOpen: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -532,7 +539,8 @@ private fun IncomingCallBanner(call: CallState, statusText: String, onAccept: ()
             shape = RoundedCornerShape(26.dp),
             color = Color(0xFF141B27),
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(),
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Open call" },
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -578,60 +586,90 @@ private fun IncomingCallBanner(call: CallState, statusText: String, onAccept: ()
     }
 }
 
+/** The call going on now, for screens that mention it (the chat list). */
+val LocalActiveCall = androidx.compose.runtime.staticCompositionLocalOf<CallState?> { null }
+
+/** "Calling...", the time so far, and so on; it ticks while the call is on. */
 @Composable
-private fun MinimizedCallBanner(
-    peerName: String,
-    statusText: String,
-    onExpand: () -> Unit,
-    onEnd: () -> Unit,
-) {
+internal fun rememberCallStatus(call: CallState): String {
+    var elapsedSeconds by remember(call.id, call.connectedAt) {
+        mutableIntStateOf(
+            call.connectedAt?.let { Duration.between(it, Instant.now()).seconds.toInt().coerceAtLeast(0) } ?: 0,
+        )
+    }
+    LaunchedEffect(call.id, call.connectedAt, call.phase) {
+        val start = call.connectedAt ?: return@LaunchedEffect
+        while (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.RECONNECTING) {
+            elapsedSeconds = Duration.between(start, Instant.now()).seconds.toInt().coerceAtLeast(0)
+            delay(1_000)
+        }
+    }
+    return when (call.phase) {
+        CallPhase.INCOMING_RINGING -> if (call.video) "Incoming video call..." else "Incoming audio call..."
+        CallPhase.OUTGOING_RINGING -> "Ringing"
+        CallPhase.CONNECTING -> "Connecting..."
+        CallPhase.ACTIVE -> formatDurationSeconds(elapsedSeconds)
+        CallPhase.RECONNECTING -> "Reconnecting..."
+        CallPhase.ENDED -> call.outcome?.let { "Call ${it.label(call.outgoing).lowercase()}" } ?: "Call ended"
+    }
+}
+
+/**
+ * While a call goes on behind the app: a bar across the top, above everything, that pushes the screen down.
+ * Mute on the left, who and how long in the middle (a tap opens the call), and the red button to end it.
+ */
+@Composable
+fun CallTopBar(call: CallState, onOpen: () -> Unit, onToggleMic: () -> Unit, onEnd: () -> Unit) {
     val colors = TalkoraTheme.colors
-    Box(
+    val status = rememberCallStatus(call)
+    val green = Color(0xFF3FC66C)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(Color(0xFF151A21))
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.TopCenter,
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = CircleShape,
-            color = colors.online,
-            shadowElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onExpand),
+            onClick = onToggleMic, shape = CircleShape,
+            color = if (call.micMuted) Color.White else Color.White.copy(alpha = 0.12f),
+            modifier = Modifier.size(44.dp).semantics { contentDescription = if (call.micMuted) "Unmute" else "Mute" },
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = TalkoraIcons.Phone,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic, contentDescription = null,
+                    tint = if (call.micMuted) Color(0xFF111318) else Color.White, modifier = Modifier.size(20.dp),
                 )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "$peerName · $statusText",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "End",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.destructive)
-                        .clickable(onClick = onEnd)
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "Open call with ${call.peer.displayName}, $status" },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (call.video) TalkoraIcons.Video else TalkoraIcons.Phone, contentDescription = null, tint = green, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "${call.peer.displayName} - $status",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (call.phase == CallPhase.RECONNECTING) colors.warning else green,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Surface(
+            onClick = onEnd, shape = CircleShape, color = colors.destructive,
+            modifier = Modifier.size(44.dp).semantics { contentDescription = "End call" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(TalkoraIcons.PhoneHangup, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }

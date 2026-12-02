@@ -418,14 +418,32 @@ private fun ChatRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (last != null && last.fromMe) {
+                val call = com.talkora.ui.calls.LocalActiveCall.current
+                    ?.takeIf { it.peer.id == summary.otherUser && it.phase != com.talkora.core.contracts.CallPhase.ENDED }
+                if (call == null && last != null && last.fromMe) {
                     DeliveryTicks(
                         status = last.status,
                         onBlueBubble = false,
                         modifier = Modifier.padding(end = 5.dp),
                     )
                 }
-                Text(
+                // A call with them going on now is shown instead of the last message.
+                if (call != null) {
+                    val green = androidx.compose.ui.graphics.Color(0xFF2FB463)
+                    Icon(
+                        if (call.video) TalkoraIcons.Video else TalkoraIcons.Phone, contentDescription = null, tint = green,
+                        modifier = Modifier.padding(end = 5.dp).size(15.dp),
+                    )
+                    Text(
+                        text = (if (call.video) "Video call" else "Voice call"),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = green, maxLines = 1,
+                    )
+                    Text(
+                        text = " · " + com.talkora.ui.calls.rememberCallStatus(call),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else Text(
                     text = if (last != null) {
                         formatLastMessagePreview(last.kind, last.text)
                     } else {

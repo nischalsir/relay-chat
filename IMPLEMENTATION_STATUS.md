@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.9.0: adds locations, link previews, message info, scheduled messages, clear/delete chat, sound per chat, text size, floating video call, QR code and relay:// invite links.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.9.0: adds locations, link previews, message info, scheduled messages, clear/delete chat, sound per chat, text size, floating video call, QR code and relay:// invite links. Release 0.10.0: GIFs, stickers and memes through KLIPY (needs a KLIPY key in local.properties as talkora.klipyKey), a photo picker with folders and a caption bar, a photo editor, a call bar across the top, tap-to-open incoming banner, audio calls that turn into video calls, swapping the big and small video, WhatsApp-style call entries.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 
@@ -65,6 +65,17 @@ Branch `main`: baseline. `phase-1/supabase-architecture`: redesign. `phase-2/sca
 Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
+
+2026-12-02, release 0.10.0:
+
+| Check | Result |
+|---|---|
+| pgTAP | 482 pass, including `gifs_test.sql`: only https KLIPY addresses (look-alike hosts, odd characters, http refused), known kinds, real sizes, the GIF fallback address checked too, notification type gif/sticker, forwarding, retries, outsiders and anon refused, unsend clears it |
+| Device tests | MessagingTest `gifsStickersAndMemes` passes (sent, received, listed as GIF/Sticker/Meme, forwarded, other addresses refused) |
+| CallTest | 12 pass, new: an audio call turns into a video call, the picture arrives, the other camera stays off until they turn it on, the camera is not opened during an audio call |
+| Unit | 31 pass, new: KLIPY replies parsed (medium size sent, small shown, GIF for phones before Android 9, ads left out, memes still) |
+| By hand on emulator, against the cloud | Attach sheet opens half way, pulls up to full screen with Recents, HD, numbered picks and the caption bar; editor: draw, words, emoji (moved), rotate, then sent with a caption next to an unedited photo; GIF tab says it is not set up without a key; outgoing call minimised shows the top bar and "Voice call · Ringing" in the chat list; tapping the bar opens the call; tapping the incoming banner opens the full call; call entries |
+| Not tested | Real KLIPY results (no key yet); switching to video and swapping pictures by hand (needs two phones; the engine part is covered by CallTest); first-time-only view once explanation |
 
 2026-12-02, release 0.9.0:
 

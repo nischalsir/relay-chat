@@ -26,6 +26,8 @@ data class CallState(
     val remoteVideoOn: Boolean,
     val audioRoute: AudioRoute,
     val availableRoutes: List<AudioRoute>,
+    /** An audio call can become a video call: both phones have this version of the app. */
+    val canAddVideo: Boolean = false,
 )
 
 data class CallRecord(
@@ -46,6 +48,8 @@ interface CallManager {
     suspend fun end(id: CallId): AppResult<Unit>
     fun setMicMuted(muted: Boolean)
     fun setCameraOn(on: Boolean)
+    /** Turns an audio call into a video call. */
+    fun turnIntoVideo()
     fun switchCamera()
     fun setAudioRoute(route: AudioRoute)
     fun observeHistory(): Flow<List<CallRecord>>

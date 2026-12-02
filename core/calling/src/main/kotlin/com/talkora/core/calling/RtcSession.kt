@@ -74,23 +74,25 @@ internal class Rtc(private val context: Context) {
     }
 
     fun session(servers: List<IceServerInfo>, video: Boolean, relayOnly: Boolean = false, camera: () -> VideoCapturer? = ::camera) =
-        RtcSession(context, this, servers, if (video) camera() else null, video, relayOnly)
+        RtcSession(context, this, servers, camera, video, relayOnly)
 }
 
 /** One connection to one person. */
 internal class RtcSession(
-    context: Context,
+    private val context: Context,
     private val rtc: Rtc,
     servers: List<IceServerInfo>,
-    private val capturer: VideoCapturer?,
+    private val makeCamera: () -> VideoCapturer?,
     video: Boolean,
     relayOnly: Boolean,
 ) {
+    /** Made when the camera is first wanted: an audio call does not open it. */
+    private var capturer: VideoCapturer? = null
     val events = Channel<RtcEvent>(Channel.UNLIMITED)
 
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
     val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo
-    val localVideo: VideoTrack?
+    val localVideo: VideoTrack
     var frontCamera = true
         private set
 
@@ -99,8 +101,8 @@ internal class RtcSession(
     private var closed = false
     private var capturing = false
     private var cameraOn = false
-    private val helper: SurfaceTextureHelper?
-    private val videoSource: VideoSource?
+    private val helper: SurfaceTextureHelper
+    private val videoSource: VideoSource
     private val audioSource = rtc.factory.createAudioSource(MediaConstraints())
     private val audioTrack: AudioTrack = rtc.factory.createAudioTrack("audio", audioSource)
     private val connection: PeerConnection
@@ -123,22 +125,19 @@ internal class RtcSession(
         connection = checkNotNull(rtc.factory.createPeerConnection(config, Observer())) { "no connection" }
         connection.addTrack(audioTrack, listOf("talkora"))
 
-        if (video) {
-            val source = rtc.factory.createVideoSource(false)
-            val track = rtc.factory.createVideoTrack("video", source)
-            videoSource = source
-            localVideo = track
-            helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
-            capturer?.initialize(helper, context, source.capturerObserver)
-            val sender = connection.addTrack(track, listOf("talkora"))
-            sender.parameters = sender.parameters.apply {
-                degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-                encodings.forEach { it.maxBitrateBps = 1_700_000 }
-            }
-        } else {
-            videoSource = null
-            localVideo = null
-            helper = null
+        // Every call carries a picture channel, so an audio call can turn into a video call without starting over.
+        // Until the camera is on it sends nothing.
+        val source = rtc.factory.createVideoSource(false)
+        val track = rtc.factory.createVideoTrack("video", source)
+        videoSource = source
+        localVideo = track
+        track.setEnabled(false)
+        helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
+        if (video) openCamera()
+        val sender = connection.addTrack(track, listOf("talkora"))
+        sender.parameters = sender.parameters.apply {
+            degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+            encodings.forEach { it.maxBitrateBps = 1_700_000 }
         }
         // Both sides create it, so nobody waits for the other to announce it.
         state = connection.createDataChannel("state", DataChannel.Init().apply { negotiated = true; id = 0 })
@@ -196,11 +195,36 @@ internal class RtcSession(
         if (!closed) audioTrack.setEnabled(on)
     }
 
+    /** The camera is on and there is one. */
+    val cameraWorks: Boolean get() = cameraOn && capturer != null
+
+    private fun openCamera(): VideoCapturer? {
+        capturer?.let { return it }
+        return makeCamera()?.also {
+            it.initialize(helper, context, videoSource.capturerObserver)
+            capturer = it
+        }
+    }
+
+    /** Whether the other phone agreed to a picture channel; phones on older versions of the app did not. */
+    val canSendVideo: Boolean
+        get() = !closed && connection.transceivers.any {
+            it.mediaType == org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO &&
+                (it.currentDirection == org.webrtc.RtpTransceiver.RtpTransceiverDirection.SEND_RECV ||
+                    it.currentDirection == org.webrtc.RtpTransceiver.RtpTransceiverDirection.SEND_ONLY)
+        }
+
     /** Off means the camera itself is released, not just hidden. */
     @Synchronized
     fun setCamera(on: Boolean) {
         cameraOn = on
-        if (closed || capturer == null) return
+        if (closed) return
+        val capturer = if (on) openCamera() else capturer
+        if (capturer == null) {
+            cameraOn = false
+            announceCamera()
+            return
+        }
         if (on && !capturing) capturer.startCapture(1280, 720, 30)
         if (!on && capturing) {
             try {
@@ -210,7 +234,7 @@ internal class RtcSession(
             }
         }
         capturing = on
-        localVideo?.setEnabled(on)
+        localVideo.setEnabled(on)
         announceCamera()
     }
 
@@ -254,9 +278,9 @@ internal class RtcSession(
         state.dispose()
         connection.dispose()
         capturer?.dispose()
-        localVideo?.dispose()
-        videoSource?.dispose()
-        helper?.dispose()
+        localVideo.dispose()
+        videoSource.dispose()
+        helper.dispose()
         audioTrack.dispose()
         audioSource.dispose()
         events.close()

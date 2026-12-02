@@ -871,58 +871,69 @@ private fun CallEventBubbleContent(
     onCallBack: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val missed = call.outcome == CallOutcome.MISSED || call.outcome == CallOutcome.DECLINED
-    val iconColor = when {
-        missed -> if (onBlue) Color(0xFFFFD6D6) else colors.destructive
-        onBlue -> colors.bubbleOutgoingText
-        else -> colors.accent
+    // A call I made is mine; one that came to me is theirs.
+    val outgoing = onBlue
+    val missed = !outgoing && (call.outcome == CallOutcome.MISSED || call.outcome == CallOutcome.DECLINED)
+    val kind = if (call.video) "video call" else "voice call"
+    val title = when {
+        missed -> "Missed $kind"
+        else -> kind.replaceFirstChar { it.uppercase() }
+    }
+    val subtitle = when {
+        call.outcome == CallOutcome.COMPLETED && call.durationSeconds > 0 -> spokenLength(call.durationSeconds)
+        missed -> "Tap to call back"
+        outgoing && call.outcome == CallOutcome.MISSED -> "No answer"
+        call.outcome == CallOutcome.DECLINED -> "Declined"
+        call.outcome == CallOutcome.CANCELLED -> "Cancelled"
+        call.outcome == CallOutcome.BUSY -> "Busy"
+        call.outcome == CallOutcome.FAILED -> "Didn't connect"
+        else -> "Tap to call back"
     }
     val textColor = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
-    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
-
+    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.78f) else colors.textSecondary
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onCallBack)
-            .padding(vertical = 2.dp),
+            .clickable(onClickLabel = "Call back", onClick = onCallBack)
+            .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(46.dp)
                 .clip(CircleShape)
-                .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.18f) else colors.background),
+                .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.16f) else colors.textPrimary.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (call.video) TalkoraIcons.Video else TalkoraIcons.Phone,
+                imageVector = when {
+                    missed -> TalkoraIcons.PhoneHangup
+                    call.video -> TalkoraIcons.Video
+                    outgoing -> TalkoraIcons.CallOutgoing
+                    else -> TalkoraIcons.CallIncoming
+                },
                 contentDescription = null,
-                tint = iconColor,
-                modifier = Modifier.size(18.dp),
+                tint = if (missed) Color(0xFFF15C6D) else textColor,
+                modifier = Modifier.size(22.dp),
             )
         }
+        Spacer(Modifier.width(12.dp))
         Column {
-            Text(
-                text = when (call.outcome) {
-                    CallOutcome.MISSED -> if (call.video) "Missed video call" else "Missed audio call"
-                    CallOutcome.DECLINED -> if (call.video) "Declined video call" else "Declined audio call"
-                    CallOutcome.CANCELLED -> "Cancelled call"
-                    else -> if (call.video) "Video call" else "Audio call"
-                },
-                style = MaterialTheme.typography.titleSmall,
-                color = textColor,
-            )
-            Text(
-                text = if (call.durationSeconds > 0) {
-                    "${formatDurationSeconds(call.durationSeconds)} · Tap to call back"
-                } else {
-                    "Tap to call back"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = subColor,
-            )
+            Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = textColor)
+            Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = subColor)
         }
+    }
+}
+
+/** "15 secs", "2 min 5 secs", "1 hr 3 min". */
+private fun spokenLength(seconds: Int): String {
+    val h = seconds / 3600
+    val m = seconds % 3600 / 60
+    val s = seconds % 60
+    return when {
+        h > 0 -> "$h hr" + if (m > 0) " $m min" else ""
+        m > 0 -> "$m min" + if (s > 0) " $s secs" else ""
+        else -> "$s ${if (s == 1) "sec" else "secs"}"
     }
 }
 

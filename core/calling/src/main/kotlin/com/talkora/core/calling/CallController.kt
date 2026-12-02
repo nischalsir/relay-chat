@@ -97,7 +97,7 @@ internal class CallController(
     private var myId: String? = null
     private var active: Active? = null
 
-    private inner class Active(val id: CallId, val outgoing: Boolean, val video: Boolean, parent: Job) {
+    private inner class Active(val id: CallId, val outgoing: Boolean, var video: Boolean, parent: Job) {
         val job = SupervisorJob(parent)
         val scope = CoroutineScope(thread + job)
         val wake = Channel<Unit>(Channel.CONFLATED)
@@ -234,10 +234,24 @@ internal class CallController(
     }
 
     override fun setCameraOn(on: Boolean) = onCall { call ->
-        if (!call.video) return@onCall
+        if (on && !call.video) return@onCall startVideo(call)
         call.cameraOn = on
         withContext(Dispatchers.IO) { call.session?.setCamera(on) }
-        change(call) { it.copy(cameraOn = on) }
+        change(call) { it.copy(cameraOn = call.session?.let { s -> on && s.cameraWorks } ?: on) }
+    }
+
+    override fun turnIntoVideo() = onCall(::startVideo)
+
+    /** An audio call becomes a video call: the camera comes on, and the sound moves to the speaker. */
+    private suspend fun startVideo(call: Active) {
+        val session = call.session ?: return
+        if (platform.missingPermission(true) != null || !session.canSendVideo) return
+        call.video = true
+        call.cameraOn = true
+        withContext(Dispatchers.IO) { session.setCamera(true) }
+        if (audio.routes.value.current == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
+        change(call) { it.copy(video = true, cameraOn = session.cameraWorks) }
+        _current.value?.let(platform::show)
     }
 
     override fun switchCamera() = onCall { call ->
@@ -409,14 +423,22 @@ internal class CallController(
 
     private fun handle(call: Active, session: RtcSession, event: RtcEvent) {
         when (event) {
-            is RtcEvent.RemoteCamera -> change(call) { it.copy(remoteVideoOn = event.on) }
+            is RtcEvent.RemoteCamera -> {
+                // They turned their camera on during an audio call: show them, and offer ours.
+                if (event.on && !call.video) {
+                    call.video = true
+                    call.cameraOn = false
+                    if (audio.routes.value.current == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
+                }
+                change(call) { it.copy(remoteVideoOn = event.on, video = call.video, cameraOn = call.cameraOn && session.cameraWorks) }
+            }
             is RtcEvent.Connection -> when (event.state) {
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     call.recovery?.cancel()
                     call.connecting?.cancel()
                     call.accepted = true
                     audio.quiet()
-                    change(call) { it.copy(phase = CallPhase.ACTIVE, connectedAt = it.connectedAt ?: Instant.now()) }
+                    change(call) { it.copy(phase = CallPhase.ACTIVE, connectedAt = it.connectedAt ?: Instant.now(), canAddVideo = session.canSendVideo) }
                     _current.value?.let(platform::show)
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> recover(call, session, wait = 3_000)

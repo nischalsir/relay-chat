@@ -408,6 +408,8 @@ fun ConversationScreen(
     }
 
     var askOnce by remember { mutableStateOf<Message?>(null) }
+    // The explanation is shown the first time only; after that a tap opens it.
+    val hints = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
     var voiceOnce by remember { mutableStateOf(false) }
     var showDisappear by remember { mutableStateOf(false) }
     var showSchedule by remember { mutableStateOf(false) }
@@ -649,7 +651,7 @@ fun ConversationScreen(
                                             }
                                             message.content is MessageContent.File -> openDocument(message)
                                             message.content is MessageContent.Gif -> touchedId = if (touchedId == message.id) null else message.id
-                                            attached?.once == true -> askOnce = message
+                                            attached?.once == true -> if (hints.getBoolean("onceExplained", false)) onOpenOnce(message) else askOnce = message
                                             attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
                                             else -> onOpenMediaViewer(message)
                                         }
@@ -999,6 +1001,8 @@ fun ConversationScreen(
     }
 
     askOnce?.let { message ->
+        // Seen once is enough, whichever button is pressed.
+        LaunchedEffect(Unit) { hints.edit().putBoolean("onceExplained", true).apply() }
         AlertDialog(
             onDismissRequest = { if (!uiState.openingOnce) askOnce = null },
             containerColor = colors.surfaceElevated,
@@ -1014,6 +1018,14 @@ fun ConversationScreen(
         )
     }
     LaunchedEffect(uiState.openedOnce, uiState.error) { if (uiState.openedOnce != null || uiState.error != null) askOnce = null }
+    // Opened straight away (no explanation): still show that it is coming.
+    if (uiState.openingOnce && askOnce == null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+            Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(colors.surfaceElevated), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+            }
+        }
+    }
     uiState.openedOnce?.let { OnceViewer(it, onCloseOnce) }
 
     LaunchedEffect(uiState.page.messages.firstOrNull()?.id) { tools.refreshScheduled() }

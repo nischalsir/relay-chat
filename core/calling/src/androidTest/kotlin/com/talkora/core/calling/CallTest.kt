@@ -262,6 +262,33 @@ class CallTest {
     }
 
     @Test
+    fun anAudioCallTurnsIntoAVideoCall() = runBlocking {
+        val (a, b) = friends()
+        val id = a.controller.start(b.id, video = false).ok()
+        b.answer()
+        a.until("connected, and video is possible") { it?.phase == CallPhase.ACTIVE && it.canAddVideo }
+        b.until("for both") { it?.phase == CallPhase.ACTIVE && it.canAddVideo }
+        assertEquals("an audio call does not open the camera", 0, a.camera.starts.get() + b.camera.starts.get())
+        a.controller.turnIntoVideo()
+        a.until("my camera is on") { it?.video == true && it.cameraOn }
+        b.until("they see it") { it?.video == true && it.remoteVideoOn && !it.cameraOn }
+        val frames = AtomicInteger()
+        val sink = VideoSink { frames.incrementAndGet() }
+        val track = withTimeout(10_000) { b.controller.session.value!!.remoteVideo.first { it != null } }!!
+        track.addSink(sink)
+        withTimeout(15_000) { while (frames.get() < 10) delay(100) }
+        track.removeSink(sink)
+        assertEquals("theirs stays off until they choose", 0, b.camera.starts.get())
+        b.controller.setCameraOn(true)
+        a.until("and then both") { it?.remoteVideoOn == true }
+        assertTrue(b.camera.starts.get() >= 1)
+        a.controller.end(id)
+        b.gone()
+        a.gone()
+        Unit
+    }
+
+    @Test
     fun videoCallShowsBothPicturesAndTheCameraTurnsOff() = runBlocking {
         val (a, b) = friends()
         a.controller.start(b.id, video = true).ok()

@@ -1,5 +1,7 @@
 package com.talkora.ui
 
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.consumeWindowInsets
 import com.talkora.core.contracts.AppLockState
 import com.talkora.ui.components.unlockWithPhone
 import com.talkora.ui.components.AppLockGate
@@ -323,9 +325,24 @@ private fun AuthenticatedAppShell(
     val behindCall = activeCall?.let { call ->
         !callMinimized && (call.video || call.outgoing || call.phase != CallPhase.INCOMING_RINGING || context.isLocked())
     } == true
+    // A call going on behind the app: a bar across the top that pushes everything down.
+    val barCall = activeCall?.takeIf { callMinimized && it.phase != CallPhase.INCOMING_RINGING && it.phase != CallPhase.ENDED }
     Box(modifier = Modifier.fillMaxSize()) {
+      androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.calls.LocalActiveCall provides activeCall) {
+      androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+        androidx.compose.animation.AnimatedVisibility(barCall != null) {
+            (barCall ?: activeCall)?.let { call ->
+                com.talkora.ui.calls.CallTopBar(
+                    call = call,
+                    onOpen = { callMinimized = false },
+                    onToggleMic = callViewModel::toggleMic,
+                    onEnd = { callViewModel.end(call.id) },
+                )
+            }
+        }
         NavHost(
-            modifier = if (behindCall) Modifier.clearAndSetSemantics {} else Modifier,
+            modifier = (if (behindCall) Modifier.clearAndSetSemantics {} else Modifier).weight(1f)
+                .then(if (barCall != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
             navController = navController,
             startDestination = Routes.HOME,
             enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
@@ -759,6 +776,9 @@ private fun AuthenticatedAppShell(
             }
         }
 
+      }
+      }
+
         val appLocked by AppLockState.locked.collectAsStateWithLifecycle()
         AppLockGate(appLocked) {
             // Same fingerprint or PIN, so locked chats are open too.
@@ -782,9 +802,11 @@ private fun AuthenticatedAppShell(
                     onDecline = { callViewModel.decline(call.id) },
                     onEnd = { callViewModel.end(call.id) },
                     onToggleMic = callViewModel::toggleMic,
-                    onToggleCamera = callViewModel::toggleCamera,
+                    // Turning the camera on may be the first time it is needed.
+                    onToggleCamera = { if (call.cameraOn) callViewModel.toggleCamera() else withCallPermission(true) { callViewModel.toggleCamera() } },
                     onSwitchCamera = callViewModel::switchCamera,
                     onCycleAudioRoute = callViewModel::cycleAudioRoute,
+                    onTurnIntoVideo = { withCallPermission(true) { callViewModel.turnIntoVideo() } },
                 )
             }
         }

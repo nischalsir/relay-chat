@@ -143,6 +143,7 @@ class InMemoryCallManager(private val b: InMemoryBackend) : CallManager {
 
     override fun setMicMuted(muted: Boolean) = change { it.copy(micMuted = muted) }
     override fun setCameraOn(on: Boolean) = change { it.copy(cameraOn = on) }
+    override fun turnIntoVideo() = change { it.copy(video = true, cameraOn = true) }
     override fun switchCamera() = change { it.copy(frontCamera = !it.frontCamera) }
     override fun setAudioRoute(route: AudioRoute) =
         change { if (route in it.availableRoutes) it.copy(audioRoute = route) else it }
