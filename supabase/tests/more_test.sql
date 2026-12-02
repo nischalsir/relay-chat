@@ -40,6 +40,16 @@ select is((select media -> 'waveform' from send_media_message(pg_temp.m(1), pg_t
   jsonb_build_object('path', pg_temp.p(1), 'waveform', jsonb_build_array(0, 20, 100, 55), 'duration_ms', 4200))), '[0, 20, 100, 55]'::jsonb, 'a voice message keeps its shape');
 select is((select media ? 'waveform' from send_media_message(pg_temp.m(2), pg_temp.c(), 'voice',
   jsonb_build_object('path', pg_temp.p(2), 'waveform', jsonb_build_array(0, 500, 'x')))), false, 'a bad shape is dropped');
+reset role;
+insert into storage.objects (bucket_id, name, metadata) select 'chat-media', pg_temp.p(5), jsonb_build_object('mimetype', 'audio/mp4', 'size', 9000);
+select pg_temp.act_as('a');
+select is((select (media ->> 'once')::boolean from send_media_message(pg_temp.m(5), pg_temp.c(), 'voice', jsonb_build_object('path', pg_temp.p(5), 'once', true))), true, 'a voice message can be heard once');
+reset role;
+select pg_temp.act_as('b');
+select is((select (media ->> 'opened')::boolean from open_once(pg_temp.m(5))), true, 'b opens it');
+select throws_ok($$ select open_once(pg_temp.m(5)) $$, 'P0001', 'already_opened', 'and only once');
+reset role;
+select pg_temp.act_as('a');
 select throws_ok($$ select send_media_message(pg_temp.m(3), pg_temp.c(), 'voice', jsonb_build_object('path', pg_temp.p(3))) $$,
   'P0001', 'invalid_media', 'a page is not a voice message');
 select throws_ok($$ select send_media_message(pg_temp.m(4), pg_temp.c(), 'call', '{}') $$, 'P0001', 'invalid_message', 'nobody can fake a call');
