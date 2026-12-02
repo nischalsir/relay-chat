@@ -1023,9 +1023,9 @@ fun ConversationScreen(
                 icon = if (pending.video) TalkoraIcons.Video else TalkoraIcons.Phone,
                 title = if (pending.video) "Camera & microphone" else "Microphone access",
                 message = if (pending.video) {
-                    "Talkora needs camera and microphone permissions to place a video call."
+                    "Relay needs camera and microphone permissions to place a video call."
                 } else {
-                    "Talkora needs microphone permission to place an audio call."
+                    "Relay needs microphone permission to place an audio call."
                 },
                 onConfirm = {
                     val perms = if (pending.video) {

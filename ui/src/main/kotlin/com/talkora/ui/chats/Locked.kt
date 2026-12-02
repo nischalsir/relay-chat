@@ -147,7 +147,7 @@ fun AppLockSection(vm: LocksViewModel) {
         SettingsToggleRow(
             icon = TalkoraIcons.Lock,
             title = "Fingerprint lock",
-            subtitle = "Ask for your fingerprint, face or PIN to open Talkora",
+            subtitle = "Ask for your fingerprint, face or PIN to open Relay",
             checked = setting.enabled,
             onCheckedChange = { on ->
                 unlockWithPhone(context, if (on) "Turn on app lock" else "Turn off app lock") { why ->
@@ -171,7 +171,7 @@ fun AppLockSection(vm: LocksViewModel) {
         }
     }
     Text(
-        "Calls still ring and can be answered while Talkora is locked.",
+        "Calls still ring and can be answered while Relay is locked.",
         style = MaterialTheme.typography.bodySmall,
         color = colors.textSecondary,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),

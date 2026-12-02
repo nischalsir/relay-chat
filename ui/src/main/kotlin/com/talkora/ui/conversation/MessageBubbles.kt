@@ -759,34 +759,37 @@ private fun VoiceBubbleContent(
                 }
             }
         }
-        Spacer(Modifier.width(6.dp))
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onTogglePlay),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isThisActive && playbackState.buffering) {
-                CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-            } else {
-                Icon(
-                    imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
-                    contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
-                    tint = ink.copy(alpha = 0.75f),
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-        }
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f).padding(end = 2.dp)) {
-            WaveformBars(
-                bars = waveform,
-                progress = progress,
-                activeColor = played,
-                inactiveColor = unplayed,
-                thumbColor = played,
-                onSeekFraction = { frac -> if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
-                modifier = Modifier.fillMaxWidth().height(30.dp),
-            )
+            // Play sits on the same line as the waveform; length and time line up under it.
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isThisActive && playbackState.buffering) {
+                        CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    } else {
+                        Icon(
+                            imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
+                            contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
+                            tint = ink.copy(alpha = 0.75f),
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(2.dp))
+                WaveformBars(
+                    bars = waveform,
+                    progress = progress,
+                    activeColor = played,
+                    inactiveColor = unplayed,
+                    thumbColor = played,
+                    onSeekFraction = { frac -> if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
+                    modifier = Modifier.weight(1f).height(30.dp),
+                )
+            }
+            Row(Modifier.padding(start = 42.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = formatDurationMs(if (isThisActive && posMs > 0) posMs else totalMs),
                     fontSize = 12.sp,

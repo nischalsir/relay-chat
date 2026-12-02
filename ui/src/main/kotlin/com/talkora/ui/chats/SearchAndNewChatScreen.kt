@@ -117,7 +117,7 @@ fun SearchAndNewChatScreen(
             // Section 1: People directory search
             if (cleanQuery.length >= 3) {
                 item(key = "people_header") {
-                    SectionLabel("People on Talkora")
+                    SectionLabel("People on Relay")
                 }
                 if (uiState.searchingUsers) {
                     item(key = "people_loading") {
@@ -215,7 +215,7 @@ fun SearchAndNewChatScreen(
                     TalkoraEmptyState(
                         icon = TalkoraIcons.Search,
                         title = "No matching conversations",
-                        subtitle = "Keep typing (3+ characters) to search all Talkora usernames.",
+                        subtitle = "Keep typing (3+ characters) to search all Relay usernames.",
                     )
                 }
             }

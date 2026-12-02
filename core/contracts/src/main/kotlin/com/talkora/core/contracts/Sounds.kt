@@ -13,7 +13,7 @@ object AppSounds {
     const val SILENT = "silent"
 
     val messages = listOf(
-        AppSound("talkora", "Talkora", R.raw.sound_talkora),
+        AppSound("talkora", "Relay", R.raw.sound_talkora),
         AppSound("drop", "Drop", R.raw.sound_drop),
         AppSound("chime", "Chime", R.raw.sound_chime),
         AppSound("pop", "Pop", R.raw.sound_pop),
@@ -22,7 +22,7 @@ object AppSounds {
         AppSound(SILENT, "Silent", null),
     )
     val ringtones = listOf(
-        AppSound("talkora", "Talkora", R.raw.ring_talkora),
+        AppSound("talkora", "Relay", R.raw.ring_talkora),
         AppSound("classic", "Classic", R.raw.ring_classic),
         AppSound(PHONE, "Phone's own ringtone", null),
         AppSound(SILENT, "Silent (vibrate only)", null),

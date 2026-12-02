@@ -150,7 +150,7 @@ internal class AndroidCallPlatform(
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setContentIntent(open(call.id, answer = false))
 
-    private fun person(call: CallState) = Person.Builder().setName(call.peer.displayName.ifBlank { "Talkora" }).setImportant(true)
+    private fun person(call: CallState) = Person.Builder().setName(call.peer.displayName.ifBlank { "Relay" }).setImportant(true)
         .setIcon(picture?.takeIf { it.first == call.id }?.second?.let(IconCompat::createWithBitmap)).build()
 
     private fun open(id: CallId, answer: Boolean): PendingIntent {

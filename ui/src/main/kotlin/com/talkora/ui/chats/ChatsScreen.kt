@@ -1,9 +1,5 @@
 package com.talkora.ui.chats
 
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -113,20 +109,32 @@ fun ChatsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Talkora",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                color = colors.accent,
+                text = "Chats",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (LocalFeatures.current.media) PlainIconButton(TalkoraIcons.Camera, "Take a photo to send", onCamera)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoftCircleIconButton(
+                    icon = TalkoraIcons.Search,
+                    contentDescription = "Search chats and users",
+                    onClick = onSearchClick,
+                )
+                if (LocalFeatures.current.media) SoftCircleIconButton(
+                    icon = TalkoraIcons.Camera,
+                    contentDescription = "Take a photo to send",
+                    onClick = onCamera,
+                )
                 Box {
-                    PlainIconButton(TalkoraIcons.MoreVertical, "More options") { menuExpanded = true }
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.MoreHorizontal,
+                        contentDescription = "More options",
+                        onClick = { menuExpanded = true },
+                    )
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
@@ -168,21 +176,7 @@ fun ChatsScreen(
             }
         }
 
-        // Search, then the filters.
-        Surface(
-            onClick = onSearchClick,
-            shape = CircleShape,
-            color = colors.surfaceSubtle,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp)
-                .semantics { contentDescription = "Search chats and users" },
-        ) {
-            Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(12.dp))
-                Text("Search", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
+        // Category filter pills (All, Favorites [pinned], Unread, Archived)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -351,7 +345,7 @@ private fun DeliveryHelp(onFix: () -> Unit) {
                 Column(Modifier.weight(1f).clickable(onClick = onFix)) {
                     Text("Messages may arrive late or not at all", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Text(
-                        "Your phone stops Talkora when it is closed. Tap to fix it.",
+                        "Your phone stops Relay when it is closed. Tap to fix it.",
                         style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                     )
                 }
@@ -414,7 +408,7 @@ private fun ChatRow(
                         text = last.sentAt.formatChatListTime(),
                         fontSize = 12.sp,
                         fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (hasUnread) colors.accent else colors.textSecondary,
+                        color = if (hasUnread) colors.textPrimary else colors.textSecondary,
                         maxLines = 1,
                     )
                 }
@@ -471,15 +465,5 @@ private fun ChatRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PlainIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp))
     }
 }

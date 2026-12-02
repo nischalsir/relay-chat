@@ -95,7 +95,7 @@ private tailrec fun Context.findActivity(): FragmentActivity? = when (this) {
 @Composable
 fun AppLockGate(locked: Boolean, onUnlocked: () -> Unit) {
     AnimatedVisibility(locked, enter = fadeIn(), exit = fadeOut()) {
-        LockedCover("Talkora is locked", "Unlock to see your chats.", onUnlocked, forApp = true)
+        LockedCover("Relay is locked", "Unlock to see your chats.", onUnlocked, forApp = true)
     }
 }
 

@@ -70,7 +70,7 @@ internal class MessageNotifications(private val context: Context, private val so
         // Pushes may be repeated.
         if (old?.messages?.any { it.extras.getString(MESSAGE) == message.messageId } == true) return
         val icon = message.picture?.let(IconCompat::createWithBitmap)
-        val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Talkora" }).setIcon(icon).build()
+        val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Relay" }).setIcon(icon).build()
         if (!message.request) remember(message.conversationId, sender)
         val style = copyOf(old)
         style.addMessage(
@@ -115,7 +115,7 @@ internal class MessageNotifications(private val context: Context, private val so
     fun missedCall(callId: String, conversationId: String, name: String, video: Boolean, picture: Bitmap?) {
         val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
             .setSmallIcon(R.drawable.ic_message)
-            .setContentTitle(name.ifBlank { "Talkora" })
+            .setContentTitle(name.ifBlank { "Relay" })
             .setContentText(if (video) "Missed video call" else "Missed call")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setContentIntent(open(conversationId))
@@ -157,7 +157,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .build()
         val channel = channel()
         val hidden = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_message).setContentTitle("Talkora").setContentText("New message").build()
+            .setSmallIcon(R.drawable.ic_message).setContentTitle("Relay").setContentText("New message").build()
         val notification: Notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_message)
             .setColor(0xFF0A84FF.toInt())
@@ -186,7 +186,7 @@ internal class MessageNotifications(private val context: Context, private val so
     /** Android shows a chat with its picture, and groups it with other conversations, only if it knows it as one. */
     private fun remember(conversationId: String, person: Person) {
         val shortcut = ShortcutInfoCompat.Builder(context, conversationId)
-            .setShortLabel(person.name ?: "Talkora")
+            .setShortLabel(person.name ?: "Relay")
             .setLongLived(true)
             .setPerson(person)
             .setLocusId(LocusIdCompat(conversationId))

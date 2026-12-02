@@ -58,7 +58,7 @@ object ChatThemes {
 
     val all = listOf(
         ChatTheme(
-            "talkora", "Talkora", Color(0xFFDCF6E8), Color(0xFFD3F1E3), ink, accent = Color(0xFF128F67),
+            "talkora", "Relay", Color(0xFFDCF6E8), Color(0xFFD3F1E3), ink, accent = Color(0xFF128F67),
             darkFrom = Color(0xFF14503C), darkTo = Color(0xFF124636), darkText = Color(0xFFF1F7F4),
         ),
         ChatTheme("lagoon", "Lagoon", Color(0xFF0F6E73), Color(0xFF15508A)),
@@ -73,13 +73,26 @@ object ChatThemes {
         ChatTheme("mint", "Mint", Color(0xFF9BE8C4), Color(0xFF8FD3F0), ink),
         ChatTheme("peach", "Peach", Color(0xFFFFC2A8), Color(0xFFFFA9BF), ink),
         ChatTheme("lilac", "Lilac", Color(0xFFD5C7FF), Color(0xFFB9CCFF), ink),
+        ChatTheme("ocean", "Ocean", Color(0xFF1565C0), Color(0xFF283593)),
+        ChatTheme("sunset", "Sunset", Color(0xFFC63D14), Color(0xFFAD1457)),
+        ChatTheme("aqua", "Aqua", Color(0xFF00798A), Color(0xFF00695C)),
+        ChatTheme("grape", "Grape", Color(0xFF8E24AA), Color(0xFF5E35B1)),
+        ChatTheme("berry", "Berry", Color(0xFFC2185B), Color(0xFF8E24AA)),
+        ChatTheme("slate", "Slate", Color(0xFF546E7A), Color(0xFF37474F)),
+        ChatTheme("coral", "Coral", Color(0xFFC6401A), Color(0xFFA5300F)),
+        ChatTheme("indigo", "Indigo", Color(0xFF4F46E5), Color(0xFF3730A3)),
+        ChatTheme("gold", "Gold", Color(0xFFFFD54F), Color(0xFFFFB300), ink),
+        ChatTheme("sky", "Sky", Color(0xFFBFE3FF), Color(0xFFA7D3FF), ink),
+        ChatTheme("rosewater", "Rosewater", Color(0xFFFFD6E0), Color(0xFFFFC1D3), ink),
+        ChatTheme("sage", "Sage", Color(0xFFD3EAD8), Color(0xFFBFDFC9), ink),
+        ChatTheme("sand", "Sand", Color(0xFFF2E3C6), Color(0xFFE9D3A8), ink),
     )
     val default = all.first()
 
     fun of(id: String?): ChatTheme = all.firstOrNull { it.id == id } ?: default
 }
 
-enum class BackdropPattern { NONE, DOTS, WAVES, DOODLES, STARS, GRID }
+enum class BackdropPattern { NONE, DOTS, WAVES, DOODLES, STARS, GRID, HEARTS, BUBBLES, LEAVES, CONFETTI, ZIGZAG, CROSSES }
 
 @Immutable
 data class ChatBackdrop(
@@ -104,6 +117,19 @@ object ChatBackdrops {
         ChatBackdrop("dusk", "Dusk", listOf(Color(0xFFFFE3D3), Color(0xFFE5D3F2)), listOf(Color(0xFF2A1620), Color(0xFF141026))),
         ChatBackdrop("meadow", "Meadow", listOf(Color(0xFFE3F3DC), Color(0xFFD2EBE6)), listOf(Color(0xFF11201A), Color(0xFF0C1A1C))),
         ChatBackdrop("night", "Night sky", listOf(Color(0xFFDDE4F5), Color(0xFFCBD3EC)), listOf(Color(0xFF0B1030), Color(0xFF070A1C)), BackdropPattern.STARS),
+        ChatBackdrop("hearts", "Hearts", listOf(Color(0xFFFCE8EE), Color(0xFFF7DCE6)), listOf(Color(0xFF22121A), Color(0xFF1A0E14)), BackdropPattern.HEARTS),
+        ChatBackdrop("bubbles", "Bubbles", listOf(Color(0xFFE6F3FA), Color(0xFFDCEEF8)), listOf(Color(0xFF0E1820), Color(0xFF0A1218)), BackdropPattern.BUBBLES),
+        ChatBackdrop("leaves", "Leaves", listOf(Color(0xFFEAF3E2), Color(0xFFDFEDD5)), listOf(Color(0xFF121A10), Color(0xFF0D140B)), BackdropPattern.LEAVES),
+        ChatBackdrop("confetti", "Confetti", listOf(Color(0xFFFFF6E5), Color(0xFFFBEBD2)), listOf(Color(0xFF1E170C), Color(0xFF161008)), BackdropPattern.CONFETTI),
+        ChatBackdrop("zigzag", "Zigzag", listOf(Color(0xFFF1EEF8), Color(0xFFE7E2F4)), listOf(Color(0xFF14111C), Color(0xFF0F0C16)), BackdropPattern.ZIGZAG),
+        ChatBackdrop("crosses", "Crosses", listOf(Color(0xFFEEF1F4), Color(0xFFE4E8ED)), listOf(Color(0xFF111417), Color(0xFF0C0E11)), BackdropPattern.CROSSES),
+        ChatBackdrop("ocean", "Ocean", listOf(Color(0xFFD7ECFF), Color(0xFFB8D8F5)), listOf(Color(0xFF0A1A2E), Color(0xFF06111F))),
+        ChatBackdrop("sunset", "Sunset", listOf(Color(0xFFFFE0C7), Color(0xFFFFC2C7)), listOf(Color(0xFF2B1414), Color(0xFF1F0E18))),
+        ChatBackdrop("lavender", "Lavender", listOf(Color(0xFFEDE4FF), Color(0xFFDCD0FF)), listOf(Color(0xFF1A1430), Color(0xFF120E22))),
+        ChatBackdrop("sand", "Sand", listOf(Color(0xFFF5ECDC), Color(0xFFEBDDC4)), listOf(Color(0xFF1E1912), Color(0xFF16120C))),
+        ChatBackdrop("seafoam", "Seafoam", listOf(Color(0xFFDDF7EE), Color(0xFFC8EEE2)), listOf(Color(0xFF0C1E19), Color(0xFF08150F))),
+        ChatBackdrop("blush", "Blush", listOf(Color(0xFFFFE4EC), Color(0xFFFFD3E0)), listOf(Color(0xFF26131A), Color(0xFF1C0D13))),
+        ChatBackdrop("graphite", "Graphite", listOf(Color(0xFFE6E8EB), Color(0xFFD5D9DE)), listOf(Color(0xFF15181C), Color(0xFF0E1013))),
     )
 
     fun of(id: String): ChatBackdrop = all.firstOrNull { it.id == id } ?: all.first()
@@ -250,6 +276,63 @@ private fun DrawScope.drawPattern(pattern: BackdropPattern, color: Color) {
             val dx = ((n * 37) % 41 - 20) * unit
             val dy = ((n * 53) % 43 - 21) * unit
             drawCircle(color.copy(alpha = color.alpha * (3 + n % 5)), (0.7f + (n % 4) * 0.4f) * unit, Offset(x + dx, y + dy))
+        }
+        BackdropPattern.HEARTS -> cells(48 * unit) { x, y, n ->
+            val r = (6 + n % 4) * unit
+            rotate(((n * 31) % 40 - 20).toFloat(), Offset(x, y)) {
+                val path = Path().apply {
+                    moveTo(x, y + r)
+                    cubicTo(x - r * 1.8f, y - r * 0.2f, x - r * 0.8f, y - r * 1.4f, x, y - r * 0.4f)
+                    cubicTo(x + r * 0.8f, y - r * 1.4f, x + r * 1.8f, y - r * 0.2f, x, y + r)
+                }
+                drawPath(path, color.copy(alpha = color.alpha * 1.4f))
+            }
+        }
+        BackdropPattern.BUBBLES -> cells(44 * unit) { x, y, n ->
+            val r = (3 + (n * 7) % 11) * unit
+            drawCircle(color.copy(alpha = color.alpha * 1.3f), r, Offset(x + ((n * 13) % 17 - 8) * unit, y), style = Stroke(1.5f * unit))
+        }
+        BackdropPattern.LEAVES -> cells(56 * unit) { x, y, n ->
+            val r = 12 * unit
+            rotate(((n * 53) % 120 - 60).toFloat(), Offset(x, y)) {
+                val path = Path().apply {
+                    moveTo(x, y - r)
+                    quadraticTo(x + r * 0.9f, y, x, y + r)
+                    quadraticTo(x - r * 0.9f, y, x, y - r)
+                }
+                drawPath(path, color, style = Stroke(1.6f * unit))
+                drawLine(color, Offset(x, y - r * 0.8f), Offset(x, y + r * 1.3f), 1.2f * unit)
+            }
+        }
+        BackdropPattern.CONFETTI -> cells(34 * unit) { x, y, n ->
+            rotate(((n * 67) % 180).toFloat(), Offset(x, y)) {
+                if (n % 3 == 0) drawCircle(color.copy(alpha = color.alpha * 1.6f), 2.4f * unit, Offset(x, y))
+                else drawRoundRect(color.copy(alpha = color.alpha * 1.6f), Offset(x - 5 * unit, y - 1.5f * unit), Size(10 * unit, 3 * unit), CornerRadius(1.5f * unit))
+            }
+        }
+        BackdropPattern.ZIGZAG -> {
+            val step = 30 * unit
+            val half = 9 * unit
+            var y = step / 2
+            while (y < size.height + step) {
+                val path = Path().apply {
+                    moveTo(0f, y)
+                    var x = 0f
+                    var up = true
+                    while (x < size.width + half) {
+                        x += half
+                        lineTo(x, if (up) y - half / 1.5f else y)
+                        up = !up
+                    }
+                }
+                drawPath(path, color, style = Stroke(1.5f * unit))
+                y += step
+            }
+        }
+        BackdropPattern.CROSSES -> cells(30 * unit) { x, y, _ ->
+            val r = 4 * unit
+            drawLine(color, Offset(x - r, y), Offset(x + r, y), 1.6f * unit)
+            drawLine(color, Offset(x, y - r), Offset(x, y + r), 1.6f * unit)
         }
         BackdropPattern.DOODLES -> cells(66 * unit) { x, y, n ->
             val stroke = Stroke(1.7f * unit)

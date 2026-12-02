@@ -69,7 +69,7 @@ internal class StoredMediaRepository(
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                     put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Talkora")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Relay")
                 }
                 val target = context.contentResolver.insert(collection, values) ?: throw IOException("no target")
                 (context.contentResolver.openOutputStream(target) ?: throw IOException("no stream")).use { out ->

@@ -38,14 +38,14 @@ import com.talkora.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The app's mark on its blue tile. */
+/** The app's mark on its violet-to-blue tile. */
 @Composable
 fun TalkoraLogo(size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.29f))
-            .background(Brush.linearGradient(listOf(Color(0xFF25A4FF), Color(0xFF0059E0)))),
+            .background(Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF2F6BFF)))),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

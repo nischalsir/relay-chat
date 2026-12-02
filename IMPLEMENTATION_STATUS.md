@@ -1,6 +1,6 @@
 # Implementation Status
 
-Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.8.0 with the new layout.**
+Updated 2026-12-02. **Live on Supabase cloud: text, photos, videos, documents, voice messages (pause, play once), stickers, view once, disappearing messages, requests, private names, notifications, calls (shown in the chat), pins, stars, search, app and chat lock. Release 0.8.1: the app is called Relay (package id unchanged), earlier list and bottom bar, 26 bubble themes and 21 backgrounds.**
 
 States: Not started / In progress / Built, untested / Tested / Blocked.
 

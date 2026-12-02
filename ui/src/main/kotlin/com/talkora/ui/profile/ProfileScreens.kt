@@ -383,7 +383,7 @@ fun NotificationSettingsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Allow notifications so new messages and incoming calls can alert you when Talkora is closed.",
+                        text = "Allow notifications so new messages and incoming calls can alert you when Relay is closed.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textPrimary,
                     )
@@ -468,7 +468,7 @@ fun NotificationSettingsScreen(
         PermissionRationaleDialog(
             icon = TalkoraIcons.Bell,
             title = "Stay notified",
-            message = "Talkora uses notifications to deliver messages and ring incoming calls even when the app is in the background.",
+            message = "Relay uses notifications to deliver messages and ring incoming calls even when the app is in the background.",
             onConfirm = {
                 showNotifRationale = false
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

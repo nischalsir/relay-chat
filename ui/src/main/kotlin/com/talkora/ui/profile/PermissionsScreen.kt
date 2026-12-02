@@ -197,7 +197,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
         SubScreenTopBar(title = "App permissions", onBack = onBack)
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "Talkora asks for these only when you use them. Change any of them here.",
+            text = "Relay asks for these only when you use them. Change any of them here.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             modifier = Modifier.padding(horizontal = 4.dp),

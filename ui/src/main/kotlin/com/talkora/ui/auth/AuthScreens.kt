@@ -93,7 +93,7 @@ fun SplashScreen() {
             TalkoraLogo(size = 76.dp)
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Talkora",
+                text = "Relay",
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.textPrimary,
             )
@@ -147,7 +147,7 @@ fun WelcomeScreen(
         ) {
             TalkoraLogo(size = 42.dp)
             Text(
-                text = "Talkora",
+                text = "Relay",
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary,
             )
@@ -293,7 +293,7 @@ fun LoginScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "New to Talkora?",
+                text = "New to Relay?",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )
