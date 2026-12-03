@@ -119,6 +119,13 @@ reset role;
 select pg_temp.act_as('b');
 select is((select count(*)::int from get_inbox()), 1, 'a new message brings it back');
 select is((select count(*)::int from sync_messages(pg_temp.c(), 0) where not hidden), 1, 'with only the new message');
+-- Deleted, then opened again from Friends: the same chat comes back, empty, and can be written in.
+select clear_chat(pg_temp.c(), true);
+select is((select count(*)::int from get_inbox()), 0, 'deleted again');
+select is(open_direct_conversation(pg_temp.u('a')), pg_temp.c(), 'opening the friend gives the same chat');
+select is((select count(*)::int from get_inbox()), 1, 'opening it brings it back to the list');
+select is((select count(*)::int from sync_messages(pg_temp.c(), 0) where not hidden), 0, 'without the deleted messages');
+select is((select count(*)::int from send_message(pg_temp.m(21), pg_temp.c(), 'hii')), 1, 'and a message can be sent');
 reset role;
 select pg_temp.act_as('c');
 select throws_ok($$ select clear_chat(pg_temp.c(), true) $$, 'P0001', 'not_found', 'an outsider cannot');

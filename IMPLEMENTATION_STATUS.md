@@ -66,6 +66,8 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-03, server only (no app update): fixed "Item could not be found" when sending in a chat you had deleted and then opened again from Friends. Opening a chat now brings it back to your list (old messages stay hidden), like a new message already did (`open_direct_conversation` clears `removed`). Test added to `round9_test.sql`; pgTAP 707/707.
+
 2026-12-03, release 0.17.0 (chat backup, sign-up bot check):
 
 | Check | Result |
