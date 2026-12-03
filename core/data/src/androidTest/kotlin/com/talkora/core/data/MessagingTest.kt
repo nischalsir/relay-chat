@@ -1112,6 +1112,8 @@ class MessagingTest {
         assertEquals(listOf(id), (p.b.messages.search(p.c, "TRAIL") as AppResult.Success).value.map { it.id })
         assertEquals(done, p.a.messages.deleteForEveryone(p.c, id))
         p.b.inbox("unsending unpins it") { it.single().pinnedMessage == null }
+        // The chat list and the messages catch up separately: search reads the messages, so wait for the unsend there.
+        p.b.page(p.c, "unsent here too") { l -> l.none { it.id == id && it.content != MessageContent.Deleted } }
         assertTrue((p.b.messages.search(p.c, "trail") as AppResult.Success).value.isEmpty())
     }
 
@@ -1141,7 +1143,7 @@ class MessagingTest {
                     .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT, `disappearSeconds` INTEGER", "")
                     .replace(", `starred` INTEGER NOT NULL, `expiresAt` INTEGER, `preview` TEXT", "")
                     .replace(", `encrypted` INTEGER NOT NULL, `e2eTries` INTEGER NOT NULL", "")
-            }.filterNot { "e2e_" in it }
+            }.filterNot { "e2e_" in it || "`restored`" in it }
         }
         assertTrue(sql.none { "localPath" in it || "nickname" in it })
         context.deleteDatabase(name)
@@ -1153,7 +1155,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)
