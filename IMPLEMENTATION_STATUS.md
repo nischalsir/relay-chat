@@ -66,6 +66,20 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-03, release 0.18.0 (groups, stories, safety numbers, sealed call setup, react from notifications):
+
+| Check | Result |
+|---|---|
+| Groups | New chat or the chat menu > New group: up to 32 friends, named. Sender names on messages, member count in the header, no call buttons. Group info: admins rename, add, remove, make admins; anyone leaves (the oldest member becomes admin if none is left). Someone who left keeps older messages, gets nothing after, can't write. Notices told with names; notifications carry the group name. Every message is encrypted for every phone of every member; only phones on 0.18.0+ (e2e level 4) can be added. The group's name is stored readable |
+| Stories | Circles over the chat list. Photo, video or text, seen by friends for 24 hours (server expiry). Hidden "story" chat per person, kept in step with friendships (unfriend or block removes them). Only the owner posts, encrypted, to phones on e2e level 5; no pushes. Viewer: auto-advance, tap for next/back, hold to pause; your own: Seen by, add, delete. Not in the chat list, requests or unread count |
+| Safety numbers | Chat details > Encryption: a 60-digit number and QR code, scan to compare, mark verified. A bar in the chat when a friend's number changes (new phone or reinstall) |
+| Sealed call setup | Call offers/answers/ICE are AES-GCM sealed with a key sent through Signal to each of the callee's phones; the callee refuses readable setup once the caller's phones seal calls. Older phones (level < 3) still call the old way |
+| Notifications | React action (6 emoji) next to Reply. Video caption when sharing a video to chats |
+| Database | Room v10 (group fields, member names) |
+| Fixed | An edit to an old message could be lost on a phone that signed in after it was sent: catching up opened the edit, told the server, then dropped it because that page wasn't loaded. Changes to unloaded history now wait for that page (`longHistoryPagesAndOldEditsStayCorrect` fails without the fix, 3/3 with it) |
+| Tests | pgTAP 775/775 (`groups_test.sql` 43, `stories_test.sql` 23); unit tests 100/100; device: core:data 48/48 (one document download hit a network drop once, passed 2/2 alone), calling 15/15, notifications 1/1. Preview build checked on the emulator: story row, add menu, text story, viewer, New group |
+| Not yet | Groups and stories between two real phones on the live server |
+
 2026-12-03, release 0.17.1 (deleted chat opened again from Friends): the chat had no name ("?") and sending said "Item could not be found". Cause: the friends list kept handing out the deleted chat's id, so the app opened a chat it no longer had, and opening a chat never cleared `removed` on the server. Server (live, works for 0.17.0 too once its friends list refreshes): `get_friends` leaves out a chat you deleted, and `open_direct_conversation` brings it back (old messages stay hidden). App: Friends opens a known chat only if it is on the phone, otherwise through openDirect; openDirect never opens a chat the phone doesn't have. Tests: `round9_test.sql` (pgTAP 709/709), `OpenDeletedChatTest` (2); all unit tests pass. Not checked by hand on a phone yet.
 
 2026-12-03, release 0.17.0 (chat backup, sign-up bot check):

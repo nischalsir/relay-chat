@@ -17,12 +17,14 @@
   <p class="tagline">Relay is a small, free chat app made for friends. No ads, no tracking, nothing sold. Last updated 3 December 2026.</p>
 
   <h2>What only you and your friends can read</h2>
-  <p>Messages, photos, videos, voice messages, documents, shared locations and edits are end-to-end encrypted on your phone before they are sent. The server passes them on but cannot read them. Calls are encrypted between the phones too.</p>
+  <p>Messages, photos, videos, voice messages, documents, shared locations, edits, group messages and stories are end-to-end encrypted on your phone before they are sent. The server passes them on but cannot read them. Calls are encrypted between the phones too, and so is the setup of a call. You can compare a safety number with a friend to check nobody is in between, and Relay tells you when a friend's safety number changes.</p>
 
   <h2>What the server keeps</h2>
   <ul>
     <li><strong>Your account:</strong> email address, password (stored hashed), username, display name, bio and profile photo.</li>
     <li><strong>Your chats:</strong> who is in each chat and when messages were sent, delivered and read, so they reach the right phones. Not what they say.</li>
+    <li><strong>Groups:</strong> the group's name (this is not encrypted), who is in it, who the admins are, and notices such as "added" or "left".</li>
+    <li><strong>Stories:</strong> encrypted, and deleted 24 hours after they are posted. Your friends can see them; the server keeps who saw each one, which you can see if they have read receipts on.</li>
     <li><strong>Files:</strong> stored encrypted only until every phone that should get them has downloaded them, then deleted. Files nobody downloads are deleted after 30 days. Unsending deletes them at once. A small encrypted preview of a photo or video is kept up to 30 days so it can be shown and forwarded.</li>
     <li><strong>Your phones:</strong> a notification token and the keys needed for encryption, for each phone you use.</li>
     <li><strong>Chat backup, if you turn it on:</strong> one encrypted copy of your messages (not photos, videos or files), replaced each time a new backup is made. Disappearing and view-once messages are never in it.</li>
