@@ -125,9 +125,9 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onOpen: (ConversationI
             chats = chats.filter { it.otherAccepted && it.accepted },
             video = item.kind == MessageKind.VIDEO,
             onBack = { taken = null },
-            onSend = { picked ->
+            onSend = { picked, caption ->
                 taken = null
-                camera.sendTo(picked, OutgoingMedia(item.uri, item.kind, item.caption, item.hd, item.once)) { sent ->
+                camera.sendTo(picked, OutgoingMedia(item.uri, item.kind, caption ?: item.caption, item.hd, item.once)) { sent ->
                     if (sent < picked.size) {
                         Toast.makeText(context, "Sent to $sent of ${picked.size} chats", Toast.LENGTH_SHORT).show()
                     } else if (sent > 1) {
@@ -142,11 +142,15 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onOpen: (ConversationI
     return { open = true }
 }
 
-/** Pick one or more chats; the chosen names show at the bottom beside the send button. */
+/**
+ * Pick one or more chats; the chosen names show at the bottom beside the send button. A video skips the photo editor,
+ * where photos get their caption, so its caption is written here and passed to [onSend] (null for a photo).
+ */
 @Composable
-private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack: () -> Unit, onSend: (List<ConversationId>) -> Unit) {
+private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack: () -> Unit, onSend: (List<ConversationId>, String?) -> Unit) {
     val colors = TalkoraTheme.colors
     val picked = remember { mutableStateListOf<ConversationId>() }
+    var caption by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     val shown = chats.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
@@ -213,6 +217,16 @@ private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack
                     }
                 }
             }
+            if (video) {
+                Box(Modifier.fillMaxWidth().background(colors.surfaceSubtle).padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    if (caption.isEmpty()) Text("Add a caption...", color = colors.textSecondary, style = MaterialTheme.typography.bodyLarge)
+                    BasicTextField(
+                        value = caption, onValueChange = { caption = it.take(1000) }, maxLines = 4,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary), cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Caption" },
+                    )
+                }
+            }
             AnimatedVisibility(picked.isNotEmpty(), enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 Row(
                     Modifier.fillMaxWidth().background(colors.surfaceSubtle).padding(start = 20.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
@@ -225,7 +239,7 @@ private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack
                     )
                     Spacer(Modifier.width(12.dp))
                     Surface(
-                        onClick = { onSend(picked.toList()) }, shape = CircleShape, color = colors.accent,
+                        onClick = { onSend(picked.toList(), if (video) caption.trim() else null) }, shape = CircleShape, color = colors.accent,
                         modifier = Modifier.size(54.dp).semantics { contentDescription = "Send" },
                     ) {
                         Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
