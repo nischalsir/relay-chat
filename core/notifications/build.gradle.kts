@@ -21,6 +21,7 @@ android {
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     api(project(":core:contracts"))
+    testImplementation(libs.junit)
     implementation(project(":core:data"))
     implementation(platform(libs.supabase.bom))
     implementation(libs.supabase.postgrest)
@@ -30,6 +31,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    androidTestImplementation(project(":core:testing"))
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.junit)

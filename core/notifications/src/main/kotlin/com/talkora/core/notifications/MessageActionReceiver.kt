@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
-/** Reply and Mark as read, without opening the app. */
+/** Reply, React and Mark as read, without opening the app. */
 @AndroidEntryPoint
 internal class MessageActionReceiver : BroadcastReceiver() {
     @Inject lateinit var messages: MessageRepository
@@ -27,6 +27,7 @@ internal class MessageActionReceiver : BroadcastReceiver() {
         val conversation = ConversationId(intent.getStringExtra(CONVERSATION) ?: return)
         val last = intent.getStringExtra(MESSAGE) ?: return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString()?.trim()
+        val emoji = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(EMOJI)?.toString()?.let(::reactionFrom)
         val waiting = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
@@ -35,6 +36,11 @@ internal class MessageActionReceiver : BroadcastReceiver() {
                 messages.markRead(conversation, MessageId(last))
                 if (intent.action == READ) {
                     notifications.clear(conversation.value)
+                } else if (intent.action == REACT) {
+                    if (emoji != null) {
+                        val done = messages.react(conversation, MessageId(last), emoji)
+                        notifications.addReply(conversation.value, if (done is AppResult.Success) "Reacted $emoji" else "Reaction not sent", last)
+                    }
                 } else if (!text.isNullOrEmpty()) {
                     val sent = messages.sendText(conversation, text, null)
                     notifications.addReply(conversation.value, if (sent is AppResult.Success) text else "Not sent: $text", last)
@@ -56,6 +62,14 @@ internal class MessageActionReceiver : BroadcastReceiver() {
     companion object {
         const val REPLY = "com.talkora.message.REPLY"
         const val READ = "com.talkora.message.READ"
+        const val REACT = "com.talkora.message.REACT"
+        const val EMOJI = "emoji"
+
+        /** The quick reactions, as in the chat's reaction bar. */
+        val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+        /** Only one of [REACTIONS] is sent; anything else (a keyboard could still type) is ignored. */
+        fun reactionFrom(choice: String): String? = choice.trim().takeIf { it in REACTIONS }
         const val CONVERSATION = "conversation"
         const val MESSAGE = "message"
         const val TEXT = "text"

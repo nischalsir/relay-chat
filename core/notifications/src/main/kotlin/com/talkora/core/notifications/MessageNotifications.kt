@@ -169,6 +169,19 @@ internal class MessageNotifications(private val context: Context, private val so
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             .setShowsUserInterface(false)
             .build()
+        // Tapping React shows the quick reactions as buttons; the one picked goes to the newest message.
+        val react = NotificationCompat.Action.Builder(
+            R.drawable.ic_message, "React", action(MessageActionReceiver.REACT, conversationId, lastMessage, mutable = true),
+        )
+            .addRemoteInput(
+                RemoteInput.Builder(MessageActionReceiver.EMOJI).setLabel("React")
+                    .setChoices(MessageActionReceiver.REACTIONS.toTypedArray())
+                    .setAllowFreeFormInput(false)
+                    .build(),
+            )
+            .setAllowGeneratedReplies(false)
+            .setShowsUserInterface(false)
+            .build()
         val read = NotificationCompat.Action.Builder(
             R.drawable.ic_message, "Mark as read", action(MessageActionReceiver.READ, conversationId, lastMessage, mutable = false),
         )
@@ -196,6 +209,7 @@ internal class MessageNotifications(private val context: Context, private val so
                     setShortcutId(conversationId)
                     setLocusId(LocusIdCompat(conversationId))
                     addAction(reply)
+                    addAction(react)
                     addAction(read)
                 }
             }
@@ -217,7 +231,8 @@ internal class MessageNotifications(private val context: Context, private val so
     }
 
     private fun openIntent(conversationId: String): Intent =
-        checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        // A missing launcher entry must not stop the notification from showing.
+        (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
             .putExtra(LaunchExtras.CONVERSATION_ID, conversationId)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
