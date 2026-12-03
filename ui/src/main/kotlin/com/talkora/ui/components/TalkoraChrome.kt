@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -123,12 +125,12 @@ fun TalkoraFilterPill(
         color = bg,
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.95f)
-            .height(36.dp),
+            .heightIn(min = 40.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Text(
                 text = label,
@@ -189,6 +191,15 @@ fun DeliveryTicks(
 ) {
     if (status == null) return
     val colors = TalkoraTheme.colors
+    val lightBubbleInk = colors.bubbleOutgoingText.luminance() > 0.5f
+    val failedOnBubble = if (lightBubbleInk) Color(0xFFFFC1C1) else colors.destructive
+    val readOnBubble = when {
+        com.talkora.ui.theme.contrast(Color(0xFF34A8E8), colors.bubbleOutgoing) >= 3.0f -> Color(0xFF34A8E8)
+        lightBubbleInk && com.talkora.ui.theme.contrast(Color(0xFFB3E8FF), colors.bubbleOutgoing) >= 3.0f -> Color(0xFFB3E8FF)
+        lightBubbleInk -> colors.bubbleOutgoingText
+        else -> Color(0xFF0369A1)
+    }
+    val readOffBubble = if (colors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
     val (icon, tint, desc) = when (status) {
         MessageStatus.SENDING -> Triple(
             TalkoraIcons.Clock,
@@ -197,7 +208,7 @@ fun DeliveryTicks(
         )
         MessageStatus.FAILED -> Triple(
             TalkoraIcons.AlertCircle,
-            if (onBlueBubble) Color(0xFFFFD6D6) else colors.destructive,
+            if (onBlueBubble) failedOnBubble else colors.destructive,
             "Failed to send",
         )
         MessageStatus.SENT -> Triple(
@@ -212,7 +223,7 @@ fun DeliveryTicks(
         )
         MessageStatus.READ -> Triple(
             TalkoraIcons.DoubleCheck,
-            Color(0xFF34A8E8),
+            if (onBlueBubble) readOnBubble else readOffBubble,
             "Read",
         )
     }
@@ -277,7 +288,7 @@ fun TalkoraFloatingBottomBar(
                 border = BorderStroke(1.dp, colors.surfaceBorder.copy(alpha = 0.7f)),
                 modifier = Modifier
                     .weight(1f)
-                    .height(62.dp)
+                    .heightIn(min = 62.dp)
                     .shadow(
                         elevation = if (colors.isDark) 8.dp else 10.dp,
                         shape = CircleShape,
@@ -285,6 +296,8 @@ fun TalkoraFloatingBottomBar(
                         spotColor = Color.Black.copy(alpha = 0.08f),
                     ),
             ) {
+                // No intrinsic height here: BoxWithConstraints can't answer one, and asking crashes. The row sets the
+                // height (taller with big text) and the highlight matches it.
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -300,17 +313,19 @@ fun TalkoraFloatingBottomBar(
                     )
 
                     // Smoothly sliding pill highlight behind active tab
-                    Box(
-                        modifier = Modifier
-                            .offset(x = indicatorOffset)
-                            .width(tabWidth)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.85f)),
-                    )
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = indicatorOffset)
+                                .width(tabWidth)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.85f)),
+                        )
+                    }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -398,12 +413,12 @@ fun FloatingAttachmentChip(
         shadowElevation = 2.dp,
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.94f)
-            .height(36.dp),
+            .heightIn(min = 40.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Icon(
                 imageVector = icon,

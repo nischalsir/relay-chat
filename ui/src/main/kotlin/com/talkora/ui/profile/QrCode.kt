@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -103,16 +105,21 @@ class AddByCodeViewModel @Inject constructor(
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    var notice by mutableStateOf<String?>(null)
+        private set
 
     fun open(username: String, me: String?, onOpened: (ConversationId) -> Unit) {
         if (busy) return
-        if (username == me) {
-            problem = "That is your own code."
-            return
-        }
         busy = true
         problem = null
+        notice = null
         viewModelScope.launch {
+            val self = me ?: kotlinx.coroutines.withTimeoutOrNull(2_000) { profiles.observeMe().first() }?.username
+            if (self != null && username.equals(self, ignoreCase = true)) {
+                busy = false
+                problem = "That is your own code."
+                return@launch
+            }
             val found = (profiles.search(username) as? AppResult.Success)?.value?.firstOrNull { it.username.equals(username, ignoreCase = true) }
             if (found == null) {
                 busy = false
@@ -127,7 +134,7 @@ class AddByCodeViewModel @Inject constructor(
                 is AppResult.Failure -> { problem = added.error.toUserMessage(); busy = false; return@launch }
             }
             if (!friendsNow) {
-                problem = "Friend request sent to @$username. You can chat once they accept."
+                notice = "Friend request sent to @$username. You can chat once they accept."
                 busy = false
                 return@launch
             }
@@ -141,6 +148,7 @@ class AddByCodeViewModel @Inject constructor(
 
     fun clearProblem() {
         problem = null
+        notice = null
     }
 }
 
@@ -160,11 +168,17 @@ fun MyCodeScreen(name: String, username: String, photo: com.talkora.core.contrac
     val link = Invite.link(username)
     val code = remember(link) { qrBitmap(link, 720).asImageBitmap() }
     Column(
-        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SubScreenTopBar(title = "My QR code", onBack = onBack)
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
         Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceElevated, shadowElevation = 3.dp) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TalkoraAvatar(name = name, photo = photo, size = 64.dp)
@@ -177,10 +191,10 @@ fun MyCodeScreen(name: String, username: String, photo: com.talkora.core.contrac
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Friends scan this in Relay (Profile → My QR code → Scan) to start a chat with you.",
+            "Friends scan this in Relay (Settings → My QR code → Scan a code) to start a chat with you.",
             style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(
                 onClick = {
@@ -202,10 +216,20 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    var askedOnce by remember { mutableStateOf(false) }
+    var scanReset by remember { mutableStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = it
+        askedOnce = true
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        onPauseOrDispose {}
+    }
     LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+    com.talkora.ui.calls.LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (allowed) CodeCamera { text -> Invite.username(text)?.let { vm.open(it, me, onOpened) } }
+        if (allowed) CodeCamera(onText = { text -> Invite.username(text)?.let { vm.open(it, me, onOpened) } }, resetKey = scanReset)
         Box(
             Modifier.align(Alignment.Center).size(250.dp).border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(28.dp)),
         )
@@ -220,9 +244,38 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             when {
-                !allowed -> Text("Allow the camera to scan codes.", color = Color.White, textAlign = TextAlign.Center)
+                !allowed -> {
+                    Text("Allow the camera to scan codes.", color = Color.White, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        onClick = {
+                            if (askedOnce) {
+                                context.startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.fromParts("package", context.packageName, null),
+                                    ),
+                                )
+                            } else {
+                                ask.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.White,
+                    ) {
+                        Text(
+                            if (askedOnce) "Open settings" else "Allow camera",
+                            color = Color.Black,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
+                }
                 vm.busy -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-                vm.problem != null -> Surface(onClick = vm::clearProblem, shape = RoundedCornerShape(14.dp), color = colors.destructive) {
+                vm.notice != null -> Surface(onClick = { vm.clearProblem(); scanReset++ }, shape = RoundedCornerShape(14.dp), color = colors.accent) {
+                    Text(vm.notice.orEmpty(), color = colors.onAccent, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+                vm.problem != null -> Surface(onClick = { vm.clearProblem(); scanReset++ }, shape = RoundedCornerShape(14.dp), color = colors.destructive) {
                     Text(vm.problem.orEmpty(), color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
                 else -> Text("Point at a friend's code", color = Color.White.copy(alpha = 0.85f))
@@ -232,12 +285,13 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
 }
 
 @Composable
-internal fun CodeCamera(onText: (String) -> Unit) {
+internal fun CodeCamera(onText: (String) -> Unit, resetKey: Int = 0) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val worker = remember { Executors.newSingleThreadExecutor() }
     val reader = remember { MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) } }
-    var last by remember { mutableStateOf("") }
+    val last = remember { java.util.concurrent.atomic.AtomicReference("") }
+    LaunchedEffect(resetKey) { last.set("") }
     DisposableEffect(Unit) { onDispose { worker.shutdown() } }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -255,8 +309,7 @@ internal fun CodeCamera(onText: (String) -> Unit) {
                         val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
                         val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
                         reader.reset()
-                        if (text != null && text != last) {
-                            last = text
+                        if (text != null && last.getAndSet(text) != text) {
                             ContextCompat.getMainExecutor(ctx).execute { onText(text) }
                         }
                     } finally {

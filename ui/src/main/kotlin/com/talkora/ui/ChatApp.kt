@@ -13,6 +13,7 @@ import com.talkora.ui.chats.LocksViewModel
 import com.talkora.ui.chats.AppLockSection
 import com.talkora.ui.profile.PermissionsScreen
 import androidx.compose.runtime.CompositionLocalProvider
+import com.talkora.core.contracts.isRelay
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -24,8 +25,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,6 +130,7 @@ private object Routes {
     const val SETTINGS_SECURITY = "settings_security"
     const val SETTINGS_PERMISSIONS = "settings_permissions"
     const val SETTINGS_BACKUP = "settings_backup"
+    const val RELAY_ADMIN = "relay_admin"
 
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
@@ -313,6 +320,11 @@ private fun AuthenticatedAppShell(
             callViewModel.clearError()
         }
     }
+    LaunchedEffect(addByCode.problem, addByCode.notice) {
+        val msg = addByCode.notice ?: addByCode.problem ?: return@LaunchedEffect
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        addByCode.clearProblem()
+    }
 
     // Reset minimized flag whenever a new call arrives or ends
     LaunchedEffect(activeCall?.id) {
@@ -353,15 +365,23 @@ private fun AuthenticatedAppShell(
     }
 
     val reducedMotion = rememberReducedMotion()
-    // What is behind a call is not read out either.
+    val appLocked by AppLockState.locked.collectAsStateWithLifecycle()
+    // What is behind a call or app lock is not read out either.
     val behindCall = activeCall?.let { call ->
         !callMinimized && (call.video || call.outgoing || call.phase != CallPhase.INCOMING_RINGING || context.isLocked())
     } == true
     // A call going on behind the app: a bar across the top that pushes everything down.
     val barCall = activeCall?.takeIf { callMinimized && it.phase != CallPhase.INCOMING_RINGING && it.phase != CallPhase.ENDED }
+    // Relay's mark and verified ticks, wherever a name is shown.
+    val relayVm: com.talkora.ui.relay.RelayViewModel = hiltViewModel()
+    val badgeMap by relayVm.badgeMap.collectAsStateWithLifecycle()
+    val badgeSource = remember(badgeMap) { com.talkora.ui.relay.BadgeSource(badgeMap, relayVm::want) }
+    val relayInfo by relayVm.info.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize()) {
-      androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.calls.LocalActiveCall provides activeCall) {
-      androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+      androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.calls.LocalActiveCall provides activeCall, com.talkora.ui.relay.LocalBadges provides badgeSource) {
+      androidx.compose.foundation.layout.Column(
+          Modifier.fillMaxSize().then(if (behindCall || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
+      ) {
         androidx.compose.animation.AnimatedVisibility(barCall != null) {
             (barCall ?: activeCall)?.let { call ->
                 com.talkora.ui.calls.CallTopBar(
@@ -373,7 +393,7 @@ private fun AuthenticatedAppShell(
             }
         }
         NavHost(
-            modifier = (if (behindCall) Modifier.clearAndSetSemantics {} else Modifier).weight(1f)
+            modifier = Modifier.weight(1f)
                 .then(if (barCall != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
             navController = navController,
             startDestination = Routes.HOME,
@@ -488,6 +508,10 @@ private fun AuthenticatedAppShell(
                                     uiState = callsState.copy(missedCount = callsState.missedTimes.count { it > missedCountedAfter }),
                                     onSelectFilter = callsVm::selectFilter,
                                     onCallUser = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
+                                    onOpenChat = { user ->
+                                        val known = friendsState.all.orEmpty().firstOrNull { it.user == user }?.conversation
+                                        friendsVm.open(user, known) { cid -> navController.navigate(Routes.conversation(cid.value)) }
+                                    },
                                     onNewCallClick = { navController.navigate(Routes.NEW_CALL) },
                                     onDismissError = callsVm::dismissError,
                                     onDelete = callsVm::delete,
@@ -508,6 +532,7 @@ private fun AuthenticatedAppShell(
                                     onRemove = friendsVm::remove,
                                     onCall = { f, video -> withCallPermission(video) { callsVm.startCall(f.user, video) } },
                                     onMyCode = { navController.navigate(Routes.MY_CODE) },
+                                    onDismissFeedback = friendsVm::dismiss,
                                 )
                             }
 
@@ -526,6 +551,8 @@ private fun AuthenticatedAppShell(
                                     onMyCodeClick = { navController.navigate(Routes.MY_CODE) },
                                     onBackupClick = { navController.navigate(Routes.SETTINGS_BACKUP) },
                                     backupSubtitle = if (backupStatus.on) "On · " + com.talkora.ui.profile.backupSummary(backupStatus) else "Off",
+                                    onDismissFeedback = profileVm::clearFeedback,
+                                    onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
                                 )
                             }
                         }
@@ -650,6 +677,21 @@ private fun AuthenticatedAppShell(
                         onBack = { navController.popBackStack() },
                         onScan = { navController.navigate(Routes.SCAN_CODE) },
                     )
+                } else {
+                    val colors = TalkoraTheme.colors
+                    androidx.compose.foundation.layout.Column(
+                        Modifier
+                            .fillMaxSize()
+                            .background(colors.background)
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                    ) {
+                        com.talkora.ui.profile.SubScreenTopBar(title = "My QR code", onBack = { navController.popBackStack() })
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp)
+                        }
+                    }
                 }
             }
 
@@ -737,7 +779,51 @@ private fun AuthenticatedAppShell(
                 val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
                 val safety by safetyVm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(peer) { peer?.let(safetyVm::watch) }
+                val relayState by relayVm.state.collectAsStateWithLifecycle()
+                var receiptFor by rememberSaveable { mutableStateOf<String?>(null) }
+                val relayHooks = if (peer?.isRelay == true) com.talkora.ui.relay.RelayChatHooks(relayInfo) { action ->
+                    when (action) {
+                        is com.talkora.ui.relay.RelayAction.Say -> vm.sendQuick(action.text)
+                        com.talkora.ui.relay.RelayAction.StartVerification -> relayVm.startVerification()
+                        is com.talkora.ui.relay.RelayAction.UploadReceipt -> { relayVm.dismiss(); receiptFor = action.request }
+                        is com.talkora.ui.relay.RelayAction.Cancel -> relayVm.cancel(action.request)
+                        is com.talkora.ui.relay.RelayAction.OpenLink -> runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(action.url)))
+                        }
+                        is com.talkora.ui.relay.RelayAction.OpenVideo -> vm.downloadMedia(action.ref) { uri, _ ->
+                            if (uri != null) runCatching {
+                                context.startActivity(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
+                                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                )
+                            }
+                        }
+                    }
+                } else null
+                LaunchedEffect(peer) { if (peer?.isRelay == true) relayVm.refresh() }
+                relayState.notice?.let { notice ->
+                    LaunchedEffect(notice) {
+                        android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_SHORT).show()
+                        relayVm.dismiss()
+                    }
+                }
+                if (receiptFor == null && relayState.error != null && peer?.isRelay == true) {
+                    LaunchedEffect(relayState.error) {
+                        android.widget.Toast.makeText(context, relayState.error, android.widget.Toast.LENGTH_LONG).show()
+                        relayVm.dismiss()
+                    }
+                }
+                receiptFor?.let { request ->
+                    com.talkora.ui.relay.ReceiptSheet(
+                        busy = relayState.busy, error = relayState.error,
+                        onDismiss = { receiptFor = null; relayVm.dismiss() },
+                        onSubmit = { file, transaction, amount, note ->
+                            relayVm.submitReceipt(request, file, transaction, amount, note) { receiptFor = null }
+                        },
+                    )
+                }
                 ChatTheming(look.look) { ConversationScreen(
+                    relay = relayHooks,
                     codeChanged = safety.changed,
                     onVerifyCode = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
                     onCodeSeen = safetyVm::dismissChange,
@@ -810,6 +896,7 @@ private fun AuthenticatedAppShell(
                     onSendVoiceNow = vm::sendVoiceNow,
                     onSetDisappearing = vm::setDisappearing,
                     onLocate = vm::locate,
+                    onCancelLocate = vm::cancelLocate,
                     onSendPlace = vm::sendPlace,
                     onCancelPlace = vm::cancelPlace,
                     onDismissLinkPreview = vm::dismissLinkPreview,
@@ -821,8 +908,14 @@ private fun AuthenticatedAppShell(
             composable(
                 route = Routes.CONVERSATION_DETAILS,
                 arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
-            ) {
-                val vm: ConversationViewModel = hiltViewModel()
+            ) { entry ->
+                val cid = entry.arguments?.getString("conversationId")
+                val owner = remember(entry) {
+                    runCatching { navController.getBackStackEntry(Routes.CONVERSATION) }.getOrNull()
+                        ?.takeIf { it.arguments?.getString("conversationId") == cid }
+                        ?: entry
+                }
+                val vm: ConversationViewModel = hiltViewModel(owner)
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
                 val safety by safetyVm.state.collectAsStateWithLifecycle()
@@ -839,6 +932,22 @@ private fun AuthenticatedAppShell(
                     )
                     return@composable
                 }
+                if (state.summary?.otherUser?.isRelay == true) {
+                    val relayState by relayVm.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { relayVm.refresh() }
+                    com.talkora.ui.relay.RelayDetailsScreen(
+                        summary = state.summary, info = relayInfo, busy = relayState.busy,
+                        onBack = { navController.popBackStack() },
+                        onGetVerified = { relayVm.startVerification(); navController.popBackStack() },
+                        onAnnouncements = { relayVm.setPushes(announcements = it) },
+                        onUpdates = { relayVm.setPushes(updates = it) },
+                        onTogglePin = vm::togglePin,
+                        onToggleMute = vm::toggleMute,
+                        onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
+                        onOpenAdmin = { navController.navigate(Routes.RELAY_ADMIN) },
+                    )
+                    return@composable
+                }
                 ConversationDetailsScreen(
                     encryption = safety.takeIf { state.summary?.otherUser != null },
                     onOpenEncryption = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
@@ -846,8 +955,8 @@ private fun AuthenticatedAppShell(
                     onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                     uiState = state,
                     onBack = { navController.popBackStack() },
-                    onAudioCall = { vm.startCall(video = false) },
-                    onVideoCall = { vm.startCall(video = true) },
+                    onAudioCall = { withCallPermission(false) { vm.startCall(video = false) } },
+                    onVideoCall = { withCallPermission(true) { vm.startCall(video = true) } },
                     onTogglePin = vm::togglePin,
                     onToggleMute = vm::toggleMute,
                     onToggleArchive = vm::toggleArchive,
@@ -864,8 +973,14 @@ private fun AuthenticatedAppShell(
             composable(
                 route = Routes.CONVERSATION_SAFETY,
                 arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
-            ) {
-                val vm: ConversationViewModel = hiltViewModel()
+            ) { entry ->
+                val cid = entry.arguments?.getString("conversationId")
+                val owner = remember(entry) {
+                    runCatching { navController.getBackStackEntry(Routes.CONVERSATION) }.getOrNull()
+                        ?.takeIf { it.arguments?.getString("conversationId") == cid }
+                        ?: entry
+                }
+                val vm: ConversationViewModel = hiltViewModel(owner)
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 com.talkora.ui.conversation.SafetyScreen(
                     name = state.summary?.title ?: state.peerProfile?.displayName ?: "them",
@@ -922,6 +1037,7 @@ private fun AuthenticatedAppShell(
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onUpdateSettings = vm::updateSettings,
+                    onDismissFeedback = vm::clearFeedback,
                 )
             }
 
@@ -934,6 +1050,7 @@ private fun AuthenticatedAppShell(
                     onUpdateSettings = vm::updateSettings,
                     onOpenBlockedUsers = { navController.navigate(Routes.SETTINGS_BLOCKED) },
                     lockSettings = { AppLockSection(hiltViewModel<LocksViewModel>()) },
+                    onDismissFeedback = vm::clearFeedback,
                 )
             }
 
@@ -944,6 +1061,15 @@ private fun AuthenticatedAppShell(
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onUnblock = vm::unblock,
+                    onDismissFeedback = vm::clearFeedback,
+                )
+            }
+
+            composable(Routes.RELAY_ADMIN) {
+                val adminVm: com.talkora.ui.relay.RelayAdminViewModel = hiltViewModel()
+                com.talkora.ui.relay.RelayAdminScreen(
+                    vm = adminVm,
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -988,7 +1114,6 @@ private fun AuthenticatedAppShell(
       }
       }
 
-        val appLocked by AppLockState.locked.collectAsStateWithLifecycle()
         AppLockGate(appLocked) {
             // Same fingerprint or PIN, so locked chats are open too.
             AppLockState.locked.value = false

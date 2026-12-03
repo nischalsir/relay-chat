@@ -1,0 +1,265 @@
+package com.talkora.core.contracts
+
+import android.net.Uri
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+
+/**
+ * Relay, the app's own account: announcements, automatic answers, support and verification, in an ordinary chat that
+ * every person has. Its chat is not end-to-end encrypted, so it can answer; the app says so. Only the server writes as
+ * Relay, so a message is official only when it arrives as [MessageContent.Official].
+ */
+const val RELAY_USER_ID = "7e1a7000-0000-4000-8000-000000000001"
+
+val UserId.isRelay: Boolean get() = value == RELAY_USER_ID
+
+/** Set by the server only: Relay's own mark, and accounts the Relay team verified. */
+data class Badge(val official: Boolean, val verified: Boolean)
+
+/** Badges are public. Ask for the people on screen; the answers are kept for a while. */
+interface Badges {
+    val all: StateFlow<Map<UserId, Badge>>
+    fun want(users: Collection<UserId>)
+    /** Asks again, for someone whose badge may have changed. */
+    suspend fun refresh(users: Collection<UserId>)
+}
+
+enum class OfficialKind {
+    /** Relay answered by itself. */
+    AUTO,
+    /** Written by someone on the Relay team. */
+    ADMIN,
+    ANNOUNCEMENT,
+    SYSTEM,
+    VERIFICATION,
+}
+
+enum class VerificationStage { PAYMENT, MORE, RECEIVED, PENDING, APPROVED, REJECTED, CANCELLED, REMOVED }
+
+data class OfficialMessage(
+    val kind: OfficialKind,
+    val text: String,
+    val title: String? = null,
+    /** Quick replies: tapping one sends its words. */
+    val chips: List<String> = emptyList(),
+    val verification: VerificationCard? = null,
+    val announcement: AnnouncementCard? = null,
+    val ticket: Long? = null,
+)
+
+data class VerificationCard(
+    val stage: VerificationStage,
+    val request: String?,
+    val fee: String? = null,
+    val currency: String? = null,
+    val method: String? = null,
+    val note: String? = null,
+    val qr: MediaRef? = null,
+    val requirements: List<String> = emptyList(),
+    val receipt: MediaRef? = null,
+    val reason: String? = null,
+)
+
+data class AnnouncementCard(
+    val id: String,
+    val category: String,
+    val image: MediaRef? = null,
+    val video: MediaRef? = null,
+    val link: String? = null,
+    val pinned: Boolean = false,
+)
+
+data class VerificationRequest(val id: String, val status: String, val reason: String?)
+
+data class RelayInfo(
+    val conversation: ConversationId?,
+    val verified: Boolean,
+    val admin: Boolean,
+    val verificationOpen: Boolean,
+    val request: VerificationRequest?,
+    /** The pinned announcement in my Relay chat. */
+    val pinned: MessageId?,
+    val announcementPushes: Boolean,
+    val updatePushes: Boolean,
+)
+
+/** What a person does with Relay besides writing to it. */
+interface RelayService {
+    val info: StateFlow<RelayInfo?>
+    suspend fun refresh(): AppResult<RelayInfo>
+    suspend fun startVerification(): AppResult<Unit>
+    /** Uploads the receipt privately (only the Relay team can see it) and hands it in. */
+    suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit>
+    suspend fun cancelVerification(request: String): AppResult<Unit>
+    suspend fun setPushes(announcements: Boolean? = null, updates: Boolean? = null): AppResult<Unit>
+}
+
+// Admin -------------------------------------------------------------------------------------------------
+
+data class AdminOverview(
+    val users: Int,
+    val verified: Int,
+    val pending: Int,
+    val awaitingPayment: Int,
+    val rejected: Int,
+    val waiting: Int,
+    val openTickets: Int,
+    val owner: Boolean,
+    val announcements: List<AdminActivity>,
+    val activity: List<AdminActivity>,
+)
+
+data class AdminActivity(val at: Instant?, val title: String, val detail: String)
+
+data class AdminPerson(val id: UserId, val username: String, val name: String, val photo: MediaRef?, val verified: Boolean)
+
+data class AdminReceipt(val file: MediaRef, val transactionId: String?, val amount: Double?, val note: String?, val at: Instant?)
+
+data class AdminRequest(
+    val id: String,
+    val person: AdminPerson,
+    val joined: Instant?,
+    val status: String,
+    val fee: Double?,
+    val currency: String?,
+    val created: Instant?,
+    val submitted: Instant?,
+    val decided: Instant?,
+    val reason: String?,
+    val receipts: List<AdminReceipt>,
+)
+
+data class AdminHistoryEntry(val at: Instant?, val action: String, val by: String?, val detail: String?)
+
+data class AdminThread(
+    val person: AdminPerson,
+    val manual: Boolean,
+    val waiting: Boolean,
+    val assignedTo: UserId?,
+    val at: Instant?,
+    val last: String?,
+    val openTickets: Int,
+)
+
+data class AdminThreadMessage(
+    val id: String,
+    val seq: Long,
+    val fromRelay: Boolean,
+    val text: String?,
+    val kind: OfficialKind?,
+    val at: Instant?,
+    val deleted: Boolean,
+)
+
+data class AdminTicket(
+    val id: String,
+    val number: Long,
+    val person: AdminPerson,
+    val kind: String,
+    val body: String,
+    val status: String,
+    val created: Instant?,
+)
+
+enum class Audience { ALL, VERIFIED, UNVERIFIED }
+
+data class AnnouncementDraft(
+    val title: String = "",
+    val body: String = "",
+    val category: String = "general",
+    val link: String = "",
+    val image: String? = null,
+    val video: String? = null,
+    val audience: Audience = Audience.ALL,
+    val pinned: Boolean = false,
+)
+
+data class AdminAnnouncement(
+    val id: String,
+    val draft: AnnouncementDraft,
+    val status: String,
+    val sendAt: Instant?,
+    val sentAt: Instant?,
+    val source: String,
+    val delivered: Int,
+)
+
+data class FaqCategory(val id: String, val name: String, val position: Int)
+data class FaqEntry(
+    val id: String?,
+    val category: String?,
+    val question: String,
+    val answer: String,
+    val keywords: List<String>,
+    val published: Boolean,
+    val position: Int,
+    val hits: Int = 0,
+)
+data class Faq(val categories: List<FaqCategory>, val entries: List<FaqEntry>)
+
+data class RelaySettings(
+    val fee: Double?,
+    val currency: String,
+    val method: String,
+    val note: String,
+    val qr: String?,
+    val requirements: List<String>,
+    val waitMinutes: Int,
+    val allowResubmit: Boolean,
+    val githubRepo: String,
+    val features: Map<String, Boolean>,
+    val texts: Map<String, String>,
+    val relayBio: String,
+) {
+    companion object {
+        val FEATURES = listOf("auto_replies", "faq", "verification", "tickets", "welcome", "github")
+        val TEXTS = listOf("verify_intro", "received", "still_waiting", "approved", "rejected", "more_info", "not_open", "unknown", "human", "menu")
+    }
+}
+
+data class AdminMember(val id: UserId, val username: String, val name: String, val owner: Boolean)
+
+enum class RelayUpload { QR, ANNOUNCEMENT, AVATAR }
+
+/** The Relay team's tools. Every call is checked on the server; someone who isn't an admin gets an error. */
+interface RelayAdmin {
+    suspend fun overview(): AppResult<AdminOverview>
+    suspend fun requests(status: String?): AppResult<List<AdminRequest>>
+    suspend fun history(user: UserId): AppResult<List<AdminHistoryEntry>>
+    /** [decision]: approve, reject or more. */
+    suspend fun decide(request: String, decision: String, reason: String?): AppResult<Unit>
+    suspend fun note(request: String?, user: UserId?, note: String): AppResult<Unit>
+    suspend fun setVerified(user: UserId, verified: Boolean, reason: String?): AppResult<Unit>
+
+    /** [filter]: waiting, mine, manual or all. */
+    suspend fun inbox(filter: String): AppResult<List<AdminThread>>
+    suspend fun thread(user: UserId): AppResult<List<AdminThreadMessage>>
+    suspend fun reply(user: UserId, text: String): AppResult<Unit>
+    suspend fun threadState(user: UserId, manual: Boolean? = null, resolve: Boolean = false, assignTo: UserId? = null): AppResult<Unit>
+
+    suspend fun tickets(status: String?): AppResult<List<AdminTicket>>
+    suspend fun ticketStatus(ticket: String, status: String): AppResult<Unit>
+
+    suspend fun announcements(): AppResult<List<AdminAnnouncement>>
+    /** New when [id] is null. Returns its id. */
+    suspend fun saveAnnouncement(id: String?, draft: AnnouncementDraft): AppResult<String>
+    /** Now when [at] is null. */
+    suspend fun sendAnnouncement(id: String, at: Instant?): AppResult<Unit>
+    suspend fun removeAnnouncement(id: String, delete: Boolean): AppResult<Unit>
+
+    suspend fun faq(): AppResult<Faq>
+    suspend fun saveFaq(entry: FaqEntry): AppResult<String>
+    suspend fun deleteFaq(id: String): AppResult<Unit>
+    suspend fun saveCategory(id: String?, name: String, position: Int): AppResult<String>
+    suspend fun deleteCategory(id: String): AppResult<Unit>
+
+    suspend fun settings(): AppResult<RelaySettings>
+    suspend fun saveSettings(settings: RelaySettings): AppResult<Unit>
+    suspend fun saveRelayProfile(bio: String?, avatar: String?): AppResult<Unit>
+    /** Uploads a picture or video for Relay; returns its path. */
+    suspend fun upload(kind: RelayUpload, file: Uri): AppResult<String>
+
+    suspend fun admins(): AppResult<List<AdminMember>>
+    /** [role]: owner, admin, or null to remove. Owners only. */
+    suspend fun setAdmin(username: String, role: String?): AppResult<Unit>
+}

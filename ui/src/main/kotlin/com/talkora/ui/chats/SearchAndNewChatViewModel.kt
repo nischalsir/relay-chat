@@ -6,6 +6,7 @@ import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.UserId
@@ -36,6 +37,7 @@ data class SearchUiState(
 class SearchAndNewChatViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val conversationRepository: ConversationRepository,
+    private val locks: PrivacyLocks,
 ) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
@@ -77,6 +79,7 @@ class SearchAndNewChatViewModel @Inject constructor(
     val uiState: StateFlow<SearchUiState> = combine(
         queryFlow,
         conversationRepository.observeInbox(archived = false),
+        locks.chats,
         userResults,
         searchingUsers,
         openingUserId,
@@ -84,13 +87,16 @@ class SearchAndNewChatViewModel @Inject constructor(
     ) { values ->
         val q = values[0] as String
         @Suppress("UNCHECKED_CAST")
-        val inbox = values[1] as List<ConversationSummary>
+        val rawInbox = values[1] as List<ConversationSummary>
         @Suppress("UNCHECKED_CAST")
-        val users = values[2] as List<Profile>
-        val searching = values[3] as Boolean
-        val opening = values[4] as UserId?
-        val err = values[5] as String?
+        val locked = values[2] as Set<String>
+        @Suppress("UNCHECKED_CAST")
+        val users = values[3] as List<Profile>
+        val searching = values[4] as Boolean
+        val opening = values[5] as UserId?
+        val err = values[6] as String?
 
+        val inbox = rawInbox.filterNot { it.id.value in locked }
         val filteredChats = if (q.isBlank()) {
             inbox
         } else {

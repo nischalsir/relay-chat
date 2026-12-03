@@ -20,6 +20,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
         Profile(UserId("u2"), "ben_t", "Ben T.", "", null),
         Profile(UserId("u3"), "carla", "Carla with a deliberately very long display name", "", null),
         Profile(UserId("u4"), "dev_k", "Dev K.", "Busy", null),
+        Profile(UserId(RELAY_USER_ID), "relay", "Relay", "The official Relay account: updates, help and verification.", null),
     )
 
     val session = MutableStateFlow<SessionState>(SessionState.SignedOut)
@@ -54,6 +55,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
                 message(ben.id, MessageContent.File(attachment("plan.pdf", "application/pdf")), t.minusSeconds(4000)),
             ),
             conversationIdFor(people[3].id) to listOf(message(people[3].id, MessageContent.Text("Hi, we met at the trail"), t.minusSeconds(300))),
+            conversationIdFor(UserId(RELAY_USER_ID)) to relaySample(t),
             conversationIdFor(carla.id) to (1..120).map {
                 val sender = if (it % 3 == 0) me.id else carla.id
                 message(sender, MessageContent.Text("Message number $it"), t.minusSeconds(it * 600L), MessageStatus.DELIVERED)
@@ -64,6 +66,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
             summary(ben),
             summary(carla, unread = 100),
             summary(people[3], unread = 1).copy(accepted = false),
+            summary(people[4], unread = 1),
         )
         callHistory.value = listOf(
             CallRecord(CallId("h1"), asha, true, false, CallOutcome.MISSED, t.minusSeconds(7200), 0),
@@ -72,6 +75,25 @@ class InMemoryBackend(val scope: CoroutineScope) {
     }
 
     fun conversationIdFor(user: UserId) = ConversationId("c-${user.value}")
+
+    /** What a Relay chat looks like after a while, newest first. */
+    private fun relaySample(t: Instant): List<Message> {
+        val relay = UserId(RELAY_USER_ID)
+        fun official(m: OfficialMessage, ago: Long) = message(relay, MessageContent.Official(m), t.minusSeconds(ago))
+        return listOf(
+            official(OfficialMessage(OfficialKind.ANNOUNCEMENT, "Relay will be down for about 10 minutes tonight at 11pm for maintenance.",
+                title = "Planned maintenance", announcement = AnnouncementCard("a1", "maintenance", pinned = true)), 200),
+            official(OfficialMessage(OfficialKind.ADMIN, "Hi! Thanks for the report, we're looking into it."), 1_200),
+            official(OfficialMessage(OfficialKind.AUTO, "Tap the paperclip next to the message box, then Gallery to pick photos or videos, or Camera to take one.",
+                title = "How do I send photos?", chips = listOf("How do I send voice messages?", "Talk to a person")), 3_000),
+            message(me.id, MessageContent.Text("how can I send a picture?"), t.minusSeconds(3_010), MessageStatus.READ),
+            official(OfficialMessage(OfficialKind.ANNOUNCEMENT, "A new version is now available.\n\nWhat's new:\n- Stories with a full-screen camera\n- Faster sign-in",
+                title = "New Relay update: Relay 0.18.2",
+                announcement = AnnouncementCard("a0", "release", link = "https://github.com/nischalsir/relay-chat/releases")), 90_000),
+            official(OfficialMessage(OfficialKind.SYSTEM, "Welcome to Relay!\nThis is the official Relay account. Here you get app updates and announcements, answers to questions, and account verification.\nAsk me anything, or type \"help\".",
+                chips = listOf("Get verified", "Talk to a person")), 200_000),
+        )
+    }
 
     fun profile(id: UserId): Profile? = if (id == me.id) myProfile.value else people.firstOrNull { it.id == id }
 
@@ -150,6 +172,7 @@ class InMemoryBackend(val scope: CoroutineScope) {
             is MessageContent.Video -> c.caption
             is MessageContent.File -> c.media.fileName
             is MessageContent.System -> c.text
+            is MessageContent.Official -> c.message.title ?: c.message.text
             is MessageContent.Location -> c.place.address ?: "Location"
             is MessageContent.Gif -> if (c.gif.kind == com.talkora.core.contracts.GifKind.MEME) "Meme" else ""
             is MessageContent.Voice, is MessageContent.Call, MessageContent.Deleted -> ""
@@ -175,6 +198,7 @@ val MessageContent.kind: MessageKind
         is MessageContent.Voice -> MessageKind.VOICE
         is MessageContent.Call -> MessageKind.CALL
         is MessageContent.System -> MessageKind.SYSTEM
+        is MessageContent.Official -> MessageKind.TEXT
         is MessageContent.Location -> MessageKind.LOCATION
         is MessageContent.Gif -> if (gif.kind == com.talkora.core.contracts.GifKind.STICKER) MessageKind.STICKER else MessageKind.GIF
     }

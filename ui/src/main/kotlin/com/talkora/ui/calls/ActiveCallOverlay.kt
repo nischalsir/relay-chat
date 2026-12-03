@@ -43,6 +43,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -163,9 +165,11 @@ fun ActiveCallOverlay(
 
     LightStatusIcons()
 
+    var containerSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerSize = it }
             // Touches must not reach what is behind the call.
             .clickable(interactionSource = null, indication = null, onClick = {})
             .background(
@@ -327,6 +331,14 @@ fun ActiveCallOverlay(
             val offsetX = remember { Animatable(0f) }
             val offsetY = remember { Animatable(0f) }
             val scope = rememberCoroutineScope()
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val pipW = with(density) { 108.dp.toPx() }
+            val pipH = with(density) { 152.dp.toPx() }
+            val margin = with(density) { 16.dp.toPx() }
+            val topReserve = with(density) { 74.dp.toPx() }
+            val bottomReserve = with(density) { 160.dp.toPx() }
+            val minX = -(containerSize.width - pipW - margin * 2f).coerceAtLeast(0f)
+            val maxY = (containerSize.height - pipH - topReserve - bottomReserve).coerceAtLeast(0f)
 
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -339,12 +351,12 @@ fun ActiveCallOverlay(
                     .padding(top = 74.dp, end = 16.dp)
                     .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
                     .size(width = 108.dp, height = 152.dp)
-                    .pointerInput(Unit) {
+                    .pointerInput(minX, maxY) {
                         detectDragGestures(
                             onDragEnd = {
                                 scope.launch {
-                                    val snapX = if (offsetX.value < -260f) -540f else 0f
-                                    val snapY = offsetY.value.coerceIn(0f, 700f)
+                                    val snapX = if (offsetX.value < minX / 2f) minX else 0f
+                                    val snapY = offsetY.value.coerceIn(0f, maxY)
                                     launch { offsetX.animateTo(snapX, TalkoraMotion.standardSpring()) }
                                     launch { offsetY.animateTo(snapY, TalkoraMotion.standardSpring()) }
                                 }
@@ -352,8 +364,8 @@ fun ActiveCallOverlay(
                         ) { change, dragAmount ->
                             change.consume()
                             scope.launch {
-                                offsetX.snapTo((offsetX.value + dragAmount.x).coerceIn(-620f, 32f))
-                                offsetY.snapTo((offsetY.value + dragAmount.y).coerceIn(-24f, 760f))
+                                offsetX.snapTo((offsetX.value + dragAmount.x).coerceIn(minX, 0f))
+                                offsetY.snapTo((offsetY.value + dragAmount.y).coerceIn(0f, maxY))
                             }
                         }
                     },
@@ -537,7 +549,7 @@ private fun CallRoundAction(
 
 /** The call screen is dark. */
 @Composable
-private fun LightStatusIcons() {
+internal fun LightStatusIcons() {
     val view = LocalView.current
     DisposableEffect(view) {
         val window = (view.context as? Activity)?.window
@@ -641,6 +653,7 @@ internal fun rememberCallStatus(call: CallState): String {
  */
 @Composable
 fun CallTopBar(call: CallState, onOpen: () -> Unit, onToggleMic: () -> Unit, onEnd: () -> Unit) {
+    LightStatusIcons()
     val colors = TalkoraTheme.colors
     val status = rememberCallStatus(call)
     val green = Color(0xFF3FC66C)

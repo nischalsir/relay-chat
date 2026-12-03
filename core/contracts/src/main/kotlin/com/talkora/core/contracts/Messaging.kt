@@ -114,6 +114,8 @@ sealed interface MessageContent {
     data class Location(val place: Place) : MessageContent
     data class Gif(val gif: com.talkora.core.contracts.Gif) : MessageContent
     data class System(val text: String) : MessageContent
+    /** From Relay, the app's own account. Only the server can send these. */
+    data class Official(val message: OfficialMessage) : MessageContent
     /** An end-to-end encrypted message this phone has not been able to open yet; it was asked for again. */
     data object Waiting : MessageContent
     data object Deleted : MessageContent

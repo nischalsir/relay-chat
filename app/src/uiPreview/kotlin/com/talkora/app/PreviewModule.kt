@@ -129,4 +129,19 @@ object PreviewModule {
 
     @Provides @Singleton
     fun video(): CallVideoSurfaces = InMemoryCallVideoSurfaces()
+
+    @Provides @Singleton
+    fun previewBadges() = InMemoryBadges()
+
+    @Provides
+    fun badges(b: InMemoryBadges): Badges = b
+
+    @Provides @Singleton
+    fun previewRelay(b: InMemoryBackend, badges: InMemoryBadges) = InMemoryRelay(b, badges)
+
+    @Provides
+    fun relay(r: InMemoryRelay): RelayService = r
+
+    @Provides
+    fun relayAdmin(r: InMemoryRelay): RelayAdmin = r
 }

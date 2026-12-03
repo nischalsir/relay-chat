@@ -80,15 +80,20 @@ fun ProfileScreen(
     onMyCodeClick: () -> Unit = {},
     onBackupClick: () -> Unit = {},
     backupSubtitle: String = "Off",
+    onDismissFeedback: () -> Unit = {},
+    /** Shown to the Relay team only; the server checks every admin action anyway. */
+    onRelayAdminClick: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val me = uiState.me
+    var confirmSignOut by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = 14.dp, bottom = 116.dp),
@@ -110,6 +115,11 @@ fun ProfileScreen(
             )
         }
 
+        if (uiState.error != null) {
+            Spacer(Modifier.height(12.dp))
+            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+        }
+
         Spacer(Modifier.height(20.dp))
 
         Column(
@@ -122,11 +132,14 @@ fun ProfileScreen(
                 size = 86.dp,
             )
             Spacer(Modifier.height(12.dp))
-            Text(
-                text = me?.displayName ?: "Loading...",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = me?.displayName ?: "Loading...",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                )
+                com.talkora.ui.relay.NameBadge(me?.id, 20.dp, Modifier.padding(start = 6.dp))
+            }
             if (me != null && me.username.isNotBlank()) {
                 Text(
                     text = "@${me.username}",
@@ -205,6 +218,18 @@ fun ProfileScreen(
 
         Spacer(Modifier.height(18.dp))
 
+        if (onRelayAdminClick != null) {
+            SettingsSectionCard(title = "Relay team") {
+                SettingsRow(
+                    icon = TalkoraIcons.Settings,
+                    title = "Relay admin",
+                    subtitle = "Verification, inbox, announcements, FAQ and settings",
+                    onClick = onRelayAdminClick,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+
         SettingsSectionCard(title = "Account & device") {
             SettingsRow(
                 icon = TalkoraIcons.Download,
@@ -232,9 +257,28 @@ fun ProfileScreen(
                 title = "Sign out",
                 destructive = true,
                 showChevron = false,
-                onClick = onSignOut,
+                onClick = { confirmSignOut = true },
             )
         }
+    }
+
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Sign out of Relay?", color = colors.textPrimary) },
+            text = { Text("You can sign back in anytime.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { confirmSignOut = false; onSignOut() }) {
+                    Text("Sign out", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
     }
 }
 
@@ -343,6 +387,7 @@ fun NotificationSettingsScreen(
     uiState: ProfileUiState,
     onBack: () -> Unit,
     onUpdateSettings: ((com.talkora.core.contracts.UserSettings) -> com.talkora.core.contracts.UserSettings) -> Unit,
+    onDismissFeedback: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -385,6 +430,11 @@ fun NotificationSettingsScreen(
     ) {
         SubScreenTopBar(title = "Notifications", onBack = onBack)
         Spacer(Modifier.height(18.dp))
+
+        if (uiState.error != null) {
+            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+            Spacer(Modifier.height(12.dp))
+        }
 
         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Surface(
@@ -502,6 +552,7 @@ fun PrivacySettingsScreen(
     onUpdateSettings: ((com.talkora.core.contracts.UserSettings) -> com.talkora.core.contracts.UserSettings) -> Unit,
     onOpenBlockedUsers: () -> Unit,
     lockSettings: (@Composable () -> Unit)? = null,
+    onDismissFeedback: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     Column(
@@ -515,6 +566,11 @@ fun PrivacySettingsScreen(
     ) {
         SubScreenTopBar(title = "Privacy", onBack = onBack)
         Spacer(Modifier.height(18.dp))
+
+        if (uiState.error != null) {
+            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+            Spacer(Modifier.height(12.dp))
+        }
 
         SettingsSectionCard(title = "Activity visibility") {
             SettingsToggleRow(
@@ -561,6 +617,7 @@ fun BlockedUsersScreen(
     uiState: ProfileUiState,
     onBack: () -> Unit,
     onUnblock: (UserId) -> Unit,
+    onDismissFeedback: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     Column(
@@ -573,6 +630,11 @@ fun BlockedUsersScreen(
     ) {
         SubScreenTopBar(title = "Blocked users", onBack = onBack)
         Spacer(Modifier.height(16.dp))
+
+        if (uiState.error != null) {
+            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+            Spacer(Modifier.height(12.dp))
+        }
 
         if (uiState.blockedUsers.isEmpty()) {
             TalkoraEmptyState(
@@ -628,6 +690,7 @@ fun AccountSecurityScreen(
     onDismissFeedback: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
+    var confirmSignOutMode by remember { mutableStateOf<String?>(null) }
     var showChangePassword by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var currentPw by rememberSaveable { mutableStateOf("") }
@@ -679,7 +742,7 @@ fun AccountSecurityScreen(
                 icon = TalkoraIcons.SignOut,
                 title = "Sign out on this device",
                 showChevron = false,
-                onClick = onSignOut,
+                onClick = { confirmSignOutMode = "here" },
                 showDivider = true,
             )
             SettingsRow(
@@ -687,7 +750,7 @@ fun AccountSecurityScreen(
                 title = "Sign out everywhere",
                 subtitle = "Revoke sessions on all devices",
                 showChevron = false,
-                onClick = onSignOutEverywhere,
+                onClick = { confirmSignOutMode = "all" },
             )
         }
 
@@ -732,6 +795,36 @@ fun AccountSecurityScreen(
                 onClick = { showDeleteDialog = true },
             )
         }
+    }
+
+    confirmSignOutMode?.let { mode ->
+        val all = mode == "all"
+        AlertDialog(
+            onDismissRequest = { confirmSignOutMode = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text(if (all) "Sign out everywhere?" else "Sign out on this device?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    if (all) "All your devices will be signed out of Relay." else "You can sign back in on this device anytime.",
+                    color = colors.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmSignOutMode = null
+                        if (all) onSignOutEverywhere() else onSignOut()
+                    },
+                ) {
+                    Text("Sign out", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOutMode = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
     }
 
     if (showDeleteDialog) {

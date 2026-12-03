@@ -322,22 +322,34 @@ class ConversationViewModel @Inject constructor(
         localState.update { it.copy(dismissedLink = it.linkPreview?.url, linkPreview = null) }
     }
 
+    private var locateJob: kotlinx.coroutines.Job? = null
+
     fun locate() {
         if (localState.value.locating) return
         localState.update { it.copy(locating = true) }
-        viewModelScope.launch {
-            when (val found = deviceLocation.current()) {
-                is AppResult.Success -> localState.update { it.copy(locating = false, pendingPlace = found.value) }
-                is AppResult.Failure -> localState.update {
-                    it.copy(
-                        locating = false,
-                        error = if ((found.error as? com.talkora.core.contracts.AppError.InvalidInput)?.field == "locationOff") "Turn on location in your phone's settings first."
-                        else if (found.error is com.talkora.core.contracts.AppError.Offline) "Your phone could not find where you are. Try near a window or outside."
-                        else found.error.toUserMessage(),
-                    )
+        locateJob = viewModelScope.launch {
+            try {
+                when (val found = deviceLocation.current()) {
+                    is AppResult.Success -> localState.update { it.copy(locating = false, pendingPlace = found.value) }
+                    is AppResult.Failure -> localState.update {
+                        it.copy(
+                            locating = false,
+                            error = if ((found.error as? com.talkora.core.contracts.AppError.InvalidInput)?.field == "locationOff") "Turn on location in your phone's settings first."
+                            else if (found.error is com.talkora.core.contracts.AppError.Offline) "Your phone could not find where you are. Try near a window or outside."
+                            else found.error.toUserMessage(),
+                        )
+                    }
                 }
+            } finally {
+                locateJob = null
             }
         }
+    }
+
+    fun cancelLocate() {
+        locateJob?.cancel()
+        locateJob = null
+        localState.update { it.copy(locating = false) }
     }
 
     fun cancelPlace() = localState.update { it.copy(pendingPlace = null) }
@@ -404,6 +416,16 @@ class ConversationViewModel @Inject constructor(
             if (res is AppResult.Failure) {
                 localState.update { it.copy(error = res.error.toUserMessage()) }
             }
+        }
+    }
+
+    /** A quick reply: sends these words, leaving whatever is being typed alone. */
+    fun sendQuick(text: String) {
+        val words = text.trim().take(4000)
+        if (words.isEmpty()) return
+        viewModelScope.launch {
+            val res = messageRepository.sendText(conversationId, words, null, null)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
         }
     }
 
@@ -655,11 +677,15 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    fun downloadMedia(ref: MediaRef, onReady: (Uri) -> Unit) {
+    fun downloadMedia(ref: MediaRef, onResult: (Uri?, String?) -> Unit) {
         viewModelScope.launch {
             when (val res = mediaRepository.download(ref)) {
-                is AppResult.Success -> onReady(res.value)
-                is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
+                is AppResult.Success -> onResult(res.value, null)
+                is AppResult.Failure -> {
+                    val msg = res.error.toUserMessage()
+                    localState.update { it.copy(error = msg) }
+                    onResult(null, msg)
+                }
             }
         }
     }
@@ -812,8 +838,8 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    fun reportUser(messageId: MessageId?, reason: String) {
-        val peerId = uiState.value.summary?.otherUser ?: return
+    fun reportUser(messageId: MessageId?, reason: String, targetUserId: UserId? = null) {
+        val peerId = targetUserId ?: uiState.value.summary?.otherUser ?: return
         if (reason.isBlank()) return
         viewModelScope.launch {
             when (val res = profileRepository.report(peerId, messageId, reason.trim())) {

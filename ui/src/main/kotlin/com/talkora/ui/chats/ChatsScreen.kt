@@ -218,63 +218,82 @@ fun ChatsScreen(
             }
         }
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(
-                message = uiState.error,
-                onDismiss = onDismissError,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-
-        if (uiState.filter == ChatFilter.ALL) stories()
-        UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        extraCard()
-        DeliveryHelp(onFixDelivery)
-        AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
-        AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            LockedBanner(uiState.lockedCount, onLockedChats, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
-
-        when {
-            uiState.loading -> TalkoraLoadingListSkeleton()
-            uiState.conversations.isEmpty() -> {
-                val (title, subtitle, actionLabel) = when (uiState.filter) {
-                    ChatFilter.ALL -> Triple(
-                        "No conversations yet",
-                        "Chat with your friends. Add someone from the Friends tab, and once they accept you can talk.",
-                        "Find friends",
-                    )
-                    ChatFilter.FAVORITES -> Triple(
-                        "No favorite chats",
-                        "Long-press any conversation and pin it to keep it in Favorites.",
-                        null,
-                    )
-                    ChatFilter.UNREAD -> Triple(
-                        "All caught up",
-                        "You have no unread messages right now.",
-                        null,
-                    )
-                    ChatFilter.ARCHIVED -> Triple(
-                        "No archived chats",
-                        "Archived conversations will appear here.",
-                        null,
+        val mediaEnabled = LocalFeatures.current.media
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
+        ) {
+            if (uiState.error != null) {
+                item(key = "error") {
+                    TalkoraErrorBanner(
+                        message = uiState.error,
+                        onDismiss = onDismissError,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
-                TalkoraEmptyState(
-                    icon = TalkoraIcons.ChatBubble,
-                    title = title,
-                    subtitle = subtitle,
-                    actionLabel = actionLabel,
-                    onAction = if (actionLabel != null) onNewChatClick else null,
-                )
             }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp),
-                ) {
+
+            if (uiState.filter == ChatFilter.ALL && mediaEnabled) {
+                item(key = "stories") { stories() }
+            }
+            item(key = "update") {
+                UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            item(key = "extra") { extraCard() }
+            item(key = "delivery") { DeliveryHelp(onFixDelivery) }
+            item(key = "requests") {
+                AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
+            item(key = "locked") {
+                AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    LockedBanner(uiState.lockedCount, onLockedChats, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
+
+            when {
+                uiState.loading -> item(key = "skeleton") { TalkoraLoadingListSkeleton() }
+                uiState.conversations.isEmpty() -> item(key = "empty") {
+                    val (title, subtitle, actionLabel) = when (uiState.filter) {
+                        ChatFilter.ALL -> Triple(
+                            "No conversations yet",
+                            "Chat with your friends. Add someone from the Friends tab, and once they accept you can talk.",
+                            "Find friends",
+                        )
+                        ChatFilter.FAVORITES -> Triple(
+                            "No favorite chats",
+                            "Long-press any conversation and pin it to keep it in Favorites.",
+                            null,
+                        )
+                        ChatFilter.UNREAD -> Triple(
+                            "All caught up",
+                            "You have no unread messages right now.",
+                            null,
+                        )
+                        ChatFilter.ARCHIVED -> Triple(
+                            "No archived chats",
+                            "Archived conversations will appear here.",
+                            null,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                    ) {
+                        TalkoraEmptyState(
+                            icon = TalkoraIcons.ChatBubble,
+                            title = title,
+                            subtitle = subtitle,
+                            actionLabel = actionLabel,
+                            onAction = if (actionLabel != null) onNewChatClick else null,
+                        )
+                    }
+                }
+                else -> {
                     items(
                         items = uiState.conversations,
                         key = { it.id.value },
@@ -367,7 +386,11 @@ fun ChatsScreen(
             title = { Text("Delete this chat?", color = colors.textPrimary) },
             text = {
                 Text(
-                    "Its messages and the chat leave your list, on all your phones. ${target.title} keeps their copy and stays in your contacts. A new message brings the chat back.",
+                    if (target.group != null) {
+                        "Its messages and the chat leave your list, on all your phones. Other members keep their copy. A new message brings the chat back."
+                    } else {
+                        "Its messages and the chat leave your list, on all your phones. ${target.title} keeps their copy and stays in your contacts. A new message brings the chat back."
+                    },
                     color = colors.textSecondary,
                 )
             },
@@ -451,15 +474,18 @@ private fun ChatRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = summary.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = summary.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (summary.group == null) com.talkora.ui.relay.NameBadge(summary.otherUser, 15.dp, Modifier.padding(start = 4.dp))
+                }
                 if (last != null) {
                     Spacer(Modifier.width(8.dp))
                     Text(

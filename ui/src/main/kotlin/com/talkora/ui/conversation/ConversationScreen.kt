@@ -194,7 +194,7 @@ fun ConversationScreen(
     onOpenMediaViewer: (Message) -> Unit,
     onCloseMediaViewer: () -> Unit,
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
-    onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri) -> Unit) -> Unit,
+    onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri?, String?) -> Unit) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit,
@@ -206,7 +206,7 @@ fun ConversationScreen(
     onStartCall: (video: Boolean) -> Unit,
     onToggleMute: () -> Unit,
     onTogglePin: () -> Unit,
-    onReport: (MessageId?, String) -> Unit,
+    onReport: (MessageId?, String, com.talkora.core.contracts.UserId?) -> Unit,
     look: ChatLook?,
     onAcceptRequest: () -> Unit,
     onDeclineRequest: () -> Unit,
@@ -222,6 +222,7 @@ fun ConversationScreen(
     onSendVoiceNow: (Boolean) -> Unit = {},
     onSetDisappearing: (Int?) -> Unit = {},
     onLocate: () -> Unit = {},
+    onCancelLocate: () -> Unit = {},
     onSendPlace: () -> Unit = {},
     onCancelPlace: () -> Unit = {},
     onDismissLinkPreview: () -> Unit = {},
@@ -231,6 +232,8 @@ fun ConversationScreen(
     codeChanged: Boolean = false,
     onVerifyCode: () -> Unit = {},
     onCodeSeen: () -> Unit = {},
+    /** Set when this is the chat with Relay. */
+    relay: com.talkora.ui.relay.RelayChatHooks? = null,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -250,6 +253,7 @@ fun ConversationScreen(
         if (uiState.selectedMessageIds.size != 1 || reactingTo !in uiState.selectedMessageIds) reactingTo = null
     }
     var reportMessageId by remember { mutableStateOf<MessageId?>(null) }
+    var reportUserId by remember { mutableStateOf<com.talkora.core.contracts.UserId?>(null) }
     var showReportDialog by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
     var touchedId by remember { mutableStateOf<MessageId?>(null) }
@@ -257,7 +261,7 @@ fun ConversationScreen(
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
-    val peerName = uiState.peerProfile?.displayName ?: uiState.summary?.title.orEmpty()
+    val peerName = uiState.summary?.title?.ifBlank { null } ?: uiState.peerProfile?.displayName.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
     val myPhoto = uiState.myProfile?.photo
@@ -268,6 +272,8 @@ fun ConversationScreen(
     val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val tools: ChatToolsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val search by tools.search.collectAsStateWithLifecycle()
+    BackHandler(enabled = selectionMode) { onClearSelection() }
+    BackHandler(enabled = search.open) { tools.closeSearch() }
     val chatLocked by tools.locked.collectAsStateWithLifecycle()
     val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
     val toolNote by tools.note.collectAsStateWithLifecycle()
@@ -417,8 +423,9 @@ fun ConversationScreen(
     fun openDocument(message: Message) {
         val document = (message.content as? MessageContent.File)?.media ?: return
         val ref = document.ref ?: return
-        onDownloadMedia(ref) { uri ->
-            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, document.mimeType.ifBlank { "*/*" })
+        onDownloadMedia(ref) { uri, _ ->
+            val target = uri ?: return@onDownloadMedia
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(target, document.mimeType.ifBlank { "*/*" })
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             try {
                 context.startActivity(view)
@@ -494,12 +501,13 @@ fun ConversationScreen(
                             }
                         }
                         if (copyText.isNotBlank()) add(MenuAction("Copy") { copyToClipboard(context, copyText); onClearSelection() })
-                        if (one != null && !one.fromMe) add(MenuAction("Report", danger = true) { reportMessageId = one.id; showReportDialog = true; onClearSelection() })
+                        if (one != null && !one.fromMe) add(MenuAction("Report", danger = true) { reportMessageId = one.id; reportUserId = one.senderId; showReportDialog = true; onClearSelection() })
                     },
                 )
             } else if (search.open) {
                 ChatSearchBar(search, tools::find, tools::closeSearch)
             } else {
+                val canCompose = !uiState.isBlocked && group?.left != true && (group != null || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
                 ConversationHeader(
                     title = peerName,
                     photo = peerPhoto,
@@ -512,7 +520,10 @@ fun ConversationScreen(
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
-                    canCall = group == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canCall = relay == null && group == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canTakePhoto = relay == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    official = relay != null,
+                    peer = uiState.summary?.otherUser,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
@@ -538,6 +549,7 @@ fun ConversationScreen(
                     onToggleMute = onToggleMute,
                     onReport = {
                         reportMessageId = null
+                        reportUserId = null
                         showReportDialog = true
                     },
                 )
@@ -579,6 +591,14 @@ fun ConversationScreen(
                 }
             }
 
+            if (relay != null && !search.open && !selectionMode) {
+                com.talkora.ui.relay.RelayBanner()
+                relay.info?.pinned?.let { id ->
+                    uiState.page.messages.firstOrNull { it.id == id }?.let { pinned ->
+                        com.talkora.ui.relay.RelayPinnedBar(pinned.content.previewSummary()) { jumpTo = id }
+                    }
+                }
+            }
             if (codeChanged && !search.open && !selectionMode) {
                 CodeChangedBar(peerName.ifBlank { "Their" }, onVerify = onVerifyCode, onOk = onCodeSeen)
             }
@@ -712,7 +732,7 @@ fun ConversationScreen(
                                             attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
                                             // Not on this phone yet: the first tap downloads it, the next one opens it.
                                             (message.content is MessageContent.Image || message.content is MessageContent.Video) &&
-                                                mediaTap(attached?.transfer) == MediaTap.Download -> attached?.ref?.let { ref -> onDownloadMedia(ref) {} }
+                                                mediaTap(attached?.transfer) == MediaTap.Download -> attached?.ref?.let { ref -> onDownloadMedia(ref) { _, _ -> } }
                                             mediaTap(attached?.transfer) == MediaTap.Wait -> Unit
                                             else -> onOpenMediaViewer(message)
                                         }
@@ -728,6 +748,8 @@ fun ConversationScreen(
                                     onRetryClick = { onRetry(message.id) },
                                     onCancelSendClick = { onCancelSend(message.id) },
                                     onCallBackClick = { video -> requestCall(video) },
+                                    relay = relay,
+                                    latest = index == 0,
                                 )
                                 }
                                 }
@@ -804,7 +826,7 @@ fun ConversationScreen(
                                         text = if (activeEdit != null) {
                                             "Editing message"
                                         } else {
-                                            "Replying to ${if (activeReply?.fromMe == true) "yourself" else peerName}"
+                                            "Replying to ${if (activeReply?.fromMe == true) "yourself" else activeReply?.senderName?.ifBlank { null } ?: peerName}"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -842,7 +864,7 @@ fun ConversationScreen(
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                         )
                     }
-                    val canAttach = features.media && uiState.summary?.otherAccepted != false && uiState.editingMessage == null
+                    val canAttach = relay == null && features.media && uiState.summary?.otherAccepted != false && uiState.editingMessage == null
                     // Blocked notice OR normal attachment strip + composer
                     if (group?.left == true) {
                         Surface(
@@ -990,7 +1012,22 @@ fun ConversationScreen(
     }
     reactionsOf?.let { m ->
         val fresh = uiState.page.messages.firstOrNull { it.id == m.id } ?: m
-        ReactionsSheet(fresh, uiState.myUserId, peerName, onRemove = { emoji -> onReact(fresh, emoji) }, onDismiss = { reactionsOf = null })
+        val knownNames = remember(uiState.page.messages) {
+            uiState.page.messages.mapNotNull { msg ->
+                val name = msg.senderName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                msg.senderId to name
+            }.toMap()
+        }
+        ReactionsSheet(
+            message = fresh,
+            me = uiState.myUserId,
+            nameOf = { uid ->
+                if (group == null) peerName.ifBlank { "Contact" }
+                else knownNames[uid] ?: "Member"
+            },
+            onRemove = { emoji -> onReact(fresh, emoji) },
+            onDismiss = { reactionsOf = null },
+        )
     }
 
     // Context action sheet on message long-press (kept for reference; long-press now picks the message instead)
@@ -1036,6 +1073,7 @@ fun ConversationScreen(
             onReport = if (!msg.fromMe) {
                 {
                     reportMessageId = msg.id
+                    reportUserId = msg.senderId
                     showReportDialog = true
                 }
             } else null,
@@ -1146,7 +1184,7 @@ fun ConversationScreen(
             onDismissRequest = { expiredOf = null },
             containerColor = colors.surfaceElevated,
             title = { Text("Expired", color = colors.textPrimary) },
-            text = { Text(expiredExplanation(kindOf(message.content), peerName, message.fromMe), color = colors.textSecondary) },
+            text = { Text(expiredExplanation(kindOf(message.content), message.senderName?.ifBlank { null } ?: peerName, message.fromMe), color = colors.textSecondary) },
             confirmButton = { TextButton(onClick = { expiredOf = null }) { Text("OK", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
         )
     }
@@ -1191,14 +1229,15 @@ fun ConversationScreen(
     if (showScheduled) ScheduledSheet(scheduledItems, onCancel = tools::cancelScheduled, onDismiss = { showScheduled = false })
     shownInfo?.let { MessageInfoDialog(it) { shownInfo = null } }
     confirmClear?.let { remove ->
+        val keepCopy = if (group != null) "Other members keep their copy." else "$peerName keeps their copy."
         AlertDialog(
             onDismissRequest = { confirmClear = null },
             containerColor = colors.surfaceElevated,
             title = { Text(if (remove) "Delete this chat?" else "Clear this chat?", color = colors.textPrimary) },
             text = {
                 Text(
-                    if (remove) "Its messages and the chat leave your list, on all your phones. $peerName keeps their copy. A new message brings the chat back."
-                    else "All messages here are removed for you, on all your phones. $peerName keeps their copy.",
+                    if (remove) "Its messages and the chat leave your list, on all your phones. $keepCopy A new message brings the chat back."
+                    else "All messages here are removed for you, on all your phones. $keepCopy",
                     color = colors.textSecondary,
                 )
             },
@@ -1213,11 +1252,12 @@ fun ConversationScreen(
     }
     if (uiState.locating) {
         AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = onCancelLocate,
             containerColor = colors.surfaceElevated,
             title = { Text("Finding where you are", color = colors.textPrimary) },
             text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(14.dp)); Text("This can take a few seconds.", color = colors.textSecondary) } },
             confirmButton = {},
+            dismissButton = { TextButton(onClick = onCancelLocate) { Text("Cancel", color = colors.textSecondary) } },
         )
     }
     uiState.pendingPlace?.let { place ->
@@ -1289,7 +1329,7 @@ fun ConversationScreen(
         ReportDialog(
             title = if (reportMessageId != null) "Report message" else "Report $peerName",
             onDismiss = { showReportDialog = false },
-            onSubmit = { reason -> onReport(reportMessageId, reason) },
+            onSubmit = { reason -> onReport(reportMessageId, reason, reportUserId) },
         )
     }
 
@@ -1347,6 +1387,7 @@ private fun ConversationHeader(
     menuExpanded: Boolean,
     onMenuToggle: (Boolean) -> Unit,
     canCall: Boolean,
+    canTakePhoto: Boolean,
     onOpenTheme: () -> Unit,
     onOpenDetails: () -> Unit,
     onCameraCapture: () -> Unit,
@@ -1359,9 +1400,13 @@ private fun ConversationHeader(
     onTogglePin: () -> Unit,
     onToggleMute: () -> Unit,
     onReport: () -> Unit,
+    /** The chat with Relay: no calls, timer, reporting or deleting. */
+    official: Boolean = false,
+    peer: com.talkora.core.contracts.UserId? = null,
 ) {
     val colors = TalkoraTheme.colors
     val subtitle = when {
+        official -> "Official account"
         isTyping -> "Typing..."
         members != null -> "$members members"
         else -> presence.formatLabel()
@@ -1389,6 +1434,7 @@ private fun ConversationHeader(
             modifier = Modifier.weight(1f),
             horizontalAlignment = Alignment.Start,
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -1396,7 +1442,10 @@ private fun ConversationHeader(
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (members == null) com.talkora.ui.relay.NameBadge(peer, 15.dp, Modifier.padding(start = 5.dp))
+            }
             if (subtitle != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1448,7 +1497,7 @@ private fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Search, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onSearch() },
                     )
-                    DropdownMenuItem(
+                    if (!official) DropdownMenuItem(
                         text = { Text("Disappearing messages", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Clock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onDisappearing() },
@@ -1458,7 +1507,7 @@ private fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onOpenTheme() },
                     )
-                    if (LocalFeatures.current.media && canCall) DropdownMenuItem(
+                    if (LocalFeatures.current.media && canTakePhoto) DropdownMenuItem(
                         text = { Text("Take photo", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Camera, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onCameraCapture() },
@@ -1483,12 +1532,12 @@ private fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onClear() },
                     )
-                    DropdownMenuItem(
+                    if (!official) DropdownMenuItem(
                         text = { Text("Delete chat", color = colors.destructive) },
                         leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onDelete() },
                     )
-                    DropdownMenuItem(
+                    if (members == null && !official) DropdownMenuItem(
                         text = { Text("Report user", color = colors.destructive) },
                         leadingIcon = { Icon(TalkoraIcons.Flag, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onReport() },
@@ -1880,9 +1929,9 @@ private fun VoiceRecorderPanel(
                         )
                     }
                 }
-                Surface(onClick = onSend, shape = CircleShape, color = Color(0xFF22C35E), modifier = Modifier.size(58.dp)) {
+                Surface(onClick = onSend, shape = CircleShape, color = colors.accent, modifier = Modifier.size(58.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = Color(0xFF0B1A10), modifier = Modifier.size(24.dp))
+                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = colors.onAccent, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -1960,10 +2009,10 @@ private fun RecordedVoicePreviewBar(
                     icon = if (playing) TalkoraIcons.Pause else TalkoraIcons.Play,
                     contentDescription = if (playing) "Pause preview" else "Play preview",
                     containerColor = colors.accent,
-                    iconTint = Color.White,
+                    iconTint = colors.onAccent,
                     onClick = onTogglePreview,
-                    size = 34.dp,
-                    iconSize = 16.dp,
+                    size = 40.dp,
+                    iconSize = 18.dp,
                 )
                 WaveformBars(
                     bars = recording.waveform,
@@ -1992,7 +2041,7 @@ private fun RecordedVoicePreviewBar(
                 Icon(
                     imageVector = TalkoraIcons.Send,
                     contentDescription = "Send voice message",
-                    tint = Color.White,
+                    tint = colors.onAccent,
                     modifier = Modifier.size(20.dp),
                 )
             }

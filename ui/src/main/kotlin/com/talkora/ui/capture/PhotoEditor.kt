@@ -141,10 +141,47 @@ internal object SceneArt {
         if (!label.emoji && label.boxed == 0) setShadowLayer(textSize * 0.09f, 0f, textSize * 0.03f, 0x73000000)
     }
 
+    private fun wrappedLines(label: Label, paint: Paint, width: Float): List<String> {
+        if (label.emoji) return label.text.split('\n')
+        val maxWidth = (width * 0.86f).coerceAtLeast(1f)
+        val out = mutableListOf<String>()
+        for (paragraph in label.text.split('\n')) {
+            if (paragraph.isBlank()) {
+                out.add("")
+                continue
+            }
+            var current = ""
+            for (word in paragraph.split(' ')) {
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    current = candidate
+                } else {
+                    if (current.isNotEmpty()) {
+                        out.add(current)
+                        current = ""
+                    }
+                    if (paint.measureText(word) <= maxWidth) {
+                        current = word
+                    } else {
+                        var start = 0
+                        while (start < word.length) {
+                            val count = paint.breakText(word, start, word.length, true, maxWidth, null).coerceAtLeast(1)
+                            val chunk = word.substring(start, start + count)
+                            start += count
+                            if (start < word.length) out.add(chunk) else current = chunk
+                        }
+                    }
+                }
+            }
+            if (current.isNotEmpty()) out.add(current)
+        }
+        return if (out.isEmpty()) listOf("") else out
+    }
+
     /** Half the width and height of a label before it is turned. */
     fun half(label: Label, width: Float): Pair<Float, Float> {
         val p = paint(label, width)
-        val lines = label.text.split('\n')
+        val lines = wrappedLines(label, p, width)
         val w = lines.maxOf { p.measureText(it) }
         val h = (p.fontSpacing * lines.size)
         return (w / 2f + p.textSize * 0.2f) to (h / 2f + p.textSize * 0.15f)
@@ -187,7 +224,7 @@ internal object SceneArt {
         val box = Paint(Paint.ANTI_ALIAS_FLAG)
         for (l in labels) {
             val p = paint(l, width)
-            val lines = l.text.split('\n')
+            val lines = wrappedLines(l, p, width)
             canvas.save()
             canvas.translate(l.x * width, l.y * height)
             canvas.rotate(l.rotation)
@@ -303,6 +340,7 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
     var caption by remember { mutableStateOf("") }
     var hd by remember { mutableStateOf(false) }
     var once by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
 
     LaunchedEffect(source) {
         val loaded = withContext(Dispatchers.IO) { SceneArt.load(context, source) }
@@ -321,14 +359,24 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
         change(now.copy(labels = now.labels.written(label, edited) ?: return))
     }
 
+    fun requestClose() {
+        when {
+            writing != null -> writing = null
+            choosingEmoji -> choosingEmoji = false
+            tool != Tool.NONE -> tool = Tool.NONE
+            undo.isNotEmpty() -> confirmDiscard = true
+            else -> onCancel()
+        }
+    }
+
     Dialog(
-        onDismissRequest = { if (writing == null && !choosingEmoji) onCancel() },
+        onDismissRequest = ::requestClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().then(if (sending != null) Modifier.imePadding() else Modifier)) {
             val current = scene
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                EditorButton(TalkoraIcons.Close, "Cancel", false) { onCancel() }
+                EditorButton(TalkoraIcons.Close, "Cancel", false) { requestClose() }
                 Spacer(Modifier.weight(1f))
                 if (tool != Tool.CROP) {
                     if (sending != null) {
@@ -351,10 +399,13 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
                     current == null -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
                     tool == Tool.CROP -> CropView(
                         scene = current,
-                        onRotate = { change(Scene(SceneArt.rotate(SceneArt.flatten(current), -90f))) },
-                        onApply = { area ->
-                            if (area.left > 0.001f || area.top > 0.001f || area.right < 0.999f || area.bottom < 0.999f) {
-                                change(Scene(SceneArt.crop(SceneArt.flatten(current), area)))
+                        onApply = { turns, area ->
+                            val cropped = area.left > 0.001f || area.top > 0.001f || area.right < 0.999f || area.bottom < 0.999f
+                            if (turns != 0 || cropped) {
+                                var bitmap = SceneArt.flatten(current)
+                                if (turns != 0) bitmap = SceneArt.rotate(bitmap, -90f * turns)
+                                if (cropped) bitmap = SceneArt.crop(bitmap, area)
+                                change(Scene(bitmap))
                             }
                             tool = Tool.NONE
                         },
@@ -373,18 +424,35 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
             }
             if (tool == Tool.DRAW) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    palette.forEach { c -> Swatch(c, c == color) { color = c } }
-                    Spacer(Modifier.weight(1f))
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        items(palette.size) { i ->
+                            val c = palette[i]
+                            Swatch(c, c == color) { color = c }
+                        }
+                    }
                     // Three pen sizes.
                     val sizes = listOf(0.006f, 0.012f, 0.024f)
-                    Surface(onClick = { pen = sizes[(sizes.indexOf(pen) + 1) % sizes.size] }, shape = CircleShape, color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier.size(36.dp).semantics { contentDescription = "Pen size" }) {
+                    Surface(
+                        onClick = { pen = sizes[(sizes.indexOf(pen) + 1) % sizes.size] },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.size(40.dp).semantics { contentDescription = "Pen size" },
+                    ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Box(Modifier.size((6 + sizes.indexOf(pen) * 6).dp).clip(CircleShape).background(Color(color)))
+                            Box(
+                                Modifier
+                                    .size((6 + sizes.indexOf(pen) * 6).dp)
+                                    .clip(CircleShape)
+                                    .background(Color(color))
+                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                            )
                         }
                     }
                 }
@@ -477,6 +545,24 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
                 }
             }
         }
+        if (confirmDiscard) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmDiscard = false },
+                containerColor = Color(0xFF1B1D22),
+                title = { Text("Discard edits?", color = Color.White) },
+                text = { Text("Your edits to this photo will be lost.", color = Color.White.copy(alpha = 0.75f)) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirmDiscard = false; onCancel() }) {
+                        Text("Discard", color = Color(0xFFF2554A), fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirmDiscard = false }) {
+                        Text("Keep editing", color = Color.White.copy(alpha = 0.8f))
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -498,14 +584,21 @@ internal fun EditorButton(icon: ImageVector?, label: String, on: Boolean, enable
 @Composable
 internal fun Swatch(c: Int, chosen: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier
-            .size(if (chosen) 28.dp else 24.dp)
+        modifier = Modifier
+            .size(40.dp)
             .clip(CircleShape)
-            .background(Color(c))
-            .border(if (chosen) 3.dp else 1.5.dp, Color.White, CircleShape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "Colour" },
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(if (chosen) 28.dp else 24.dp)
+                .clip(CircleShape)
+                .background(Color(c))
+                .border(if (chosen) 3.dp else 1.5.dp, Color.White, CircleShape),
+        )
+    }
 }
 
 /** Where a picture of this shape sits, centred, inside a box. */
@@ -625,9 +718,13 @@ private fun SceneView(
 
 /** Drag the corners or the middle. */
 @Composable
-private fun CropView(scene: Scene, onRotate: () -> Unit, onApply: (RectF) -> Unit, onCancel: () -> Unit) {
-    var rect by remember(scene.picture) { mutableStateOf(RectF(0f, 0f, 1f, 1f)) }
-    val flat = remember(scene) { SceneArt.flatten(scene) }
+private fun CropView(scene: Scene, onApply: (quarterTurns: Int, area: RectF) -> Unit, onCancel: () -> Unit) {
+    var quarterTurns by remember(scene) { mutableIntStateOf(0) }
+    var rect by remember(scene) { mutableStateOf(RectF(0f, 0f, 1f, 1f)) }
+    val baseFlat = remember(scene) { SceneArt.flatten(scene) }
+    val flat = remember(baseFlat, quarterTurns) {
+        if (quarterTurns == 0) baseFlat else SceneArt.rotate(baseFlat, -90f * quarterTurns)
+    }
     val grab = with(LocalDensity.current) { 34.dp.toPx() }
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
@@ -704,7 +801,10 @@ private fun CropView(scene: Scene, onRotate: () -> Unit, onApply: (RectF) -> Uni
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             CropText("Cancel", onClick = onCancel)
             Spacer(Modifier.weight(1f))
-            EditorButton(TalkoraIcons.Rotate, "Rotate", false, onClick = onRotate)
+            EditorButton(TalkoraIcons.Rotate, "Rotate", false) {
+                quarterTurns = (quarterTurns + 1) % 4
+                rect = RectF(0f, 0f, 1f, 1f)
+            }
             CropText("Square") {
                 val ratio = flat.width.toFloat() / flat.height
                 rect = if (ratio >= 1f) {
@@ -715,9 +815,12 @@ private fun CropView(scene: Scene, onRotate: () -> Unit, onApply: (RectF) -> Uni
                     RectF(0f, (1f - h) / 2f, 1f, (1f + h) / 2f)
                 }
             }
-            CropText("Reset") { rect = RectF(0f, 0f, 1f, 1f) }
+            CropText("Reset") {
+                quarterTurns = 0
+                rect = RectF(0f, 0f, 1f, 1f)
+            }
             Spacer(Modifier.weight(1f))
-            CropText("Done", bold = true, onClick = { onApply(RectF(rect)) })
+            CropText("Done", bold = true, onClick = { onApply(quarterTurns, RectF(rect)) })
         }
     }
 }
@@ -764,7 +867,7 @@ internal fun LabelEntry(start: Label, onDone: (Label) -> Unit) {
         onDismissRequest = ::done,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).statusBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 EditorButton(null, if (boxed == 0) "Add a box behind the words" else "Change the box", boxed != 0, glyph = "A") { boxed = (boxed + 1) % 3 }
                 Spacer(Modifier.weight(1f))
@@ -799,11 +902,16 @@ internal fun LabelEntry(start: Label, onDone: (Label) -> Unit) {
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                palette.forEach { c -> Swatch(c, c == color) { color = c } }
+                items(palette.size) { i ->
+                    val c = palette[i]
+                    Swatch(c, c == color) { color = c }
+                }
             }
         }
     }

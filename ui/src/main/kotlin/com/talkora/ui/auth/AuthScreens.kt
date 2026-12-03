@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -128,69 +129,80 @@ fun WelcomeScreen(
         launch { ctaProgress.animateTo(1f, spec) }
     }
 
-    Column(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .navigationBarsPadding(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.graphicsLayer {
-                alpha = brandProgress.value
-                translationY = (1f - brandProgress.value) * 18f
-            },
-        ) {
-            TalkoraLogo(size = 42.dp)
-            Text(
-                text = "Relay",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
-            )
-        }
-
-        WelcomeHero()
-
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = heroProgress.value
-                    translationY = (1f - heroProgress.value) * 28f
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = brandProgress.value
+                    translationY = (1f - brandProgress.value) * 18f
                 },
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "Simple, personal messaging.",
-                style = MaterialTheme.typography.headlineLarge,
-                color = colors.textPrimary,
-            )
-            Text(
-                text = "Private chats, groups and stories with the people you care about. Unsend anything, anytime.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textSecondary,
-            )
-        }
+            ) {
+                TalkoraLogo(size = 42.dp)
+                Text(
+                    text = "Relay",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                )
+            }
 
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.graphicsLayer {
-                alpha = ctaProgress.value
-                translationY = (1f - ctaProgress.value) * 24f
-            },
-        ) {
-            PrimaryPillButton(
-                text = "Create account",
-                onClick = onCreateAccountClick,
-            )
-            SecondaryPillButton(
-                text = "Sign in",
-                onClick = onSignInClick,
-            )
+            Spacer(Modifier.height(16.dp))
+            WelcomeHero()
+            Spacer(Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = heroProgress.value
+                        translationY = (1f - heroProgress.value) * 28f
+                    },
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Simple, personal messaging.",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = "Private chats, groups and stories with the people you care about. Unsend anything, anytime.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textSecondary,
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = ctaProgress.value
+                    translationY = (1f - ctaProgress.value) * 24f
+                },
+            ) {
+                PrimaryPillButton(
+                    text = "Create account",
+                    onClick = onCreateAccountClick,
+                )
+                SecondaryPillButton(
+                    text = "Sign in",
+                    onClick = onSignInClick,
+                )
+            }
         }
     }
 }

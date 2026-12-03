@@ -1,5 +1,6 @@
 package com.talkora.ui.friends
 
+import com.talkora.core.contracts.isRelay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -81,7 +82,9 @@ data class FriendsUiState(
     val error: String? = null,
     val notice: String? = null,
 ) {
-    val friends get() = all.orEmpty().filter { it.state == FriendState.FRIEND }.sortedBy { it.name.lowercase() }
+    /** Relay first, then everyone by name. */
+    val friends get() = all.orEmpty().filter { it.state == FriendState.FRIEND }
+        .sortedWith(compareBy({ !it.user.isRelay }, { it.name.lowercase() }))
     val incoming get() = all.orEmpty().filter { it.state == FriendState.INCOMING }
     val outgoing get() = all.orEmpty().filter { it.state == FriendState.OUTGOING }
     fun stateOf(user: UserId) = all.orEmpty().firstOrNull { it.user == user }?.state
@@ -188,10 +191,22 @@ fun FriendsScreen(
     onRemove: (UserId) -> Unit,
     onCall: (Friend, Boolean) -> Unit,
     onMyCode: () -> Unit,
+    onDismissFeedback: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
     var picked by remember { mutableStateOf<Friend?>(null) }
     var removing by remember { mutableStateOf<Friend?>(null) }
+    var declining by remember { mutableStateOf<Set<UserId>>(emptySet()) }
+    androidx.compose.runtime.LaunchedEffect(state.busy) {
+        declining = declining.filterTo(mutableSetOf()) { it in state.busy }
+    }
+    androidx.compose.runtime.LaunchedEffect(state.notice) {
+        state.notice?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            onDismissFeedback()
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         Row(
@@ -203,6 +218,13 @@ fun FriendsScreen(
                 SoftCircleIconButton(icon = TalkoraIcons.Camera, contentDescription = "My code", onClick = onMyCode)
                 SoftCircleIconButton(icon = TalkoraIcons.PersonAdd, contentDescription = "Add friend", onClick = onAddFriend)
             }
+        }
+        state.error?.let { err ->
+            com.talkora.ui.components.TalkoraErrorBanner(
+                message = err,
+                onDismiss = onDismissFeedback,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
         val all = state.all
         when {
@@ -220,10 +242,19 @@ fun FriendsScreen(
                 if (state.incoming.isNotEmpty()) {
                     item(key = "h-in") { Header("Friend requests (${state.incoming.size})") }
                     items(state.incoming, key = { "in-" + it.user.value }) { f ->
+                        val isBusy = f.user in state.busy
+                        val isDeclining = isBusy && f.user in declining
+                        val isAccepting = isBusy && !isDeclining
                         PersonRow(f.name, "@" + f.username, f.photo, false) {
-                            SmallButton("Accept", primary = true, busy = f.user in state.busy) { onAnswer(f.user, true) }
+                            SmallButton("Accept", primary = true, busy = isAccepting, enabled = !isBusy) {
+                                declining = declining - f.user
+                                onAnswer(f.user, true)
+                            }
                             Spacer(Modifier.width(6.dp))
-                            SmallButton("Decline", busy = false) { onAnswer(f.user, false) }
+                            SmallButton("Decline", busy = isDeclining, enabled = !isBusy) {
+                                declining = declining + f.user
+                                onAnswer(f.user, false)
+                            }
                         }
                     }
                 }
@@ -244,8 +275,8 @@ fun FriendsScreen(
                 }
                 items(state.friends, key = { "f-" + it.user.value }) { f ->
                     PersonRow(
-                        f.name, "@" + f.username, f.photo, f.user in online,
-                        onClick = { onOpen(f) }, onLongClick = { picked = f },
+                        f.name, if (f.user.isRelay) "Official account" else "@" + f.username, f.photo, f.user in online,
+                        onClick = { onOpen(f) }, onLongClick = { picked = f }, user = f.user,
                     ) {
                         if (f.user in state.busy) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     }
@@ -263,9 +294,12 @@ fun FriendsScreen(
             Column(Modifier.padding(bottom = 24.dp)) {
                 Text(f.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 SettingsRow(icon = TalkoraIcons.ChatBubble, title = "Message", showChevron = false, onClick = { picked = null; onOpen(f) })
-                SettingsRow(icon = TalkoraIcons.Phone, title = "Voice call", showChevron = false, onClick = { picked = null; onCall(f, false) })
-                SettingsRow(icon = TalkoraIcons.Video, title = "Video call", showChevron = false, onClick = { picked = null; onCall(f, true) })
-                SettingsRow(icon = TalkoraIcons.Trash, title = "Remove friend", showChevron = false, onClick = { picked = null; removing = f })
+                // Relay is the app's own account: it takes no calls and always stays.
+                if (!f.user.isRelay) {
+                    SettingsRow(icon = TalkoraIcons.Phone, title = "Voice call", showChevron = false, onClick = { picked = null; onCall(f, false) })
+                    SettingsRow(icon = TalkoraIcons.Video, title = "Video call", showChevron = false, onClick = { picked = null; onCall(f, true) })
+                    SettingsRow(icon = TalkoraIcons.Trash, title = "Remove friend", showChevron = false, onClick = { picked = null; removing = f })
+                }
             }
         }
     }
@@ -350,6 +384,7 @@ private fun PersonRow(
     online: Boolean,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    user: com.talkora.core.contracts.UserId? = null,
     actions: @Composable () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -362,7 +397,10 @@ private fun PersonRow(
         TalkoraAvatar(name = name, photo = photo, size = 48.dp, isOnline = online)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                com.talkora.ui.relay.NameBadge(user, 15.dp, Modifier.padding(start = 5.dp))
+            }
             Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically) { actions() }
@@ -370,15 +408,15 @@ private fun PersonRow(
 }
 
 @Composable
-private fun SmallButton(label: String, primary: Boolean = false, busy: Boolean, onClick: () -> Unit) {
+private fun SmallButton(label: String, primary: Boolean = false, busy: Boolean, enabled: Boolean = !busy, onClick: () -> Unit) {
     val colors = TalkoraTheme.colors
     Surface(
-        onClick = { if (!busy) onClick() }, shape = CircleShape,
+        onClick = { if (enabled && !busy) onClick() }, shape = CircleShape,
         color = if (primary) colors.accent else colors.surfaceSubtle,
     ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             if (busy) CircularProgressIndicator(color = if (primary) colors.onAccent else colors.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            else Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (primary) colors.onAccent else colors.textPrimary)
+            else Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (primary) colors.onAccent else colors.textPrimary, maxLines = 1)
         }
     }
 }

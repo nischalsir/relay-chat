@@ -100,16 +100,16 @@ internal fun AttachPanel(
     onGallery: () -> Unit, onCamera: () -> Unit, onVideo: () -> Unit, onDocument: () -> Unit, onAudio: () -> Unit, onContact: () -> Unit,
     onLocation: () -> Unit = {},
 ) {
+    val colors = TalkoraTheme.colors
     val choices = listOf(
         Choice("Gallery", TalkoraIcons.Image, Color(0xFF2F7BEA), onGallery),
-        Choice("Camera", TalkoraIcons.Camera, Color(0xFF3B4250), onCamera),
+        Choice("Camera", TalkoraIcons.Camera, if (colors.isDark) colors.textPrimary else Color(0xFF3B4250), onCamera),
         Choice("Document", TalkoraIcons.Document, Color(0xFF1E90E8), onDocument),
         Choice("Contact", TalkoraIcons.PersonCircle, Color(0xFF16A6D9), onContact),
         Choice("Audio", TalkoraIcons.Waveform, Color(0xFFF2554A), onAudio),
         Choice("Video", TalkoraIcons.Video, Color(0xFFF08C1C), onVideo),
         Choice("Location", TalkoraIcons.MapPin, Color(0xFF1FA855), onLocation),
     )
-    val colors = TalkoraTheme.colors
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),

@@ -128,6 +128,27 @@ internal object DataModule {
     ): com.talkora.core.contracts.StoryRepository = SupabaseStoryRepository(remote, dao, engine, account, messages, groups, e2e)
 
     @Provides @Singleton
+    fun badges(client: SupabaseClient): com.talkora.core.contracts.Badges = SupabaseBadges(client, scope)
+
+    @Provides @Singleton
+    fun relay(@ApplicationContext context: Context, client: SupabaseClient, account: Account, badges: com.talkora.core.contracts.Badges) =
+        SupabaseRelay(context, client, account, badges)
+
+    @Provides
+    fun relayService(relay: SupabaseRelay): com.talkora.core.contracts.RelayService = relay
+
+    @Provides
+    fun relayAdmin(relay: SupabaseRelay): com.talkora.core.contracts.RelayAdmin = relay
+
+    /** Who Relay is to this account: its chat, a verification under way, admin or not. */
+    @Provides @IntoSet
+    fun relayStartup(relay: SupabaseRelay, account: Account) = AppStartup {
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collect { if (it != null) relay.refresh() }
+        }
+    }
+
+    @Provides @Singleton
     fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)
 
     @Provides @Singleton

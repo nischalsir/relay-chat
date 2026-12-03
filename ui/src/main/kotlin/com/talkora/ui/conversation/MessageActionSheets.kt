@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -25,8 +27,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -43,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,14 +55,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -549,11 +557,12 @@ fun MediaPreSendPreviewDialog(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    to, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 9.dp),
-                )
-                Spacer(Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        to, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
                 Surface(
                     onClick = { onSend(caption, hd, once) },
                     shape = CircleShape,
@@ -564,7 +573,7 @@ fun MediaPreSendPreviewDialog(
                         Icon(
                             imageVector = TalkoraIcons.Send,
                             contentDescription = "Send",
-                            tint = Color.White,
+                            tint = TalkoraTheme.colors.onAccent,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -611,7 +620,7 @@ fun FullScreenMediaViewerDialog(
     message: Message,
     onDismiss: () -> Unit,
     onSaveToDevice: (MediaRef, String) -> Unit,
-    onDownload: (MediaRef, (Uri) -> Unit) -> Unit,
+    onDownload: (MediaRef, (Uri?, String?) -> Unit) -> Unit,
 ) {
     val (attachment, caption, isVideo) = when (val c = message.content) {
         is MessageContent.Image -> Triple(c.media, c.caption, false)
@@ -619,14 +628,32 @@ fun FullScreenMediaViewerDialog(
         is MessageContent.File -> Triple(c.media, "", false)
         else -> return
     }
-    var scale by remember { mutableFloatStateOf(1f) }
+    var scale by remember(message.id) { mutableFloatStateOf(1f) }
+    var offset by remember(message.id) { mutableStateOf(Offset.Zero) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val isFile = message.content is MessageContent.File
+    val isImage = message.content is MessageContent.Image
+    val expired = !canPassOn(attachment.transfer) && attachment.localPreview == null
     val context = LocalContext.current
     var video by remember(message.id) { mutableStateOf(attachment.localPreview.takeIf { isVideo }) }
-    var opening by remember { mutableStateOf(false) }
-    var noApp by remember { mutableStateOf(false) }
-    LaunchedEffect(message.id, attachment.ref) {
-        if (isVideo && video == null && canPassOn(attachment.transfer)) attachment.ref?.let { ref -> onDownload(ref) { video = it } }
+    var opening by remember(message.id) { mutableStateOf(false) }
+    var downloadError by remember(message.id) { mutableStateOf<String?>(null) }
+    var videoAttempt by remember(message.id) { mutableIntStateOf(0) }
+    var imageLoaded by remember(message.id) { mutableStateOf(false) }
+    var noApp by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(message.id, attachment.ref, videoAttempt) {
+        if (isVideo && video == null && !expired) {
+            val ref = attachment.ref
+            if (ref == null) {
+                downloadError = "Video is not available."
+            } else {
+                downloadError = null
+                onDownload(ref) { uri, err ->
+                    if (uri != null) video = uri
+                    else downloadError = err ?: "Could not load video."
+                }
+            }
+        }
     }
 
     Dialog(
@@ -684,79 +711,174 @@ fun FullScreenMediaViewerDialog(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .pointerInput(isVideo) {
-                        if (!isVideo) detectTransformGestures { _, _, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 3.5f)
+                    .onSizeChanged { boxSize = it }
+                    .pointerInput(message.id, isImage) {
+                        if (!isImage) return@pointerInput
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.05f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(message.id, isImage) {
+                        if (!isImage) return@pointerInput
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (scale * zoom).coerceIn(1f, 3.5f)
+                            scale = nextScale
+                            if (nextScale <= 1.01f) {
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = (boxSize.width * (nextScale - 1f)) / 2f
+                                val maxY = (boxSize.height * (nextScale - 1f)) / 2f
+                                offset = Offset(
+                                    x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                    y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                )
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 val playing = video
-                if (playing != null) VideoPlayer(playing)
-                else Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = when {
-                            message.content is MessageContent.File -> TalkoraIcons.Folder
-                            isVideo -> TalkoraIcons.PlayBox
-                            else -> TalkoraIcons.Image
-                        },
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.65f),
-                        modifier = Modifier.size(56.dp),
-                    )
-                    Text(
-                        text = attachment.fileName.ifBlank { "Preview unavailable" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.75f),
-                    )
-                    if (isVideo) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-                    attachment.ref?.takeIf { isFile }?.let { ref ->
-                        TextButton(
-                            enabled = !opening,
-                            onClick = {
-                                opening = true
-                                noApp = false
-                                onDownload(ref) { uri ->
-                                    opening = false
-                                    val view = Intent(Intent.ACTION_VIEW)
-                                        .setDataAndType(uri, attachment.mimeType.ifBlank { "*/*" })
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    try {
-                                        context.startActivity(view)
-                                    } catch (_: ActivityNotFoundException) {
-                                        noApp = true
-                                    }
-                                }
+                if (playing != null) {
+                    VideoPlayer(playing)
+                } else if (!isImage || !imageLoaded) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isFile -> TalkoraIcons.Folder
+                                isVideo -> TalkoraIcons.PlayBox
+                                else -> TalkoraIcons.Image
                             },
-                        ) { Text(if (opening) "Downloading..." else "Open", color = Color.White, fontWeight = FontWeight.Bold) }
-                        if (noApp) Text("No app on this phone opens this file. You can still save it.", color = Color.White)
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(56.dp),
+                        )
+                        Text(
+                            text = attachment.fileName.ifBlank { "Preview unavailable" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.75f),
+                            textAlign = TextAlign.Center,
+                        )
+                        when {
+                            expired -> Text(
+                                text = "This media has expired and is no longer available.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.7f),
+                                textAlign = TextAlign.Center,
+                            )
+                            isVideo && downloadError != null -> {
+                                Text(
+                                    text = downloadError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFF8A8A),
+                                    textAlign = TextAlign.Center,
+                                )
+                                TextButton(onClick = { videoAttempt++ }) {
+                                    Text("Try again", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            isVideo -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+                        }
+                        if (isFile && !expired) {
+                            attachment.ref?.let { ref ->
+                                if (downloadError != null) {
+                                    Text(
+                                        text = downloadError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFFF8A8A),
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                                TextButton(
+                                    enabled = !opening,
+                                    onClick = {
+                                        opening = true
+                                        noApp = false
+                                        downloadError = null
+                                        onDownload(ref) { uri, err ->
+                                            opening = false
+                                            if (uri == null) {
+                                                downloadError = err ?: "Could not download file."
+                                                return@onDownload
+                                            }
+                                            val view = Intent(Intent.ACTION_VIEW)
+                                                .setDataAndType(uri, attachment.mimeType.ifBlank { "*/*" })
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            try {
+                                                context.startActivity(view)
+                                            } catch (_: ActivityNotFoundException) {
+                                                noApp = true
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        when {
+                                            opening -> "Downloading..."
+                                            downloadError != null -> "Try again"
+                                            else -> "Open"
+                                        },
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                if (noApp) {
+                                    Text(
+                                        "No app on this phone opens this file. You can still save it.",
+                                        color = Color.White.copy(alpha = 0.8f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 val model: Any? = attachment.localPreview ?: attachment.ref ?: attachment.thumbnail
-                if (model != null && message.content is MessageContent.Image) {
+                if (model != null && isImage) {
                     AsyncImage(
                         model = model,
                         contentDescription = attachment.fileName,
                         contentScale = ContentScale.Fit,
+                        onSuccess = { imageLoaded = true },
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer(scaleX = scale, scaleY = scale),
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y,
+                            ),
                     )
                 }
             }
 
             if (caption.isNotBlank()) {
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                )
+                        .heightIn(max = 140.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                    )
+                }
             }
         }
     }

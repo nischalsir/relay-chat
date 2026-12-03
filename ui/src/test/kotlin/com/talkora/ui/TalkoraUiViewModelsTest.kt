@@ -96,7 +96,8 @@ class TalkoraUiViewModelsTest {
         val job = backgroundScope.launch { vm.uiState.collect {} }
         advanceUntilIdle()
 
-        assertEquals(3, vm.uiState.value.conversations.size)
+        // Asha, Ben, Carla and Relay; Dev's request waits apart.
+        assertEquals(4, vm.uiState.value.conversations.size)
 
         vm.selectFilter(ChatFilter.FAVORITES)
         advanceUntilIdle()
@@ -105,7 +106,7 @@ class TalkoraUiViewModelsTest {
 
         vm.selectFilter(ChatFilter.UNREAD)
         advanceUntilIdle()
-        assertEquals(2, vm.uiState.value.conversations.size)
+        assertEquals(3, vm.uiState.value.conversations.size)
 
         val toArchive = backend.conversations.value.first()
         vm.toggleArchive(toArchive)
@@ -175,6 +176,33 @@ class TalkoraUiViewModelsTest {
         runCurrent()
         assertTrue(vm.uiState.value.recorderState is RecorderState.Idle)
         assertNull(vm.uiState.value.error)
+
+        job.cancel()
+    }
+
+    @Test
+    fun searchViewModel_hidesLockedChatsFromListAndQuery() = runTest(testDispatcher) {
+        val backend = InMemoryBackend(backgroundScope)
+        val locks = com.talkora.core.testing.InMemoryLocks()
+        val lockedChat = backend.conversations.value.first()
+        locks.setChatLocked(lockedChat.id, true)
+        val vm = com.talkora.ui.chats.SearchAndNewChatViewModel(
+            InMemoryProfileRepository(backend),
+            InMemoryConversationRepository(backend),
+            locks,
+        )
+        val job = backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.matchingConversations.none { it.id == lockedChat.id })
+
+        vm.onQueryChange(lockedChat.title)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.matchingConversations.none { it.id == lockedChat.id })
+
+        locks.setChatLocked(lockedChat.id, false)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.matchingConversations.any { it.id == lockedChat.id })
 
         job.cancel()
     }

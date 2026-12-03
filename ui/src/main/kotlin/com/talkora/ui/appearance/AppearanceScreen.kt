@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -158,96 +160,112 @@ fun AppearanceScreen(
     onDismissError: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
+    val vm: AppearanceViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val textScale by vm.textScale.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPhoto) }
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(top = 14.dp),
+            .navigationBarsPadding(),
     ) {
-        SubScreenTopBar(title = uiState.chatName?.let { "Theme for $it" } ?: "Chat theme", onBack = onBack)
-        Spacer(Modifier.height(14.dp))
-        Preview(uiState.look)
+        val compactHeight = maxHeight < 560.dp
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(top = 18.dp, bottom = 24.dp),
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(top = 14.dp),
         ) {
-            uiState.error?.let {
-                TalkoraErrorBanner(message = it, onDismiss = onDismissError)
-                Spacer(Modifier.height(12.dp))
-            }
-            TextSizeChooser()
-            Heading("Bubble colour")
-            Rows(ChatThemes.all, 4) { theme, modifier ->
-                val chosen = theme.id == uiState.look.theme
-                Tile(theme.name, chosen, { onTheme(theme.id) }, modifier) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Brush.verticalGradient(listOf(theme.to, theme.from))),
-                    )
-                    if (chosen) {
-                        Icon(
-                            TalkoraIcons.Check, contentDescription = null, tint = theme.text,
-                            modifier = Modifier.align(Alignment.Center).size(22.dp).popOn(theme.id),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Heading("Background")
-            val photo = uiState.look.background.startsWith(ChatBackdrops.PHOTO)
-            Rows(ChatBackdrops.all.map { it.id } + "photo", 3) { id, modifier ->
-                if (id == "photo") {
-                    Tile("Your photo", photo, {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }, modifier) {
-                        if (photo) ChatBackdropView(uiState.look.background, Modifier.fillMaxSize())
-                        else Box(Modifier.fillMaxSize().background(colors.surfaceSubtle))
-                        Icon(
-                            TalkoraIcons.Image, contentDescription = null, tint = if (photo) Color.White else colors.textPrimary,
-                            modifier = Modifier.align(Alignment.Center).size(24.dp),
-                        )
-                    }
-                } else {
-                    val backdrop = ChatBackdrops.of(id)
-                    Tile(backdrop.name, id == uiState.look.background, { onBackground(id) }, modifier) {
-                        Box(Modifier.fillMaxSize().background(colors.background))
-                        ChatBackdropView(id, Modifier.fillMaxSize())
-                    }
-                }
-            }
-            if (uiState.chatName != null && uiState.own) {
-                Spacer(Modifier.height(20.dp))
-                val interaction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onUseDefault,
-                    interactionSource = interaction,
-                    shape = CircleShape,
-                    color = colors.surfaceSubtle,
-                    modifier = Modifier.fillMaxWidth().pressScale(interaction),
-                ) {
-                    Text(
-                        "Use my default theme here",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.textPrimary,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 15.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
-            }
+            SubScreenTopBar(title = uiState.chatName?.let { "Theme for $it" } ?: "Chat theme", onBack = onBack)
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Only you see this. It stays on this phone.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            if (!compactHeight) {
+                Preview(uiState.look, textScale)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = if (compactHeight) 0.dp else 18.dp, bottom = 24.dp),
+            ) {
+                if (compactHeight) {
+                    Preview(uiState.look, textScale)
+                    Spacer(Modifier.height(18.dp))
+                }
+                uiState.error?.let {
+                    TalkoraErrorBanner(message = it, onDismiss = onDismissError)
+                    Spacer(Modifier.height(12.dp))
+                }
+                TextSizeChooser(vm = vm, scale = textScale)
+                Heading("Bubble colour")
+                Rows(ChatThemes.all, 4) { theme, modifier ->
+                    val chosen = theme.id == uiState.look.theme
+                    val resolved = theme.resolve(colors.isDark)
+                    Tile(theme.name, chosen, { onTheme(theme.id) }, modifier) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Brush.verticalGradient(listOf(resolved.to, resolved.from))),
+                        )
+                        if (chosen) {
+                            Icon(
+                                TalkoraIcons.Check, contentDescription = null, tint = resolved.text,
+                                modifier = Modifier.align(Alignment.Center).size(22.dp).popOn(theme.id),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Heading("Background")
+                val photo = uiState.look.background.startsWith(ChatBackdrops.PHOTO)
+                Rows(ChatBackdrops.all.map { it.id } + "photo", 3) { id, modifier ->
+                    if (id == "photo") {
+                        Tile("Your photo", photo, {
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }, modifier) {
+                            if (photo) ChatBackdropView(uiState.look.background, Modifier.fillMaxSize())
+                            else Box(Modifier.fillMaxSize().background(colors.surfaceSubtle))
+                            Icon(
+                                TalkoraIcons.Image, contentDescription = null, tint = if (photo) Color.White else colors.textPrimary,
+                                modifier = Modifier.align(Alignment.Center).size(24.dp),
+                            )
+                        }
+                    } else {
+                        val backdrop = ChatBackdrops.of(id)
+                        Tile(backdrop.name, id == uiState.look.background, { onBackground(id) }, modifier) {
+                            Box(Modifier.fillMaxSize().background(colors.background))
+                            ChatBackdropView(id, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+                if (uiState.chatName != null && uiState.own) {
+                    Spacer(Modifier.height(20.dp))
+                    val interaction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onUseDefault,
+                        interactionSource = interaction,
+                        shape = CircleShape,
+                        color = colors.surfaceSubtle,
+                        modifier = Modifier.fillMaxWidth().pressScale(interaction),
+                    ) {
+                        Text(
+                            "Use my default theme here",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 15.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Only you see this. It stays on this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
         }
     }
 }
@@ -314,26 +332,34 @@ private fun Tile(
 
 /** The real thing, small. */
 @Composable
-private fun Preview(look: ChatLook) {
+private fun Preview(look: ChatLook, textScale: Float) {
     val colors = TalkoraTheme.colors
+    val density = androidx.compose.ui.platform.LocalDensity.current
     ChatTheming(look) {
         Surface(
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, colors.surfaceBorder),
             color = colors.background,
-            modifier = Modifier.fillMaxWidth().height(210.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
         ) {
             Box(Modifier.clip(RoundedCornerShape(24.dp))) {
-                Crossfade(look.background, animationSpec = tween(320), label = "backdrop") {
+                Crossfade(look.background, animationSpec = tween(320), label = "backdrop", modifier = Modifier.matchParentSize()) {
                     ChatBackdropView(it, Modifier.fillMaxSize())
                 }
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                        density.density,
+                        density.fontScale * textScale,
+                    ),
                 ) {
-                    Bubble("Is this the new look?", false, Modifier)
-                    Bubble("It is. Pick what feels like you.", true, Modifier.align(Alignment.End).popOn(look.theme, from = 0.86f, onFirst = false))
-                    Bubble("Nice ✨", false, Modifier)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    ) {
+                        Bubble("Is this the new look?", false, Modifier)
+                        Bubble("It is. Pick what feels like you.", true, Modifier.align(Alignment.End).popOn(look.theme, from = 0.86f, onFirst = false))
+                        Bubble("Nice ✨", false, Modifier)
+                    }
                 }
             }
         }
@@ -358,24 +384,38 @@ private fun Bubble(text: String, mine: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun TextSizeChooser() {
-    val vm: AppearanceViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+private fun TextSizeChooser(vm: AppearanceViewModel, scale: Float) {
     if (!vm.general) return
     val colors = TalkoraTheme.colors
-    val scale by vm.textScale.collectAsStateWithLifecycle()
     Heading("Text size")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(0.9f to "Small", 1f to "Default", 1.15f to "Large", 1.3f to "Largest").forEach { (value, label) ->
             val on = kotlin.math.abs(scale - value) < 0.01f
             Surface(
                 onClick = { vm.setTextScale(value) },
                 shape = RoundedCornerShape(14.dp),
                 color = if (on) colors.accent else colors.surfaceSubtle,
-                modifier = Modifier.weight(1f).height(56.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("Aa", fontSize = (15 * value).sp, fontWeight = FontWeight.SemiBold, color = if (on) colors.onAccent else colors.textPrimary)
-                    Text(label, fontSize = 11.sp, color = if (on) colors.onAccent else colors.textSecondary)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        "Aa",
+                        fontSize = (15 * value).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (on) colors.onAccent else colors.textPrimary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        label,
+                        fontSize = 11.sp,
+                        color = if (on) colors.onAccent else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

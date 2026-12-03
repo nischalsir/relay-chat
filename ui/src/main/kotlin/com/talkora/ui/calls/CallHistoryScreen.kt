@@ -58,6 +58,7 @@ fun CallHistoryScreen(
     uiState: CallHistoryUiState,
     onSelectFilter: (CallHistoryFilter) -> Unit,
     onCallUser: (UserId, video: Boolean) -> Unit,
+    onOpenChat: (UserId) -> Unit = {},
     onNewCallClick: () -> Unit,
     onDismissError: () -> Unit,
     onDelete: (Set<com.talkora.core.contracts.CallId>?) -> Unit = {},
@@ -172,7 +173,7 @@ fun CallHistoryScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
             ) {
                 items(uiState.records, key = { it.id.value }) { record ->
                     val on = record.id in selected
@@ -180,7 +181,10 @@ fun CallHistoryScreen(
                         record = record,
                         selected = on,
                         selecting = selected.isNotEmpty(),
-                        onClick = { if (selected.isNotEmpty()) selected = if (on) selected - record.id else selected + record.id },
+                        onClick = {
+                            if (selected.isNotEmpty()) selected = if (on) selected - record.id else selected + record.id
+                            else onOpenChat(record.peer.id)
+                        },
                         onLongClick = { selected = if (on) selected - record.id else selected + record.id },
                         onAudioCall = { onCallUser(record.peer.id, false) },
                         onVideoCall = { onCallUser(record.peer.id, true) },

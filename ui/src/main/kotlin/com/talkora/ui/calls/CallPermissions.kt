@@ -27,11 +27,11 @@ internal fun rememberCallPermission(): (video: Boolean, then: () -> Unit) -> Uni
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
         val then = waiting
         waiting = null
-        if (answers.values.all { it }) {
+        if (answers.isNotEmpty() && answers.values.all { it }) {
             then?.invoke()
-        } else {
+        } else if (answers.isNotEmpty()) {
             val what = if (answers.containsKey(Manifest.permission.CAMERA)) "microphone and camera" else "microphone"
-            Toast.makeText(context, "Calls need the $what. You can allow it in Profile > App permissions.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Calls need the $what. You can allow it in Settings > App permissions.", Toast.LENGTH_LONG).show()
         }
     }
     return { video, then ->

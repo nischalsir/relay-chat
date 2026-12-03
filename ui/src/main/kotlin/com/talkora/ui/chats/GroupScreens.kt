@@ -83,7 +83,7 @@ class NewGroupViewModel @Inject constructor(
     private val groups: GroupRepository,
 ) : ViewModel() {
     val friends: StateFlow<List<Friend>?> = friends.observe()
-        .map { list -> list?.filter { it.state == FriendState.FRIEND }?.sortedBy { it.displayName.lowercase() } }
+        .map { list -> list?.filter { it.state == FriendState.FRIEND && it.user.value != com.talkora.core.contracts.RELAY_USER_ID }?.sortedBy { it.displayName.lowercase() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     var picked by mutableStateOf(emptySet<UserId>())

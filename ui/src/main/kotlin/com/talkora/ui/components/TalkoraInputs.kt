@@ -177,7 +177,7 @@ fun SoftPillPasswordField(
         trailingContent = {
             IconButton(
                 onClick = { visible = !visible },
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     imageVector = if (visible) TalkoraIcons.EyeOff else TalkoraIcons.Eye,
@@ -217,7 +217,7 @@ fun PrimaryPillButton(
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.96f)
             .fillMaxWidth()
-            .height(52.dp),
+            .heightIn(min = 52.dp),
     ) {
         if (loading) {
             CircularProgressIndicator(
@@ -261,7 +261,7 @@ fun SecondaryPillButton(
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.96f)
             .fillMaxWidth()
-            .height(52.dp),
+            .heightIn(min = 52.dp),
     ) {
         Text(
             text = text,

@@ -4,6 +4,15 @@ set local search_path = public, extensions;
 
 select no_plan();
 
+-- These are about chats between people: their test users go without Relay (relay_test.sql covers it).
+create function pg_temp.no_relay() returns trigger language plpgsql as $$
+begin
+  delete from private.conversations c using private.relay_threads t where t.user_id = new.id and c.id = t.conversation_id;
+  delete from private.friends f where f.a = least(new.id, private.relay_id()) and f.b = greatest(new.id, private.relay_id());
+  return null;
+end $$;
+create trigger zz_no_relay after insert on auth.users for each row execute function pg_temp.no_relay();
+
 create function pg_temp.accept_everyone() returns trigger language plpgsql as $$ begin new.accepted := true; return new; end $$;
 create trigger accept_everyone before insert on private.conversation_members for each row execute function pg_temp.accept_everyone();
 

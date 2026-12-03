@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
@@ -236,9 +238,14 @@ fun ChatSearchResults(search: ChatSearch, myName: String, peerName: String, onPi
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (message.fromMe) myName else peerName, style = MaterialTheme.typography.labelMedium,
-                                color = colors.accent, modifier = Modifier.weight(1f),
+                                if (message.fromMe) myName else message.senderName?.ifBlank { null } ?: peerName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            Spacer(Modifier.width(8.dp))
                             Text(message.sentAt.formatChatListTime(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                         }
                         Text(
@@ -418,6 +425,7 @@ fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Uni
     val zone = java.time.ZoneId.systemDefault()
     val start = remember { java.time.ZonedDateTime.now(zone).plusHours(1).withMinute(0).withSecond(0).withNano(0) }
     var choosingTime by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var timeError by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val dateState = androidx.compose.material3.rememberDatePickerState(
         initialSelectedDateMillis = start.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
         selectableDates = object : androidx.compose.material3.SelectableDates {
@@ -426,27 +434,109 @@ fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Uni
         },
     )
     val timeState = androidx.compose.material3.rememberTimePickerState(start.hour, start.minute, false)
+    val pickerColors = androidx.compose.material3.DatePickerDefaults.colors(
+        containerColor = colors.surfaceElevated,
+        titleContentColor = colors.textPrimary,
+        headlineContentColor = colors.textPrimary,
+        weekdayContentColor = colors.textSecondary,
+        subheadContentColor = colors.textSecondary,
+        navigationContentColor = colors.textPrimary,
+        yearContentColor = colors.textPrimary,
+        currentYearContentColor = colors.accent,
+        selectedYearContentColor = colors.onAccent,
+        selectedYearContainerColor = colors.accent,
+        dayContentColor = colors.textPrimary,
+        disabledDayContentColor = colors.textSecondary.copy(alpha = 0.4f),
+        selectedDayContentColor = colors.onAccent,
+        selectedDayContainerColor = colors.accent,
+        todayContentColor = colors.accent,
+        todayDateBorderColor = colors.accent,
+        dividerColor = colors.divider,
+    )
     if (!choosingTime) {
         androidx.compose.material3.DatePickerDialog(
             onDismissRequest = onDismiss,
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { choosingTime = true }) { Text("Next", color = colors.accent) } },
+            colors = pickerColors,
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { timeError = null; choosingTime = true }) { Text("Next", color = colors.accent) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textSecondary) } },
-        ) { androidx.compose.material3.DatePicker(dateState, title = { Text("Send on", Modifier.padding(start = 24.dp, top = 16.dp)) }) }
+        ) {
+            androidx.compose.material3.DatePicker(
+                state = dateState,
+                colors = pickerColors,
+                title = { Text("Send on", color = colors.textPrimary, modifier = Modifier.padding(start = 24.dp, top = 16.dp)) },
+            )
+        }
     } else {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = onDismiss,
-            containerColor = colors.surfaceElevated,
-            title = { Text("Send at", color = colors.textPrimary) },
-            text = { androidx.compose.material3.TimePicker(timeState) },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    val day = java.time.Instant.ofEpochMilli(dateState.selectedDateMillis ?: start.toInstant().toEpochMilli())
-                        .atZone(java.time.ZoneOffset.UTC).toLocalDate()
-                    onSchedule(day.atTime(timeState.hour, timeState.minute).atZone(zone).toInstant())
-                }) { Text("Schedule", color = colors.accent, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { choosingTime = false }) { Text("Back", color = colors.textSecondary) } },
-        )
+        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surfaceElevated,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "Send at",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    )
+                    androidx.compose.material3.TimePicker(
+                        state = timeState,
+                        colors = androidx.compose.material3.TimePickerDefaults.colors(
+                            clockDialColor = colors.surfaceSubtle,
+                            selectorColor = colors.accent,
+                            containerColor = colors.surfaceElevated,
+                            periodSelectorBorderColor = colors.surfaceBorder,
+                            periodSelectorSelectedContainerColor = colors.accentSoft,
+                            periodSelectorUnselectedContainerColor = colors.surfaceSubtle,
+                            periodSelectorSelectedContentColor = colors.accent,
+                            periodSelectorUnselectedContentColor = colors.textSecondary,
+                            timeSelectorSelectedContainerColor = colors.accentSoft,
+                            timeSelectorUnselectedContainerColor = colors.surfaceSubtle,
+                            timeSelectorSelectedContentColor = colors.accent,
+                            timeSelectorUnselectedContentColor = colors.textPrimary,
+                            clockDialSelectedContentColor = colors.onAccent,
+                            clockDialUnselectedContentColor = colors.textPrimary,
+                        ),
+                    )
+                    timeError?.let { err ->
+                        Text(
+                            err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.destructive,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        androidx.compose.material3.TextButton(onClick = { timeError = null; choosingTime = false }) {
+                            Text("Back", color = colors.textSecondary)
+                        }
+                        androidx.compose.material3.TextButton(onClick = {
+                            val day = dateState.selectedDateMillis?.let {
+                                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                            } ?: start.toLocalDate()
+                            val chosen = day.atTime(timeState.hour, timeState.minute).atZone(zone).toInstant()
+                            if (!chosen.isAfter(java.time.Instant.now())) {
+                                timeError = "Choose a time in the future."
+                            } else {
+                                onSchedule(chosen)
+                            }
+                        }) {
+                            Text("Schedule", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -456,19 +546,24 @@ fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Uni
 fun ScheduledSheet(items: List<com.talkora.core.contracts.ScheduledMessage>, onCancel: (MessageId) -> Unit, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
-        Column(Modifier.padding(bottom = 28.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
             Text("Scheduled messages", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            if (items.isEmpty()) Text("Nothing waiting.", color = colors.textSecondary, modifier = Modifier.padding(24.dp))
-            items.forEach { item ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.sendAt.atZone(java.time.ZoneId.systemDefault()).format(infoFormat) + (item.failed?.let { "  \u00B7 could not send" } ?: ""),
-                            style = MaterialTheme.typography.labelMedium, color = if (item.failed != null) colors.destructive else colors.accent,
-                        )
-                        Text(item.text, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (items.isEmpty()) {
+                Text("Nothing waiting.", color = colors.textSecondary, modifier = Modifier.padding(24.dp))
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(items, key = { it.id.value }) { item ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item.sendAt.atZone(java.time.ZoneId.systemDefault()).format(infoFormat) + (item.failed?.let { "  \u00B7 could not send" } ?: ""),
+                                    style = MaterialTheme.typography.labelMedium, color = if (item.failed != null) colors.destructive else colors.accent,
+                                )
+                                Text(item.text, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                            androidx.compose.material3.TextButton(onClick = { onCancel(item.id) }) { Text("Cancel", color = colors.destructive) }
+                        }
                     }
-                    androidx.compose.material3.TextButton(onClick = { onCancel(item.id) }) { Text("Cancel", color = colors.destructive) }
                 }
             }
         }

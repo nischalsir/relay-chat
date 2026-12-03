@@ -14,6 +14,7 @@ import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -230,8 +231,8 @@ internal object StoryArt {
             reader.setDataSource(context, uri)
             fun number(key: Int) = reader.extractMetadata(key)?.toLongOrNull()
             val turned = (number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) ?: 0) % 180 != 0L
-            val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: return null
-            val h = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: return null
+            val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt()?.takeIf { it > 0 } ?: return null
+            val h = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt()?.takeIf { it > 0 } ?: return null
             val duration = number(MediaMetadataRetriever.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: return null
             val frames = (0 until 8).mapNotNull { i ->
                 reader.getFrameAtTime(duration * 1000 * i / 8, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { f ->
@@ -426,17 +427,35 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
             }
             when {
                 drawing -> Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    palette.forEach { c -> Swatch(c, c == color) { color = c } }
-                    Spacer(Modifier.weight(1f))
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        items(palette.size) { i ->
+                            val c = palette[i]
+                            Swatch(c, c == color) { color = c }
+                        }
+                    }
                     val sizes = listOf(0.006f, 0.012f, 0.024f)
                     Surface(
-                        onClick = { pen = sizes[(sizes.indexOf(pen) + 1) % sizes.size] }, shape = CircleShape, color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier.size(36.dp).semantics { contentDescription = "Pen size" },
+                        onClick = { pen = sizes[(sizes.indexOf(pen) + 1) % sizes.size] },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.size(40.dp).semantics { contentDescription = "Pen size" },
                     ) {
-                        Box(contentAlignment = Alignment.Center) { Box(Modifier.size((6 + sizes.indexOf(pen) * 6).dp).clip(CircleShape).background(Color(color))) }
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size((6 + sizes.indexOf(pen) * 6).dp)
+                                    .clip(CircleShape)
+                                    .background(Color(color))
+                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                            )
+                        }
                     }
                 }
                 else -> Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {

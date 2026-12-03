@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +52,19 @@ data class ChatTheme(
     val accent: Color? = null,
     /** How it looks in dark mode, when different. */
     val darkFrom: Color? = null, val darkTo: Color? = null, val darkText: Color = Color.White,
-)
+    val darkAccent: Color? = null,
+) {
+    fun resolve(isDark: Boolean): ChatTheme = if (isDark && darkFrom != null) {
+        copy(
+            from = darkFrom,
+            to = darkTo ?: darkFrom,
+            text = darkText,
+            accent = darkAccent ?: accent,
+        )
+    } else {
+        this
+    }
+}
 
 object ChatThemes {
     private val ink = Color(0xFF14130F)
@@ -60,6 +73,7 @@ object ChatThemes {
         ChatTheme(
             "talkora", "Relay", Color(0xFFDCF6E8), Color(0xFFD3F1E3), ink, accent = Color(0xFF128F67),
             darkFrom = Color(0xFF14503C), darkTo = Color(0xFF124636), darkText = Color(0xFFF1F7F4),
+            darkAccent = Color(0xFF2CC48E),
         ),
         ChatTheme("lagoon", "Lagoon", Color(0xFF0F6E73), Color(0xFF15508A)),
         ChatTheme("ember", "Ember", Color(0xFFC2352B), Color(0xFF8E2A5B)),
@@ -153,7 +167,7 @@ internal fun readable(color: Color, background: Color): Color {
     return towards
 }
 
-val LocalChatTheme = staticCompositionLocalOf { ChatThemes.default }
+val LocalChatTheme = compositionLocalOf { ChatThemes.default }
 
 /** Whether something other than the plain background is behind the messages. */
 val LocalHasBackdrop = staticCompositionLocalOf { false }
@@ -163,13 +177,11 @@ val LocalHasBackdrop = staticCompositionLocalOf { false }
 fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
     val base = TalkoraTheme.colors
     val chosen = ChatThemes.of(look?.theme)
-    val wanted = if (base.isDark && chosen.darkFrom != null) {
-        chosen.copy(from = chosen.darkFrom, to = chosen.darkTo ?: chosen.darkFrom, text = chosen.darkText, accent = null)
-    } else chosen
+    val wanted = chosen.resolve(base.isDark)
     // A new theme washes in instead of blinking.
     val from by animateColorAsState(wanted.from, tween(420), label = "bubbleFrom")
     val to by animateColorAsState(wanted.to, tween(420), label = "bubbleTo")
-    val accent = remember(wanted, base) { wanted.accent ?: if (base.isDark && chosen.darkFrom != null) base.accent else readable(wanted.from, base.background) }
+    val accent = remember(wanted, base) { readable(wanted.accent ?: wanted.from, base.background) }
     val backdrop = (look?.background ?: ChatBackdrops.DEFAULT) != ChatBackdrops.NONE
     val onAccent = if (contrast(Color.White, accent) >= contrast(Color.Black, accent)) Color.White else Color.Black
     val colors = base.copy(

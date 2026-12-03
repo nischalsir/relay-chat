@@ -211,6 +211,12 @@ fun SafetyScreen(name: String, other: UserId?, vm: SafetyViewModel, onBack: () -
         vm.problem?.let {
             Spacer(Modifier.height(12.dp))
             Text(it, color = colors.destructive, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            if (number == null && other != null) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { vm.load(other) }) {
+                    Text("Try again", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 
@@ -249,10 +255,10 @@ private fun SafetyCode(number: SafetyNumber) {
         Modifier.semantics { contentDescription = "Safety number " + groups.joinToString(" ") },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        groups.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        groups.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 row.forEach {
-                    Text(it, fontFamily = FontFamily.Monospace, fontSize = 19.sp, letterSpacing = 1.sp, color = colors.textPrimary)
+                    Text(it, fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 1.sp, color = colors.textPrimary, maxLines = 1)
                 }
             }
         }
@@ -265,7 +271,7 @@ private fun ScanSafetyCode(onBack: () -> Unit, onText: (String) -> Unit) {
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (allowed) CodeCamera(onText)
             Box(Modifier.align(Alignment.Center).size(250.dp).border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(28.dp)))

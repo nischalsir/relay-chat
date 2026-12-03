@@ -156,6 +156,8 @@ private fun Viewfinder(
     var seconds by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    val cancelled = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var pendingTapRecord by remember { mutableStateOf(false) }
     val blink = remember { Animatable(0f) }
     val turn = remember { Animatable(0f) }
 
@@ -170,6 +172,7 @@ private fun Viewfinder(
     DisposableEffect(owner) {
         runCatching { controller.bindToLifecycle(owner) }.onFailure { problem = "The camera could not be opened." }
         onDispose {
+            cancelled.set(true)
             recording?.stop()
             controller.unbind()
         }
@@ -178,7 +181,10 @@ private fun Viewfinder(
         val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         runCatching { if (controller.hasCamera(wanted)) controller.cameraSelector = wanted }
     }
-    LaunchedEffect(flash) { controller.imageCaptureFlashMode = flash }
+    LaunchedEffect(flash, recording) {
+        controller.imageCaptureFlashMode = flash
+        if (recording != null) controller.enableTorch(flash == ImageCapture.FLASH_MODE_ON)
+    }
     LaunchedEffect(problem) { if (problem != null) { delay(3_000); problem = null } }
     LaunchedEffect(recording) {
         seconds = 0
@@ -226,6 +232,7 @@ private fun Viewfinder(
             it.stop()
             return
         }
+        cancelled.set(false)
         val target = newFile(MessageKind.VIDEO)
         val file: ParcelFileDescriptor = runCatching { context.contentResolver.openFileDescriptor(target, "rw") }.getOrNull()
             ?: return run { problem = "The video could not be recorded." }
@@ -238,13 +245,27 @@ private fun Viewfinder(
                     recording = null
                     controller.enableTorch(false)
                     runCatching { file.close() }
-                    if (event.hasError() && event.error != VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE) problem = "The video could not be recorded."
-                    else onCaptured(target, MessageKind.VIDEO)
+                    if (cancelled.get()) {
+                        runCatching { context.contentResolver.delete(target, null, null) }
+                    } else if (event.hasError() && event.error != VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE) {
+                        problem = "The video could not be recorded."
+                    } else {
+                        onCaptured(target, MessageKind.VIDEO)
+                    }
                 }
             }
-        }.onFailure { problem = "The video could not be recorded." }.getOrNull()
+        }.onFailure {
+            runCatching { file.close() }
+            controller.enableTorch(false)
+            problem = "The video could not be recorded."
+        }.getOrNull()
     }
-    val askSound = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { record() }
+    val askSound = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val start = pendingTapRecord
+        pendingTapRecord = false
+        if (start && granted) record()
+        else if (!granted) problem = "Allow microphone access to record video with sound."
+    }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             val isVideo = context.contentResolver.getType(uri)?.startsWith("video/") == true
@@ -273,7 +294,11 @@ private fun Viewfinder(
             Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundButton(TalkoraIcons.Close, "Close camera", Modifier, onClose)
+            RoundButton(TalkoraIcons.Close, "Close camera", Modifier) {
+                cancelled.set(true)
+                recording?.stop()
+                onClose()
+            }
             if (recording != null) {
                 Surface(shape = CircleShape, color = Color(0xFFE5383B)) {
                     Text(
@@ -342,12 +367,19 @@ private fun Viewfinder(
                     onTap = {
                         if (!video && recording == null) photo()
                         else if (recording != null || context.has(Manifest.permission.RECORD_AUDIO)) record()
-                        else askSound.launch(Manifest.permission.RECORD_AUDIO)
+                        else {
+                            pendingTapRecord = true
+                            askSound.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     },
                     // In photo mode, holding records a video until let go, as WhatsApp does.
                     onHold = {
                         if (!video && recording == null) {
-                            if (context.has(Manifest.permission.RECORD_AUDIO)) record() else askSound.launch(Manifest.permission.RECORD_AUDIO)
+                            if (context.has(Manifest.permission.RECORD_AUDIO)) record()
+                            else {
+                                pendingTapRecord = false
+                                askSound.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         }
                     },
                     onRelease = { if (!video && recording != null) record() },

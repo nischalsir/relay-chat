@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,7 @@ private val avatarPalettes = listOf(
     Color(0xFF0084FF) to Color(0xFF38BDF8),
     Color(0xFF6366F1) to Color(0xFF818CF8),
     Color(0xFF10B981) to Color(0xFF34D399),
-    Color(0xFFF59E0B) to Color(0xFFFBBF24),
+    Color(0xFFD97706) to Color(0xFFF59E0B),
     Color(0xFFEC4899) to Color(0xFFF472B6),
     Color(0xFF8B5CF6) to Color(0xFFA78BFA),
     Color(0xFF0EA5E9) to Color(0xFF2DD4BF),
@@ -55,7 +56,11 @@ fun TalkoraAvatar(
         val idx = abs(name.hashCode()) % avatarPalettes.size
         avatarPalettes[idx]
     }
-    val fontSize = remember(size) { (size.value * 0.36f).coerceIn(10f, 34f).sp }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val fontSize = remember(size, density.fontScale) {
+        with(density) { (size * 0.36f).coerceIn(10.dp, 34.dp).toSp() }
+    }
+    val model: Any? = localUri?.takeIf { it != Uri.EMPTY } ?: photo
 
     Box(modifier = modifier.size(size)) {
         Box(
@@ -71,9 +76,9 @@ fun TalkoraAvatar(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = fontSize,
                 maxLines = 1,
+                modifier = if (model != null) Modifier.clearAndSetSemantics {} else Modifier,
             )
 
-            val model: Any? = localUri?.takeIf { it != Uri.EMPTY } ?: photo
             if (model != null) {
                 AsyncImage(
                     model = model,

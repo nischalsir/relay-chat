@@ -68,7 +68,7 @@ fun ConversationDetailsScreen(
     onOpenMedia: (Message) -> Unit,
     onCloseMedia: () -> Unit,
     onSaveMedia: (com.talkora.core.contracts.MediaRef, String) -> Unit,
-    onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri) -> Unit) -> Unit,
+    onDownloadMedia: (com.talkora.core.contracts.MediaRef, (android.net.Uri?, String?) -> Unit) -> Unit,
     onDismissFeedback: () -> Unit,
     onSetNickname: (String?) -> Unit,
     onOpenTheme: () -> Unit,
@@ -83,6 +83,7 @@ fun ConversationDetailsScreen(
     val photo = peer?.photo ?: summary?.photo
     val isMuted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     var showReport by remember { mutableStateOf(false) }
+    var showAllMedia by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -98,6 +99,29 @@ fun ConversationDetailsScreen(
 
         if (uiState.error != null) {
             TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+            Spacer(Modifier.height(12.dp))
+        }
+        if (uiState.snackbarMessage != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.accentSoft,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = uiState.snackbarMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismissFeedback) {
+                        Text("OK", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
         }
 
@@ -159,7 +183,7 @@ fun ConversationDetailsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            if (LocalFeatures.current.calls && summary?.let { it.accepted && it.otherAccepted } != false) {
+            if (LocalFeatures.current.calls && !uiState.isBlocked && summary?.let { it.accepted && it.otherAccepted } != false) {
                 QuickDetailAction(
                     icon = TalkoraIcons.Phone,
                     label = "Audio",
@@ -185,50 +209,62 @@ fun ConversationDetailsScreen(
 
         Spacer(Modifier.height(24.dp))
 
-        // Shared media gallery
-        Text(
-            text = "Shared media (${uiState.gallery.size})",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
-        )
-        if (uiState.gallery.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = colors.surfaceSubtle,
-                modifier = Modifier.fillMaxWidth(),
+        // Shared media gallery (preview up to 6 items inline; full grid opens on "See all")
+        if (LocalFeatures.current.media) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Photos and videos shared in this chat will appear here.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Shared media (${uiState.gallery.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = colors.textSecondary,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.weight(1f),
                 )
+                if (uiState.gallery.size > 6) {
+                    TextButton(onClick = { showAllMedia = true }) {
+                        Text("See all", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                uiState.gallery.chunked(3).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { msg ->
-                            GalleryTile(
-                                message = msg,
-                                onClick = { onOpenMedia(msg) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(3 - rowItems.size) {
-                            Spacer(Modifier.weight(1f))
+            if (uiState.gallery.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Photos and videos shared in this chat will appear here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    uiState.gallery.take(6).chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowItems.forEach { msg ->
+                                GalleryTile(
+                                    message = msg,
+                                    onClick = { onOpenMedia(msg) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(22.dp))
+        }
 
         SettingsSectionCard(title = "Just for you") {
             SettingsRow(
@@ -287,6 +323,39 @@ fun ConversationDetailsScreen(
         }
     }
 
+    if (showAllMedia) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showAllMedia = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
+                SubScreenTopBar(title = "Shared media (${uiState.gallery.size})", onBack = { showAllMedia = false })
+                Spacer(Modifier.height(14.dp))
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(uiState.gallery.size, key = { uiState.gallery[it].id.value }) { index ->
+                        val msg = uiState.gallery[index]
+                        GalleryTile(
+                            message = msg,
+                            onClick = { onOpenMedia(msg) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (uiState.viewingMessage != null) {
         FullScreenMediaViewerDialog(
             message = uiState.viewingMessage,
@@ -310,6 +379,12 @@ fun ConversationDetailsScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     SoftPillTextField(value = text, onValueChange = { text = it.take(50) }, placeholder = summary?.realName ?: "Name")
+                    if (summary?.nickname != null) {
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { naming = false; onSetNickname(null) }) {
+                            Text("Use their real name", color = colors.destructive, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -318,8 +393,8 @@ fun ConversationDetailsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { naming = false; if (summary?.nickname != null) onSetNickname(null) }) {
-                    Text(if (summary?.nickname != null) "Use their name" else "Cancel", color = colors.textSecondary)
+                TextButton(onClick = { naming = false }) {
+                    Text("Cancel", color = colors.textSecondary)
                 }
             },
         )

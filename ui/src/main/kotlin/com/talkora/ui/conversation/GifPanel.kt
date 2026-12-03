@@ -268,7 +268,7 @@ private fun GifTile(gif: Gif, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val w = gif.previewWidth ?: gif.width
     val h = gif.previewHeight ?: gif.height
-    val ratio = (w.toFloat() / h).coerceIn(0.5f, 2.2f)
+    val ratio = if (w > 0 && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2.2f) else 1f
     val request = remember(gif.previewUrl, gif.url) { ImageRequest.Builder(context).data(gif.previewUrl ?: gif.url).build() }
     AsyncImage(
         model = request,
@@ -302,7 +302,7 @@ internal fun GifMessageView(gif: Gif, onClick: () -> Unit, onLongClick: () -> Un
             .memoryCachePolicy(if (plays == 0) CachePolicy.ENABLED else CachePolicy.WRITE_ONLY)
             .build()
     }
-    val ratio = (gif.width.toFloat() / gif.height).coerceIn(0.45f, 2.4f)
+    val ratio = if (gif.width > 0 && gif.height > 0) (gif.width.toFloat() / gif.height).coerceIn(0.45f, 2.4f) else 1f
     Box {
         AsyncImage(
             model = request,

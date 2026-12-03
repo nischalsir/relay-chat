@@ -1,0 +1,530 @@
+package com.talkora.core.data
+
+import android.content.Context
+import android.net.Uri
+import com.talkora.core.contracts.AdminActivity
+import com.talkora.core.contracts.AdminAnnouncement
+import com.talkora.core.contracts.AdminHistoryEntry
+import com.talkora.core.contracts.AdminMember
+import com.talkora.core.contracts.AdminOverview
+import com.talkora.core.contracts.AdminPerson
+import com.talkora.core.contracts.AdminReceipt
+import com.talkora.core.contracts.AdminRequest
+import com.talkora.core.contracts.AdminThread
+import com.talkora.core.contracts.AdminThreadMessage
+import com.talkora.core.contracts.AdminTicket
+import com.talkora.core.contracts.AnnouncementCard
+import com.talkora.core.contracts.AnnouncementDraft
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.Audience
+import com.talkora.core.contracts.Badge
+import com.talkora.core.contracts.Badges
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.Faq
+import com.talkora.core.contracts.FaqCategory
+import com.talkora.core.contracts.FaqEntry
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MessageId
+import com.talkora.core.contracts.OfficialKind
+import com.talkora.core.contracts.OfficialMessage
+import com.talkora.core.contracts.RELAY_USER_ID
+import com.talkora.core.contracts.RelayAdmin
+import com.talkora.core.contracts.RelayInfo
+import com.talkora.core.contracts.RelayService
+import com.talkora.core.contracts.RelaySettings
+import com.talkora.core.contracts.RelayUpload
+import com.talkora.core.contracts.UserId
+import com.talkora.core.contracts.VerificationCard
+import com.talkora.core.contracts.VerificationRequest
+import com.talkora.core.contracts.VerificationStage
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.result.PostgrestResult
+import io.github.jan.supabase.storage.storage
+import io.ktor.http.ContentType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.time.Instant
+import java.time.OffsetDateTime
+
+// Reading what the server sends ---------------------------------------------------------------------------
+
+private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+private fun JsonObject.bool(key: String): Boolean = str(key)?.toBooleanStrictOrNull() ?: false
+private fun JsonObject.int(key: String): Int = str(key)?.toDoubleOrNull()?.toInt() ?: 0
+private fun JsonObject.num(key: String): Double? = str(key)?.toDoubleOrNull()
+private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+private fun JsonObject.list(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()
+private fun JsonObject.strings(key: String): List<String> = list(key).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+private fun JsonObject.time(key: String): Instant? = str(key)?.let {
+    runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(it.replace(' ', 'T').let { s -> if (Regex("[+-]\\d\\d$").containsMatchIn(s)) "$s:00" else s }).toInstant() }.getOrNull()
+}
+
+/** A Relay message's payload. Anything unexpected still shows its words. */
+internal fun officialOf(text: String?, payload: String?): OfficialMessage {
+    val p = payload?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: JsonObject(emptyMap())
+    val kind = when (p.str("k")) {
+        "admin" -> OfficialKind.ADMIN
+        "announcement" -> OfficialKind.ANNOUNCEMENT
+        "verification" -> OfficialKind.VERIFICATION
+        "system" -> OfficialKind.SYSTEM
+        else -> OfficialKind.AUTO
+    }
+    val verification = if (kind == OfficialKind.VERIFICATION) {
+        val stage = VerificationStage.entries.firstOrNull { it.name.equals(p.str("stage"), ignoreCase = true) } ?: VerificationStage.PENDING
+        VerificationCard(
+            stage = stage,
+            request = p.str("request"),
+            fee = p.str("fee")?.let { f -> f.toDoubleOrNull()?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: f },
+            currency = p.str("currency"),
+            method = p.str("method"),
+            note = p.str("note")?.takeIf { it.isNotBlank() },
+            qr = p.str("qr")?.let { MediaRef("relay-files/$it") },
+            requirements = p.strings("requirements"),
+            receipt = p.str("receipt")?.let { MediaRef("relay-receipts/$it") },
+            reason = p.str("reason"),
+        )
+    } else null
+    val announcement = if (kind == OfficialKind.ANNOUNCEMENT) {
+        AnnouncementCard(
+            id = p.str("id").orEmpty(),
+            category = p.str("category") ?: "general",
+            image = p.str("image")?.let { MediaRef("relay-files/$it") },
+            video = p.str("video")?.let { MediaRef("relay-files/$it") },
+            link = p.str("link")?.takeIf { it.startsWith("https://") },
+            pinned = p.bool("pinned"),
+        )
+    } else null
+    // An announcement's words repeat its title and link; the card shows those on their own.
+    val body = if (kind == OfficialKind.ANNOUNCEMENT) p.str("body") ?: text.orEmpty() else text.orEmpty()
+    return OfficialMessage(
+        kind = kind, text = body, title = p.str("title"), chips = p.strings("chips").take(6),
+        verification = verification, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
+    )
+}
+
+private suspend fun SupabaseClient.call(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
+    awaitSession()
+    return postgrest.rpc(name, buildJsonObject(arguments))
+}
+
+private fun PostgrestResult.json(): JsonElement = data.takeIf { it.isNotBlank() && it != "null" }?.let { Json.parseToJsonElement(it) } ?: JsonNull
+private fun PostgrestResult.objects(): List<JsonObject> = (json() as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+private fun PostgrestResult.obj(): JsonObject = json() as? JsonObject ?: JsonObject(emptyMap())
+
+private fun JsonObjectBuilder.putOrNull(key: String, value: String?) = if (value == null) put(key, JsonNull) else put(key, value)
+
+private fun personOf(o: JsonObject) = AdminPerson(
+    id = UserId(o.str("user").orEmpty()),
+    username = o.str("username").orEmpty(),
+    name = o.str("name")?.ifBlank { null } ?: o.str("username").orEmpty(),
+    photo = o.str("avatar")?.let { MediaRef("avatars/$it") },
+    verified = o.bool("verified"),
+)
+
+// Badges ----------------------------------------------------------------------------------------------------
+
+internal class SupabaseBadges(private val client: SupabaseClient, private val scope: CoroutineScope) : Badges {
+    private val known = MutableStateFlow(mapOf(UserId(RELAY_USER_ID) to Badge(official = true, verified = false)))
+    override val all: StateFlow<Map<UserId, Badge>> = known.asStateFlow()
+    private val wanted = mutableSetOf<UserId>()
+    private val asked = mutableSetOf<UserId>()
+    private var job: Job? = null
+
+    override fun want(users: Collection<UserId>) {
+        synchronized(this) {
+            val fresh = users.filter { it.value.isNotBlank() && it !in asked }
+            if (fresh.isEmpty()) return
+            wanted += fresh
+            asked += fresh
+            if (job?.isActive == true) return
+            // A screenful at a time.
+            job = scope.launch {
+                delay(250)
+                val batch = synchronized(this@SupabaseBadges) { wanted.toList().also { wanted.clear() } }
+                if (batch.isNotEmpty() && fetch(batch) !is AppResult.Success) synchronized(this@SupabaseBadges) { asked -= batch.toSet() }
+            }
+        }
+    }
+
+    override suspend fun refresh(users: Collection<UserId>) {
+        fetch(users.toList())
+    }
+
+    private suspend fun fetch(users: List<UserId>): AppResult<Unit> = attempt {
+        for (part in users.chunked(400)) {
+            val rows = client.call("get_badges") { putJsonArray("ids") { part.forEach { add(JsonPrimitive(it.value)) } } }.objects()
+            val found = rows.associate { UserId(it.str("user_id").orEmpty()) to Badge(it.bool("official"), it.bool("verified")) }
+            known.update { all -> all + part.associateWith { found[it] ?: Badge(official = it.value == RELAY_USER_ID, verified = false) } }
+        }
+    }
+}
+
+// What a person does ------------------------------------------------------------------------------------------
+
+internal class SupabaseRelay(
+    private val context: Context,
+    private val client: SupabaseClient,
+    private val account: Account,
+    private val badges: Badges,
+) : RelayService, RelayAdmin {
+    private val _info = MutableStateFlow<RelayInfo?>(null)
+    override val info: StateFlow<RelayInfo?> = _info.asStateFlow()
+
+    override suspend fun refresh(): AppResult<RelayInfo> = attempt {
+        val o = client.call("relay_info").obj()
+        RelayInfo(
+            conversation = o.str("conversation")?.let(::ConversationId),
+            verified = o.bool("verified"),
+            admin = o.bool("admin"),
+            verificationOpen = o.bool("verificationOpen"),
+            request = o.obj("request")?.let { VerificationRequest(it.str("id").orEmpty(), it.str("status").orEmpty(), it.str("reason")) },
+            pinned = o.str("pinned")?.let(::MessageId),
+            announcementPushes = o.obj("prefs")?.str("announcements")?.toBooleanStrictOrNull() ?: true,
+            updatePushes = o.obj("prefs")?.str("updates")?.toBooleanStrictOrNull() ?: true,
+        ).also { _info.value = it }
+    }
+
+    override suspend fun startVerification(): AppResult<Unit> = attempt { client.call("relay_verify"); refresh(); Unit }
+
+    override suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit> {
+        val me = account.userId ?: return fail(AppError.NotSignedIn)
+        val mime = context.contentResolver.getType(file) ?: "image/jpeg"
+        if (mime !in RECEIPT_TYPES) return fail(AppError.UnsupportedType(mime))
+        val bytes = try {
+            withContext(Dispatchers.IO) { context.contentResolver.openInputStream(file)?.use { it.readBytes() } }
+        } catch (e: Exception) {
+            null
+        } ?: return fail(AppError.NotFound)
+        if (bytes.size > RECEIPT_MAX) return fail(AppError.TooLarge(RECEIPT_MAX.toLong()))
+        val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "application/pdf" -> "pdf"; else -> "jpg" }
+        val path = "$me/$request/${newMessageId()}.$ext"
+        return attempt {
+            client.awaitSession()
+            client.storage.from("relay-receipts").upload(path, bytes) { contentType = ContentType.parse(mime) }
+            client.call("relay_submit_receipt") {
+                put("request_id", request)
+                put("file_path", path)
+                putOrNull("transaction_id", transactionId?.trim()?.ifBlank { null })
+                if (amount != null) put("amount", amount) else put("amount", JsonNull)
+                putOrNull("note", note?.trim()?.ifBlank { null })
+            }
+            refresh()
+            Unit
+        }
+    }
+
+    override suspend fun cancelVerification(request: String): AppResult<Unit> = attempt {
+        client.call("relay_cancel_verification") { put("request_id", request) }
+        refresh()
+        Unit
+    }
+
+    override suspend fun setPushes(announcements: Boolean?, updates: Boolean?): AppResult<Unit> = attempt {
+        client.call("relay_set_prefs") {
+            if (announcements != null) put("announcements", announcements)
+            if (updates != null) put("updates", updates)
+        }
+        refresh()
+        Unit
+    }
+
+    // Admin --------------------------------------------------------------------------------------------------
+
+    override suspend fun overview(): AppResult<AdminOverview> = attempt {
+        val o = client.call("relay_admin_overview").obj()
+        AdminOverview(
+            users = o.int("users"), verified = o.int("verified"), pending = o.int("pending"),
+            awaitingPayment = o.int("awaitingPayment"), rejected = o.int("rejected"), waiting = o.int("waiting"),
+            openTickets = o.int("openTickets"), owner = o.str("role") == "owner",
+            announcements = o.list("announcements").mapNotNull { it as? JsonObject }.map {
+                AdminActivity(it.time("at"), it.str("title").orEmpty(), it.str("status").orEmpty())
+            },
+            activity = o.list("activity").mapNotNull { it as? JsonObject }.map {
+                AdminActivity(it.time("at"), it.str("action").orEmpty(), listOfNotNull(it.str("by"), it.str("who")).joinToString(" → "))
+            },
+        )
+    }
+
+    override suspend fun requests(status: String?): AppResult<List<AdminRequest>> = attempt {
+        client.call("relay_admin_verifications") { putOrNull("status", status) }.objects().map { o ->
+            AdminRequest(
+                id = o.str("id").orEmpty(), person = personOf(o), joined = o.time("joined"), status = o.str("status").orEmpty(),
+                fee = o.num("fee"), currency = o.str("currency"), created = o.time("created"), submitted = o.time("submitted"),
+                decided = o.time("decided"), reason = o.str("reason"),
+                receipts = o.list("receipts").mapNotNull { it as? JsonObject }.map {
+                    AdminReceipt(MediaRef("relay-receipts/${it.str("path")}"), it.str("transaction"), it.num("amount"), it.str("note"), it.time("at"))
+                },
+            )
+        }
+    }
+
+    override suspend fun history(user: UserId): AppResult<List<AdminHistoryEntry>> = attempt {
+        client.call("relay_admin_history") { put("user_id", user.value) }.objects().map { o ->
+            val details = o.obj("details")
+            AdminHistoryEntry(
+                at = o.time("at"), action = o.str("action").orEmpty(), by = o.str("by"),
+                detail = details?.let { d -> d.str("note") ?: d.str("reason") ?: d.str("transaction")?.let { "Transaction $it" } },
+            )
+        }
+    }
+
+    override suspend fun decide(request: String, decision: String, reason: String?): AppResult<Unit> = attempt {
+        client.call("relay_admin_decide") { put("request_id", request); put("decision", decision); putOrNull("reason", reason?.trim()?.ifBlank { null }) }
+        Unit
+    }
+
+    override suspend fun note(request: String?, user: UserId?, note: String): AppResult<Unit> = attempt {
+        client.call("relay_admin_note") { putOrNull("request_id", request); putOrNull("user_id", user?.value); put("note", note.trim()) }
+        Unit
+    }
+
+    override suspend fun setVerified(user: UserId, verified: Boolean, reason: String?): AppResult<Unit> = attempt {
+        client.call("relay_admin_set_verified") { put("user_id", user.value); put("verified", verified); putOrNull("reason", reason) }
+        badges.refresh(listOf(user))
+    }
+
+    override suspend fun inbox(filter: String): AppResult<List<AdminThread>> = attempt {
+        client.call("relay_admin_inbox") { put("filter", filter) }.objects().map { o ->
+            AdminThread(
+                person = personOf(o), manual = o.str("mode") == "admin", waiting = o.bool("needsAdmin"),
+                assignedTo = o.str("assignedTo")?.let(::UserId), at = o.time("at"), last = o.str("last"), openTickets = o.int("openTickets"),
+            )
+        }
+    }
+
+    override suspend fun thread(user: UserId): AppResult<List<AdminThreadMessage>> = attempt {
+        client.call("relay_admin_thread") { put("user_id", user.value); put("max_rows", 200) }.objects().map { o ->
+            val fromRelay = o.bool("fromRelay")
+            val payload = o.obj("payload")
+            AdminThreadMessage(
+                id = o.str("id").orEmpty(), seq = o.str("seq")?.toLongOrNull() ?: 0, fromRelay = fromRelay,
+                text = o.str("text"), kind = if (fromRelay) officialOf(o.str("text"), payload?.toString()).kind else null,
+                at = o.time("at"), deleted = o.bool("deleted"),
+            )
+        }
+    }
+
+    override suspend fun reply(user: UserId, text: String): AppResult<Unit> = attempt {
+        client.call("relay_admin_reply") { put("user_id", user.value); put("body", text.trim()) }
+        Unit
+    }
+
+    override suspend fun threadState(user: UserId, manual: Boolean?, resolve: Boolean, assignTo: UserId?): AppResult<Unit> = attempt {
+        client.call("relay_admin_thread_state") {
+            put("user_id", user.value)
+            putOrNull("mode", manual?.let { if (it) "admin" else "auto" })
+            put("resolve", resolve)
+            putOrNull("assign_to", assignTo?.value)
+        }
+        Unit
+    }
+
+    override suspend fun tickets(status: String?): AppResult<List<AdminTicket>> = attempt {
+        client.call("relay_admin_tickets") { putOrNull("status", status) }.objects().map { o ->
+            AdminTicket(
+                id = o.str("id").orEmpty(), number = o.str("number")?.toLongOrNull() ?: 0, person = personOf(o),
+                kind = o.str("kind").orEmpty(), body = o.str("body").orEmpty(), status = o.str("status").orEmpty(), created = o.time("created"),
+            )
+        }
+    }
+
+    override suspend fun ticketStatus(ticket: String, status: String): AppResult<Unit> = attempt {
+        client.call("relay_admin_ticket_status") { put("ticket_id", ticket); put("status", status) }
+        Unit
+    }
+
+    override suspend fun announcements(): AppResult<List<AdminAnnouncement>> = attempt {
+        client.call("relay_admin_announcements").objects().map { o ->
+            val audience = o.obj("audience")?.str("kind")
+            AdminAnnouncement(
+                id = o.str("id").orEmpty(),
+                draft = AnnouncementDraft(
+                    title = o.str("title").orEmpty(), body = o.str("body").orEmpty(), category = o.str("category") ?: "general",
+                    link = o.str("link").orEmpty(), image = o.str("image"), video = o.str("video"),
+                    audience = when (audience) { "verified" -> Audience.VERIFIED; "unverified" -> Audience.UNVERIFIED; else -> Audience.ALL },
+                    pinned = o.bool("pinned"),
+                ),
+                status = o.str("status").orEmpty(), sendAt = o.time("sendAt"), sentAt = o.time("sent"), source = o.str("source").orEmpty(),
+                delivered = o.int("delivered"),
+            )
+        }
+    }
+
+    override suspend fun saveAnnouncement(id: String?, draft: AnnouncementDraft): AppResult<String> = attempt {
+        client.call("relay_admin_save_announcement") {
+            putOrNull("announcement_id", id)
+            putJsonObject("fields") {
+                put("title", draft.title.trim())
+                put("body", draft.body.trim())
+                put("category", draft.category)
+                put("link", draft.link.trim())
+                putOrNull("image", draft.image)
+                putOrNull("video", draft.video)
+                put("pinned", draft.pinned)
+                putJsonObject("audience") { put("kind", draft.audience.name.lowercase()) }
+            }
+        }.data.trim().trim('"')
+    }
+
+    override suspend fun sendAnnouncement(id: String, at: Instant?): AppResult<Unit> = attempt {
+        client.call("relay_admin_send_announcement") { put("announcement_id", id); putOrNull("send_at", at?.toString()) }
+        Unit
+    }
+
+    override suspend fun removeAnnouncement(id: String, delete: Boolean): AppResult<Unit> = attempt {
+        client.call("relay_admin_remove_announcement") { put("announcement_id", id); put("delete_it", delete) }
+        Unit
+    }
+
+    override suspend fun faq(): AppResult<Faq> = attempt {
+        val o = client.call("relay_admin_faq").obj()
+        Faq(
+            categories = o.list("categories").mapNotNull { it as? JsonObject }.map { FaqCategory(it.str("id").orEmpty(), it.str("name").orEmpty(), it.int("position")) },
+            entries = o.list("entries").mapNotNull { it as? JsonObject }.map {
+                FaqEntry(it.str("id"), it.str("category"), it.str("question").orEmpty(), it.str("answer").orEmpty(), it.strings("keywords"),
+                    it.bool("published"), it.int("position"), it.int("hits"))
+            },
+        )
+    }
+
+    override suspend fun saveFaq(entry: FaqEntry): AppResult<String> = attempt {
+        client.call("relay_admin_save_faq") {
+            putOrNull("faq_id", entry.id)
+            putOrNull("category_id", entry.category)
+            put("question", entry.question.trim())
+            put("answer", entry.answer.trim())
+            putJsonArray("keywords") { entry.keywords.map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
+            put("published", entry.published)
+            put("sort_order", entry.position)
+        }.data.trim().trim('"')
+    }
+
+    override suspend fun deleteFaq(id: String): AppResult<Unit> = attempt { client.call("relay_admin_delete_faq") { put("faq_id", id) }; Unit }
+
+    override suspend fun saveCategory(id: String?, name: String, position: Int): AppResult<String> = attempt {
+        client.call("relay_admin_save_category") { putOrNull("category_id", id); put("name", name.trim()); put("sort_order", position) }.data.trim().trim('"')
+    }
+
+    override suspend fun deleteCategory(id: String): AppResult<Unit> = attempt { client.call("relay_admin_delete_category") { put("category_id", id) }; Unit }
+
+    override suspend fun settings(): AppResult<RelaySettings> = attempt {
+        val o = client.call("relay_admin_settings").obj()
+        RelaySettings(
+            fee = o.num("fee"), currency = o.str("currency") ?: "NPR", method = o.str("payment_method") ?: "eSewa",
+            note = o.str("payment_note").orEmpty(), qr = o.str("qr_path"), requirements = o.strings("requirements"),
+            waitMinutes = o.int("wait_minutes").takeIf { it > 0 } ?: 60, allowResubmit = o.str("allow_resubmit")?.toBooleanStrictOrNull() ?: true,
+            githubRepo = o.str("github_repo").orEmpty(),
+            features = o.obj("features")?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() ?: false }.orEmpty(),
+            texts = o.obj("texts")?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty(),
+            relayBio = o.str("relayBio").orEmpty(),
+        )
+    }
+
+    override suspend fun saveSettings(settings: RelaySettings): AppResult<Unit> = attempt {
+        client.call("relay_admin_save_settings") {
+            putJsonObject("patch") {
+                // A whole fee goes as a whole number, so Relay's words say "NPR 100", not "NPR 100.0".
+                val fee = settings.fee
+                when {
+                    fee == null -> put("fee", JsonNull)
+                    fee % 1.0 == 0.0 -> put("fee", fee.toLong())
+                    else -> put("fee", fee)
+                }
+                put("currency", settings.currency.trim().uppercase())
+                put("payment_method", settings.method.trim())
+                put("payment_note", settings.note.trim())
+                putOrNull("qr_path", settings.qr)
+                putJsonArray("requirements") { settings.requirements.map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
+                put("wait_minutes", settings.waitMinutes)
+                put("allow_resubmit", settings.allowResubmit)
+                put("github_repo", settings.githubRepo.trim())
+                putJsonObject("features") { settings.features.forEach { (k, v) -> put(k, v) } }
+                putJsonObject("texts") { settings.texts.filterValues { it.isNotBlank() }.forEach { (k, v) -> put(k, v) } }
+            }
+        }
+        Unit
+    }
+
+    override suspend fun saveRelayProfile(bio: String?, avatar: String?): AppResult<Unit> = attempt {
+        client.call("relay_admin_profile") { putOrNull("bio", bio?.trim()); putOrNull("avatar_path", avatar) }
+        Unit
+    }
+
+    override suspend fun upload(kind: RelayUpload, file: Uri): AppResult<String> {
+        if (kind == RelayUpload.AVATAR) {
+            // Relay's photo sits with everyone's photos, where every person may see it, and like theirs it's a square
+            // WebP: the avatars bucket takes nothing else.
+            val bytes = when (val encoded = BitmapPhotoEncoder(context).encode(file)) {
+                is AppResult.Success -> encoded.value
+                is AppResult.Failure -> return encoded
+            }
+            return attempt {
+                client.awaitSession()
+                "$RELAY_USER_ID/${newMessageId()}.webp".also {
+                    client.storage.from("avatars").upload(it, bytes) { contentType = ContentType.parse("image/webp") }
+                }
+            }
+        }
+        val mime = context.contentResolver.getType(file) ?: "image/jpeg"
+        val allowed = if (kind == RelayUpload.ANNOUNCEMENT) UPLOAD_TYPES + "video/mp4" else UPLOAD_TYPES
+        if (mime !in allowed) return fail(AppError.UnsupportedType(mime))
+        val bytes = try {
+            withContext(Dispatchers.IO) { context.contentResolver.openInputStream(file)?.use { it.readBytes() } }
+        } catch (e: Exception) {
+            null
+        } ?: return fail(AppError.NotFound)
+        val max = if (mime == "video/mp4") 50L * 1024 * 1024 else 10L * 1024 * 1024
+        if (bytes.size > max) return fail(AppError.TooLarge(max))
+        val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; "video/mp4" -> "mp4"; else -> "jpg" }
+        val name = "${newMessageId()}.$ext"
+        return attempt {
+            client.awaitSession()
+            when (kind) {
+                RelayUpload.AVATAR -> error("handled above")
+                RelayUpload.QR -> "settings/$name".also { client.storage.from("relay-files").upload(it, bytes) { contentType = ContentType.parse(mime) } }
+                RelayUpload.ANNOUNCEMENT -> "announcements/$name".also { client.storage.from("relay-files").upload(it, bytes) { contentType = ContentType.parse(mime) } }
+            }
+        }
+    }
+
+    override suspend fun admins(): AppResult<List<AdminMember>> = attempt {
+        client.call("relay_admin_admins").objects().map { o ->
+            AdminMember(UserId(o.str("user").orEmpty()), o.str("username").orEmpty(), o.str("name").orEmpty(), o.str("role") == "owner")
+        }
+    }
+
+    override suspend fun setAdmin(username: String, role: String?): AppResult<Unit> = attempt {
+        client.call("relay_admin_set_admin") { put("username", username.trim().removePrefix("@").lowercase()); putOrNull("role", role) }
+        Unit
+    }
+
+    private companion object {
+        val RECEIPT_TYPES = setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
+        const val RECEIPT_MAX = 5 * 1024 * 1024
+        val UPLOAD_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+    }
+}

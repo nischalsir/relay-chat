@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -190,36 +192,84 @@ internal fun MoreReactionsSheet(onPick: (String) -> Unit, onDismiss: () -> Unit)
 /** Who reacted with what; a tap on one's own removes it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReactionsSheet(message: Message, me: UserId?, otherName: String, onRemove: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun ReactionsSheet(
+    message: Message,
+    me: UserId?,
+    nameOf: (UserId) -> String,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = TalkoraTheme.colors
-    val rows = message.reactions.flatMap { (emoji, people) -> people.map { it to emoji } }
+    var selectedEmoji by androidx.compose.runtime.remember(message.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val allRows = message.reactions.flatMap { (emoji, people) -> people.map { it to emoji } }
+    val shownRows = if (selectedEmoji == null) allRows else allRows.filter { it.second == selectedEmoji }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(
-                if (rows.size == 1) "1 reaction" else "${rows.size} reactions", style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                if (allRows.size == 1) "1 reaction" else "${allRows.size} reactions",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                message.reactions.forEach { (emoji, people) ->
-                    Surface(shape = CircleShape, color = colors.accent.copy(alpha = 0.14f)) {
-                        Text("$emoji ${people.size}", color = colors.textPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (message.reactions.size > 1) {
+                    item(key = "all") {
+                        val active = selectedEmoji == null
+                        Surface(
+                            onClick = { selectedEmoji = null },
+                            shape = CircleShape,
+                            color = if (active) colors.accent else colors.accent.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                "All ${allRows.size}",
+                                color = if (active) colors.onAccent else colors.textPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+                lazyItems(message.reactions.entries.toList(), key = { it.key }) { (emoji, people) ->
+                    val active = selectedEmoji == emoji
+                    Surface(
+                        onClick = { selectedEmoji = if (active) null else emoji },
+                        shape = CircleShape,
+                        color = if (active) colors.accent else colors.accent.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            "$emoji ${people.size}",
+                            color = if (active) colors.onAccent else colors.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                     }
                 }
             }
-            rows.forEach { (who, emoji) ->
-                val mine = who == me
-                Row(
-                    Modifier.fillMaxWidth()
-                        .then(if (mine) Modifier.clickable { onRemove(emoji); onDismiss() } else Modifier)
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (mine) "You" else otherName, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                        if (mine) Text("Tap to remove", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            ) {
+                lazyItems(shownRows, key = { (who, emoji) -> "${who.value}:$emoji" }) { (who, emoji) ->
+                    val mine = who == me
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .then(if (mine) Modifier.clickable { onRemove(emoji); onDismiss() } else Modifier)
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (mine) "You" else nameOf(who),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                            if (mine) Text("Tap to remove", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(emoji, fontSize = 24.sp)
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(emoji, fontSize = 24.sp)
                 }
             }
         }

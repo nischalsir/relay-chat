@@ -691,6 +691,7 @@ internal class SupabaseMessageRepository(
         row.type == "gif" -> gifOf(row)?.let { MessageContent.Gif(it) } ?: MessageContent.Deleted
         row.type == "encrypted" -> MessageContent.Waiting
         row.type == "notice" -> MessageContent.System(noticeText(row.text, who, account.userId))
+        row.type == "relay" -> MessageContent.Official(officialOf(row.text, row.media))
         else -> MessageContent.Text(row.text.orEmpty())
     }
 

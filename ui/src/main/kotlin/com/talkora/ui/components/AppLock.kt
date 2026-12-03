@@ -2,6 +2,7 @@ package com.talkora.ui.components
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -94,6 +95,7 @@ private tailrec fun Context.findActivity(): FragmentActivity? = when (this) {
 /** Covers the whole app while it is locked. Calls still show over it. */
 @Composable
 fun AppLockGate(locked: Boolean, onUnlocked: () -> Unit) {
+    BackHandler(enabled = locked) {}
     AnimatedVisibility(locked, enter = fadeIn(), exit = fadeOut()) {
         LockedCover("Relay is locked", "Unlock to see your chats.", onUnlocked, forApp = true)
     }
@@ -107,9 +109,9 @@ fun LockedCover(title: String, subtitle: String, onUnlocked: () -> Unit, modifie
     fun ask() = unlockWithPhone(context, title) { why ->
         if (why == null) onUnlocked() else problem = why.ifBlank { null }
     }
-    // Not while the whole app is asking already.
+    // Not while the whole app is asking already, and not again as the app-lock cover fades out.
     val appLocked by AppLockState.locked.collectAsState()
-    LaunchedEffect(appLocked) { if (forApp || !appLocked) ask() }
+    LaunchedEffect(forApp, appLocked) { if (if (forApp) appLocked else !appLocked) ask() }
     Box(
         modifier
             .fillMaxSize()

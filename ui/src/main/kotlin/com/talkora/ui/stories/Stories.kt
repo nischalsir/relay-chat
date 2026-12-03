@@ -228,11 +228,24 @@ fun StoriesRow(vm: StoriesViewModel) {
 /** Full screen: one story at a time, tapping right for the next and left for the one before; photos stay 5 seconds. */
 @Composable
 private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int, onClose: () -> Unit, onAdd: () -> Unit) {
-    var ringAt by remember { mutableIntStateOf(start) }
-    val ring = rings.getOrNull(ringAt)
-    // Friends start at the first one they haven't seen.
-    var at by remember(ringAt) { mutableIntStateOf(ring?.stories?.indexOfFirst { !it.seen }?.takeIf { it >= 0 } ?: 0) }
-    val story = ring?.stories?.getOrNull(at)
+    // Keep the ring order stable while open so marking a story seen does not jump to another friend.
+    val order = remember { rings.map { it.conversation } }
+    val ringsById = remember(rings) { rings.associateBy { it.conversation } }
+    var ringAt by remember { mutableIntStateOf(start.coerceIn(0, (order.size - 1).coerceAtLeast(0))) }
+    val ring = order.getOrNull(ringAt)?.let { ringsById[it] }
+    var startFromEnd by remember { mutableStateOf(false) }
+    // Friends start at the first one they haven't seen (or the last one when stepping back).
+    var at by remember(ringAt) {
+        val initial = if (startFromEnd) {
+            ((ring?.stories?.size ?: 1) - 1).coerceAtLeast(0)
+        } else {
+            ring?.stories?.indexOfFirst { !it.seen }?.takeIf { it >= 0 } ?: 0
+        }
+        startFromEnd = false
+        mutableIntStateOf(initial)
+    }
+    val safeAt = if (ring != null && ring.stories.isNotEmpty()) at.coerceIn(0, ring.stories.lastIndex) else 0
+    val story = ring?.stories?.getOrNull(safeAt)
     var viewers by remember(story?.message?.id) { mutableStateOf<List<Receipt>?>(null) }
     var paused by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Story?>(null) }
@@ -241,25 +254,50 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
     val opened by androidx.compose.animation.core.animateFloatAsState(
         if (panel) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f), label = "viewers",
     )
-    val progress = remember(ringAt, at) { Animatable(0f) }
+    val progress = remember(ring?.conversation, story?.message?.id) { Animatable(0f) }
 
     fun next() {
         val r = ring ?: return onClose()
-        if (at < r.stories.size - 1) at++ else if (ringAt < rings.size - 1 && rings[ringAt + 1].stories.isNotEmpty()) ringAt++ else onClose()
+        if (safeAt < r.stories.size - 1) {
+            at = safeAt + 1
+        } else {
+            val nextRing = ((ringAt + 1) until order.size).firstOrNull { ringsById[order[it]]?.stories?.isNotEmpty() == true }
+            if (nextRing != null) {
+                startFromEnd = false
+                ringAt = nextRing
+            } else {
+                onClose()
+            }
+        }
     }
     fun previous() {
-        if (at > 0) at-- else if (ringAt > 0) ringAt--
+        if (safeAt > 0) {
+            at = safeAt - 1
+        } else {
+            val prevRing = (ringAt - 1 downTo 0).firstOrNull { ringsById[order[it]]?.stories?.isNotEmpty() == true }
+            if (prevRing != null) {
+                startFromEnd = true
+                ringAt = prevRing
+            }
+        }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         if (ring == null || story == null) { LaunchedEffect(Unit) { onClose() }; return@Dialog }
         LaunchedEffect(ring.conversation, story.message.id) { vm.seen(ring, story) }
         val video = story.message.content is MessageContent.Video
-        val hold = paused || panel || menu || deleting != null
-        LaunchedEffect(ring.conversation, story.message.id, hold) {
+        var videoReady by remember(ring.conversation, story.message.id) { mutableStateOf(!video) }
+        var videoDurationMs by remember(ring.conversation, story.message.id) { mutableStateOf<Long?>(null) }
+        val userPaused = paused || panel || menu || deleting != null
+        val hold = userPaused || !videoReady
+        LaunchedEffect(ring.conversation, story.message.id, hold, videoDurationMs) {
             if (hold) return@LaunchedEffect
-            val total = if (video) ((story.message.content as MessageContent.Video).media.durationMs ?: 15_000L).coerceIn(3_000L, 60_000L) else 5_000L
-            progress.animateTo(1f, tween(((1f - progress.value) * total).toInt(), easing = LinearEasing))
+            val total = if (video) {
+                (videoDurationMs ?: (story.message.content as MessageContent.Video).media.durationMs ?: 15_000L).coerceIn(1_500L, 60_000L)
+            } else {
+                5_000L
+            }
+            progress.animateTo(1f, tween(((1f - progress.value) * total).toInt().coerceAtLeast(1), easing = LinearEasing))
             next()
         }
         // Who saw my story, fetched again whenever the list is opened.
@@ -300,7 +338,16 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                             },
                         ) { change, amount -> pulled += amount; change.consume() }
                     },
-            ) { StoryContent(vm, story) }
+            ) {
+                StoryContent(
+                    vm = vm,
+                    story = story,
+                    paused = userPaused,
+                    onVideoReady = { videoReady = it },
+                    onVideoDuration = { videoDurationMs = it },
+                    onVideoEnded = { next() },
+                )
+            }
 
             Column(
                 Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - opened }
@@ -310,7 +357,7 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     ring.stories.forEachIndexed { i, _ ->
                         Box(Modifier.weight(1f).height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.35f))) {
-                            val shown = when { i < at -> 1f; i == at -> progress.value; else -> 0f }
+                            val shown = when { i < safeAt -> 1f; i == safeAt -> progress.value; else -> 0f }
                             Box(Modifier.fillMaxWidth(shown).height(2.5.dp).background(Color.White))
                         }
                     }
@@ -394,7 +441,11 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                         deleting = null
                         panel = false
                         vm.delete(gone)
-                        if (ring.stories.size <= 1) onClose() else next()
+                        if (ring.stories.size <= 1) {
+                            onClose()
+                        } else if (safeAt >= ring.stories.size - 1) {
+                            at = (ring.stories.size - 2).coerceAtLeast(0)
+                        }
                     }) { Text("Delete", color = TalkoraTheme.colors.destructive) }
                 },
                 dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel", color = TalkoraTheme.colors.textSecondary) } },
@@ -479,7 +530,14 @@ private fun ViewersPanel(viewers: List<Receipt>?, onClose: () -> Unit, onDelete:
 }
 
 @Composable
-private fun StoryContent(vm: StoriesViewModel, story: Story) {
+private fun StoryContent(
+    vm: StoriesViewModel,
+    story: Story,
+    paused: Boolean,
+    onVideoReady: (Boolean) -> Unit,
+    onVideoDuration: (Long) -> Unit,
+    onVideoEnded: () -> Unit,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (val c = story.message.content) {
             is MessageContent.Image -> {
@@ -489,10 +547,43 @@ private fun StoryContent(vm: StoriesViewModel, story: Story) {
             }
             is MessageContent.Video -> {
                 var uri by remember(story.message.id) { mutableStateOf(c.media.localPreview) }
-                LaunchedEffect(story.message.id) { if (uri == null) c.media.ref?.let { uri = vm.video(it) } }
+                var failed by remember(story.message.id) { mutableStateOf(false) }
+                var attempt by remember(story.message.id) { mutableIntStateOf(0) }
+                LaunchedEffect(story.message.id, attempt) {
+                    if (uri == null) {
+                        failed = false
+                        val ref = c.media.ref
+                        if (ref == null) {
+                            failed = true
+                        } else {
+                            val loaded = vm.video(ref)
+                            if (loaded != null) uri = loaded else failed = true
+                        }
+                    }
+                }
                 val shown = uri
-                if (shown != null) VideoPlayer(shown, Modifier.fillMaxSize())
-                else CircularProgressIndicator(color = Color.White)
+                when {
+                    shown != null -> VideoPlayer(
+                        uri = shown,
+                        modifier = Modifier.fillMaxSize(),
+                        play = !paused,
+                        controls = false,
+                        onDuration = onVideoDuration,
+                        onReady = onVideoReady,
+                        onEnded = onVideoEnded,
+                    )
+                    failed -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Couldn't load video", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        Surface(
+                            onClick = { failed = false; attempt++ },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.2f),
+                        ) {
+                            Text("Try again", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                        }
+                    }
+                    else -> CircularProgressIndicator(color = Color.White)
+                }
                 Caption(c.caption)
             }
             is MessageContent.Text -> Box(

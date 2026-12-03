@@ -111,6 +111,7 @@ fun MessageContent.previewSummary(): String = when (this) {
     }
     MessageContent.Deleted -> "Message unsent"
     MessageContent.Waiting -> "Waiting for this message"
+    is MessageContent.Official -> message.title ?: message.text
 }
 
 fun CallOutcome.label(outgoing: Boolean): String = when (this) {
@@ -160,6 +161,28 @@ fun AppError.toUserMessage(): String = when (this) {
         "groupFull" -> "A group can have up to 32 people."
         "groupName" -> "Give the group a name (up to 50 characters)."
         "members" -> "Pick at least one friend."
+        "relayStays" -> "Relay is the app's own account, so it always stays in your friends."
+        "relayTextOnly" -> "You can only send text to Relay."
+        "relayNoCalls" -> "Relay can't take calls."
+        "relayNoTimer" -> "Messages with Relay can't disappear."
+        "notOpen" -> "Verification isn't open right now."
+        "duplicateReceipt" -> "This receipt was already sent."
+        "duplicateTransaction" -> "This transaction ID was already used."
+        "invalidFile" -> "Send a photo (JPG, PNG or WebP) or a PDF, up to 5 MB."
+        "invalidTransaction" -> "Check the transaction ID: letters and numbers only."
+        "invalidAmount" -> "Check the amount."
+        "alreadyDecided" -> "Someone on the team already decided this request."
+        "reasonNeeded" -> "Write a reason the person will see."
+        "noReceipt" -> "There's no receipt to check yet."
+        "invalidFee" -> "Set a fee above zero."
+        "invalidFaq" -> "Write a question and an answer."
+        "nameTaken" -> "That name is already used."
+        "lastOwner" -> "Relay needs at least one owner."
+        "invalidRole" -> "Pick admin or owner."
+        "invalidAudience" -> "Pick who should get it."
+        "invalidTime" -> "Pick a time in the future."
+        "invalidStatus", "invalidMode", "invalidDecision" -> "That can't be done right now. Refresh and try again."
+        "tooMany" -> "That's too many at once."
         else -> "Please check your $field and try again."
     }
     AppError.Unknown -> "Something went wrong. Please try again."

@@ -21,6 +21,27 @@ val TalkoraFontFamily = FontFamily(
 )
 
 val TalkoraTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = TalkoraDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 40.sp,
+        lineHeight = 46.sp,
+        letterSpacing = (-0.5).sp,
+    ),
+    displayMedium = TextStyle(
+        fontFamily = TalkoraDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.5).sp,
+    ),
+    displaySmall = TextStyle(
+        fontFamily = TalkoraDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.4).sp,
+    ),
     headlineLarge = TextStyle(
         fontFamily = TalkoraDisplayFamily,
         fontWeight = FontWeight.Bold,

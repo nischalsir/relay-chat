@@ -128,8 +128,21 @@ fun MessageItemRow(
     onRetryClick: () -> Unit,
     onCancelSendClick: () -> Unit,
     onCallBackClick: (Boolean) -> Unit,
+    /** Set in the Relay chat: what its messages' buttons and quick replies do. */
+    relay: com.talkora.ui.relay.RelayChatHooks? = null,
+    /** The newest message in the chat. */
+    latest: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
+
+    val official = message.content as? MessageContent.Official
+    if (official != null) {
+        com.talkora.ui.relay.OfficialBubble(
+            message = message, official = official.message, info = relay?.info, latest = latest && relay != null,
+            selected = selected, onClick = onClick, onLongClick = onLongClick, onAction = { relay?.onAction?.invoke(it) },
+        ) { words -> Text(linkified(words, colors.accent), style = MaterialTheme.typography.bodyLarge, color = colors.bubbleIncomingText) }
+        return
+    }
 
     if (message.content is MessageContent.System) {
         Box(
@@ -247,12 +260,12 @@ fun MessageItemRow(
 
                         when (val content = message.content) {
                             is MessageContent.Text -> {
-                                message.preview?.let { LinkPreviewCard(it, isMe, darkBubble) }
+                                message.preview?.let { LinkPreviewCard(it, isMe, darkBubble, selectionMode = selectionMode, onSelectClick = onClick, onLongClick = onLongClick) }
                                 TextWithMeta(linkified(content.text, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                             }
 
                             is MessageContent.Image -> if (content.media.once) {
-                                OnceCard(content.media, isMe, isVideo = false, onClick = if (selectionMode) onClick else onMediaClick)
+                                OnceCard(content.media, isMe, isVideo = false, selectionMode = selectionMode, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
                             } else if (sticker) {
                                 StickerView(content.media, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
                             } else {
@@ -261,6 +274,7 @@ fun MessageItemRow(
                                     isVideo = false,
                                     onBlue = isMe,
                                     onClick = if (selectionMode) onClick else onMediaClick,
+                                    onLongClick = onLongClick,
                                 )
                                 if (content.caption.isNotBlank()) {
                                     Text(
@@ -273,13 +287,14 @@ fun MessageItemRow(
                             }
 
                             is MessageContent.Video -> if (content.media.once) {
-                                OnceCard(content.media, isMe, isVideo = true, onClick = if (selectionMode) onClick else onMediaClick)
+                                OnceCard(content.media, isMe, isVideo = true, selectionMode = selectionMode, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
                             } else {
                                 MediaThumbnailCard(
                                     attachment = content.media,
                                     isVideo = true,
                                     onBlue = isMe,
                                     onClick = if (selectionMode) onClick else onMediaClick,
+                                    onLongClick = onLongClick,
                                 )
                                 if (content.caption.isNotBlank()) {
                                     Text(
@@ -296,12 +311,13 @@ fun MessageItemRow(
                                     attachment = content.media,
                                     onBlue = isMe,
                                     onClick = if (selectionMode) onClick else onMediaClick,
+                                    onLongClick = onLongClick,
                                 )
                             }
 
                             // A voice message heard once plays in its bubble like any other, then says it was opened.
                             is MessageContent.Voice -> if (content.media.once && (isMe || (content.media.opened && message.id != onceVoiceId))) {
-                                OnceCard(content.media, isMe, isVideo = false, onClick = if (selectionMode) onClick else onMediaClick, label = "Voice message")
+                                OnceCard(content.media, isMe, isVideo = false, selectionMode = selectionMode, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick, label = "Voice message")
                             } else if (content.media.once) {
                                 VoiceBubbleContent(
                                     messageId = message.id,
@@ -346,7 +362,7 @@ fun MessageItemRow(
                             }
 
                             is MessageContent.Location -> {
-                                LocationCard(content.place, isMe, onClick = if (selectionMode) onClick else onMediaClick)
+                                LocationCard(content.place, isMe, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
                             }
 
                             is MessageContent.Call -> {
@@ -368,7 +384,7 @@ fun MessageItemRow(
                                 )
                             }
 
-                            is MessageContent.System -> Unit
+                            is MessageContent.System, is MessageContent.Official -> Unit
 
                             // Encrypted and not opened yet: the sender's phone was asked to send it again.
                             MessageContent.Waiting -> {
@@ -396,7 +412,7 @@ fun MessageItemRow(
                                     else Modifier,
                                 ),
                             ) {
-                                BubbleMeta(message, if (sticker) colors.textSecondary else metaColor, darkBubble && !sticker)
+                                BubbleMeta(message, if (sticker || deleted) colors.textSecondary else metaColor, darkBubble && !sticker && !deleted)
                             }
                         }
 
@@ -491,11 +507,23 @@ private fun StickerView(attachment: Attachment, onClick: () -> Unit, onLongClick
 
 /** Says only that there is something to open. */
 @Composable
-private fun OnceCard(attachment: Attachment, mine: Boolean, isVideo: Boolean, onClick: () -> Unit, label: String? = null) {
+private fun OnceCard(
+    attachment: Attachment,
+    mine: Boolean,
+    isVideo: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    label: String? = null,
+) {
     val colors = TalkoraTheme.colors
     val color = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    val canTap = selectionMode || (!mine && !attachment.opened && attachment.transfer is TransferState.Ready)
     Row(
-        modifier = Modifier.clickable(enabled = !mine && !attachment.opened && attachment.transfer is TransferState.Ready, onClick = onClick),
+        modifier = Modifier.combinedClickable(
+            onClick = { if (canTap) onClick() },
+            onLongClick = onLongClick,
+        ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (attachment.transfer is TransferState.InProgress) {
@@ -564,6 +592,7 @@ private fun MediaThumbnailCard(
     isVideo: Boolean,
     onBlue: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val ratio = if (attachment.width != null && attachment.height != null && attachment.height!! > 0) {
@@ -578,7 +607,7 @@ private fun MediaThumbnailCard(
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(15.dp))
             .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.15f) else colors.surfaceBorder)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         // Placeholder layer shown when MediaRef has no Coil fetcher yet
@@ -756,6 +785,7 @@ private fun FileAttachmentCard(
     attachment: Attachment,
     onBlue: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val containerBg = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.16f) else colors.background
@@ -767,7 +797,7 @@ private fun FileAttachmentCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(containerBg)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -976,13 +1006,17 @@ fun WaveformBars(
         List(40) { i -> bars[(i * step).toInt().coerceIn(bars.indices)] }
     } else bars
 
+    val latestSeek by androidx.compose.runtime.rememberUpdatedState(onSeekFraction)
+    val latestLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    val hasSeek = onSeekFraction != null
+
     Canvas(
         modifier = modifier.then(
-            if (onSeekFraction != null) {
-                Modifier.pointerInput(sampled, onLongPress) {
-                    detectTapGestures(onLongPress = onLongPress?.let { { _ -> it() } }) { offset ->
+            if (hasSeek) {
+                Modifier.pointerInput(sampled) {
+                    detectTapGestures(onLongPress = { latestLongPress?.invoke() }) { offset ->
                         if (size.width > 0) {
-                            onSeekFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                            latestSeek?.invoke((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
                         }
                     }
                 }
@@ -1007,7 +1041,9 @@ fun WaveformBars(
         }
         if (thumbColor != null) {
             val r = 6.dp.toPx()
-            drawCircle(thumbColor, r, Offset((progress * size.width).coerceIn(r, size.width - r), size.height / 2f))
+            if (size.width >= r * 2f) {
+                drawCircle(thumbColor, r, Offset((progress * size.width).coerceIn(r, size.width - r), size.height / 2f))
+            }
         }
     }
 }
@@ -1200,7 +1236,7 @@ private val webAddress = Regex("""https?://[^\s<>"]+[^\s<>".,;:!?)\]'"]""")
 
 /** Addresses in a message can be tapped. */
 @Composable
-private fun linkified(text: String, color: Color): androidx.compose.ui.text.AnnotatedString = remember(text, color) {
+internal fun linkified(text: String, color: Color): androidx.compose.ui.text.AnnotatedString = remember(text, color) {
     androidx.compose.ui.text.buildAnnotatedString {
         append(text)
         webAddress.findAll(text).forEach { found ->
@@ -1216,7 +1252,14 @@ private fun linkified(text: String, color: Color): androidx.compose.ui.text.Anno
 }
 
 @Composable
-private fun LinkPreviewCard(preview: com.talkora.core.contracts.LinkPreview, mine: Boolean, darkBubble: Boolean) {
+private fun LinkPreviewCard(
+    preview: com.talkora.core.contracts.LinkPreview,
+    mine: Boolean,
+    darkBubble: Boolean,
+    selectionMode: Boolean,
+    onSelectClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val colors = TalkoraTheme.colors
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
@@ -1226,7 +1269,10 @@ private fun LinkPreviewCard(preview: com.talkora.core.contracts.LinkPreview, min
             .widthIn(max = 270.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(ink.copy(alpha = if (darkBubble) 0.14f else 0.06f))
-            .clickable { runCatching { uri.openUri(preview.url) } },
+            .combinedClickable(
+                onClick = { if (selectionMode) onSelectClick() else runCatching { uri.openUri(preview.url) } },
+                onLongClick = onLongClick,
+            ),
     ) {
         val image = preview.localImage ?: preview.image
         if (image != null) {
@@ -1244,10 +1290,10 @@ private fun LinkPreviewCard(preview: com.talkora.core.contracts.LinkPreview, min
 }
 
 @Composable
-private fun LocationCard(place: com.talkora.core.contracts.Place, mine: Boolean, onClick: () -> Unit) {
+private fun LocationCard(place: com.talkora.core.contracts.Place, mine: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = TalkoraTheme.colors
     val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
-    Column(Modifier.width(240.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+    Column(Modifier.width(240.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Box(
             Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp))
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFDDEFD9), Color(0xFFCFE3F3)))),

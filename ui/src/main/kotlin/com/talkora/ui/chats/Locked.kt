@@ -34,10 +34,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.AppLockSetting
+import com.talkora.core.contracts.AppLockState
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.PrivacyLocks
+import com.talkora.ui.components.LockedCover
 import com.talkora.ui.components.SettingsRow
 import com.talkora.ui.components.SettingsSectionCard
 import com.talkora.ui.components.SettingsToggleRow
@@ -97,6 +99,11 @@ fun LockedBanner(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier)
 fun LockedChatsScreen(vm: LockedChatsViewModel, onBack: () -> Unit, onOpen: (ConversationId) -> Unit) {
     val colors = TalkoraTheme.colors
     val chats by vm.chats.collectAsStateWithLifecycle()
+    val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
+    if (!chatsOpen) {
+        LockedCover("Locked chats", "Unlock to see your locked chats.", onUnlocked = { AppLockState.chatsOpen.value = true })
+        return
+    }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) {
         Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Locked chats", onBack = onBack) }
         if (chats.isEmpty()) {
