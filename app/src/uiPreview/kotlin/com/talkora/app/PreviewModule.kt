@@ -66,6 +66,29 @@ object PreviewModule {
     }
 
     @Provides @Singleton
+    fun backups(): com.talkora.core.contracts.ChatBackups = object : com.talkora.core.contracts.ChatBackups {
+        override val status = kotlinx.coroutines.flow.MutableStateFlow(com.talkora.core.contracts.BackupStatus())
+        override val offer = kotlinx.coroutines.flow.MutableStateFlow<com.talkora.core.contracts.BackupOffer?>(null)
+        override suspend fun refresh() {}
+        override suspend fun turnOn(pin: String): AppResult<Unit> {
+            status.value = com.talkora.core.contracts.BackupStatus(on = true, lastMadeAt = java.time.Instant.now(), sizeBytes = 48_000)
+            return AppResult.Success(Unit)
+        }
+        override suspend fun changePin(pin: String): AppResult<Unit> = AppResult.Success(Unit)
+        override suspend fun backUpNow(): AppResult<Unit> {
+            status.value = status.value.copy(lastMadeAt = java.time.Instant.now())
+            return AppResult.Success(Unit)
+        }
+        override suspend fun turnOff(): AppResult<Unit> {
+            status.value = com.talkora.core.contracts.BackupStatus()
+            return AppResult.Success(Unit)
+        }
+        override suspend fun restore(pin: String): AppResult<com.talkora.core.contracts.RestoreOutcome> =
+            AppResult.Success(com.talkora.core.contracts.RestoreOutcome.Restored(0))
+        override fun notNow() {}
+    }
+
+    @Provides @Singleton
     fun locks(): PrivacyLocks = InMemoryLocks()
 
     @Provides @Singleton

@@ -3,6 +3,7 @@ package com.talkora.ui.auth
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.ProfileRepository
@@ -61,25 +62,29 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun register(email: String, password: String, confirmPassword: String) {
-        val trimmedEmail = email.trim()
-        when {
-            "@" !in trimmedEmail -> {
-                _uiState.update { it.copy(error = "Please enter a valid email address.") }
-                return
-            }
-            password.length < 10 -> {
-                _uiState.update { it.copy(error = "Password must be at least 10 characters.") }
-                return
-            }
-            password != confirmPassword -> {
-                _uiState.update { it.copy(error = "Passwords do not match.") }
-                return
-            }
+    /** Whether the form can be sent; if not, says why. */
+    fun canRegister(email: String, password: String, confirmPassword: String): Boolean {
+        val problem = when {
+            "@" !in email.trim() -> "Please enter a valid email address."
+            password.length < 10 -> "Password must be at least 10 characters."
+            password != confirmPassword -> "Passwords do not match."
+            else -> null
         }
+        if (problem != null) _uiState.update { it.copy(error = problem) }
+        return problem == null
+    }
+
+    /** The sign-up check did not pass (or its page did not load). */
+    fun humanCheckFailed() {
+        _uiState.update { it.copy(loading = false, error = AppError.InvalidInput("humanCheck").toUserMessage()) }
+    }
+
+    fun register(email: String, password: String, confirmPassword: String, humanCheck: String? = null) {
+        if (!canRegister(email, password, confirmPassword)) return
+        val trimmedEmail = email.trim()
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
-            when (val res = authRepository.register(trimmedEmail, password)) {
+            when (val res = authRepository.register(trimmedEmail, password, humanCheck)) {
                 is AppResult.Success -> _uiState.update { it.copy(loading = false) }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(loading = false, error = res.error.toUserMessage())

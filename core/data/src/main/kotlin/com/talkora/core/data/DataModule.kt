@@ -73,7 +73,7 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9)
             .build()
 
     @Provides
@@ -189,6 +189,28 @@ internal object DataModule {
     fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)
 
     @Provides @Singleton
+    fun backupService(
+        @ApplicationContext context: Context, store: SecureStore, dao: ChatDao, client: SupabaseClient, config: BackendConfig,
+        account: Account, engine: SyncEngine,
+    ) = com.talkora.core.data.backup.ChatBackupService(
+        context, store, dao,
+        backupRemote(client, config),
+        user = { account.userId },
+        schedule = com.talkora.core.data.backup.WorkBackupSchedule(context),
+        afterRestore = { engine.nudge() },
+    )
+
+    @Provides
+    fun backups(service: com.talkora.core.data.backup.ChatBackupService): com.talkora.core.contracts.ChatBackups = service
+
+    /** Backups stop on this phone when signing out; the backup itself stays in the account. */
+    @Provides @IntoSet
+    fun stopBackups(service: com.talkora.core.data.backup.ChatBackupService) = BeforeSignOut { service.forgetHere() }
+
+    @Provides @IntoSet
+    fun backupStartup(service: com.talkora.core.data.backup.ChatBackupService) = AppStartup { scope.launch { service.refresh() } }
+
+    @Provides @Singleton
     fun updates(@ApplicationContext context: Context, config: UpdateConfig): com.talkora.core.contracts.AppUpdates =
         GithubUpdates(context, config, android.os.Build.SUPPORTED_ABIS.toList())
 
@@ -205,7 +227,7 @@ internal object DataModule {
     }
 
     @Provides
-    fun features() = Features(media = true, voice = true, calls = true)
+    fun features() = Features(media = true, voice = true, calls = true, humanCheck = true)
 
     @Provides @Singleton
     fun media(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): MediaRepository =

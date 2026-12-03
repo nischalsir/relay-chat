@@ -78,6 +78,8 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     onStarredClick: () -> Unit = {},
     onMyCodeClick: () -> Unit = {},
+    onBackupClick: () -> Unit = {},
+    backupSubtitle: String = "Off",
 ) {
     val colors = TalkoraTheme.colors
     val me = uiState.me
@@ -204,6 +206,13 @@ fun ProfileScreen(
         Spacer(Modifier.height(18.dp))
 
         SettingsSectionCard(title = "Account & device") {
+            SettingsRow(
+                icon = TalkoraIcons.Download,
+                title = "Chat backup",
+                subtitle = backupSubtitle,
+                onClick = onBackupClick,
+                showDivider = true,
+            )
             SettingsRow(
                 icon = TalkoraIcons.Shield,
                 title = "App permissions",

@@ -47,3 +47,6 @@ footer { margin-top: 44px; color: var(--soft); font-size: 14px; text-align: cent
 .prose h2 { margin-top: 28px; }
 .prose p, .prose li { color: #d6dbe5; }
 .meta.left { text-align: left; margin-top: 12px; }
+body.check { background: transparent; }
+body.check main { padding: 8px 0; text-align: center; }
+body.check #check { display: flex; justify-content: center; }

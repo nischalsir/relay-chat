@@ -272,11 +272,11 @@
       "otp_expiry": 3600,
       "template": {
         "confirmation": {
-          "subject": "Your Talkora code",
+          "subject": "Confirm your email address",
           "content_path": "./supabase/templates/confirmation.html"
         },
         "recovery": {
-          "subject": "Reset your Talkora password",
+          "subject": "Reset your password",
           "content_path": "./supabase/templates/recovery.html"
         }
       },
@@ -462,7 +462,9 @@
   "functions": {
     // Called by the database with its own secret, checked inside.
     "push-dispatch": { "verify_jwt": false },
-    "storage-cleanup": { "verify_jwt": false }
+    "storage-cleanup": { "verify_jwt": false },
+    // Called by Supabase Auth with its own signed hook secret, checked inside.
+    "signup-check": { "verify_jwt": false }
   },
   "edge_runtime": {
     "enabled": true,
@@ -529,6 +531,15 @@
           // custom SMTP is set up. Turn back on then.
           "enable_confirmations": false,
           "max_frequency": "1m0s"
+        },
+        // New accounts need a pass from the Cloudflare Turnstile check on the sign-up screen (signup-check function).
+        // Live only: local tests sign up without it.
+        "hook": {
+          "before_user_created": {
+            "enabled": true,
+            "uri": "https://mewtlobdjevshyhpsobp.supabase.co/functions/v1/signup-check",
+            "secrets": "env(SIGNUP_HOOK_SECRET)"
+          }
         }
       }
     }

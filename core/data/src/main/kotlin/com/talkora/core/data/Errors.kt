@@ -25,6 +25,8 @@ suspend fun <T> attempt(block: suspend () -> T): AppResult<T> = try {
 
 internal fun Throwable.toAppError(): AppError = when (this) {
     is AuthWeakPasswordException -> AppError.WeakPassword
+    // The sign-up check (signup-check function) refused or could not ask Cloudflare.
+    is AuthRestException if listOfNotNull(message, error, description).any { "human_check" in it } -> AppError.InvalidInput("humanCheck")
     is AuthRestException -> when (errorCode) {
         AuthErrorCode.InvalidCredentials -> AppError.InvalidCredentials
         AuthErrorCode.EmailNotConfirmed -> AppError.EmailNotVerified

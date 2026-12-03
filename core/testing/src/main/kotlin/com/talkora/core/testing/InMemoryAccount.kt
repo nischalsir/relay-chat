@@ -15,7 +15,7 @@ class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
     override val session: StateFlow<SessionState> = b.session
     override val email: Flow<String?> = flowOf("you@example.com")
 
-    override suspend fun register(email: String, password: String): AppResult<Unit> = when {
+    override suspend fun register(email: String, password: String, humanCheck: String?): AppResult<Unit> = when {
         "@" !in email -> fail(AppError.InvalidInput("email"))
         password.length < MIN_PASSWORD -> fail(AppError.WeakPassword)
         else -> moveTo(SessionState.NeedsEmailVerification(email))

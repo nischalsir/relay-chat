@@ -120,6 +120,7 @@ private object Routes {
     const val SETTINGS_BLOCKED = "settings_blocked"
     const val SETTINGS_SECURITY = "settings_security"
     const val SETTINGS_PERMISSIONS = "settings_permissions"
+    const val SETTINGS_BACKUP = "settings_backup"
 
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
@@ -235,10 +236,29 @@ private fun SignedOutNavGraph(
             )
         }
         composable(Routes.REGISTER) {
+            val humanCheck = LocalFeatures.current.humanCheck
+            // Waiting for the sign-up check: email, password, confirmation.
+            var checking by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+            checking?.let { (email, password, confirm) ->
+                com.talkora.ui.auth.HumanCheckDialog(
+                    onPassed = { token ->
+                        checking = null
+                        authViewModel.register(email, password, confirm, token)
+                    },
+                    onFailed = {
+                        checking = null
+                        authViewModel.humanCheckFailed()
+                    },
+                    onCancel = { checking = null },
+                )
+            }
             RegisterScreen(
                 uiState = authUiState,
                 onBack = { navController.popBackStack() },
-                onRegister = authViewModel::register,
+                onRegister = { email, password, confirm ->
+                    if (!humanCheck) authViewModel.register(email, password, confirm)
+                    else if (authViewModel.canRegister(email, password, confirm)) checking = Triple(email, password, confirm)
+                },
                 onSignInClick = {
                     authViewModel.clearMessages()
                     navController.navigate(Routes.LOGIN) {
@@ -369,8 +389,13 @@ private fun AuthenticatedAppShell(
                 val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
                 val update by updateVm.available.collectAsStateWithLifecycle()
                 val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                val backupVm: com.talkora.ui.profile.BackupViewModel = hiltViewModel()
+                val backupStatus by backupVm.status.collectAsStateWithLifecycle()
+                val backupOffer by backupVm.offer.collectAsStateWithLifecycle()
+                val backupBusy by backupVm.busy.collectAsStateWithLifecycle()
                 androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                     updateVm.check()
+                    backupVm.refresh()
                     onPauseOrDispose { }
                 }
                 val callsVm: CallHistoryViewModel = hiltViewModel()
@@ -435,6 +460,14 @@ private fun AuthenticatedAppShell(
                                     update = update,
                                     onUpdate = { runCatching { uriHandler.openUri(it.downloadUrl) } },
                                     onUpdateLater = updateVm::later,
+                                    extraCard = {
+                                        com.talkora.ui.profile.RestoreCard(
+                                            offer = backupOffer,
+                                            busy = backupBusy,
+                                            onRestore = backupVm::restore,
+                                            onNotNow = backupVm::notNow,
+                                        )
+                                    },
                                     onDeleteChat = chatsVm::deleteChat,
                                     drafts = chatDrafts,
                                 )
@@ -481,6 +514,8 @@ private fun AuthenticatedAppShell(
                                     onSignOut = profileVm::signOut,
                                     onStarredClick = { navController.navigate(Routes.STARRED) },
                                     onMyCodeClick = { navController.navigate(Routes.MY_CODE) },
+                                    onBackupClick = { navController.navigate(Routes.SETTINGS_BACKUP) },
+                                    backupSubtitle = if (backupStatus.on) "On · " + com.talkora.ui.profile.backupSummary(backupStatus) else "Off",
                                 )
                             }
                         }
@@ -836,6 +871,25 @@ private fun AuthenticatedAppShell(
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onUnblock = vm::unblock,
+                )
+            }
+
+            composable(Routes.SETTINGS_BACKUP) {
+                val vm: com.talkora.ui.profile.BackupViewModel = hiltViewModel()
+                val status by vm.status.collectAsStateWithLifecycle()
+                val busy by vm.busy.collectAsStateWithLifecycle()
+                val note by vm.note.collectAsStateWithLifecycle()
+                androidx.compose.runtime.LaunchedEffect(Unit) { vm.refresh() }
+                com.talkora.ui.profile.BackupScreen(
+                    status = status,
+                    busy = busy,
+                    note = note,
+                    onBack = { navController.popBackStack() },
+                    onTurnOn = vm::turnOn,
+                    onChangePin = vm::changePin,
+                    onBackUpNow = vm::backUpNow,
+                    onTurnOff = vm::turnOff,
+                    onClearNote = vm::clearNote,
                 )
             }
 

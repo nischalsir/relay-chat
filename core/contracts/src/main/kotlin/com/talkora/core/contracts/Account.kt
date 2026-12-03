@@ -17,7 +17,8 @@ interface AuthRepository {
     val session: StateFlow<SessionState>
     /** The signed-in account's email, for account settings. */
     val email: Flow<String?>
-    suspend fun register(email: String, password: String): AppResult<Unit>
+    /** [humanCheck] is the pass from the sign-up check, where the server asks for one. */
+    suspend fun register(email: String, password: String, humanCheck: String? = null): AppResult<Unit>
     suspend fun verifyEmail(email: String, code: String): AppResult<Unit>
     suspend fun resendVerification(email: String): AppResult<Unit>
     suspend fun signIn(email: String, password: String): AppResult<Unit>

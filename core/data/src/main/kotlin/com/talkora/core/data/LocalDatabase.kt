@@ -100,6 +100,17 @@ internal data class MessageRow(
 @Entity(tableName = "owner")
 internal data class OwnerRow(@PrimaryKey val key: Int = 0, val userId: String)
 
+/** A message as a restored backup had it, waiting for the server's copy to arrive (see SyncEngine.keepOpened). */
+@Entity(tableName = "restored")
+internal data class RestoredRow(
+    @PrimaryKey val id: String,
+    val conversationId: String,
+    val type: String,
+    val text: String?,
+    val preview: String?,
+    val media: String?,
+)
+
 @Dao
 internal interface ChatDao {
     @Query("SELECT * FROM conversations WHERE archived = :archived AND accepted = 1")
@@ -129,6 +140,39 @@ internal interface ChatDao {
     @Query("SELECT * FROM conversations")
     suspend fun allConversations(): List<ConversationRow>
 
+    /** What a backup may hold; [com.talkora.core.data.backup.Backups.backs] decides the rest. */
+    @Query("SELECT * FROM messages WHERE encrypted = 1 AND state = 0 AND unsent = 0 AND hidden = 0 AND type != 'encrypted' AND expiresAt IS NULL")
+    suspend fun backupCandidates(): List<MessageRow>
+
+    @Query("SELECT * FROM restored")
+    suspend fun allRestored(): List<RestoredRow>
+
+    @Query("SELECT * FROM restored WHERE id = :id")
+    suspend fun restored(id: String): RestoredRow?
+
+    @Upsert
+    suspend fun putRestored(rows: List<RestoredRow>)
+
+    @Query("DELETE FROM restored WHERE id IN (:ids)")
+    suspend fun forgetRestored(ids: List<String>)
+
+    /**
+     * Restored copies are dropped once this phone has its own, or the message was unsent or deleted here: a deleted
+     * message must not come back in the next backup.
+     */
+    @Query("DELETE FROM restored WHERE id IN (SELECT id FROM messages WHERE type != 'encrypted' OR unsent = 1 OR hidden = 1)")
+    suspend fun pruneRestored()
+
+    /** Messages already here that this phone could not open get the restored backup's words. */
+    @Query("""UPDATE messages SET
+        type = (SELECT r.type FROM restored r WHERE r.id = messages.id),
+        text = (SELECT r.text FROM restored r WHERE r.id = messages.id),
+        preview = (SELECT r.preview FROM restored r WHERE r.id = messages.id),
+        media = (SELECT r.media FROM restored r WHERE r.id = messages.id),
+        localPath = NULL, encrypted = 1
+        WHERE type = 'encrypted' AND unsent = 0 AND hidden = 0 AND id IN (SELECT id FROM restored)""")
+    suspend fun applyRestored(): Int
+
     @Upsert
     suspend fun put(conversation: ConversationRow)
 
@@ -136,7 +180,17 @@ internal interface ChatDao {
     suspend fun deleteConversation(id: String)
 
     @Query("DELETE FROM messages WHERE conversationId = :id")
-    suspend fun deleteMessagesOf(id: String)
+    suspend fun deleteOnlyMessagesOf(id: String)
+
+    @Query("DELETE FROM restored WHERE conversationId = :id")
+    suspend fun deleteRestoredOf(id: String)
+
+    /** A chat's messages leave this phone, and with them any restored copies, so the next backup leaves them out too. */
+    @Transaction
+    suspend fun deleteMessagesOf(id: String) {
+        deleteOnlyMessagesOf(id)
+        deleteRestoredOf(id)
+    }
 
     /** Waiting messages first, then newest first. */
     @Query(
@@ -285,12 +339,12 @@ internal interface ChatDao {
 
 @Database(
     entities = [
-        ConversationRow::class, MessageRow::class, OwnerRow::class,
+        ConversationRow::class, MessageRow::class, OwnerRow::class, RestoredRow::class,
         com.talkora.core.data.e2e.E2eLocalRow::class, com.talkora.core.data.e2e.E2eRecordRow::class,
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
         com.talkora.core.data.e2e.E2eFileKeyRow::class, com.talkora.core.data.e2e.E2eOutgoingRow::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 internal abstract class LocalDatabase : RoomDatabase() {
@@ -299,6 +353,13 @@ internal abstract class LocalDatabase : RoomDatabase() {
 
     companion object {
         /** Adds the keys of encrypted files. */
+        /** Adds restored backups. */
+        val toVersion9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `restored` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `type` TEXT NOT NULL, `text` TEXT, `preview` TEXT, `media` TEXT, PRIMARY KEY(`id`))")
+            }
+        }
+
         val toVersion8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `e2e_file_keys` (`path` TEXT NOT NULL, `key` BLOB NOT NULL, `digest` BLOB NOT NULL, PRIMARY KEY(`path`))")

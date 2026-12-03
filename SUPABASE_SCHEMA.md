@@ -106,6 +106,7 @@ Reporter, reported user, optional message, reason. Insert through a function; no
 | `register_device`, `unregister_device`, `touch_last_seen` | Devices and presence |
 | `start_call`, `accept_call`, `decline_call`, `end_call`, `send_signal` | Calls |
 | `block_user`, `unblock_user`, `report_user` | Safety |
+| `backup_set_pin`, `backup_info`, `backup_unlock`, `backup_upload`, `backup_file`, `backup_delete` | Chat backup (`private.backups`: salt, bcrypt of the PIN proof, server share, wrapped key, tries). `backup_unlock` returns the share only for the right proof; the 10th wrong try in a row deletes the backup. `backup_saved` is service-role only |
 
 Unread = messages with `seq > last_read_seq` not sent by the user and not deleted. Sending does not mark
 older messages read, so messages queued offline cannot produce a false read receipt.
@@ -119,6 +120,8 @@ older messages read, so messages queued offline cannot produce a false read rece
 | `forward-media` | User | Copy a file after checking both memberships |
 | `delete-account` | User, recent sign-in | Remove files, revoke sessions, delete the user |
 | `media-link` | User | 5-minute Cloudflare R2 links for chat files: `upload` (after `allow_upload`; the link is signed for the exact size and refuses to replace a file), `done` (checks the file arrived, then `upload_done`), `download` (after `allow_download`; or `legacy` for older files still in Supabase Storage; 410 once gone) |
+| `chat-backup` | User | 10-minute R2 links for the encrypted chat backup (`backups/<user>/<id>`): `upload` (after `backup_upload`, signed for the exact size), `saved` (checks the file arrived, then `backup_saved` replaces the old one), `download` |
+| `signup-check` | Auth hook (Before User Created) | Checks the Cloudflare Turnstile token in the sign-up's `user_metadata.turnstile` (action `signup`, hostname of the site); refuses with 400 `human_check_failed`, or 503 if Cloudflare can't be reached. Secrets `TURNSTILE_SECRET`, `SIGNUP_HOOK_SECRET` |
 | `storage-cleanup` | Schedule | Delete queued files (`private.file_deletions`) from R2 or Supabase Storage, and uploads never sent after 24 h |
 
 Supabase Storage files are deleted through the Storage API, never SQL, which would orphan them

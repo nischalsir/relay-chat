@@ -25,12 +25,17 @@
     <li><strong>Your chats:</strong> who is in each chat and when messages were sent, delivered and read, so they reach the right phones. Not what they say.</li>
     <li><strong>Files:</strong> stored encrypted only until every phone that should get them has downloaded them, then deleted. Files nobody downloads are deleted after 30 days. Unsending deletes them at once. A small encrypted preview of a photo or video is kept up to 30 days so it can be shown and forwarded.</li>
     <li><strong>Your phones:</strong> a notification token and the keys needed for encryption, for each phone you use.</li>
+    <li><strong>Chat backup, if you turn it on:</strong> one encrypted copy of your messages (not photos, videos or files), replaced each time a new backup is made. Disappearing and view-once messages are never in it.</li>
   </ul>
+
+  <h2>How chat backup is locked</h2>
+  <p>Your phone encrypts the backup with a random key. That key is locked with your 6-digit PIN together with a random secret the server keeps, and the server only hands that secret over for the right PIN. After 10 wrong PINs in a row the backup is deleted. Relay never sees your PIN or your messages.</p>
+  <p>Be aware: a 6-digit PIN has only a million possibilities. Someone with full access to Relay's database (for example the person running Relay, or an attacker who broke in) could try them all and open your backup. If that worries you, leave backup off; it is off unless you turn it on, and turning it off deletes it.</p>
 
   <h2>Services Relay uses</h2>
   <ul>
     <li><strong>Supabase:</strong> accounts and the chat server.</li>
-    <li><strong>Cloudflare:</strong> encrypted file storage, relaying calls when phones cannot connect directly, and this website.</li>
+    <li><strong>Cloudflare:</strong> encrypted file and backup storage, relaying calls when phones cannot connect directly, and this website. When you create an account, Cloudflare Turnstile checks you are a person and not a bot; it may look at your browser and network, as described in Cloudflare's privacy policy.</li>
     <li><strong>Google Firebase Cloud Messaging:</strong> wakes your phone for new messages and calls. Notifications carry no message text; your phone fetches and decrypts the message itself.</li>
     <li><strong>GitHub:</strong> hosts the app downloads. The app asks GitHub every few hours whether a newer version is out; nothing about you is sent.</li>
     <li><strong>KLIPY:</strong> GIF search. What you type in GIF search is sent to KLIPY.</li>
@@ -38,7 +43,7 @@
   <p>When you send a link, your phone visits it to make the preview, so that website sees your phone's address, as it would if you opened the link.</p>
 
   <h2>Deleting your data</h2>
-  <p>Unsend removes a message and its files for everyone. Deleting your account (in Settings) removes your account, profile and profile photo and signs out every phone. Messages you already sent stay in your friends' chats, marked as from a deleted account.</p>
+  <p>Unsend removes a message and its files for everyone. Deleting your account (in Settings) removes your account, profile, profile photo and chat backup and signs out every phone. Turning off chat backup deletes the backup. Messages you already sent stay in your friends' chats, marked as from a deleted account.</p>
 
   <h2>Contact</h2>
   <p>Questions or problems: open an issue at <a href="https://github.com/nischalsir/relay-chat/issues">github.com/nischalsir/relay-chat</a>.</p>

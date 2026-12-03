@@ -246,7 +246,13 @@ internal class SyncEngine(
         val quote = quoted?.let { q -> q.text ?: q.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it).fileName }.getOrNull() } }
         val row = if (quoted == null) incoming else incoming.copy(replyText = quote?.take(200), replyType = quoted.type)
         if (row.type != "encrypted") return@map row
-        val known = dao.message(row.id)
+        // A restored backup stands in for this phone's own copy until it has one.
+        val known = dao.message(row.id)?.takeIf { it.type != "encrypted" }
+            ?: dao.restored(row.id)?.takeIf { !row.unsent }?.let { r ->
+                row.copy(type = r.type, text = r.text, preview = r.preview, media = r.media, localPath = null, e2eTries = 0)
+            }
+            ?: dao.message(row.id)
+        if (row.unsent) dao.forgetRestored(listOf(row.id))
         when {
             row.unsent -> row.copy(encrypted = true)
             known == null -> row

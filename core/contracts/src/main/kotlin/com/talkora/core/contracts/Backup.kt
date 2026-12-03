@@ -1,0 +1,46 @@
+package com.talkora.core.contracts
+
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+
+/** This phone's chat backup. [on] means this phone makes the backups. */
+data class BackupStatus(
+    val on: Boolean = false,
+    val lastMadeAt: Instant? = null,
+    val sizeBytes: Long? = null,
+    val running: Boolean = false,
+)
+
+/** A backup in the account that this phone could restore. */
+data class BackupOffer(val madeAt: Instant?, val sizeBytes: Long?, val triesLeft: Int)
+
+sealed interface RestoreOutcome {
+    data class Restored(val messages: Int) : RestoreOutcome
+    data class WrongPin(val triesLeft: Int) : RestoreOutcome
+    /** Too many wrong PINs: the backup is gone. */
+    data object Deleted : RestoreOutcome
+}
+
+/**
+ * Encrypted backups of messages (not photos or videos), locked with a 6-digit PIN. Made once a day on Wi-Fi while
+ * charging, or when asked. A new phone can restore them after signing in.
+ */
+interface ChatBackups {
+    val status: StateFlow<BackupStatus>
+    /** A backup to restore here, unless this phone makes its own or the person said not now. */
+    val offer: StateFlow<BackupOffer?>
+    /** Asks the server how things stand. */
+    suspend fun refresh()
+    suspend fun turnOn(pin: String): AppResult<Unit>
+    suspend fun changePin(pin: String): AppResult<Unit>
+    suspend fun backUpNow(): AppResult<Unit>
+    /** Deletes the backup from the server. */
+    suspend fun turnOff(): AppResult<Unit>
+    suspend fun restore(pin: String): AppResult<RestoreOutcome>
+    fun notNow()
+
+    companion object {
+        const val PIN_LENGTH = 6
+        fun isPin(pin: String) = pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
+    }
+}

@@ -95,3 +95,18 @@ internal fun r2Files(client: SupabaseClient, config: BackendConfig) = R2Files(
         client.auth.currentAccessTokenOrNull()
     },
 )
+
+/** Chat backups: the database's backup functions and the chat-backup function. Backups can be large, so waits are longer. */
+internal fun backupRemote(client: SupabaseClient, config: BackendConfig) = com.talkora.core.data.backup.BackupRemote(
+    http = okhttp3.OkHttpClient.Builder()
+        .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+        .build(),
+    baseUrl = config.url,
+    apiKey = config.key,
+    token = {
+        client.awaitSession()
+        client.auth.currentAccessTokenOrNull()
+    },
+)

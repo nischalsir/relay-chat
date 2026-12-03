@@ -66,6 +66,16 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-03, release 0.17.0 (chat backup, sign-up bot check):
+
+| Check | Result |
+|---|---|
+| Chat backup | Settings > Chat backup: on with a 6-digit PIN (asked twice; 111111, 123456 and the like refused), Back up now, Change PIN (backup kept), Turn off (deleted). Daily on Wi-Fi while charging (WorkManager). Messages only: no photos/videos/files, no disappearing, view-once, unsent or deleted messages. A new phone sees "Restore your messages" on the chat list; restored words stand in for messages it can't open (`restored` table, Room v9, used by `SyncEngine.keepOpened`) |
+| Backup crypto | Phone key D encrypts the file (AES-GCM, gzip JSON). D is wrapped with PBKDF2(PIN, 200k) + a random server share that `backup_unlock` returns only for the right proof (bcrypt). 10 wrong PINs in a row delete the backup. Weakness, on the privacy page: someone with full database access can try all PINs |
+| Sign-up check | Create account shows Cloudflare Turnstile (`/verify` on the site, in a WebView); the `signup-check` Auth hook (Before User Created) checks the token with Cloudflare and refuses sign-ups without one. Sign-in is not affected. **Apps 0.16.0 and older can no longer create accounts** |
+| Tests | pgTAP 702/702 (`backup_test.sql`); Deno: `signup-check` 6, `chat-backup` paths 1; Kotlin: `BackupCryptoTest` 6, `BackupContentsTest` 4, `BackupTextTest` 4, `CheckStepTest` 3; all unit tests pass. RPC shapes checked against local Supabase (found and fixed: Postgres base64 has line breaks). Screens checked in the preview build on the emulator; Turnstile widget checked on the live page |
+| Not yet | Backup upload/restore through R2 and the sign-up check end to end, on the real server, after deploy |
+
 2026-12-03, release 0.16.0 (update alerts, download page): the chat list shows "Relay X is out" with Update / Later when GitHub has a newer release (checked at most every 6 hours; Later hides it for a day; Update opens the APK for this phone, 64-bit or 32-bit). Download page and privacy policy live at https://relay-chat-1fg.pages.dev (`web/`). Old US bucket `relay-chat-media` emptied and deleted; the R2 key now covers only `relay-media-apac`. Tests: `AppUpdateRulesTest` (10), `UpdateSummaryTest` (2), all unit tests pass; card and Later checked by eye in the preview build on the emulator.
 
 2026-12-03, server only (no app update): chat files moved to an Asia-Pacific R2 bucket, `relay-media-apac`. From Nepal, 2 MB: upload 3.5 s → 0.85 s, download 1.0 s → 0.56 s, each request 333 → 258 ms. Live files copied across; the old bucket is kept for now as a backup.

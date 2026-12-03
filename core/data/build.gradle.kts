@@ -42,6 +42,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.ktor.okhttp)
     implementation(libs.coil.core)
     implementation(libs.libsignal.android)

@@ -1,7 +1,13 @@
 package com.talkora.core.contracts
 
 /** What this build can really do. The UI hides the rest. */
-data class Features(val media: Boolean, val voice: Boolean, val calls: Boolean)
+data class Features(
+    val media: Boolean,
+    val voice: Boolean,
+    val calls: Boolean,
+    /** New accounts pass the Cloudflare Turnstile check first. */
+    val humanCheck: Boolean = false,
+)
 
 /** Work to begin when the app process starts. */
 fun interface AppStartup {

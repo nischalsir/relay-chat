@@ -1,0 +1,236 @@
+package com.talkora.core.data.backup
+
+import android.content.Context
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.BackupOffer
+import com.talkora.core.contracts.BackupStatus
+import com.talkora.core.contracts.ChatBackups
+import com.talkora.core.contracts.RestoreOutcome
+import com.talkora.core.data.ChatDao
+import com.talkora.core.data.SecureStore
+import com.talkora.core.data.toAppError
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
+import java.util.Base64
+
+/**
+ * Turns backups on and off, makes them, and restores them. See [BackupCrypto] for how they are locked.
+ * Base64 from the server is read with the MIME decoder: Postgres breaks it into 76-character lines.
+ */
+internal class ChatBackupService(
+    context: Context,
+    private val store: SecureStore,
+    private val dao: ChatDao,
+    private val remote: BackupRemote,
+    private val user: () -> String?,
+    private val schedule: BackupSchedule,
+    /** Runs sync again once restored messages are in, so the chat list shows their words. */
+    private val afterRestore: () -> Unit,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ChatBackups {
+    private val prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE)
+    private val lock = Mutex()
+    private val _status = MutableStateFlow(BackupStatus())
+    override val status: StateFlow<BackupStatus> = _status.asStateFlow()
+    private val _offer = MutableStateFlow<BackupOffer?>(null)
+    override val offer: StateFlow<BackupOffer?> = _offer.asStateFlow()
+
+    private suspend fun key(): ByteArray? = store.get(KEY)?.takeIf { it.isNotEmpty() }?.let { Base64.getDecoder().decode(it) }
+
+    private fun local(on: Boolean) = BackupStatus(
+        on = on,
+        lastMadeAt = prefs.getLong(MADE_AT, 0).takeIf { on && it > 0 }?.let(Instant::ofEpochMilli),
+        sizeBytes = prefs.getLong(SIZE, 0).takeIf { on && it > 0 },
+    )
+
+    override suspend fun refresh() {
+        val me = user() ?: return
+        val on = key() != null
+        _status.update { local(on).copy(running = it.running) }
+        val info = runCatching { remote.info() }.getOrElse { return }
+        if (on) {
+            // Turned off on another phone, or deleted after wrong PINs: this phone stops too.
+            if (info == null) forgetHere() else {
+                info.instant("made_at")?.let { prefs.edit().putLong(MADE_AT, it.toEpochMilli()).apply() }
+                info.long("size")?.let { prefs.edit().putLong(SIZE, it).apply() }
+                _status.update { local(true).copy(running = it.running) }
+                schedule.start()
+            }
+            _offer.value = null
+        } else {
+            _offer.value = info?.takeIf { it.instant("made_at") != null && prefs.getString(NOT_NOW, null) != me }
+                ?.let { BackupOffer(it.instant("made_at"), it.long("size"), it.int("tries_left") ?: 0) }
+        }
+    }
+
+    override suspend fun turnOn(pin: String): AppResult<Unit> {
+        if (!ChatBackups.isPin(pin)) return AppResult.Failure(AppError.InvalidInput("pin"))
+        val setUp = tryBackup {
+            lock.withLock {
+                val d = BackupCrypto.random(32)
+                setPin(pin, d, keep = false)
+                store.put(KEY, Base64.getEncoder().encodeToString(d))
+                prefs.edit().remove(MADE_AT).remove(SIZE).apply()
+                _status.value = local(true)
+                _offer.value = null
+                schedule.start()
+            }
+        }
+        if (setUp is AppResult.Failure) return setUp
+        return backUpNow()
+    }
+
+    override suspend fun changePin(pin: String): AppResult<Unit> {
+        if (!ChatBackups.isPin(pin)) return AppResult.Failure(AppError.InvalidInput("pin"))
+        return tryBackup {
+            lock.withLock { setPin(pin, key() ?: throw BackupRefused(AppError.NotFound), keep = true) }
+        }
+    }
+
+    private suspend fun setPin(pin: String, d: ByteArray, keep: Boolean) {
+        val me = user() ?: throw BackupRefused(AppError.NotSignedIn)
+        val salt = BackupCrypto.random(16)
+        val share = BackupCrypto.random(32)
+        val stretched = withContext(Dispatchers.Default) { BackupCrypto.stretch(pin, salt) }
+        val wrapped = BackupCrypto.seal(BackupCrypto.wrappingKey(stretched, share), d, BackupCrypto.wrapContext(me))
+        remote.setPin(salt, BackupCrypto.proof(stretched), share, wrapped, keep)
+    }
+
+    override suspend fun backUpNow(): AppResult<Unit> = tryBackup {
+        lock.withLock {
+            val me = user() ?: throw BackupRefused(AppError.NotSignedIn)
+            val d = key() ?: throw BackupRefused(AppError.NotFound)
+            _status.update { it.copy(running = true) }
+            try {
+                dao.pruneRestored()
+                val file = withContext(Dispatchers.Default) {
+                    val nicknames = dao.allConversations().mapNotNull { c -> c.nickname?.let { c.id to it } }.toMap()
+                    val contents = Backups.contents(me, now(), dao.backupCandidates(), dao.allRestored(), nicknames)
+                    BackupCrypto.sealFile(d, Backups.encode(contents), me)
+                }
+                try {
+                    remote.upload(file)
+                } catch (e: BackupRefused) {
+                    // The backup was turned off elsewhere, or deleted after wrong PINs.
+                    if (e.error == AppError.NotFound) forgetHere()
+                    throw e
+                }
+                prefs.edit().putLong(MADE_AT, now()).putLong(SIZE, file.size.toLong()).apply()
+            } finally {
+                _status.value = local(key() != null)
+            }
+        }
+    }
+
+    override suspend fun turnOff(): AppResult<Unit> = tryBackup {
+        lock.withLock {
+            remote.delete()
+            forgetHere()
+        }
+    }
+
+    override suspend fun restore(pin: String): AppResult<RestoreOutcome> {
+        if (!ChatBackups.isPin(pin)) return AppResult.Failure(AppError.InvalidInput("pin"))
+        return tryBackup {
+            lock.withLock {
+                val me = user() ?: throw BackupRefused(AppError.NotSignedIn)
+                val info = remote.info() ?: throw BackupRefused(AppError.NotFound)
+                val salt = Base64.getMimeDecoder().decode(info.text("salt") ?: throw BackupRefused(AppError.NotFound))
+                val stretched = withContext(Dispatchers.Default) { BackupCrypto.stretch(pin, salt) }
+                val answer = remote.unlock(BackupCrypto.proof(stretched))
+                if (answer.bool("ok") != true) {
+                    return@withLock if (answer.bool("deleted") == true) {
+                        _offer.value = null
+                        RestoreOutcome.Deleted
+                    } else {
+                        val left = answer.int("tries_left") ?: 0
+                        _offer.update { it?.copy(triesLeft = left) }
+                        RestoreOutcome.WrongPin(left)
+                    }
+                }
+                val share = Base64.getMimeDecoder().decode(answer.text("server_share") ?: throw BackupRefused(AppError.Unknown))
+                val wrapped = Base64.getMimeDecoder().decode(answer.text("wrapped_key") ?: throw BackupRefused(AppError.Unknown))
+                val d = BackupCrypto.open(BackupCrypto.wrappingKey(stretched, share), wrapped, BackupCrypto.wrapContext(me))
+                var count = 0
+                if (answer.bool("has_file") == true) {
+                    val contents = withContext(Dispatchers.Default) { Backups.decode(BackupCrypto.openFile(d, remote.download(), me)) }
+                    if (contents.user != me) throw BackupRefused(AppError.PermissionDenied)
+                    dao.putRestored(contents.messages.map(Backups::rowOf))
+                    dao.applyRestored()
+                    dao.pruneRestored()
+                    contents.nicknames.forEach { (chat, name) ->
+                        if (dao.conversation(chat)?.nickname == null) dao.setNickname(chat, name)
+                    }
+                    count = contents.messages.size
+                }
+                // This phone carries on making the backups, with the same PIN.
+                store.put(KEY, Base64.getEncoder().encodeToString(d))
+                info.instant("made_at")?.let { prefs.edit().putLong(MADE_AT, it.toEpochMilli()).apply() }
+                info.long("size")?.let { prefs.edit().putLong(SIZE, it).apply() }
+                _status.value = local(true)
+                _offer.value = null
+                schedule.start()
+                afterRestore()
+                RestoreOutcome.Restored(count)
+            }
+        }
+    }
+
+    override fun notNow() {
+        user()?.let { prefs.edit().putString(NOT_NOW, it).apply() }
+        _offer.value = null
+    }
+
+    /** Stops backups on this phone only. Signing out calls this too. */
+    suspend fun forgetHere() {
+        store.put(KEY, "")
+        prefs.edit().remove(MADE_AT).remove(SIZE).apply()
+        schedule.stop()
+        _status.value = BackupStatus()
+    }
+
+    private companion object {
+        const val KEY = "backup_key"
+        const val MADE_AT = "madeAt"
+        const val SIZE = "size"
+        const val NOT_NOW = "notNow"
+    }
+
+    private fun JsonObject.bool(name: String) = this[name]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() }
+    private fun JsonObject.int(name: String) = this[name]?.let { runCatching { it.jsonPrimitive.intOrNull }.getOrNull() }
+    private fun JsonObject.long(name: String) = text(name)?.toLongOrNull()
+    private fun JsonObject.instant(name: String) = text(name)?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+}
+
+/** Like [attempt], but a refusal the server named keeps its meaning, and a backup that will not open is not "offline". */
+private suspend fun <T> tryBackup(block: suspend () -> T): AppResult<T> = try {
+    AppResult.Success(block())
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: BackupRefused) {
+    AppResult.Failure(e.error)
+} catch (e: java.security.GeneralSecurityException) {
+    AppResult.Failure(AppError.Unknown)
+} catch (e: IllegalArgumentException) {
+    AppResult.Failure(AppError.Unknown)
+} catch (e: Exception) {
+    AppResult.Failure(e.toAppError())
+}
+
+/** Once a day on Wi-Fi while charging. */
+internal interface BackupSchedule {
+    fun start()
+    fun stop()
+}

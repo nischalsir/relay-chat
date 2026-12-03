@@ -50,7 +50,7 @@ internal class SupabaseAuthRepository(
     override val email: Flow<String?> =
         client.auth.sessionStatus.map { client.auth.currentUserOrNull()?.email }.distinctUntilChanged()
 
-    override suspend fun register(email: String, password: String): AppResult<Unit> {
+    override suspend fun register(email: String, password: String, humanCheck: String?): AppResult<Unit> {
         val address = email.trim()
         if ('@' !in address) return fail(AppError.InvalidInput("email"))
         if (password.length < MIN_PASSWORD) return fail(AppError.WeakPassword)
@@ -58,6 +58,9 @@ internal class SupabaseAuthRepository(
             client.auth.signUpWith(Email) {
                 this.email = address
                 this.password = password
+                if (humanCheck != null) data = kotlinx.serialization.json.buildJsonObject {
+                    put("turnstile", kotlinx.serialization.json.JsonPrimitive(humanCheck))
+                }
             }
             unverified.value = address
         }

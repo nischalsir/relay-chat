@@ -102,6 +102,8 @@ fun ChatsScreen(
     update: com.talkora.core.contracts.AppUpdate? = null,
     onUpdate: (com.talkora.core.contracts.AppUpdate) -> Unit = {},
     onUpdateLater: () -> Unit = {},
+    /** Another card under the update card, such as the offer to restore a backup. */
+    extraCard: @Composable () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -212,6 +214,7 @@ fun ChatsScreen(
         }
 
         UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        extraCard()
         DeliveryHelp(onFixDelivery)
         AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

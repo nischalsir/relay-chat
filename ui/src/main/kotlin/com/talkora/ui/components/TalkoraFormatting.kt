@@ -152,6 +152,8 @@ fun AppError.toUserMessage(): String = when (this) {
         "bio" -> "Bio must be 160 characters or fewer."
         "usernamePrefix" -> "Type at least 3 characters to search usernames."
         "text" -> "Message must be between 1 and 4000 characters."
+        "humanCheck" -> "Couldn't confirm you're a person. Check your connection and try again."
+        "pin" -> "The PIN is 6 digits."
         else -> "Please check your $field and try again."
     }
     AppError.Unknown -> "Something went wrong. Please try again."
