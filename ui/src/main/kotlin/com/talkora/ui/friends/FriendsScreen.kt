@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -139,11 +140,18 @@ class FriendsViewModel @Inject constructor(
     fun cancel(user: UserId) = act(user) { friends.cancel(user) }
     fun remove(user: UserId) = act(user) { friends.remove(user) }
 
-    /** Their chat, opened if there is none yet. */
+    /**
+     * Their chat. A chat id the friends list knows is used only if that chat is on this phone; one deleted from the
+     * list goes through openDirect, which brings it back.
+     */
     fun open(user: UserId, known: ConversationId?, onOpened: (ConversationId) -> Unit) {
-        if (known != null) return onOpened(known)
         act(user) {
-            conversations.openDirect(user).also { if (it is AppResult.Success) onOpened(it.value) }
+            if (known != null && conversations.observe(known).first() != null) {
+                onOpened(known)
+                AppResult.Success(Unit)
+            } else {
+                conversations.openDirect(user).also { if (it is AppResult.Success) onOpened(it.value) }
+            }
         }
     }
 

@@ -66,7 +66,7 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
-2026-12-03, server only (no app update): fixed "Item could not be found" when sending in a chat you had deleted and then opened again from Friends. Opening a chat now brings it back to your list (old messages stay hidden), like a new message already did (`open_direct_conversation` clears `removed`). Test added to `round9_test.sql`; pgTAP 707/707.
+2026-12-03, release 0.17.1 (deleted chat opened again from Friends): the chat had no name ("?") and sending said "Item could not be found". Cause: the friends list kept handing out the deleted chat's id, so the app opened a chat it no longer had, and opening a chat never cleared `removed` on the server. Server (live, works for 0.17.0 too once its friends list refreshes): `get_friends` leaves out a chat you deleted, and `open_direct_conversation` brings it back (old messages stay hidden). App: Friends opens a known chat only if it is on the phone, otherwise through openDirect; openDirect never opens a chat the phone doesn't have. Tests: `round9_test.sql` (pgTAP 709/709), `OpenDeletedChatTest` (2); all unit tests pass. Not checked by hand on a phone yet.
 
 2026-12-03, release 0.17.0 (chat backup, sign-up bot check):
 

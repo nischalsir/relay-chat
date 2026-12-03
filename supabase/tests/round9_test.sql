@@ -122,8 +122,11 @@ select is((select count(*)::int from sync_messages(pg_temp.c(), 0) where not hid
 -- Deleted, then opened again from Friends: the same chat comes back, empty, and can be written in.
 select clear_chat(pg_temp.c(), true);
 select is((select count(*)::int from get_inbox()), 0, 'deleted again');
+select is((select conversation_id from get_friends() where user_id = pg_temp.u('a')), null,
+  'the friends list does not hand out the deleted chat, so the app opens it properly');
 select is(open_direct_conversation(pg_temp.u('a')), pg_temp.c(), 'opening the friend gives the same chat');
 select is((select count(*)::int from get_inbox()), 1, 'opening it brings it back to the list');
+select is((select conversation_id from get_friends() where user_id = pg_temp.u('a')), pg_temp.c(), 'and the friends list has it again');
 select is((select count(*)::int from sync_messages(pg_temp.c(), 0) where not hidden), 0, 'without the deleted messages');
 select is((select count(*)::int from send_message(pg_temp.m(21), pg_temp.c(), 'hii')), 1, 'and a message can be sent');
 reset role;

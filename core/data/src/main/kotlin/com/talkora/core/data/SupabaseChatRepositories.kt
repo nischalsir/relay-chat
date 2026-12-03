@@ -159,10 +159,17 @@ internal class SupabaseConversationRepository(
     override fun observeTotalUnread(): Flow<Int> =
         observeInbox(archived = false).map { list -> list.sumOf { it.unreadCount } }.distinctUntilChanged()
 
-    override suspend fun openDirect(userId: UserId): AppResult<ConversationId> = attempt {
-        val id = remote.openDirect(userId.value)
-        if (dao.conversation(id) == null) engine.refresh()
-        ConversationId(id)
+    override suspend fun openDirect(userId: UserId): AppResult<ConversationId> {
+        val opened = attempt {
+            val id = remote.openDirect(userId.value)
+            if (dao.conversation(id) == null) engine.refresh()
+            id
+        }
+        if (opened is AppResult.Failure) return opened
+        val id = (opened as AppResult.Success).value
+        // Never open a chat this phone doesn't have: it would have no name and couldn't send.
+        if (dao.conversation(id) == null) return fail(AppError.Unknown)
+        return AppResult.Success(ConversationId(id))
     }
 
     override suspend fun setPinned(id: ConversationId, pinned: Boolean) = change(id) { it.copy(pinned = pinned) }

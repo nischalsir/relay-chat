@@ -37,3 +37,29 @@ begin
   end if;
   return result;
 end $$;
+
+-- The friends list leaves out a chat you deleted, so the app opens it through open_direct_conversation (which brings it
+-- back) instead of going straight to a chat the phone no longer has.
+create or replace function private.get_friends() returns setof public.friend_card
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  uid uuid := private.require_user();
+begin
+  return query
+    select p.id, p.username, p.display_name, p.avatar_path, x.state, x.since,
+      (select c.id from private.conversations c
+         join private.conversation_members me on me.conversation_id = c.id and me.user_id = uid and not me.removed
+         where c.direct_key = least(uid, p.id)::text || ':' || greatest(uid, p.id)::text)
+    from (
+      select case when f.a = uid then f.b else f.a end as other, 'friend'::text as state, f.since
+        from private.friends f where f.a = uid or f.b = uid
+      union all
+      select r.sender_id, 'incoming', r.created_at from private.friend_requests r where r.recipient_id = uid
+      union all
+      select r.recipient_id, 'outgoing', r.created_at from private.friend_requests r where r.sender_id = uid
+    ) x
+    join public.profiles p on p.id = x.other
+    where not private.is_blocked_between(uid, p.id)
+    order by x.since desc
+    limit 2000;
+end $$;

@@ -59,7 +59,11 @@ class InMemoryConversationRepository(private val b: InMemoryBackend) : Conversat
         return ok
     }
 
-    override suspend fun clear(id: ConversationId, remove: Boolean): AppResult<Unit> = ok
+    override suspend fun clear(id: ConversationId, remove: Boolean): AppResult<Unit> {
+        // Deleting takes the chat off this phone, as the real one does.
+        if (remove) b.conversations.update { list -> list.filterNot { it.id == id } }
+        return ok
+    }
 
     override suspend fun setDisappearing(id: ConversationId, seconds: Int?): AppResult<Unit> {
         b.changeConversation(id) { it.copy(disappearSeconds = seconds) }
