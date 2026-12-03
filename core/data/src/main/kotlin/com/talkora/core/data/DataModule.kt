@@ -189,6 +189,10 @@ internal object DataModule {
     fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)
 
     @Provides @Singleton
+    fun updates(@ApplicationContext context: Context, config: UpdateConfig): com.talkora.core.contracts.AppUpdates =
+        GithubUpdates(context, config, android.os.Build.SUPPORTED_ABIS.toList())
+
+    @Provides @Singleton
     fun gifs(config: KlipyConfig): com.talkora.core.contracts.GifSearch = KlipyGifs(config, animated = android.os.Build.VERSION.SDK_INT >= 28)
 
     /** Sync runs from the start of the process, not from the first screen that shows chats. */

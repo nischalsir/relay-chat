@@ -366,6 +366,13 @@ private fun AuthenticatedAppShell(
                 val chatsVm: ChatsViewModel = hiltViewModel()
                 val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
                 val chatDrafts by chatsVm.drafts.collectAsStateWithLifecycle()
+                val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
+                val update by updateVm.available.collectAsStateWithLifecycle()
+                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                    updateVm.check()
+                    onPauseOrDispose { }
+                }
                 val callsVm: CallHistoryViewModel = hiltViewModel()
                 val callsState by callsVm.uiState.collectAsStateWithLifecycle()
                 val profileVm: ProfileViewModel = hiltViewModel()
@@ -425,6 +432,9 @@ private fun AuthenticatedAppShell(
                                     onToggleMute = chatsVm::toggleMute,
                                     onToggleArchive = chatsVm::toggleArchive,
                                     onDismissError = chatsVm::dismissError,
+                                    update = update,
+                                    onUpdate = { runCatching { uriHandler.openUri(it.downloadUrl) } },
+                                    onUpdateLater = updateVm::later,
                                     onDeleteChat = chatsVm::deleteChat,
                                     drafts = chatDrafts,
                                 )

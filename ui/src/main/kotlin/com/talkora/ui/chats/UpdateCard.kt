@@ -1,0 +1,73 @@
+package com.talkora.ui.chats
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.talkora.core.contracts.AppUpdate
+import com.talkora.core.contracts.AppUpdates
+import com.talkora.ui.theme.TalkoraTheme
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class UpdateViewModel @Inject constructor(private val updates: AppUpdates) : ViewModel() {
+    val available = updates.available
+
+    fun check() {
+        viewModelScope.launch { updates.check() }
+    }
+
+    fun later() = updates.later()
+}
+
+/** What the card says under its title: the first line of the release notes, or how to get it. */
+internal fun updateSummary(update: AppUpdate): String =
+    update.notes.lineSequence().map { it.trim().removePrefix("-").removePrefix("*").trim() }.firstOrNull { it.isNotEmpty() }
+        ?: "Tap Update to get it. Your chats stay."
+
+@Composable
+fun UpdateCard(update: AppUpdate?, onUpdate: (AppUpdate) -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = TalkoraTheme.colors
+    AnimatedVisibility(update != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        val shown = update ?: return@AnimatedVisibility
+        Surface(shape = RoundedCornerShape(20.dp), color = colors.accentSoft, modifier = modifier.fillMaxWidth()) {
+            Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 10.dp, bottom = 8.dp)) {
+                Text("Relay ${shown.version} is out", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Text(
+                    updateSummary(shown), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, androidx.compose.ui.Alignment.End)) {
+                    TextButton(onClick = onLater) { Text("Later", color = colors.textSecondary) }
+                    Button(
+                        onClick = { onUpdate(shown) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    ) { Text("Update") }
+                }
+            }
+        }
+    }
+}

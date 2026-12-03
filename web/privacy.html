@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay privacy policy</title>
+  <meta name="theme-color" content="#0d0f14">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="prose">
+  <div class="brand">
+    <a href="/"><img src="/icon.svg" alt="Relay"></a>
+    <h1>Privacy</h1>
+  </div>
+  <p class="tagline">Relay is a small, free chat app made for friends. No ads, no tracking, nothing sold. Last updated 3 December 2026.</p>
+
+  <h2>What only you and your friends can read</h2>
+  <p>Messages, photos, videos, voice messages, documents, shared locations and edits are end-to-end encrypted on your phone before they are sent. The server passes them on but cannot read them. Calls are encrypted between the phones too.</p>
+
+  <h2>What the server keeps</h2>
+  <ul>
+    <li><strong>Your account:</strong> email address, password (stored hashed), username, display name, bio and profile photo.</li>
+    <li><strong>Your chats:</strong> who is in each chat and when messages were sent, delivered and read, so they reach the right phones. Not what they say.</li>
+    <li><strong>Files:</strong> stored encrypted only until every phone that should get them has downloaded them, then deleted. Files nobody downloads are deleted after 30 days. Unsending deletes them at once. A small encrypted preview of a photo or video is kept up to 30 days so it can be shown and forwarded.</li>
+    <li><strong>Your phones:</strong> a notification token and the keys needed for encryption, for each phone you use.</li>
+  </ul>
+
+  <h2>Services Relay uses</h2>
+  <ul>
+    <li><strong>Supabase:</strong> accounts and the chat server.</li>
+    <li><strong>Cloudflare:</strong> encrypted file storage, relaying calls when phones cannot connect directly, and this website.</li>
+    <li><strong>Google Firebase Cloud Messaging:</strong> wakes your phone for new messages and calls. Notifications carry no message text; your phone fetches and decrypts the message itself.</li>
+    <li><strong>GitHub:</strong> hosts the app downloads. The app asks GitHub every few hours whether a newer version is out; nothing about you is sent.</li>
+    <li><strong>KLIPY:</strong> GIF search. What you type in GIF search is sent to KLIPY.</li>
+  </ul>
+  <p>When you send a link, your phone visits it to make the preview, so that website sees your phone's address, as it would if you opened the link.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Unsend removes a message and its files for everyone. Deleting your account (in Settings) removes your account, profile and profile photo and signs out every phone. Messages you already sent stay in your friends' chats, marked as from a deleted account.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or problems: open an issue at <a href="https://github.com/nischalsir/relay-chat/issues">github.com/nischalsir/relay-chat</a>.</p>
+
+  <footer><a href="/">Back to download</a></footer>
+</main>
+</body>
+</html>

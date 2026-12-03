@@ -66,6 +66,8 @@ Commits use the GitHub no-reply address, set for this repository only.
 
 ## Test log
 
+2026-12-03, release 0.16.0 (update alerts, download page): the chat list shows "Relay X is out" with Update / Later when GitHub has a newer release (checked at most every 6 hours; Later hides it for a day; Update opens the APK for this phone, 64-bit or 32-bit). Download page and privacy policy live at https://relay-chat-1fg.pages.dev (`web/`). Old US bucket `relay-chat-media` emptied and deleted; the R2 key now covers only `relay-media-apac`. Tests: `AppUpdateRulesTest` (10), `UpdateSummaryTest` (2), all unit tests pass; card and Later checked by eye in the preview build on the emulator.
+
 2026-12-03, server only (no app update): chat files moved to an Asia-Pacific R2 bucket, `relay-media-apac`. From Nepal, 2 MB: upload 3.5 s → 0.85 s, download 1.0 s → 0.56 s, each request 333 → 258 ms. Live files copied across; the old bucket is kept for now as a backup.
 
 2026-12-02, release 0.15.1 (tap to download, round progress):

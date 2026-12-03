@@ -57,6 +57,14 @@ object PreviewModule {
     @Provides @Singleton
     fun sounds(): SoundRepository = InMemorySounds()
 
+    /** The preview never offers an update. */
+    @Provides @Singleton
+    fun updates(): AppUpdates = object : AppUpdates {
+        override val available = kotlinx.coroutines.flow.MutableStateFlow<AppUpdate?>(null)
+        override suspend fun check() {}
+        override fun later() {}
+    }
+
     @Provides @Singleton
     fun locks(): PrivacyLocks = InMemoryLocks()
 

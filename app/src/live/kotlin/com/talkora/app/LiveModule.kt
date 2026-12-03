@@ -18,6 +18,9 @@ object LiveModule {
     fun klipy() = com.talkora.core.data.KlipyConfig(BuildConfig.KLIPY_KEY)
 
     @Provides
+    fun updates() = com.talkora.core.data.UpdateConfig(BuildConfig.VERSION_NAME)
+
+    @Provides
     fun push() = PushConfig(
         BuildConfig.FCM_APP_ID, BuildConfig.FCM_API_KEY, BuildConfig.FCM_PROJECT, BuildConfig.FCM_SENDER, BuildConfig.VERSION_NAME,
     )

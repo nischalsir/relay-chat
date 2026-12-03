@@ -99,6 +99,9 @@ fun ChatsScreen(
     onDismissError: () -> Unit,
     onDeleteChat: (ConversationSummary) -> Unit = {},
     drafts: Map<ConversationId, com.talkora.core.contracts.Draft> = emptyMap(),
+    update: com.talkora.core.contracts.AppUpdate? = null,
+    onUpdate: (com.talkora.core.contracts.AppUpdate) -> Unit = {},
+    onUpdateLater: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -208,6 +211,7 @@ fun ChatsScreen(
             )
         }
 
+        UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         DeliveryHelp(onFixDelivery)
         AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

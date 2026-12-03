@@ -16,3 +16,16 @@ object AppWindow {
     /** The video call is in a small floating window. */
     val pip = kotlinx.coroutines.flow.MutableStateFlow(false)
 }
+
+/** A newer Relay than the one installed. [downloadUrl] is the APK for this phone, or the release page. */
+data class AppUpdate(val version: String, val notes: String, val downloadUrl: String)
+
+/** Tells the person when a newer version is out. */
+interface AppUpdates {
+    /** A newer version, unless the person said "Later" to it less than a day ago. */
+    val available: kotlinx.coroutines.flow.StateFlow<AppUpdate?>
+    /** Looks for one, at most every few hours. */
+    suspend fun check()
+    /** Hides this version for a day. */
+    fun later()
+}

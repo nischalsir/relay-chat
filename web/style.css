@@ -1,0 +1,49 @@
+:root {
+  --bg: #0d0f14;
+  --card: #161a22;
+  --line: #262c38;
+  --text: #f2f4f8;
+  --soft: #a7afbf;
+  --violet: #8b5cf6;
+  --blue: #2f6bff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: radial-gradient(1200px 600px at 50% -200px, #22195066, transparent), var(--bg);
+  color: var(--text);
+}
+main { max-width: 560px; margin: 0 auto; padding: 48px 20px 64px; }
+a { color: #9db6ff; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand img { width: 64px; height: 64px; border-radius: 16px; }
+h1 { font-size: 34px; line-height: 1.1; margin: 0; letter-spacing: -0.02em; }
+.tagline { color: var(--soft); margin: 18px 0 28px; font-size: 18px; }
+.download {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; padding: 16px 20px; border-radius: 16px;
+  background: linear-gradient(135deg, var(--violet), var(--blue));
+  color: #fff; text-decoration: none; font-weight: 650; font-size: 18px;
+  box-shadow: 0 10px 30px #2f6bff40;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.download:active { transform: scale(0.98); }
+.download svg { width: 22px; height: 22px; }
+.meta { color: var(--soft); font-size: 14px; text-align: center; margin: 10px 0 0; }
+.other { text-align: center; font-size: 14px; margin: 6px 0 0; }
+section { margin-top: 36px; }
+h2 { font-size: 20px; margin: 0 0 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px; }
+ol.steps { margin: 0; padding-left: 22px; }
+ol.steps li { margin: 8px 0; }
+ul.features { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+ul.features li { padding-left: 26px; position: relative; }
+ul.features li::before { content: ""; position: absolute; left: 0; top: 8px; width: 12px; height: 12px; border-radius: 4px; background: linear-gradient(135deg, var(--violet), var(--blue)); }
+.notes { white-space: pre-line; color: var(--soft); margin: 0; }
+footer { margin-top: 44px; color: var(--soft); font-size: 14px; text-align: center; }
+.prose h2 { margin-top: 28px; }
+.prose p, .prose li { color: #d6dbe5; }
+.meta.left { text-align: left; margin-top: 12px; }
