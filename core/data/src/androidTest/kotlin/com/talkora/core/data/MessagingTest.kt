@@ -588,11 +588,15 @@ class MessagingTest {
         val fresh = Device()
         fresh.auth.signIn(emails[p.idB]!!, PASSWORD)
         fresh.ready()
+        // Its keys first: an edit only reaches phones that existed when it was made.
+        withTimeout(20_000) { while (fresh.e2e.device() == null) delay(200) }
         val page = withTimeout(20_000) { fresh.messages.observe(p.c).first { it.messages.size == 50 } }
         assertTrue(page.hasMore)
         // Changed before its page has been loaded.
         assertEquals(done, p.a.messages.edit(p.c, first, "number 1 edited"))
         delay(2_000)
+        // Caught up with the edit before that page is loaded, as a phone with the app open would be.
+        fresh.engine.refresh()
         assertEquals(50, fresh.page(p.c, "no hole in history") { true }.size)
         assertEquals(done, fresh.messages.loadOlder(p.c))
         val all = withTimeout(20_000) { fresh.messages.observe(p.c).first { it.messages.size == 64 } }

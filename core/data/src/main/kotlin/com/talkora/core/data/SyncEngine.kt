@@ -311,7 +311,10 @@ internal class SyncEngine(
             // A full answer may end in the middle of one change, so that change is asked for again.
             val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last
             changes.filter { it.deletedAt != null || it.hidden }.forEach { gone -> dao.message(gone.id)?.let(media::forget) }
-            dao.storeChanges(row.id, keepOpened(changes.map { it.toRow() }), complete)
+            // Changes to history older than what is loaded wait for that page. Opening them now would use up their
+            // envelopes (an edit is sent once to each phone) for rows that are then not kept.
+            val floor = dao.conversation(row.id)?.floorSeq ?: 0
+            dao.storeChanges(row.id, keepOpened(changes.map { it.toRow() }.filter { (it.seq ?: 0) >= floor }), complete)
             listOpened(row.id)
             fetchAhead(changes)
             if (changes.size < SYNC_ROWS) break
