@@ -6,6 +6,22 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -48,7 +63,6 @@ import com.talkora.core.contracts.RestoreOutcome
 import com.talkora.ui.components.PrimaryPillButton
 import com.talkora.ui.components.SettingsRow
 import com.talkora.ui.components.SettingsSectionCard
-import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.formatFileSize
 import com.talkora.ui.components.toUserMessage
 import com.talkora.ui.icons.TalkoraIcons
@@ -304,7 +318,7 @@ private fun NewPinDialog(title: String, onDone: (String) -> Unit, onCancel: () -
                     color = colors.textSecondary,
                 )
                 Spacer(Modifier.height(14.dp))
-                PinField(pin, { pin = it; problem = null }, problem)
+                PinField(pin, { pin = it; problem = null }, problem, onDone = ::next)
             }
         },
         confirmButton = {
@@ -316,17 +330,51 @@ private fun NewPinDialog(title: String, onDone: (String) -> Unit, onCancel: () -
     )
 }
 
+/** Six boxes, one per digit, filled with a dot as each is typed. The keyboard opens straight away. */
 @Composable
-private fun PinField(pin: String, onChange: (String) -> Unit, problem: String?) {
-    SoftPillTextField(
-        value = pin,
-        onValueChange = { typed -> onChange(typed.filter(Char::isDigit).take(ChatBackups.PIN_LENGTH)) },
-        placeholder = "6-digit PIN",
-        isError = problem != null,
-        supportingText = problem,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-    )
+private fun PinField(pin: String, onChange: (String) -> Unit, problem: String?, onDone: () -> Unit = {}) {
+    val colors = TalkoraTheme.colors
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Column {
+        BasicTextField(
+            value = pin,
+            onValueChange = { typed -> onChange(typed.filter(Char::isDigit).take(ChatBackups.PIN_LENGTH)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (pin.length == ChatBackups.PIN_LENGTH) onDone() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                .semantics { contentDescription = "6-digit PIN, ${pin.length} entered" },
+            decorationBox = { _ ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(ChatBackups.PIN_LENGTH) { i ->
+                        val next = i == pin.length
+                        val edge = when {
+                            problem != null -> colors.destructive
+                            next -> colors.accent
+                            else -> colors.surfaceBorder
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .aspectRatio(0.82f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.background)
+                                .border(if (next) 2.dp else 1.dp, edge, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (i < pin.length) Box(Modifier.size(10.dp).clip(CircleShape).background(colors.textPrimary))
+                        }
+                    }
+                }
+            },
+        )
+        if (problem != null) {
+            Text(problem, style = MaterialTheme.typography.bodySmall, color = colors.destructive, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
 }
 
 /** On the chat list after signing in on a phone that doesn't make the backups: offers to restore. */
@@ -334,83 +382,96 @@ private fun PinField(pin: String, onChange: (String) -> Unit, problem: String?) 
 fun RestoreCard(offer: BackupOffer?, busy: Boolean, onRestore: (String, (RestoreOutcome?) -> Unit) -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
     val colors = TalkoraTheme.colors
     var entering by remember { mutableStateOf(false) }
+    // Said in the dialog when it opens again: a wrong PIN, or no connection.
+    var problem by remember { mutableStateOf<String?>(null) }
+    var gone by remember { mutableStateOf(false) }
     // The dialog outlives the card: after the last wrong PIN the offer is gone, but the dialog still says why.
     var last by remember { mutableStateOf(offer) }
     if (offer != null) last = offer
+
+    // The dialog closes at once and the restore carries on here; only a problem brings it back.
+    fun restore(pin: String) {
+        entering = false
+        problem = null
+        onRestore(pin) { outcome ->
+            when (outcome) {
+                is RestoreOutcome.Restored -> Unit
+                is RestoreOutcome.WrongPin -> { problem = "Wrong PIN. Try again."; entering = true }
+                RestoreOutcome.Deleted -> gone = true
+                null -> { problem = "Couldn't restore. Check your connection and try again."; entering = true }
+            }
+        }
+    }
+
     AnimatedVisibility(offer != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val shown = offer ?: return@AnimatedVisibility
         Surface(shape = RoundedCornerShape(20.dp), color = colors.accentSoft, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()) {
-            Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 10.dp, bottom = 8.dp)) {
-                Text("Restore your messages", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                Text(
-                    "You have a backup" + (shown.madeAt?.let { " from " + backupTime(it).replaceFirstChar(Char::lowercase) } ?: "") +
-                        ". Enter its PIN to read your old messages here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, androidx.compose.ui.Alignment.End)) {
-                    TextButton(onClick = onNotNow) { Text("Not now", color = colors.textSecondary) }
-                    Button(
-                        onClick = { entering = true },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-                    ) { Text("Restore") }
+            Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 10.dp, bottom = if (busy) 14.dp else 8.dp)) {
+                Text(if (busy) "Restoring your messages…" else "Restore your messages", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                if (busy) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, end = 6.dp)) {
+                        CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("You can keep using Relay. Old messages appear when it's done.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    }
+                } else {
+                    Text(
+                        "You have a backup" + (shown.madeAt?.let { " from " + backupTime(it).replaceFirstChar(Char::lowercase) } ?: "") +
+                            ". Enter its PIN to read your old messages here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                        TextButton(onClick = onNotNow) { Text("Not now", color = colors.textSecondary) }
+                        Button(
+                            onClick = { problem = null; entering = true },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                        ) { Text("Restore") }
+                    }
                 }
             }
         }
     }
-    if (entering) last?.let { RestoreDialog(it, busy, onRestore, onClose = { entering = false }) }
+    if (entering && !busy) last?.let { RestoreDialog(it, problem, ::restore, onClose = { entering = false }) }
+    if (gone) {
+        AlertDialog(
+            onDismissRequest = { gone = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Backup deleted", color = colors.textPrimary) },
+            text = { Text("Too many wrong PINs, so the backup was deleted. Your new messages still work.", color = colors.textSecondary) },
+            confirmButton = { TextButton(onClick = { gone = false }) { Text("OK", color = colors.accent) } },
+        )
+    }
 }
 
 @Composable
-private fun RestoreDialog(offer: BackupOffer, busy: Boolean, onRestore: (String, (RestoreOutcome?) -> Unit) -> Unit, onClose: () -> Unit) {
+private fun RestoreDialog(offer: BackupOffer, problem: String?, onRestore: (String) -> Unit, onClose: () -> Unit) {
     val colors = TalkoraTheme.colors
     var pin by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf(false) }
+    var shownProblem by remember(problem) { mutableStateOf(problem) }
 
     AlertDialog(
-        onDismissRequest = { if (!busy) onClose() },
+        onDismissRequest = onClose,
         containerColor = colors.surfaceElevated,
-        title = { Text(if (gone) "Backup deleted" else "Enter backup PIN", color = colors.textPrimary) },
+        title = { Text("Enter backup PIN", color = colors.textPrimary) },
         text = {
-            if (gone) {
-                Text("Too many wrong PINs, so the backup was deleted. Your new messages still work.", color = colors.textSecondary)
-            } else {
-                Column {
-                    Text(
-                        "${offer.triesLeft} ${if (offer.triesLeft == 1) "try" else "tries"} left before the backup is deleted.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (offer.triesLeft <= 3) colors.destructive else colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    PinField(pin, { pin = it; problem = null }, problem)
-                    if (busy) {
-                        Text("Checking… this takes a few seconds.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
+            Column {
+                Text(
+                    "${offer.triesLeft} ${if (offer.triesLeft == 1) "try" else "tries"} left before the backup is deleted.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (offer.triesLeft <= 3) colors.destructive else colors.textSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+                PinField(pin, { pin = it; shownProblem = null }, shownProblem, onDone = { onRestore(pin) })
             }
         },
         confirmButton = {
-            if (gone) {
-                TextButton(onClick = onClose) { Text("OK", color = colors.accent) }
-            } else {
-                TextButton(
-                    enabled = !busy && pin.length == ChatBackups.PIN_LENGTH,
-                    onClick = {
-                        onRestore(pin) { outcome ->
-                            when (outcome) {
-                                is RestoreOutcome.Restored -> onClose()
-                                is RestoreOutcome.WrongPin -> { pin = ""; problem = "Wrong PIN." }
-                                RestoreOutcome.Deleted -> gone = true
-                                null -> problem = "Couldn't restore. Check your connection and try again."
-                            }
-                        }
-                    },
-                ) { Text("Restore", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+            TextButton(enabled = pin.length == ChatBackups.PIN_LENGTH, onClick = { onRestore(pin) }) {
+                Text("Restore", color = colors.accent, fontWeight = FontWeight.SemiBold)
             }
         },
-        dismissButton = { if (!gone) TextButton(onClick = onClose, enabled = !busy) { Text("Cancel", color = colors.textSecondary) } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel", color = colors.textSecondary) } },
     )
 }

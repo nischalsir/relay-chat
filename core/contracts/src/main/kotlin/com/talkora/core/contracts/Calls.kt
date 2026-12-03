@@ -59,7 +59,8 @@ interface CallManager {
 
 /** Host these with Compose's AndroidView, and pass the view to [release] in onRelease. */
 interface CallVideoSurfaces {
-    fun createLocalView(context: Context): View
-    fun createRemoteView(context: Context): View
+    /** [small]: a picture shown on top of another one, clipped to rounded corners. */
+    fun createLocalView(context: Context, small: Boolean = false): View
+    fun createRemoteView(context: Context, small: Boolean = false): View
     fun release(view: View)
 }

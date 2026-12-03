@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -101,18 +102,35 @@ fun ActiveCallOverlay(
 ) {
     val statusText = rememberCallStatus(call)
 
-    // In the small floating window: only the other person.
+    // In the small floating window: the other person, with oneself in a corner.
     val floating by com.talkora.core.contracts.AppWindow.pip.collectAsState()
     if (floating) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             if (call.video && call.remoteVideoOn) {
-                androidx.compose.ui.viewinterop.AndroidView(
+                AndroidView(
                     factory = { ctx -> videoSurfaces.createRemoteView(ctx) },
                     onRelease = { view -> videoSurfaces.release(view) },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 Text(call.peer.displayName, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            }
+            if (call.video && call.cameraOn) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .fillMaxWidth(0.34f)
+                        .aspectRatio(3f / 4f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black),
+                ) {
+                    AndroidView(
+                        factory = { ctx -> videoSurfaces.createLocalView(ctx, small = true) },
+                        onRelease = { view -> videoSurfaces.release(view) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         return
@@ -312,6 +330,7 @@ fun ActiveCallOverlay(
 
             Surface(
                 shape = RoundedCornerShape(18.dp),
+                color = Color.Black,
                 border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.3f)),
                 shadowElevation = 8.dp,
                 modifier = Modifier
@@ -342,9 +361,11 @@ fun ActiveCallOverlay(
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.runtime.key(smallIsMine) {
                         AndroidView(
-                            factory = { ctx -> if (smallIsMine) videoSurfaces.createLocalView(ctx) else videoSurfaces.createRemoteView(ctx) },
+                            factory = { ctx ->
+                                if (smallIsMine) videoSurfaces.createLocalView(ctx, small = true) else videoSurfaces.createRemoteView(ctx, small = true)
+                            },
                             onRelease = { view -> videoSurfaces.release(view) },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)),
                         )
                     }
                     // Above the video surface, which would otherwise take the tap.

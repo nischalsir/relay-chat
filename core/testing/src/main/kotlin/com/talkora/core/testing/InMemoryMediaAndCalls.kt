@@ -198,8 +198,8 @@ class InMemoryCallManager(private val b: InMemoryBackend) : CallManager {
 }
 
 class InMemoryCallVideoSurfaces : CallVideoSurfaces {
-    override fun createLocalView(context: Context): View = View(context).apply { setBackgroundColor(Color.DKGRAY) }
-    override fun createRemoteView(context: Context): View = View(context).apply { setBackgroundColor(Color.BLACK) }
+    override fun createLocalView(context: Context, small: Boolean): View = View(context).apply { setBackgroundColor(Color.DKGRAY) }
+    override fun createRemoteView(context: Context, small: Boolean): View = View(context).apply { setBackgroundColor(Color.BLACK) }
     override fun release(view: View) = Unit
 }
 

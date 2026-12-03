@@ -22,6 +22,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -399,40 +403,34 @@ fun MessageItemRow(
                     }
                 }
 
-                // Reactions bar
+                // Reactions: one small pill on the bubble's lower edge, most used first; tapping shows who reacted.
                 if (message.reactions.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(top = 4.dp),
+                    val total = message.reactions.values.sumOf { it.size }
+                    val emojis = message.reactions.entries.sortedByDescending { it.value.size }.take(3).map { it.key }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp)
+                            .offset(y = (-7).dp)
+                            .popOn(total, from = 0.3f)
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated)
+                            // Edged in the chat's own colour, so it looks set into the bubble.
+                            .border(2.dp, colors.background, CircleShape)
+                            .clickable { onReactionClick(emojis.first()) }
+                            .semantics { contentDescription = "Reactions: " + emojis.joinToString(" ") + if (total > 1) ", $total" else "" }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        message.reactions.forEach { (emoji, users) ->
-                            val mine = myUserId != null && myUserId in users
-                            Surface(
-                                onClick = { onReactionClick(emoji) },
-                                modifier = Modifier.popOn(users.size, from = 0.3f),
-                                shape = CircleShape,
-                                color = if (mine) colors.accentSoft else colors.surfaceElevated,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (mine) colors.accent else colors.surfaceBorder,
-                                ),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(text = emoji, fontSize = 13.sp)
-                                    if (users.size > 1) {
-                                        Text(
-                                            text = users.size.toString(),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (mine) colors.accent else colors.textSecondary,
-                                        )
-                                    }
-                                }
-                            }
+                        emojis.forEach { Text(text = it, fontSize = 17.sp) }
+                        if (total > 1) {
+                            Text(
+                                text = total.toString(),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(start = 3.dp),
+                            )
                         }
                     }
                 }

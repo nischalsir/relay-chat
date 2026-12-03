@@ -416,6 +416,9 @@ private fun AuthenticatedAppShell(
                 }
                 val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
                 var missedSeen by remember { mutableLongStateOf(seen.getLong("missedCalls", 0)) }
+                // Missed calls new when the Calls tab was opened stay counted while it is open, and not the next time.
+                var missedCountedAfter by remember { mutableLongStateOf(missedSeen) }
+                LaunchedEffect(selectedTab) { if (selectedTab != MainNavTab.CALLS) missedCountedAfter = missedSeen }
                 LaunchedEffect(selectedTab, callsState.lastMissedAt) {
                     if (selectedTab == MainNavTab.CALLS && callsState.lastMissedAt > missedSeen) {
                         missedSeen = callsState.lastMissedAt
@@ -482,7 +485,7 @@ private fun AuthenticatedAppShell(
 
                             MainNavTab.CALLS -> {
                                 CallHistoryScreen(
-                                    uiState = callsState,
+                                    uiState = callsState.copy(missedCount = callsState.missedTimes.count { it > missedCountedAfter }),
                                     onSelectFilter = callsVm::selectFilter,
                                     onCallUser = { user, video -> withCallPermission(video) { callsVm.startCall(user, video) } },
                                     onNewCallClick = { navController.navigate(Routes.NEW_CALL) },
