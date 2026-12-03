@@ -189,6 +189,10 @@ internal object DataModule {
     fun images(@ApplicationContext context: Context, files: StoredFiles) = StoredImages(context, files)
 
     @Provides @Singleton
+    fun safetyNumbers(@ApplicationContext context: Context, e2e: com.talkora.core.data.e2e.E2e, account: Account): com.talkora.core.contracts.SafetyNumbers =
+        com.talkora.core.data.e2e.SafetyNumberService(context, keys = e2e::safetyKeys, signedIn = { account.userId })
+
+    @Provides @Singleton
     fun backupService(
         @ApplicationContext context: Context, store: SecureStore, dao: ChatDao, client: SupabaseClient, config: BackendConfig,
         account: Account, engine: SyncEngine,

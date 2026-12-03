@@ -53,6 +53,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -131,6 +132,7 @@ class MessagingTest {
         private val preparer = MediaPreparer(context)
         val files = StoredFiles(context, client, File(context.cacheDir, installation.database), database.e2e(), File(context.filesDir, installation.database), r2)
         val e2e = com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client, r2))
+        val safety = com.talkora.core.data.e2e.SafetyNumberService(context, e2e::safetyKeys) { account.userId }
         private val outbox = MediaOutbox(client, remote, preparer, files, e2e, r2)
         val engine = SyncEngine(client, remote, database, account, outbox, visible, scope, e2e)
         val auth = SupabaseAuthRepository(
@@ -900,6 +902,40 @@ class MessagingTest {
         assertTrue(java.io.File(opened.file.path!!).length() > 0)
         p.b.messages.closeOnce(opened)
         assertTrue(p.b.messages.openOnce(p.c, got.id) is AppResult.Failure)
+    }
+
+    /** Both phones show the same code; a scan matches; a new phone on the other side is a change and ends "verified". */
+    @Test
+    fun safetyNumbersAndKeyChanges() = runBlocking {
+        val p = pair()
+        for (d in listOf(p.a, p.b)) withTimeout(20_000) { while (d.e2e.device() == null) { d.engine.nudge(); delay(300) } }
+        val onA = (p.a.safety.number(p.idB) as AppResult.Success).value!!
+        val onB = (p.b.safety.number(p.idA) as AppResult.Success).value!!
+        assertEquals("both phones show the same code", onA.digits, onB.digits)
+        assertEquals(60, onA.digits.length)
+        assertFalse("the first code is simply trusted", p.a.safety.state(p.idB).first().changed)
+        assertEquals(AppResult.Success(true), p.a.safety.matches(p.idB, onB.qr))
+        assertEquals(AppResult.Success(null), p.a.safety.matches(p.idB, "relay://add/someone"))
+        assertEquals(done, p.a.safety.setVerified(p.idB, true))
+        assertTrue(p.a.safety.state(p.idB).first().verified)
+        p.a.safety.check(p.idB)
+        assertFalse("nothing changed", p.a.safety.state(p.idB).first().changed)
+
+        // b signs in on a new phone: a's chat says the code changed, and it is no longer verified.
+        val newPhone = Device()
+        assertEquals(done, newPhone.auth.signIn(emails[p.idB]!!, PASSWORD))
+        newPhone.ready()
+        withTimeout(20_000) { while (newPhone.e2e.device() == null) { newPhone.engine.nudge(); delay(300) } }
+        p.a.safety.check(p.idB)
+        val after = p.a.safety.state(p.idB).first()
+        assertTrue("a is told", after.changed)
+        assertFalse("no longer verified", after.verified)
+        val changed = (p.a.safety.number(p.idB) as AppResult.Success).value!!
+        assertNotEquals(onA.digits, changed.digits)
+        assertEquals("b's new phone shows the new code too", changed.digits, (newPhone.safety.number(p.idA) as AppResult.Success).value!!.digits)
+        assertEquals("and b's old phone", changed.digits, (p.b.safety.number(p.idA) as AppResult.Success).value!!.digits)
+        p.a.safety.dismissChange(p.idB)
+        assertFalse(p.a.safety.state(p.idB).first().changed)
     }
 
     @Test

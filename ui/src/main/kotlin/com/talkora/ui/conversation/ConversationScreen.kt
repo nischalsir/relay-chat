@@ -227,6 +227,10 @@ fun ConversationScreen(
     onDismissLinkPreview: () -> Unit = {},
     onClearChat: (Boolean) -> Unit = {},
     textScale: Float = 1f,
+    /** The other person's security code changed since this phone last saw it. */
+    codeChanged: Boolean = false,
+    onVerifyCode: () -> Unit = {},
+    onCodeSeen: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -573,6 +577,9 @@ fun ConversationScreen(
                 }
             }
 
+            if (codeChanged && !search.open && !selectionMode) {
+                CodeChangedBar(peerName.ifBlank { "Their" }, onVerify = onVerifyCode, onOk = onCodeSeen)
+            }
             if (!search.open && !selectionMode) {
                 val pinned = uiState.summary?.pinnedMessage
                 PinnedBar(

@@ -72,6 +72,8 @@ fun ConversationDetailsScreen(
     onDismissFeedback: () -> Unit,
     onSetNickname: (String?) -> Unit,
     onOpenTheme: () -> Unit,
+    encryption: com.talkora.core.contracts.SafetyState? = null,
+    onOpenEncryption: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val peer = uiState.peerProfile
@@ -247,6 +249,19 @@ fun ConversationDetailsScreen(
         Spacer(Modifier.height(18.dp))
 
         SettingsSectionCard(title = "Chat & safety") {
+            if (encryption != null) {
+                SettingsRow(
+                    icon = TalkoraIcons.Lock,
+                    title = "Encryption",
+                    subtitle = when {
+                        encryption.verified -> "Verified. Messages and calls are end-to-end encrypted."
+                        encryption.changed -> "Security code changed. Tap to verify."
+                        else -> "Messages and calls are end-to-end encrypted. Tap to verify."
+                    },
+                    onClick = onOpenEncryption,
+                    showDivider = true,
+                )
+            }
             SettingsRow(
                 icon = TalkoraIcons.Archive,
                 title = if (summary?.archived == true) "Unarchive conversation" else "Archive conversation",

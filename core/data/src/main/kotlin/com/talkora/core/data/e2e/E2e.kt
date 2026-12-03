@@ -234,6 +234,26 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         }
     }
 
+    /**
+     * The identity keys of [me]'s and [other]'s phones as this phone uses them: its own, and for every other phone the
+     * key its session was made with (a phone with no session yet gets one, as sending would). Not the keys the server
+     * lists, so a key the server swapped shows up as a different safety number. Null if [other] has no phone with keys.
+     */
+    suspend fun safetyKeys(me: String, other: String): Pair<List<ByteArray>, List<ByteArray>>? = lock.withLock {
+        io {
+            val local = dao.local()?.takeIf { it.userId == me } ?: return@io null
+            val store = store ?: return@io null
+            val devices = remote.devicesOf(listOf(me, other)).filterNot { it.userId == me && it.deviceId == local.deviceId }
+            if (devices.none { it.userId == other }) return@io null
+            devices.groupBy { it.userId }.forEach { (user, list) ->
+                val missing = list.map { it.deviceId }.filter { dao.identity(user, it) == null }
+                if (missing.isNotEmpty()) startSessions(store, user, missing)
+            }
+            fun keysOf(user: String) = devices.filter { it.userId == user }.mapNotNull { dao.identity(user, it.deviceId)?.key }
+            (keysOf(me) + store.identityKeyPair.publicKey.serialize()) to keysOf(other)
+        }
+    }
+
     private suspend fun startSessions(store: SignalStore, user: String, devices: List<Int>) {
         for (b in remote.claim(user, devices)) {
             val bundle = PreKeyBundle(

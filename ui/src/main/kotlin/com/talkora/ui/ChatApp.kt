@@ -106,6 +106,7 @@ private object Routes {
     const val ADD_FRIEND = "add_friend"
     const val CONVERSATION = "conversation/{conversationId}"
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
+    const val CONVERSATION_SAFETY = "conversation_safety/{conversationId}"
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
     const val STARRED = "starred"
@@ -125,6 +126,7 @@ private object Routes {
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
     fun conversationDetails(id: String) = "conversation_details/${Uri.encode(id)}"
+    fun conversationSafety(id: String) = "conversation_safety/${Uri.encode(id)}"
 }
 
 /** Entry point called by :app. Signature preserved per ANTIGRAVITY_START.md. */
@@ -723,7 +725,13 @@ private fun AuthenticatedAppShell(
                 val lookVm: AppearanceViewModel = hiltViewModel()
                 val look by lookVm.uiState.collectAsStateWithLifecycle()
                 val textScale by lookVm.textScale.collectAsStateWithLifecycle()
+                val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
+                val safety by safetyVm.state.collectAsStateWithLifecycle()
+                LaunchedEffect(peer) { peer?.let(safetyVm::watch) }
                 ChatTheming(look.look) { ConversationScreen(
+                    codeChanged = safety.changed,
+                    onVerifyCode = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
+                    onCodeSeen = safetyVm::dismissChange,
                     look = look.look,
                     onAcceptRequest = vm::acceptRequest,
                     onDeclineRequest = { vm.declineRequest { navController.popBackStack() } },
@@ -807,7 +815,12 @@ private fun AuthenticatedAppShell(
             ) {
                 val vm: ConversationViewModel = hiltViewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
+                val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
+                val safety by safetyVm.state.collectAsStateWithLifecycle()
+                LaunchedEffect(state.summary?.otherUser) { state.summary?.otherUser?.let(safetyVm::watch) }
                 ConversationDetailsScreen(
+                    encryption = safety.takeIf { state.summary?.otherUser != null },
+                    onOpenEncryption = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
                     onSetNickname = vm::setNickname,
                     onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                     uiState = state,
@@ -824,6 +837,20 @@ private fun AuthenticatedAppShell(
                     onSaveMedia = vm::saveMediaToDevice,
                     onDownloadMedia = vm::downloadMedia,
                     onDismissFeedback = vm::clearFeedback,
+                )
+            }
+
+            composable(
+                route = Routes.CONVERSATION_SAFETY,
+                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+            ) {
+                val vm: ConversationViewModel = hiltViewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                com.talkora.ui.conversation.SafetyScreen(
+                    name = state.summary?.title ?: state.peerProfile?.displayName ?: "them",
+                    other = state.summary?.otherUser,
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
                 )
             }
 

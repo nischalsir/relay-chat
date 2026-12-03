@@ -144,7 +144,7 @@ class AddByCodeViewModel @Inject constructor(
     }
 }
 
-private fun qrBitmap(text: String, size: Int): Bitmap {
+internal fun qrBitmap(text: String, size: Int): Bitmap {
     val matrix = QRCodeWriter().encode(
         text, BarcodeFormat.QR_CODE, size, size,
         mapOf(EncodeHintType.MARGIN to 1, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M),
@@ -232,7 +232,7 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
 }
 
 @Composable
-private fun CodeCamera(onText: (String) -> Unit) {
+internal fun CodeCamera(onText: (String) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val worker = remember { Executors.newSingleThreadExecutor() }
