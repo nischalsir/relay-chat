@@ -35,7 +35,7 @@ internal object CallingModule {
     @Provides @Singleton
     fun controller(
         @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
-        avatars: Avatars, sounds: SoundRepository,
+        avatars: Avatars, sounds: SoundRepository, keys: com.talkora.core.data.CallKeys,
     ) = CallController(
         server = CallServer(client),
         hints = hints.calls,
@@ -44,6 +44,7 @@ internal object CallingModule {
         audio = AndroidCallAudio(context, sounds),
         platform = AndroidCallPlatform(context, avatars, scope),
         scope = scope,
+        sealing = keySealing(keys),
     )
 
     @Provides
@@ -65,4 +66,14 @@ internal object CallingModule {
             }
         }
     }
+}
+
+/** Fresh call keys, locked for the other person's phones with [CallKeys]. */
+internal fun keySealing(keys: com.talkora.core.data.CallKeys) = object : CallSealing {
+    override suspend fun start(peer: String): Pair<ByteArray, String>? {
+        val key = SealedSignals.newKey()
+        return keys.wrap(peer, key)?.let { key to it }
+    }
+    override suspend fun open(peer: String, wrap: String) = keys.open(peer, wrap)
+    override suspend fun expected(peer: String) = keys.expected(peer)
 }

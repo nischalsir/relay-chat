@@ -80,6 +80,7 @@ internal class CallController(
     private val audio: CallAudio,
     private val platform: CallPlatform,
     private val scope: CoroutineScope,
+    private val sealing: CallSealing = CallSealing.None,
 ) : CallManager {
     /** This run of the app. After a restart a call can't be picked up again. */
     private val device = UUID.randomUUID().toString()
@@ -97,7 +98,13 @@ internal class CallController(
     private var myId: String? = null
     private var active: Active? = null
 
-    private inner class Active(val id: CallId, val outgoing: Boolean, var video: Boolean, parent: Job) {
+    private inner class Active(val id: CallId, val outgoing: Boolean, var video: Boolean, parent: Job, val peer: String) {
+        /** The call's own key once known; then setup goes sealed both ways and nothing readable is taken. */
+        var key: ByteArray? = null
+        /** The key locked for the other person's phones; it goes with every offer. */
+        var wrap: String? = null
+        /** Callee: whether the caller's phones all seal setup, so readable setup can't be theirs. */
+        var expected: Boolean? = null
         val job = SupervisorJob(parent)
         val scope = CoroutineScope(thread + job)
         val wake = Channel<Unit>(Channel.CONFLATED)
@@ -156,7 +163,7 @@ internal class CallController(
         if (active != null) return@withContext AppResult.Failure(AppError.PermissionDenied)
         platform.missingPermission(video)?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
         val id = CallId(UUID.randomUUID().toString())
-        val call = Active(id, true, video, scope.coroutineContext.job)
+        val call = Active(id, true, video, scope.coroutineContext.job, peer = userId.value)
         active = call // Nothing else may start meanwhile.
         val card = when (val result = attempt { server.start(id.value, userId.value, video, device) }) {
             is AppResult.Success -> result.value
@@ -300,7 +307,7 @@ internal class CallController(
     }
 
     private suspend fun incoming(card: CallCard, my: String) {
-        val call = Active(CallId(card.id), false, card.video, scope.coroutineContext.job)
+        val call = Active(CallId(card.id), false, card.video, scope.coroutineContext.job, peer = card.callerId)
         active = call
         audio.ring()
         put(call, card, my, CallPhase.INCOMING_RINGING)
@@ -362,15 +369,33 @@ internal class CallController(
     }
 
     private suspend fun receive(call: Active, session: RtcSession, signal: Signal) {
+        val payload = opened(call, signal) ?: return
         when (signal.kind) {
-            "offer" -> if (!call.outgoing) sendUntilDone(call, "answer", session.answer(signal.payload))
-            "answer" -> if (call.outgoing) session.answered(signal.payload)
-            "candidate" -> session.candidates(callJson.decodeFromString(ListSerializer(CandidateInfo.serializer()), signal.payload))
+            "offer" -> if (!call.outgoing) sendUntilDone(call, "answer", session.answer(payload))
+            "answer" -> if (call.outgoing) session.answered(payload)
+            "candidate" -> session.candidates(callJson.decodeFromString(ListSerializer(CandidateInfo.serializer()), payload))
             "restart" -> if (call.outgoing) sendUntilDone(call, "offer", session.offer(restart = true))
         }
     }
 
-    private suspend fun sendUntilDone(call: Active, kind: String, payload: String) {
+    /** What the other side sent, unsealed; null if it must be ignored (changed, not for this call, or readable when it should not be). */
+    private suspend fun opened(call: Active, signal: Signal): String? {
+        val sealed = SealedSignals.parse(signal.payload)
+        if (sealed == null) {
+            // Once a call is sealed, readable setup can only have come from someone else.
+            if (call.key != null) return null
+            if (!call.outgoing && (call.expected ?: sealing.expected(call.peer).also { call.expected = it })) return null
+            return signal.payload
+        }
+        if (call.key == null && !call.outgoing && sealed.wrap != null) call.key = sealing.open(call.peer, sealed.wrap)
+        val key = call.key ?: return null
+        return runCatching { SealedSignals.open(key, call.id.value, signal.kind, fromCaller = !call.outgoing, box = sealed.box) }.getOrNull()
+    }
+
+    private suspend fun sendUntilDone(call: Active, kind: String, plain: String) {
+        val key = call.key
+        val payload = if (key == null) plain
+        else SealedSignals.seal(key, call.id.value, kind, fromCaller = call.outgoing, plain = plain, wrap = call.wrap.takeIf { kind == "offer" })
         while (!call.over) {
             val result = attempt { server.send(call.id.value, kind, payload) }
             if (result is AppResult.Success || (result as AppResult.Failure).error != AppError.Offline) return
@@ -392,6 +417,17 @@ internal class CallController(
         if (call.over) {
             withContext(NonCancellable + Dispatchers.IO) { session.close() }
             return
+        }
+        // Before any setup is made: the caller's key, locked for the other person's phones.
+        if (call.outgoing && call.key == null) {
+            sealing.start(call.peer)?.let { (key, wrap) ->
+                call.key = key
+                call.wrap = wrap
+            }
+            if (call.over) {
+                withContext(NonCancellable + Dispatchers.IO) { session.close() }
+                return
+            }
         }
         call.session = session
         _session.value = session

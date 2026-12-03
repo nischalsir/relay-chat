@@ -20,6 +20,7 @@ android {
 }
 
 dependencies {
+    testImplementation(libs.junit)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     api(project(":core:contracts"))
     implementation(project(":core:data"))

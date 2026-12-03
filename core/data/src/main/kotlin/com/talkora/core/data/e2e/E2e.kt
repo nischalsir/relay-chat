@@ -178,7 +178,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         val other = chats.conversation(conversation)?.otherUserId ?: return false
         // Only when every phone in the chat can open what is sent; otherwise it goes the old way until they update.
         val devices = runCatching { remote.devicesOf(listOf(other, local.userId)) }.getOrNull() ?: return false
-        return devices.any { it.userId == other } && devices.all { it.level >= LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
+        return devices.any { it.userId == other } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
     }
 
     /** Encrypts a file, uploads only the encrypted copy, and gives its key. */
@@ -252,6 +252,53 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             fun keysOf(user: String) = devices.filter { it.userId == user }.mapNotNull { dao.identity(user, it.deviceId)?.key }
             (keysOf(me) + store.identityKeyPair.publicKey.serialize()) to keysOf(other)
         }
+    }
+
+    /**
+     * A call's key locked for each of [peer]'s phones with the chat's Signal sessions, as JSON. Null unless every one
+     * of their phones understands sealed call setup ([CALL_LEVEL]).
+     */
+    suspend fun wrapCallKey(peer: String, key: ByteArray): String? = lock.withLock {
+        io {
+            val local = dao.local() ?: return@io null
+            val store = store ?: return@io null
+            val devices = remote.devicesOf(listOf(peer)).filter { it.userId == peer }
+            if (devices.isEmpty() || devices.any { it.level < CALL_LEVEL }) return@io null
+            val missing = devices.map { it.deviceId }.filter { !store.containsSession(SignalProtocolAddress(peer, it)) }
+            if (missing.isNotEmpty()) startSessions(store, peer, missing)
+            buildJsonObject {
+                put("d", local.deviceId)
+                put("k", buildJsonObject {
+                    devices.forEach { d ->
+                        val m = SessionCipher(store, SignalProtocolAddress(peer, d.deviceId)).encrypt(key)
+                        put(d.deviceId.toString(), buildJsonObject { put("t", m.type); put("b", b64(m.serialize())) })
+                    }
+                })
+            }.toString()
+        }
+    }
+
+    /** This phone's copy of a call key from [sender]; null if none is for this phone or it won't open. */
+    suspend fun openCallKey(sender: String, wrap: String): ByteArray? = lock.withLock {
+        io {
+            val local = dao.local() ?: return@io null
+            val store = store ?: return@io null
+            runCatching {
+                val o = Json.parseToJsonElement(wrap).jsonObject
+                val from = o["d"]!!.jsonPrimitive.content.toInt()
+                val mine = o["k"]!!.jsonObject[local.deviceId.toString()]!!.jsonObject
+                val bytes = unb64(mine["b"]!!.jsonPrimitive.content)
+                val cipher = SessionCipher(store, SignalProtocolAddress(sender, from))
+                if (mine["t"]!!.jsonPrimitive.content.toInt() == CiphertextMessage.PREKEY_TYPE) cipher.decrypt(PreKeySignalMessage(bytes))
+                else cipher.decrypt(SignalMessage(bytes))
+            }.getOrNull()?.takeIf { it.size == 32 }
+        }
+    }
+
+    /** Whether all of [peer]'s phones seal call setup. */
+    suspend fun sealsCalls(peer: String): Boolean {
+        val devices = runCatching { remote.devicesOf(listOf(peer)) }.getOrNull()?.filter { it.userId == peer } ?: return false
+        return devices.isNotEmpty() && devices.all { it.level >= CALL_LEVEL }
     }
 
     private suspend fun startSessions(store: SignalStore, user: String, devices: List<Int>) {
@@ -467,7 +514,12 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
 
     companion object {
         /** What this version understands: encrypted text, files, edits and scheduling. */
-        const val LEVEL = 2
+        /** What this phone understands: 2 encrypted media and edits, 3 sealed call setup. */
+        const val LEVEL = 3
+        /** What a phone needs to be sent encrypted messages. */
+        const val MESSAGE_LEVEL = 2
+        /** What a phone needs for sealed call setup. */
+        const val CALL_LEVEL = 3
         private const val LOW = 20
         private const val BATCH = 100
         private const val MAX_TRIES = 3

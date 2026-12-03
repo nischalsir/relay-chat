@@ -145,8 +145,15 @@ class CallTest {
         val hints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
         val server = CallServer(client)
         var sessions = 0
+        /** How call keys are locked; set before calling. */
+        @Volatile var sealing: CallSealing = CallSealing.None
         val controller = CallController(
             server, hints, me, { servers, video -> sessions++; rtc.session(servers, video) { camera } }, audio, platform, scope,
+            sealing = object : CallSealing {
+                override suspend fun start(peer: String) = sealing.start(peer)
+                override suspend fun open(peer: String, wrap: String) = sealing.open(peer, wrap)
+                override suspend fun expected(peer: String) = sealing.expected(peer)
+            },
         )
 
         init {
@@ -222,6 +229,51 @@ class CallTest {
     private fun <T> AppResult<T>.ok(): T = (this as? AppResult.Success)?.value ?: throw AssertionError(toString())
 
     private suspend fun received(phone: Phone): Map<String, Long> = phone.controller.session.value!!.received().also { android.util.Log.i("CallTest", "received $it") }
+
+    /** Stands in for the Signal locking of the key (tested in the data module): both phones share the same table. */
+    private class SharedKeys(private val table: java.util.concurrent.ConcurrentHashMap<String, ByteArray>) : CallSealing {
+        override suspend fun start(peer: String): Pair<ByteArray, String> {
+            val key = SealedSignals.newKey()
+            val wrap = UUID.randomUUID().toString()
+            table[wrap] = key
+            return key to wrap
+        }
+        override suspend fun open(peer: String, wrap: String) = table[wrap]
+        override suspend fun expected(peer: String) = true
+    }
+
+    @Test
+    fun sealedCallSetupConnectsAndTheServerCannotReadIt() = runBlocking {
+        val (a, b) = friends()
+        val table = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+        a.sealing = SharedKeys(table)
+        b.sealing = SharedKeys(table)
+        val id = a.controller.start(b.id, video = false).ok()
+        b.answer()
+        a.phase(CallPhase.ACTIVE)
+        b.phase(CallPhase.ACTIVE)
+        // What the server holds, from each side: sealed offer, answer and candidates, no readable setup.
+        val fromA = b.server.signals(id.value, 0)
+        val fromB = a.server.signals(id.value, 0)
+        assertTrue("a sent an offer and candidates", fromA.any { it.kind == "offer" } && fromA.any { it.kind == "candidate" })
+        assertTrue("b sent an answer", fromB.any { it.kind == "answer" })
+        for (s in fromA + fromB) {
+            assertTrue("sealed: ${s.kind}", s.payload.startsWith("relay-e1:"))
+            assertFalse("no fingerprint readable", "fingerprint" in s.payload || "candidate:" in s.payload)
+        }
+    }
+
+    @Test
+    fun readableSetupIsRefusedWhenTheCallerSealsCalls() = runBlocking {
+        val (a, b) = friends()
+        // a's app sends setup readable, but b knows a's phones all seal it: so it can't be a's.
+        b.sealing = SharedKeys(java.util.concurrent.ConcurrentHashMap())
+        a.controller.start(b.id, video = false).ok()
+        b.answer()
+        delay(8_000)
+        assertTrue("b never connects to it", b.controller.current.value?.phase != CallPhase.ACTIVE)
+        assertTrue("b sent no answer", a.server.signals(a.controller.current.value?.id?.value ?: return@runBlocking, 0).none { it.kind == "answer" })
+    }
 
     @Test
     fun audioCallConnectsAndSoundArrivesBothWays() = runBlocking {

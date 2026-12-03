@@ -34,7 +34,7 @@ necessary but not sufficient: APK alignment and runtime are still to be tested o
 | Job | Component |
 |---|---|
 | Call record and state | Postgres `calls`, written only by database functions |
-| Offer, answer, ICE candidates | `send_signal` stores them; a Realtime hint tells the peer to fetch |
+| Offer, answer, ICE candidates | `send_signal` stores them; a Realtime hint tells the peer to fetch. Sealed (0.18.0): the caller makes a key per call, locks it with the chat's Signal sessions for each of the callee's phones and sends it with the offer; every offer, answer and candidate is AES-GCM sealed with it, tied to the call, the kind and the sender. The server can neither read nor change setup, so it can't swap the DTLS fingerprints. Used when all of the callee's phones are level 3; a callee whose caller's phones all are refuses readable setup |
 | Ringing | High-priority FCM |
 | Audio and video | WebRTC, never the database |
 | System integration, audio routing, Bluetooth | `core-telecom` |

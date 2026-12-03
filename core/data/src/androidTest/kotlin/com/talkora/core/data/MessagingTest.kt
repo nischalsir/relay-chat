@@ -938,6 +938,30 @@ class MessagingTest {
         assertFalse(p.a.safety.state(p.idB).first().changed)
     }
 
+    /** A call's key, locked with the chat's Signal sessions, opens only on the other person's phone. */
+    @Test
+    fun callKeysAndOlderPhones() = runBlocking {
+        val p = pair()
+        p.a.e2e.sending = true
+        p.b.e2e.sending = true
+        for (d in listOf(p.a, p.b)) withTimeout(20_000) { while (d.e2e.device() == null) { d.engine.nudge(); delay(300) } }
+        withTimeout(20_000) { while (!p.a.e2e.sealsCalls(p.idB.value)) { p.b.engine.nudge(); delay(300) } }
+        val key = ByteArray(32) { (it * 3).toByte() }
+        val wrap = p.a.e2e.wrapCallKey(p.idB.value, key)!!
+        assertArrayEquals(key, p.b.e2e.openCallKey(p.idA.value, wrap))
+        assertNull("not for a's own phone", p.a.e2e.openCallKey(p.idB.value, wrap))
+        assertNull("a changed copy won't open", p.b.e2e.openCallKey(p.idA.value, wrap.replace("\"d\":", "\"d\":1")))
+        // Messages still open after the call used the same sessions.
+        withTimeout(20_000) { while (!p.a.e2e.willEncrypt(p.c.value)) { p.a.engine.nudge(); delay(300) } }
+        p.a.say(p.c, "after the call")
+        p.b.page(p.c, "b opens it") { l -> l.any { (it.content as? MessageContent.Text)?.text == "after the call" } }
+        // b's phone running an older app: calls go the old way, messages stay encrypted.
+        com.talkora.core.data.e2e.E2eRemote(p.b.client, p.b.r2).setLevel(p.b.e2e.device()!!, 2)
+        assertFalse(p.a.e2e.sealsCalls(p.idB.value))
+        assertNull(p.a.e2e.wrapCallKey(p.idB.value, key))
+        assertTrue("messages are still encrypted for it", p.a.e2e.willEncrypt(p.c.value))
+    }
+
     @Test
     fun encryptedTextBetweenPhones() = runBlocking {
         val p = pair()
