@@ -29,4 +29,6 @@ interface StoryRepository {
     /** For one of mine: friends who saw it. */
     suspend fun viewers(story: MessageId): AppResult<List<Receipt>>
     suspend fun delete(story: MessageId): AppResult<Unit>
+    /** Friends who can't see my story yet: their app is too old for stories, or they aren't signed in anywhere. */
+    suspend fun notShownTo(): AppResult<List<String>>
 }

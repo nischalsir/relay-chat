@@ -33,7 +33,14 @@ class InMemoryStories(private val me: UserId = UserId("me"), name: String = "You
     }
 
     override suspend fun post(media: OutgoingMedia): AppResult<Unit> {
-        add(MessageContent.Text(media.caption.ifBlank { "Photo" }))
+        // Kept on the phone, as a photo or video that is already here.
+        val video = media.kind == com.talkora.core.contracts.MessageKind.VIDEO
+        val attachment = com.talkora.core.contracts.Attachment(
+            ref = null, localPreview = media.source, thumbnail = null,
+            fileName = if (video) "story.mp4" else "story.jpg", mimeType = if (video) "video/mp4" else "image/jpeg",
+            sizeBytes = 0, width = null, height = null, durationMs = null, transfer = com.talkora.core.contracts.TransferState.Ready,
+        )
+        add(if (video) MessageContent.Video(attachment, media.caption) else MessageContent.Image(attachment, media.caption))
         return AppResult.Success(Unit)
     }
 
@@ -43,7 +50,15 @@ class InMemoryStories(private val me: UserId = UserId("me"), name: String = "You
     }
 
     override suspend fun markSeen(ring: StoryRing, story: MessageId) = Unit
-    override suspend fun viewers(story: MessageId): AppResult<List<Receipt>> = AppResult.Success(emptyList())
+
+    /** Friends shown as not able to see stories yet. */
+    var notShown: List<String> = emptyList()
+
+    override suspend fun notShownTo(): AppResult<List<String>> = AppResult.Success(notShown)
+    /** Who is shown as having seen each of my stories. */
+    var seenBy: List<Receipt> = emptyList()
+
+    override suspend fun viewers(story: MessageId): AppResult<List<Receipt>> = AppResult.Success(seenBy)
     override suspend fun delete(story: MessageId): AppResult<Unit> {
         rings.update { list -> list.map { r -> r.copy(stories = r.stories.filterNot { it.message.id == story }) } }
         return AppResult.Success(Unit)

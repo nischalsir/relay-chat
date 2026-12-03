@@ -665,6 +665,19 @@ object TalkoraIcons {
         }
     }
 
+    val SpeakerOff: ImageVector by lazy {
+        strokeIcon("SpeakerOff") {
+            strokePath {
+                moveTo(4.5f, 9.5f); lineTo(8.5f, 9.5f); lineTo(13.5f, 5.5f); lineTo(13.5f, 18.5f)
+                lineTo(8.5f, 14.5f); lineTo(4.5f, 14.5f); close()
+            }
+            strokePath {
+                moveTo(16.5f, 9.5f); lineTo(21.5f, 14.5f)
+                moveTo(21.5f, 9.5f); lineTo(16.5f, 14.5f)
+            }
+        }
+    }
+
     val CameraSwitch: ImageVector by lazy {
         strokeIcon("CameraSwitch") {
             strokePath {

@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -96,12 +97,16 @@ import kotlinx.coroutines.launch
 
 private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-/** The camera, inside the app. [newFile] makes somewhere to put a photo or video; [onCaptured] gets it. */
+/**
+ * The camera, inside the app. [newFile] makes somewhere to put a photo or video; [onCaptured] gets it. With [onWords]
+ * it makes a story: words on a colour can be chosen instead, and the latest photo opens the gallery.
+ */
 @Composable
 fun CameraScreen(
     newFile: (MessageKind) -> Uri,
     startWithVideo: Boolean = false,
     onClose: () -> Unit,
+    onWords: (() -> Unit)? = null,
     onCaptured: (Uri, MessageKind) -> Unit,
 ) {
     val context = LocalContext.current
@@ -112,7 +117,7 @@ fun CameraScreen(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (allowed) {
-                Viewfinder(newFile, startWithVideo, onClose, onCaptured)
+                Viewfinder(newFile, startWithVideo, onClose, onWords, onCaptured)
             } else {
                 Column(
                     Modifier.align(Alignment.Center).padding(36.dp),
@@ -128,6 +133,7 @@ fun CameraScreen(
                     }
                 }
                 RoundButton(TalkoraIcons.Close, "Close camera", Modifier.statusBarsPadding().padding(16.dp), onClose)
+                if (onWords != null) WordsButton(Modifier.align(Alignment.CenterStart).padding(start = 16.dp), onWords)
             }
         }
     }
@@ -135,7 +141,10 @@ fun CameraScreen(
 
 @SuppressLint("MissingPermission") // Sound is recorded only when the microphone is allowed.
 @Composable
-private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, onClose: () -> Unit, onCaptured: (Uri, MessageKind) -> Unit) {
+private fun Viewfinder(
+    newFile: (MessageKind) -> Uri, startWithVideo: Boolean, onClose: () -> Unit, onWords: (() -> Unit)?, onCaptured: (Uri, MessageKind) -> Unit,
+) {
+    val story = onWords != null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -170,6 +179,7 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
         runCatching { if (controller.hasCamera(wanted)) controller.cameraSelector = wanted }
     }
     LaunchedEffect(flash) { controller.imageCaptureFlashMode = flash }
+    LaunchedEffect(problem) { if (problem != null) { delay(3_000); problem = null } }
     LaunchedEffect(recording) {
         seconds = 0
         while (recording != null) {
@@ -181,13 +191,15 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
     fun photo() {
         if (busy) return
         val target = newFile(MessageKind.IMAGE)
-        val stream = runCatching { context.contentResolver.openOutputStream(target) }.getOrNull() ?: return
+        val stream = runCatching { context.contentResolver.openOutputStream(target) }.getOrNull()
+            ?: return run { problem = "The photo could not be taken." }
         busy = true
         scope.launch {
             blink.snapTo(0.85f)
             blink.animateTo(0f, tween(220))
         }
-        controller.takePicture(
+        // Tapped before the camera has started: nothing to take yet.
+        if (runCatching { controller.takePicture(
             ImageCapture.OutputFileOptions.Builder(stream).build(), main,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(results: ImageCapture.OutputFileResults) {
@@ -202,7 +214,11 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                     problem = "The photo could not be taken."
                 }
             },
-        )
+        ) }.isFailure) {
+            runCatching { stream.close() }
+            busy = false
+            problem = "The camera is still starting. Try again."
+        }
     }
 
     fun record() {
@@ -211,7 +227,8 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
             return
         }
         val target = newFile(MessageKind.VIDEO)
-        val file: ParcelFileDescriptor = runCatching { context.contentResolver.openFileDescriptor(target, "rw") }.getOrNull() ?: return
+        val file: ParcelFileDescriptor = runCatching { context.contentResolver.openFileDescriptor(target, "rw") }.getOrNull()
+            ?: return run { problem = "The video could not be recorded." }
         controller.enableTorch(flash == ImageCapture.FLASH_MODE_ON)
         recording = runCatching {
             controller.startRecording(
@@ -271,6 +288,8 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
             ) { flash = if (on) ImageCapture.FLASH_MODE_OFF else ImageCapture.FLASH_MODE_ON }
         }
 
+        if (story && recording == null) WordsButton(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) { onWords?.invoke() }
+
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -284,7 +303,7 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                 Text(it, color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 8.dp))
                 Spacer(Modifier.height(10.dp))
             }
-            if (recording == null && strip.isNotEmpty()) {
+            if (!story && recording == null && strip.isNotEmpty()) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
@@ -303,8 +322,20 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                 Modifier.fillMaxWidth().padding(horizontal = 30.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundButton(TalkoraIcons.Image, "Gallery", Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }) {
-                    if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                val latest = strip.firstOrNull()
+                if (story && latest != null) {
+                    // The newest photo, as a way into the gallery.
+                    MediaThumb(
+                        latest,
+                        Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }.size(50.dp).clip(RoundedCornerShape(12.dp))
+                            .border(2.dp, Color.White, RoundedCornerShape(12.dp))
+                            .clickable { if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+                            .semantics { contentDescription = "Gallery" },
+                    )
+                } else {
+                    RoundButton(TalkoraIcons.Image, "Gallery", Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }) {
+                        if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    }
                 }
                 Shutter(
                     video, recording != null,
@@ -340,7 +371,12 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }
-            Row(Modifier.padding(top = if (!video && recording == null) 6.dp else 18.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (story) {
+                Text(
+                    "STORY", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 22.dp),
+                )
+            } else Row(Modifier.padding(top = if (!video && recording == null) 6.dp else 18.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(true to "Video", false to "Photo").forEach { (mode, label) ->
                     val chosen = video == mode
                     val interaction = remember { MutableInteractionSource() }
@@ -357,6 +393,15 @@ private fun Viewfinder(newFile: (MessageKind) -> Uri, startWithVideo: Boolean, o
                 }
             }
         }
+    }
+}
+
+/** Words on a colour instead of a photo. */
+@Composable
+private fun WordsButton(modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Aa", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { contentDescription = "Write a story" })
+        Text("Create", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
     }
 }
 

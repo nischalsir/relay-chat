@@ -38,6 +38,7 @@ internal class SupabaseStoryRepository(
     private val account: Account,
     private val messages: MessageRepository,
     private val groups: GroupRepository,
+    private val e2e: com.talkora.core.data.e2e.E2e,
 ) : StoryRepository {
     private val making = Mutex()
 
@@ -109,6 +110,14 @@ internal class SupabaseStoryRepository(
             is AppResult.Success -> AppResult.Success(r.value.filter { it.readAt != null }.sortedByDescending { it.readAt })
             is AppResult.Failure -> r
         }
+
+    override suspend fun notShownTo(): AppResult<List<String>> {
+        val id = when (val r = mine()) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
+        val ids = e2e.withoutStories(id.value) ?: return fail(AppError.Unknown)
+        if (ids.isEmpty()) return AppResult.Success(emptyList())
+        val names = dao.allPeople().associate { it.id to it.name }
+        return AppResult.Success(ids.map { names[it]?.ifBlank { null } ?: "A friend" }.sorted())
+    }
 
     override suspend fun delete(story: MessageId): AppResult<Unit> {
         val row = dao.message(story.value) ?: return fail(AppError.NotFound)

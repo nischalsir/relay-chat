@@ -19,7 +19,9 @@ import java.util.UUID
 
 /** Capture and download are not simulated: they need real files. */
 class InMemoryMediaRepository : MediaRepository {
-    override fun createCaptureUri(kind: MessageKind): Uri = Uri.EMPTY
+    /** A file in the app's temporary folder, so the camera has somewhere to save. */
+    override fun createCaptureUri(kind: MessageKind): Uri =
+        Uri.fromFile(java.io.File(System.getProperty("java.io.tmpdir"), "capture-${java.util.UUID.randomUUID()}.${if (kind == MessageKind.VIDEO) "mp4" else "jpg"}"))
     override fun observeTransfer(ref: MediaRef): Flow<TransferState> = flowOf(TransferState.Ready)
     override suspend fun download(ref: MediaRef): AppResult<Uri> = fail(AppError.NotFound)
     override suspend fun saveToDevice(ref: MediaRef, fileName: String): AppResult<Unit> = fail(AppError.NotFound)

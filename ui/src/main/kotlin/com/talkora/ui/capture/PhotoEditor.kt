@@ -99,7 +99,30 @@ internal data class Stroke(val color: Int, val width: Float, val points: List<Of
 internal data class Label(
     val id: Long, val text: String, val emoji: Boolean, val color: Int,
     val x: Float = 0.5f, val y: Float = 0.45f, val scale: Float = 1f, val rotation: Float = 0f,
+    /** One of [labelFonts]. */
+    val font: Int = 0,
+    /** 0: plain words, 1: on a box of [color], 2: on a see-through dark box. */
+    val boxed: Int = 0,
 )
+
+/** Typefaces words can be written in, with a short name for each. */
+internal val labelFonts: List<Pair<String, Typeface>> by lazy {
+    listOf(
+        "Classic" to Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
+        "Modern" to Typeface.create("sans-serif-condensed", Typeface.BOLD),
+        "Serif" to Typeface.create(Typeface.SERIF, Typeface.BOLD),
+        "Typewriter" to Typeface.create(Typeface.MONOSPACE, Typeface.BOLD),
+        "Script" to Typeface.create("cursive", Typeface.BOLD),
+        "Casual" to Typeface.create("casual", Typeface.NORMAL),
+    )
+}
+
+/** Dark words on a light box, light words on a dark one. */
+internal fun Label.inkColor(): Int = when {
+    boxed != 1 -> color
+    androidx.core.graphics.ColorUtils.calculateLuminance(color) > 0.6 -> 0xFF111111.toInt()
+    else -> android.graphics.Color.WHITE
+}
 
 /** The picture as it is being edited. Crop and rotate change [picture]; the rest stays separate until saved. */
 internal data class Scene(val picture: Bitmap, val strokes: List<Stroke> = emptyList(), val labels: List<Label> = emptyList())
@@ -112,10 +135,10 @@ internal object SceneArt {
 
     private fun paint(label: Label, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = size(label, width)
-        color = label.color
+        color = label.inkColor()
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        if (!label.emoji) setShadowLayer(textSize * 0.09f, 0f, textSize * 0.03f, 0x73000000)
+        typeface = if (label.emoji) Typeface.DEFAULT else labelFonts.getOrNull(label.font)?.second ?: labelFonts[0].second
+        if (!label.emoji && label.boxed == 0) setShadowLayer(textSize * 0.09f, 0f, textSize * 0.03f, 0x73000000)
     }
 
     /** Half the width and height of a label before it is turned. */
@@ -161,6 +184,7 @@ internal object SceneArt {
             s.points.last().let { path.lineTo(it.x * width, it.y * height) }
             canvas.drawPath(path, pen)
         }
+        val box = Paint(Paint.ANTI_ALIAS_FLAG)
         for (l in labels) {
             val p = paint(l, width)
             val lines = l.text.split('\n')
@@ -168,6 +192,17 @@ internal object SceneArt {
             canvas.translate(l.x * width, l.y * height)
             canvas.rotate(l.rotation)
             val total = p.fontSpacing * lines.size
+            if (l.boxed != 0 && !l.emoji) {
+                // A rounded box behind each line, touching the next so they read as one.
+                box.color = if (l.boxed == 1) l.color else 0x8C000000.toInt()
+                val pad = p.textSize * 0.3f
+                lines.forEachIndexed { i, line ->
+                    if (line.isBlank()) return@forEachIndexed
+                    val top = -total / 2f + p.fontSpacing * i
+                    val half = p.measureText(line) / 2f + pad
+                    canvas.drawRoundRect(-half, top - pad * 0.15f, half, top + p.fontSpacing + pad * 0.15f, p.textSize * 0.28f, p.textSize * 0.28f, box)
+                }
+            }
             lines.forEachIndexed { i, line ->
                 val baseline = -total / 2f + p.fontSpacing * i - p.ascent()
                 canvas.drawText(line, 0f, baseline, p)
@@ -233,11 +268,11 @@ internal object SceneArt {
 
 private enum class Tool { NONE, DRAW, CROP }
 
-private val palette = listOf(
+internal val palette = listOf(
     0xFFFFFFFF, 0xFF111111, 0xFFF2554A, 0xFFF08C1C, 0xFFFFD23F, 0xFF1FA855, 0xFF2F7BEA, 0xFF8B5CF6, 0xFFE84393,
 ).map { it.toInt() }
 
-private val editorEmoji = (
+internal val editorEmoji = (
     "😀 😂 🤣 😍 🥰 😘 😎 🤩 🥳 😇 😜 🤪 😏 😴 🥺 😭 😤 😡 🤯 😱 🤔 🤫 🙄 😬 🤗 🫠 " +
         "👍 👎 👏 🙌 🙏 💪 ✌️ 🤞 👌 👋 🫶 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 💯 🔥 ✨ 🎉 🎂 🎁 🏆 ⚽ 🏏 🎮 🎵 ☕ 🍕 🍔 🍜 🥟 🍰 " +
         "🐶 🐱 🐼 🦁 🐸 🐵 🦄 🦋 🌸 🌹 🌈 ☀️ 🌙 ⭐ ⛰️ 🏖️ 🚗 ✈️ 🚀 💀 👻 🤖 👀 💬 ✅ ❌ ➡️ ⬅️ ⬆️ ⬇️"
@@ -281,14 +316,9 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
         scene = next
     }
 
-    fun write(label: Label?, text: String, textColor: Int) {
+    fun write(label: Label?, edited: Label) {
         val now = scene ?: return
-        val clean = text.trimEnd().take(300)
-        when {
-            label == null && clean.isNotBlank() -> change(now.copy(labels = now.labels + Label(System.nanoTime(), clean, false, textColor)))
-            label != null && clean.isBlank() -> change(now.copy(labels = now.labels.filterNot { it.id == label.id }))
-            label != null -> change(now.copy(labels = now.labels.map { if (it.id == label.id) it.copy(text = clean, color = textColor) else it }))
-        }
+        change(now.copy(labels = now.labels.written(label, edited) ?: return))
     }
 
     Dialog(
@@ -423,11 +453,11 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
             }
         }
         writing?.let { label ->
-            TextEntry(
+            LabelEntry(
                 start = label,
-                onDone = { text, c ->
-                    write(label.takeIf { it.id >= 0 }, text, c)
-                    color = c
+                onDone = { edited ->
+                    write(label.takeIf { it.id >= 0 }, edited)
+                    color = edited.color
                     writing = null
                 },
             )
@@ -451,7 +481,7 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
 }
 
 @Composable
-private fun EditorButton(icon: ImageVector?, label: String, on: Boolean, enabled: Boolean = true, glyph: String? = null, onClick: () -> Unit) {
+internal fun EditorButton(icon: ImageVector?, label: String, on: Boolean, enabled: Boolean = true, glyph: String? = null, onClick: () -> Unit) {
     Surface(
         onClick = onClick, enabled = enabled, shape = CircleShape,
         color = if (on) Color.White else Color.White.copy(alpha = 0.12f),
@@ -466,7 +496,7 @@ private fun EditorButton(icon: ImageVector?, label: String, on: Boolean, enabled
 }
 
 @Composable
-private fun Swatch(c: Int, chosen: Boolean, onClick: () -> Unit) {
+internal fun Swatch(c: Int, chosen: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(if (chosen) 28.dp else 24.dp)
@@ -693,37 +723,81 @@ private fun CropView(scene: Scene, onRotate: () -> Unit, onApply: (RectF) -> Uni
 }
 
 @Composable
-private fun CropText(text: String, bold: Boolean = false, onClick: () -> Unit) {
+internal fun CropText(text: String, bold: Boolean = false, onClick: () -> Unit) {
     Text(
         text, color = Color.White, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp,
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
     )
 }
 
-/** Typing words onto the picture, over a dimmed view of it. */
+/**
+ * Labels after [old] (null: a new one) became [edited]; null when nothing changed. Blank words remove the label.
+ */
+internal fun List<Label>.written(old: Label?, edited: Label): List<Label>? {
+    val clean = edited.text.trimEnd().take(300)
+    return when {
+        old == null && clean.isNotBlank() -> this + edited.copy(id = System.nanoTime(), text = clean)
+        old != null && clean.isBlank() -> filterNot { it.id == old.id }
+        old != null -> map { if (it.id == old.id) edited.copy(id = old.id, text = clean) else it }
+        else -> null
+    }
+}
+
+/** Typing words onto the picture, over a dimmed view of it, with a typeface, a box and a colour to pick. */
 @Composable
-private fun TextEntry(start: Label, onDone: (String, Int) -> Unit) {
+internal fun LabelEntry(start: Label, onDone: (Label) -> Unit) {
     var text by remember { mutableStateOf(start.text) }
     var color by remember { mutableIntStateOf(start.color) }
+    var font by remember { mutableIntStateOf(start.font) }
+    var boxed by remember { mutableIntStateOf(start.boxed) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        // A dialog's window takes a moment to be ready for typing.
+        kotlinx.coroutines.delay(120)
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+    }
+    fun done() = onDone(start.copy(text = text, color = color, font = font, boxed = boxed))
+    val shown = start.copy(color = color, boxed = boxed)
     Dialog(
-        onDismissRequest = { onDone(text, color) },
+        onDismissRequest = ::done,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).statusBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                EditorButton(null, if (boxed == 0) "Add a box behind the words" else "Change the box", boxed != 0, glyph = "A") { boxed = (boxed + 1) % 3 }
                 Spacer(Modifier.weight(1f))
-                CropText("Done", bold = true) { onDone(text, color) }
+                CropText("Done", bold = true, onClick = ::done)
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                 BasicTextField(
                     value = text,
                     onValueChange = { text = it.take(300) },
-                    textStyle = MaterialTheme.typography.headlineMedium.copy(color = Color(color), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                    textStyle = MaterialTheme.typography.headlineMedium.copy(
+                        color = Color(shown.inkColor()), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily(labelFonts.getOrNull(font)?.second ?: labelFonts[0].second),
+                        background = when (boxed) { 1 -> Color(color); 2 -> Color.Black.copy(alpha = 0.55f); else -> Color.Unspecified },
+                    ),
                     cursorBrush = SolidColor(Color.White),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Words on the photo" },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Words on the picture" },
                 )
+            }
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(labelFonts.size) { i ->
+                    val chosen = i == font
+                    Text(
+                        labelFonts[i].first,
+                        color = if (chosen) Color.Black else Color.White,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily(labelFonts[i].second),
+                        fontSize = 15.sp,
+                        modifier = Modifier.clip(CircleShape).background(if (chosen) Color.White else Color.White.copy(alpha = 0.16f))
+                            .clickable { font = i }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

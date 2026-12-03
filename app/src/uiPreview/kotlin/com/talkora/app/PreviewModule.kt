@@ -72,7 +72,13 @@ object PreviewModule {
     fun groups(): com.talkora.core.contracts.GroupRepository = com.talkora.core.testing.InMemoryGroups()
 
     @Provides @Singleton
-    fun stories(): com.talkora.core.contracts.StoryRepository = com.talkora.core.testing.InMemoryStories()
+    fun stories(): com.talkora.core.contracts.StoryRepository = com.talkora.core.testing.InMemoryStories().apply {
+        val now = java.time.Instant.now()
+        seenBy = listOf(
+            com.talkora.core.contracts.Receipt(com.talkora.core.contracts.UserId("asha"), "Asha R.", now, now.minusSeconds(60)),
+            com.talkora.core.contracts.Receipt(com.talkora.core.contracts.UserId("ben"), "Ben T.", now, now.minusSeconds(400)),
+        )
+    }
 
     @Provides @Singleton
     fun backups(): com.talkora.core.contracts.ChatBackups = object : com.talkora.core.contracts.ChatBackups {

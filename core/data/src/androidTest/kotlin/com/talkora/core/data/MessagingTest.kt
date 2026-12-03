@@ -137,6 +137,7 @@ class MessagingTest {
         val engine = SyncEngine(client, remote, database, account, outbox, visible, scope, e2e)
         val auth = SupabaseAuthRepository(
             client, account, installation.store, { createThrowawayClient(BackendConfig(address, key)) }, engine::wipe, scope,
+            before = { e2e.forget() },
         )
         val profiles = SupabaseProfileRepository(client, account, database.chats()::nickname) { fail(AppError.Unknown) }
         val settings = SupabaseSettingsRepository(client, account, installation.store)
@@ -146,7 +147,7 @@ class MessagingTest {
         val media = StoredMediaRepository(context, files, database.chats())
         val presence = SupabasePresenceRepository(client, remote, account, scope)
         val groups = SupabaseGroupRepository(remote, database.chats(), engine, account)
-        val stories = SupabaseStoryRepository(remote, database.chats(), engine, account, messages, groups)
+        val stories = SupabaseStoryRepository(remote, database.chats(), engine, account, messages, groups, e2e)
         private var closed = false
 
         init {
@@ -1387,6 +1388,36 @@ class MessagingTest {
         delay(1_500)
         assertEquals(emptyList<Message>(), p.b.page(p.c, "no messages either") { true })
         assertEquals(fail(AppError.NotFound), p.b.messages.sendText(p.c, "x"))
+    }
+
+    /** This phone's keys as the server lists them, once there are any. */
+    private suspend fun Device.keysOnServer(who: UserId, what: String): List<com.talkora.core.data.e2e.DeviceCard> = try {
+        withTimeout(30_000) {
+            while (true) {
+                engine.nudge()
+                val mine = e2e.device()
+                val listed = runCatching { com.talkora.core.data.e2e.E2eRemote(client, r2).devicesOf(listOf(who.value)) }.getOrDefault(emptyList())
+                if (mine != null && listed.any { it.deviceId == mine && it.level >= com.talkora.core.data.e2e.E2e.LEVEL }) return@withTimeout listed
+                delay(300)
+            }
+            @Suppress("UNREACHABLE_CODE") emptyList()
+        }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        throw AssertionError("$what: this phone has no keys on the server")
+    }
+
+    @Test
+    fun signingBackInMakesNewKeysStraightAway() = runBlocking {
+        val phone = Device()
+        val me = phone.join()
+        phone.keysOnServer(me, "first sign-in")
+        assertEquals(done, phone.auth.signOut())
+        assertNull(phone.e2e.device())
+        // The same app, still running: no restart in between.
+        assertEquals(done, phone.auth.signIn(emails[me]!!, PASSWORD))
+        phone.ready()
+        phone.keysOnServer(me, "signed in again")
+        Unit
     }
 
     @Test

@@ -72,7 +72,6 @@ import com.talkora.core.contracts.Receipt
 import com.talkora.core.contracts.Story
 import com.talkora.core.contracts.StoryRepository
 import com.talkora.core.contracts.StoryRing
-import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.formatChatListTime
 import com.talkora.ui.components.toUserMessage
@@ -85,6 +84,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.Surface
 
 @HiltViewModel
 class StoriesViewModel @Inject constructor(
@@ -98,13 +104,18 @@ class StoriesViewModel @Inject constructor(
         private set
     var message by mutableStateOf<String?>(null)
 
-    private fun posted(r: AppResult<Unit>) {
+    private suspend fun posted(r: AppResult<Unit>) {
         message = when (r) {
-            is AppResult.Success -> "Added to your story. Friends can see it for 24 hours."
+            is AppResult.Success -> {
+                val missing = (stories.notShownTo() as? AppResult.Success)?.value.orEmpty()
+                "Added to your story. Friends can see it for 24 hours." + if (missing.isEmpty()) "" else " " + notShownText(missing)
+            }
             is AppResult.Failure -> r.error.toUserMessage()
         }
         posting = false
     }
+
+    fun newFile(kind: MessageKind): Uri = media.createCaptureUri(kind)
 
     fun post(uri: Uri, video: Boolean) {
         posting = true
@@ -136,12 +147,8 @@ fun StoriesRow(vm: StoriesViewModel) {
     val colors = TalkoraTheme.colors
     val rings by vm.rings.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<Int?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var writing by remember { mutableStateOf<String?>(null) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.post(uri, video = context.contentResolver.getType(uri)?.startsWith("video/") == true)
-    }
+    var camera by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<StoryStart?>(null) }
     if (rings.isEmpty()) return
 
     LazyRow(
@@ -152,7 +159,7 @@ fun StoriesRow(vm: StoriesViewModel) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(68.dp).clickable {
-                    if (ring.mine && ring.stories.isEmpty()) adding = true else open = rings.indexOf(ring)
+                    if (ring.mine && ring.stories.isEmpty()) camera = true else open = rings.indexOf(ring)
                 },
             ) {
                 Box {
@@ -167,29 +174,16 @@ fun StoriesRow(vm: StoriesViewModel) {
                             CircleShape,
                         ).padding(4.dp),
                     ) { TalkoraAvatar(name = ring.name, photo = ring.photo, size = 56.dp) }
+                    // Not a button of its own: its touch area would cover the ring and hide my story. "Create" adds more.
                     if (ring.mine) {
                         Box(
-                            Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colors.background).padding(2.dp)
+                            Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colors.background)
+                                .padding(2.dp)
                                 .clip(CircleShape).background(colors.accent),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (vm.posting) CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
                             else Icon(TalkoraIcons.Plus, contentDescription = "Add to your story", tint = Color.White, modifier = Modifier.size(14.dp))
-                        }
-                        DropdownMenu(expanded = adding, onDismissRequest = { adding = false }, containerColor = colors.surfaceElevated) {
-                            DropdownMenuItem(
-                                text = { Text("Photo or video", color = colors.textPrimary) },
-                                leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary) },
-                                onClick = {
-                                    adding = false
-                                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Text", color = colors.textPrimary) },
-                                leadingIcon = { Icon(TalkoraIcons.Edit, null, tint = colors.textPrimary) },
-                                onClick = { adding = false; writing = "" },
-                            )
                         }
                     }
                 }
@@ -205,25 +199,29 @@ fun StoriesRow(vm: StoriesViewModel) {
     }
 
     vm.message?.let { text ->
-        LaunchedEffect(text) { kotlinx.coroutines.delay(3_500); vm.message = null }
+        LaunchedEffect(text) { kotlinx.coroutines.delay(if (text.length > 60) 7_000 else 3_500); vm.message = null }
         Text(text, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp))
     }
 
-    writing?.let { text ->
-        AlertDialog(
-            onDismissRequest = { writing = null },
-            containerColor = colors.surfaceElevated,
-            title = { Text("Text story", color = colors.textPrimary) },
-            text = { SoftPillTextField(value = text, onValueChange = { writing = it.take(500) }, placeholder = "What's new?", singleLine = false) },
-            confirmButton = {
-                TextButton(enabled = text.isNotBlank(), onClick = { vm.postText(text); writing = null }) { Text("Share", color = colors.accent) }
-            },
-            dismissButton = { TextButton(onClick = { writing = null }) { Text("Cancel", color = colors.textSecondary) } },
+    if (camera) {
+        com.talkora.ui.capture.CameraScreen(
+            newFile = vm::newFile,
+            onClose = { camera = false },
+            onWords = { camera = false; editing = StoryStart.Words },
+            onCaptured = { uri, kind -> camera = false; editing = StoryStart.Media(uri, video = kind == MessageKind.VIDEO) },
+        )
+    }
+
+    editing?.let { start ->
+        StoryEditor(
+            start = start,
+            onCancel = { editing = null },
+            onShare = { uri, video -> editing = null; vm.post(uri, video) },
         )
     }
 
     open?.let { start ->
-        StoryViewer(vm, rings, start, onClose = { open = null }, onAdd = { open = null; adding = true })
+        StoryViewer(vm, rings, start, onClose = { open = null }, onAdd = { open = null; camera = true })
     }
 }
 
@@ -235,8 +233,14 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
     // Friends start at the first one they haven't seen.
     var at by remember(ringAt) { mutableIntStateOf(ring?.stories?.indexOfFirst { !it.seen }?.takeIf { it >= 0 } ?: 0) }
     val story = ring?.stories?.getOrNull(at)
-    var viewers by remember { mutableStateOf<List<Receipt>?>(null) }
+    var viewers by remember(story?.message?.id) { mutableStateOf<List<Receipt>?>(null) }
     var paused by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Story?>(null) }
+    var panel by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val opened by androidx.compose.animation.core.animateFloatAsState(
+        if (panel) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f), label = "viewers",
+    )
     val progress = remember(ringAt, at) { Animatable(0f) }
 
     fun next() {
@@ -251,22 +255,58 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
         if (ring == null || story == null) { LaunchedEffect(Unit) { onClose() }; return@Dialog }
         LaunchedEffect(ring.conversation, story.message.id) { vm.seen(ring, story) }
         val video = story.message.content is MessageContent.Video
-        LaunchedEffect(ring.conversation, story.message.id, paused) {
-            if (paused) return@LaunchedEffect
+        val hold = paused || panel || menu || deleting != null
+        LaunchedEffect(ring.conversation, story.message.id, hold) {
+            if (hold) return@LaunchedEffect
             val total = if (video) ((story.message.content as MessageContent.Video).media.durationMs ?: 15_000L).coerceIn(3_000L, 60_000L) else 5_000L
             progress.animateTo(1f, tween(((1f - progress.value) * total).toInt(), easing = LinearEasing))
             next()
         }
-        Box(
-            Modifier.fillMaxSize().background(Color.Black).pointerInput(ring.conversation, story.message.id) {
-                detectTapGestures(
-                    onPress = { paused = true; tryAwaitRelease(); paused = false },
-                    onTap = { o -> if (o.x < size.width / 3f) previous() else next() },
-                )
-            },
-        ) {
-            StoryContent(vm, story)
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        // Who saw my story, fetched again whenever the list is opened.
+        LaunchedEffect(story.message.id, panel) { if (ring.mine) viewers = vm.viewers(story) ?: viewers ?: emptyList() }
+        androidx.activity.compose.BackHandler(enabled = panel) { panel = false }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            val sheet = maxHeight * 0.6f
+            val top = with(density) { WindowInsets.statusBars.getTop(this).toFloat() + 12.dp.toPx() }
+            // With the list open the story sits small above it, as a card.
+            val small = ((maxHeight - sheet).value - with(density) { top.toDp().value } - 16f) / maxHeight.value
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val scale = 1f - (1f - small) * opened
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        translationY = top * opened
+                        // The spring overshoots a little past closed; corners can't go below nothing.
+                        shape = RoundedCornerShape((48 * opened.coerceIn(0f, 1f)).dp)
+                        clip = opened > 0f
+                    }
+                    .pointerInput(ring.conversation, story.message.id, panel) {
+                        detectTapGestures(
+                            onPress = { if (!panel) { paused = true; tryAwaitRelease(); paused = false } },
+                            onTap = { o -> if (panel) panel = false else if (o.x < size.width / 3f) previous() else next() },
+                        )
+                    }
+                    .pointerInput(ring.mine) {
+                        if (!ring.mine) return@pointerInput
+                        var pulled = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { pulled = 0f },
+                            onDragEnd = {
+                                if (pulled < -120f) panel = true
+                                if (pulled > 120f) panel = false
+                            },
+                        ) { change, amount -> pulled += amount; change.consume() }
+                    },
+            ) { StoryContent(vm, story) }
+
+            Column(
+                Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - opened }
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                    .statusBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     ring.stories.forEachIndexed { i, _ ->
                         Box(Modifier.weight(1f).height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.35f))) {
@@ -280,7 +320,7 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                     TalkoraAvatar(name = ring.name, photo = ring.photo, size = 34.dp)
                     Column(Modifier.weight(1f)) {
                         Text(if (ring.mine) "Your story" else ring.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(story.message.sentAt.formatChatListTime(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+                        Text(story.message.sentAt.formatChatListTime(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                     }
                     Icon(
                         TalkoraIcons.Close, contentDescription = "Close", tint = Color.White,
@@ -288,55 +328,152 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                     )
                 }
             }
+
             if (ring.mine) {
-                val scope = androidx.compose.runtime.rememberCoroutineScope()
                 Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = 1f - opened }
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                        .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.15f)).clickable {
-                            paused = true
-                            scope.launch { viewers = vm.viewers(story) ?: emptyList() }
-                        }.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    val seen = viewers.orEmpty()
+                    StoryAction(
+                        label = if (seen.isEmpty()) "Activity" else "${seen.size} viewer${if (seen.size == 1) "" else "s"}",
+                        onClick = { if (!panel) panel = true },
                     ) {
-                        Icon(TalkoraIcons.Eye, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text("Seen by", color = Color.White)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(TalkoraIcons.Plus, "Add to your story", tint = Color.White, modifier = Modifier.size(28.dp).clickable(onClick = onAdd))
-                        Icon(
-                            TalkoraIcons.Trash, "Delete", tint = Color.White,
-                            modifier = Modifier.size(28.dp).clickable { vm.delete(story); if (ring.stories.size <= 1) onClose() else next() },
-                        )
-                    }
-                }
-            }
-        }
-        viewers?.let { list ->
-            AlertDialog(
-                onDismissRequest = { viewers = null; paused = false },
-                containerColor = TalkoraTheme.colors.surfaceElevated,
-                title = { Text(if (list.isEmpty()) "No one yet" else "Seen by ${list.size}", color = TalkoraTheme.colors.textPrimary) },
-                text = {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (list.isEmpty()) item {
-                            Text("Friends who have read receipts on show up here once they see it.", color = TalkoraTheme.colors.textSecondary)
-                        }
-                        items(list, key = { it.user.value }) { r ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                TalkoraAvatar(name = r.name, size = 32.dp)
-                                Column {
-                                    Text(r.name, color = TalkoraTheme.colors.textPrimary)
-                                    r.readAt?.let { Text(it.formatChatListTime(), style = MaterialTheme.typography.labelSmall, color = TalkoraTheme.colors.textSecondary) }
+                        if (seen.isEmpty()) Icon(TalkoraIcons.Eye, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                        else Box(Modifier.width((24 + 14 * (seen.size.coerceAtMost(3) - 1)).dp).height(24.dp)) {
+                            seen.take(3).forEachIndexed { i, r ->
+                                Box(Modifier.padding(start = (14 * i).dp).clip(CircleShape).border(1.5.dp, Color.Black, CircleShape)) {
+                                    TalkoraAvatar(name = r.name, size = 24.dp)
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.weight(1f))
+                    StoryAction(label = "Create", onClick = onAdd) {
+                        Icon(TalkoraIcons.Plus, contentDescription = "Add to your story", tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box {
+                        StoryAction(label = "More", onClick = { menu = true }) {
+                            Icon(TalkoraIcons.MoreHorizontal, contentDescription = "More", tint = Color.White, modifier = Modifier.size(24.dp))
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = menu, onDismissRequest = { menu = false },
+                            containerColor = TalkoraTheme.colors.surfaceElevated,
+                        ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Delete story", color = TalkoraTheme.colors.destructive) },
+                                leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = TalkoraTheme.colors.destructive) },
+                                onClick = { menu = false; deleting = story },
+                            )
+                        }
+                    }
+                }
+
+                if (opened > 0f) {
+                    ViewersPanel(
+                        viewers = viewers,
+                        onClose = { panel = false },
+                        onDelete = { deleting = story },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheet)
+                            .graphicsLayer { translationY = (1f - opened) * sheet.toPx() },
+                    )
+                }
+            }
+        }
+        deleting?.let { gone ->
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                containerColor = TalkoraTheme.colors.surfaceElevated,
+                title = { Text("Delete this story?", color = TalkoraTheme.colors.textPrimary) },
+                text = { Text("It goes for everyone who can see it.", color = TalkoraTheme.colors.textSecondary) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        deleting = null
+                        panel = false
+                        vm.delete(gone)
+                        if (ring.stories.size <= 1) onClose() else next()
+                    }) { Text("Delete", color = TalkoraTheme.colors.destructive) }
                 },
-                confirmButton = { TextButton(onClick = { viewers = null; paused = false }) { Text("OK", color = TalkoraTheme.colors.accent) } },
+                dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel", color = TalkoraTheme.colors.textSecondary) } },
             )
+        }
+    }
+}
+
+/** An icon over a word, for the bar under my own story; big enough that neighbours can't be hit by mistake. */
+@Composable
+private fun StoryAction(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        icon()
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Slides up under my story: who has seen it, newest first. Pulled down to close. */
+@Composable
+private fun ViewersPanel(viewers: List<Receipt>?, onClose: () -> Unit, onDelete: () -> Unit, modifier: Modifier) {
+    val colors = TalkoraTheme.colors
+    Surface(modifier, color = colors.surfaceElevated, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)) {
+        Column(Modifier.navigationBarsPadding()) {
+            Column(
+                Modifier.fillMaxWidth().pointerInput(Unit) {
+                    var pulled = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { pulled = 0f },
+                        onDragEnd = { if (pulled > 60f) onClose() },
+                    ) { change, amount -> pulled += amount; change.consume() }
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.padding(top = 10.dp).size(width = 38.dp, height = 4.dp).clip(CircleShape).background(colors.textSecondary.copy(alpha = 0.4f)))
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(TalkoraIcons.Eye, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            viewers == null -> "Viewers"
+                            viewers.isEmpty() -> "No viewers yet"
+                            else -> "${viewers.size} viewer${if (viewers.size == 1) "" else "s"}"
+                        },
+                        color = colors.textPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.IconButton(onClick = onDelete) {
+                        Icon(TalkoraIcons.Trash, contentDescription = "Delete story", tint = colors.textSecondary)
+                    }
+                }
+            }
+            androidx.compose.material3.HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.15f))
+            when {
+                viewers == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
+                }
+                viewers.isEmpty() -> Text(
+                    "Friends who open your story show up here. Anyone with read receipts off won't.",
+                    color = colors.textSecondary, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 28.dp),
+                )
+                else -> LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+                    items(viewers, key = { it.user.value }) { r ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TalkoraAvatar(name = r.name, size = 44.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, color = colors.textPrimary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                r.readAt?.let { Text(it.formatChatListTime(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -377,4 +514,14 @@ private fun Caption(text: String) {
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
+}
+
+/** Who won't see a story, and what they need to do. */
+internal fun notShownText(names: List<String>): String {
+    val who = when (names.size) {
+        1 -> names[0]
+        2 -> "${names[0]} and ${names[1]}"
+        else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
+    }
+    return "$who can't see it until they update Relay and sign in."
 }

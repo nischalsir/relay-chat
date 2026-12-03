@@ -180,7 +180,7 @@ fun SafetyScreen(name: String, other: UserId?, vm: SafetyViewModel, onBack: () -
         when {
             vm.loading && number == null -> CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
             vm.unavailable -> Text(
-                "Not available yet: $name needs to update Relay.",
+                "Not available yet. It shows once you and $name both have the latest Relay open and signed in.",
                 style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, textAlign = TextAlign.Center,
             )
             number != null -> {

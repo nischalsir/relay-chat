@@ -183,6 +183,16 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         return devices.any { it.userId != local.userId } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
     }
 
+    /** People in a story chat (not me) with no phone that can show stories; null if that can't be told now. */
+    suspend fun withoutStories(conversation: String): List<String>? {
+        val local = io { dao.local() } ?: return null
+        val people = peopleOf(conversation, local.userId)?.filter { it != local.userId } ?: return null
+        if (people.isEmpty()) return emptyList()
+        val devices = runCatching { remote.devicesOf(people) }.getOrNull() ?: return null
+        val able = devices.filter { it.level >= STORY_LEVEL }.map { it.userId }.toSet()
+        return people.filter { it !in able }
+    }
+
     /** Everyone a chat's messages are locked for, me included; null if the chat isn't here. */
     private suspend fun peopleOf(conversation: String, me: String): List<String>? {
         val row = chats.conversation(conversation) ?: return null
@@ -510,6 +520,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         dao.clearSessions()
         dao.clearIdentities()
         store = null
+        levelSent = null
     }
 
     private fun signedKey(identity: IdentityKeyPair, id: Int, now: Long): SignedPreKeyRecord {

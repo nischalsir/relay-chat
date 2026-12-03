@@ -49,6 +49,7 @@ internal class SyncEngine(
 ) : CallHints, PushSync {
     /** When this phone last checked its encryption keys. */
     @Volatile private var keysCheckedAt = 0L
+    @Volatile private var keysCheckedFor: String? = null
     private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
     /** Friends or requests changed. */
     val friendHints = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
@@ -225,8 +226,12 @@ internal class SyncEngine(
     /** Keys are made on first sign-in and topped up now and then. A failure is tried again at the next sync. */
     private suspend fun checkKeys(me: String) {
         val now = System.currentTimeMillis()
-        if (now - keysCheckedAt < KEYS_EVERY) return
-        if (attempt { e2e.ensure(me) } is AppResult.Success) keysCheckedAt = now
+        // Signing out takes this phone's keys away: whoever signs in next needs new ones straight away.
+        if (keysCheckedFor == me && now - keysCheckedAt < KEYS_EVERY && e2e.device() != null) return
+        if (attempt { e2e.ensure(me) } is AppResult.Success) {
+            keysCheckedAt = now
+            keysCheckedFor = me
+        }
     }
 
     /** Encrypted when the other person's phones have keys; otherwise the old way, for older versions of the app. */
