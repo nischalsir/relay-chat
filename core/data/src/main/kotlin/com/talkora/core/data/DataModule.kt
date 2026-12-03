@@ -73,7 +73,7 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9)
+            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9, LocalDatabase.toVersion10)
             .build()
 
     @Provides
@@ -116,6 +116,10 @@ internal object DataModule {
         remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account, preparer: MediaPreparer, outbox: MediaOutbox,
         e2e: com.talkora.core.data.e2e.E2e,
     ): MessageRepository = SupabaseMessageRepository(remote, dao, engine, account, preparer, outbox, e2e)
+
+    @Provides @Singleton
+    fun groups(remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account): com.talkora.core.contracts.GroupRepository =
+        SupabaseGroupRepository(remote, dao, engine, account)
 
     @Provides @Singleton
     fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)

@@ -145,6 +145,7 @@ class MessagingTest {
         val messages = SupabaseMessageRepository(remote, database.chats(), engine, account, preparer, outbox, e2e)
         val media = StoredMediaRepository(context, files, database.chats())
         val presence = SupabasePresenceRepository(client, remote, account, scope)
+        val groups = SupabaseGroupRepository(remote, database.chats(), engine, account)
         private var closed = false
 
         init {
@@ -226,6 +227,75 @@ class MessagingTest {
         assertEquals(AppResult.Success(false), p.a.friends.add(p.idB))
         assertEquals(AppResult.Success(true), p.b.friends.add(p.idA))
         return Pair(p.a, p.b, p.idA, p.idB, (p.a.chats.openDirect(p.idB) as AppResult.Success).value)
+    }
+
+    /** Makes a group, waiting until every phone has told the server it can be in one. */
+    private suspend fun Device.makeGroup(name: String, members: List<UserId>, vararg phones: Device): ConversationId =
+        withTimeout(30_000) {
+            while (true) {
+                when (val r = groups.create(name, members)) {
+                    is AppResult.Success -> return@withTimeout r.value
+                    is AppResult.Failure -> {
+                        assertEquals(AppError.InvalidInput("needsUpdate"), r.error)
+                        (phones.toList() + this@makeGroup).forEach { it.engine.nudge() }
+                        delay(500)
+                    }
+                }
+            }
+            @Suppress("UNREACHABLE_CODE") ConversationId("")
+        }
+
+    @Test
+    fun groupChats() = runBlocking {
+        val ab = pair()
+        val c = Device()
+        val idC = c.join()
+        assertEquals(AppResult.Success(false), ab.a.friends.add(idC))
+        assertEquals(AppResult.Success(true), c.friends.add(ab.idA))
+        val g = ab.a.makeGroup("Trip", listOf(ab.idB, idC), ab.b, c)
+        val listed = ab.b.inbox("b sees the group") { l -> l.any { it.id == g } }.single { it.id == g }
+        assertEquals("Trip", listed.title)
+        assertEquals(setOf(ab.idA, ab.idB, idC), listed.group!!.members.toSet())
+        assertFalse(listed.group!!.admin)
+        assertTrue(ab.a.chats.observe(g).first()!!.group!!.admin)
+
+        // Everyone reads everyone, and sees who wrote it.
+        ab.a.say(g, "hi all")
+        val atB = ab.b.page(g, "b reads a") { l -> l.any { it.text == "hi all" } }.first { it.text == "hi all" }
+        assertNotNull("b sees who wrote it", atB.senderName)
+        c.page(g, "c reads a") { l -> l.any { it.text == "hi all" } }
+        ab.b.say(g, "hello from b")
+        ab.a.page(g, "a reads b") { l -> l.any { it.text == "hello from b" } }
+        c.page(g, "c reads b") { l -> l.any { it.text == "hello from b" && it.senderName != null } }
+        assertTrue("the chat says it was made", c.page(g, "notices") { l -> l.any { it.content is MessageContent.System } }
+            .any { (it.content as? MessageContent.System)?.text?.contains("created the group") == true })
+
+        // Only admins rename; the name changes for everyone.
+        assertEquals(fail(AppError.InvalidInput("notAdmin")), ab.b.groups.rename(g, "Mine"))
+        assertEquals(done, ab.a.groups.rename(g, "Big trip"))
+        c.inbox("c sees the new name") { l -> l.any { it.id == g && it.title == "Big trip" } }
+        assertEquals(3, (ab.a.groups.members(g) as AppResult.Success).value.size)
+
+        // Who got a message.
+        val mine = ab.a.page(g, "a's own") { l -> l.any { it.text == "hi all" } }.first { it.text == "hi all" }
+        val receipts = (ab.a.groups.receipts(mine.id) as AppResult.Success).value
+        assertEquals(setOf(ab.idB, idC), receipts.map { it.user }.toSet())
+
+        // Removed: keeps what came before, gets nothing after, can't write.
+        assertEquals(done, ab.a.groups.remove(g, idC))
+        c.inbox("c is out") { l -> l.any { it.id == g && it.group?.left == true } }
+        ab.a.say(g, "after c left")
+        ab.b.page(g, "b still gets it") { l -> l.any { it.text == "after c left" } }
+        c.messages.sendText(g, "can I?")
+        c.page(g, "c can't write") { l -> l.any { it.text == "can I?" && it.status == MessageStatus.FAILED } }
+        delay(1_000)
+        assertTrue("c keeps the old ones", c.page(g, "old") { true }.any { it.text == "hi all" })
+        assertTrue("and gets no new ones", c.page(g, "new") { true }.none { it.text == "after c left" })
+
+        // b leaves; a stays admin.
+        assertEquals(done, ab.b.groups.leave(g))
+        ab.a.inbox("a sees b gone") { l -> l.any { it.id == g && it.group?.members?.toSet() == setOf(ab.idA) } }
+        Unit
     }
 
     @Test
@@ -1203,7 +1273,8 @@ class MessagingTest {
                     .replace(", `accepted` INTEGER NOT NULL, `otherAccepted` INTEGER NOT NULL, `nickname` TEXT, `realName` TEXT NOT NULL, `pinnedMessageId` TEXT, `disappearSeconds` INTEGER", "")
                     .replace(", `starred` INTEGER NOT NULL, `expiresAt` INTEGER, `preview` TEXT", "")
                     .replace(", `encrypted` INTEGER NOT NULL, `e2eTries` INTEGER NOT NULL", "")
-            }.filterNot { "e2e_" in it || "`restored`" in it }
+                    .replace(", `kind` TEXT NOT NULL, `members` TEXT, `admin` INTEGER NOT NULL, `hasLeft` INTEGER NOT NULL", "")
+            }.filterNot { "e2e_" in it || "`restored`" in it || "`people`" in it }
         }
         assertTrue(sql.none { "localPath" in it || "nickname" in it })
         context.deleteDatabase(name)
@@ -1215,7 +1286,7 @@ class MessagingTest {
             )
             old.version = 1
         }
-        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9).build()
+        val db = Room.databaseBuilder(context, LocalDatabase::class.java, name).addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9, LocalDatabase.toVersion10).build()
         assertEquals("waiting", db.chats().message("m")!!.text)
         db.close()
         context.deleteDatabase(name)

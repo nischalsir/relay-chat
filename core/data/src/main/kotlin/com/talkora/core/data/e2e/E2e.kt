@@ -175,10 +175,18 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun willEncrypt(conversation: String): Boolean {
         if (!sending) return false
         val local = io { dao.local() } ?: return false
-        val other = chats.conversation(conversation)?.otherUserId ?: return false
+        val people = peopleOf(conversation, local.userId) ?: return false
+        // A group is always encrypted: everyone in it has an app that can.
+        if (chats.conversation(conversation)?.group == true) return true
         // Only when every phone in the chat can open what is sent; otherwise it goes the old way until they update.
-        val devices = runCatching { remote.devicesOf(listOf(other, local.userId)) }.getOrNull() ?: return false
-        return devices.any { it.userId == other } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
+        val devices = runCatching { remote.devicesOf(people) }.getOrNull() ?: return false
+        return devices.any { it.userId != local.userId } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
+    }
+
+    /** Everyone a chat's messages are locked for, me included; null if the chat isn't here. */
+    private suspend fun peopleOf(conversation: String, me: String): List<String>? {
+        val row = chats.conversation(conversation) ?: return null
+        return if (row.group) (row.memberIds() + me).distinct() else row.otherUserId?.let { listOf(me, it) }
     }
 
     /** Encrypts a file, uploads only the encrypted copy, and gives its key. */
@@ -201,8 +209,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         if (!sending) return@withLock null
         val local = io { dao.local() } ?: return@withLock null
         val store = store ?: return@withLock null
-        val other = chats.conversation(row.conversationId)?.otherUserId ?: return@withLock null
-        val members = listOf(local.userId, other)
+        val members = peopleOf(row.conversationId, local.userId) ?: return@withLock null
         val plain = content.toString().toByteArray()
         repeat(2) { attempt ->
             val envelopes = io { encryptFor(store, local, members, plain) } ?: return@withLock null
@@ -385,7 +392,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun edit(row: MessageRow, text: String): MessageRow = lock.withLock {
         val local = io { dao.local() } ?: error("no keys")
         val store = store ?: error("no keys")
-        val other = chats.conversation(row.conversationId)?.otherUserId ?: error("no chat")
+        val people = peopleOf(row.conversationId, local.userId) ?: error("no chat")
         val content = buildJsonObject {
             put("v", 1)
             put("t", "text")
@@ -394,7 +401,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         }.toString().toByteArray()
         var last: Throwable? = null
         repeat(2) {
-            val envelopes = io { encryptFor(store, local, listOf(local.userId, other), content) } ?: error("no keys")
+            val envelopes = io { encryptFor(store, local, people, content) } ?: error("no keys")
             try {
                 val card = remote.edit(row.id, local.deviceId, envelopes)
                 return@withLock card.toRow().copy(type = row.type, text = text, preview = row.preview, media = row.media, encrypted = true)
@@ -411,14 +418,14 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         if (!sending) return@withLock false
         val local = io { dao.local() } ?: return@withLock false
         val store = store ?: return@withLock false
-        val other = chats.conversation(conversation)?.otherUserId ?: return@withLock false
+        val people = peopleOf(conversation, local.userId) ?: return@withLock false
         val content = buildJsonObject {
             put("v", 1)
             put("t", "text")
             put("text", text)
         }
         repeat(2) { attempt ->
-            val envelopes = io { encryptFor(store, local, listOf(local.userId, other), content.toString().toByteArray()) } ?: return@withLock false
+            val envelopes = io { encryptFor(store, local, people, content.toString().toByteArray()) } ?: return@withLock false
             try {
                 remote.schedule(messageId, conversation, local.deviceId, envelopes, at, replyTo)
                 io { dao.putOutgoing(E2eOutgoingRow(messageId, conversation, content.toString())) }
@@ -513,9 +520,8 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     companion object {
-        /** What this version understands: encrypted text, files, edits and scheduling. */
-        /** What this phone understands: 2 encrypted media and edits, 3 sealed call setup. */
-        const val LEVEL = 3
+        /** What this phone understands: 2 encrypted media and edits, 3 sealed call setup, 4 group chats. */
+        const val LEVEL = 4
         /** What a phone needs to be sent encrypted messages. */
         const val MESSAGE_LEVEL = 2
         /** What a phone needs for sealed call setup. */

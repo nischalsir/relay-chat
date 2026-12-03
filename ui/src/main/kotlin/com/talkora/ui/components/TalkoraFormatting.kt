@@ -154,6 +154,12 @@ fun AppError.toUserMessage(): String = when (this) {
         "text" -> "Message must be between 1 and 4000 characters."
         "humanCheck" -> "Couldn't confirm you're a person. Check your connection and try again."
         "pin" -> "The PIN is 6 digits."
+        "needsUpdate" -> "Someone you picked has an older version of Relay. They need to update before they can join a group."
+        "notAdmin" -> "Only group admins can do that."
+        "notMember" -> "You're no longer in this group."
+        "groupFull" -> "A group can have up to 32 people."
+        "groupName" -> "Give the group a name (up to 50 characters)."
+        "members" -> "Pick at least one friend."
         else -> "Please check your $field and try again."
     }
     AppError.Unknown -> "Something went wrong. Please try again."

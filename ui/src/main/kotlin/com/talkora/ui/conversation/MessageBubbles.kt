@@ -105,6 +105,8 @@ fun MessageItemRow(
     senderName: String,
     senderPhoto: MediaRef?,
     showAvatar: Boolean,
+    /** In a group, over the first of someone's messages: who wrote it. */
+    groupSender: String? = null,
     /** Touched: shows when it was sent. */
     showDetails: Boolean,
     /** My newest message: shows how far it has got. */
@@ -192,6 +194,13 @@ fun MessageItemRow(
                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
                 modifier = Modifier.weight(1f, fill = false),
             ) {
+                if (groupSender != null) {
+                    Text(
+                        groupSender, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                        color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                    )
+                }
                 Surface(
                     shape = bubbleShape,
                     color = if (deleted) colors.surfaceElevated else if (isMe || sticker) Color.Transparent else bubbleBg,

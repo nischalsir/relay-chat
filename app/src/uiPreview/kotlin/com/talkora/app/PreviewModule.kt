@@ -69,6 +69,9 @@ object PreviewModule {
     fun safetyNumbers(): com.talkora.core.contracts.SafetyNumbers = com.talkora.core.testing.InMemorySafety()
 
     @Provides @Singleton
+    fun groups(): com.talkora.core.contracts.GroupRepository = com.talkora.core.testing.InMemoryGroups()
+
+    @Provides @Singleton
     fun backups(): com.talkora.core.contracts.ChatBackups = object : com.talkora.core.contracts.ChatBackups {
         override val status = kotlinx.coroutines.flow.MutableStateFlow(com.talkora.core.contracts.BackupStatus())
         override val offer = kotlinx.coroutines.flow.MutableStateFlow<com.talkora.core.contracts.BackupOffer?>(null)

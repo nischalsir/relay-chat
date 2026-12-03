@@ -8,7 +8,7 @@ data class ConversationSummary(
     val id: ConversationId,
     val title: String,
     val photo: MediaRef?,
-    /** Null for groups, which come later. */
+    /** Null for groups. */
     val otherUser: UserId?,
     val lastMessage: LastMessage?,
     /** 100 means "99+". */
@@ -28,6 +28,16 @@ data class ConversationSummary(
     val pinnedMessage: MessageId? = null,
     /** Null when messages stay. */
     val disappearSeconds: Int? = null,
+    /** Set for a group chat. */
+    val group: GroupSummary? = null,
+)
+
+data class GroupSummary(
+    /** Everyone in it now, me included. */
+    val members: List<UserId>,
+    val admin: Boolean,
+    /** I left or was removed: what came before stays readable, nothing can be sent. */
+    val left: Boolean,
 )
 
 data class LastMessage(
@@ -39,6 +49,8 @@ data class LastMessage(
     val status: MessageStatus?,
     /** The message was unsent; [text] is empty. */
     val unsent: Boolean = false,
+    /** In a group, who sent it (not me). */
+    val senderName: String? = null,
 )
 
 interface ConversationRepository {
@@ -87,6 +99,8 @@ data class Message(
     /** Starred by me; nobody else knows. */
     val starred: Boolean = false,
     val preview: LinkPreview? = null,
+    /** In a group, who sent it (not me). */
+    val senderName: String? = null,
 )
 
 sealed interface MessageContent {

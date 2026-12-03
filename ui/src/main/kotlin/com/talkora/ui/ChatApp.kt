@@ -107,6 +107,8 @@ private object Routes {
     const val CONVERSATION = "conversation/{conversationId}"
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
     const val CONVERSATION_SAFETY = "conversation_safety/{conversationId}"
+    const val NEW_GROUP = "new_group"
+    const val GROUP_ADD = "group_add/{conversationId}"
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
     const val STARRED = "starred"
@@ -127,6 +129,7 @@ private object Routes {
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
     fun conversationDetails(id: String) = "conversation_details/${Uri.encode(id)}"
     fun conversationSafety(id: String) = "conversation_safety/${Uri.encode(id)}"
+    fun groupAdd(id: String) = "group_add/${Uri.encode(id)}"
 }
 
 /** Entry point called by :app. Signature preserved per ANTIGRAVITY_START.md. */
@@ -593,6 +596,7 @@ private fun AuthenticatedAppShell(
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 SearchAndNewChatScreen(
                     title = "New chat",
+                    onNewGroup = { navController.navigate(Routes.NEW_GROUP) },
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onQueryChange = vm::onQueryChange,
@@ -818,6 +822,18 @@ private fun AuthenticatedAppShell(
                 val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
                 val safety by safetyVm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state.summary?.otherUser) { state.summary?.otherUser?.let(safetyVm::watch) }
+                if (state.summary?.group != null) {
+                    val groupVm: com.talkora.ui.chats.GroupInfoViewModel = hiltViewModel()
+                    LaunchedEffect(Unit) { groupVm.load(com.talkora.core.contracts.ConversationId(vm.conversationId.value)) }
+                    com.talkora.ui.chats.GroupInfoScreen(
+                        vm = groupVm,
+                        onBack = { navController.popBackStack() },
+                        onAddPeople = { navController.navigate(Routes.groupAdd(vm.conversationId.value)) },
+                        onOpenChat = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
+                        onLeft = { navController.popBackStack() },
+                    )
+                    return@composable
+                }
                 ConversationDetailsScreen(
                     encryption = safety.takeIf { state.summary?.otherUser != null },
                     onOpenEncryption = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
@@ -851,6 +867,31 @@ private fun AuthenticatedAppShell(
                     other = state.summary?.otherUser,
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.NEW_GROUP) {
+                com.talkora.ui.chats.NewGroupScreen(
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
+                    onCreated = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
+                )
+            }
+
+            composable(
+                route = Routes.GROUP_ADD,
+                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+            ) { entry ->
+                val id = com.talkora.core.contracts.ConversationId(entry.arguments?.getString("conversationId").orEmpty())
+                val info: com.talkora.ui.chats.GroupInfoViewModel = hiltViewModel()
+                LaunchedEffect(id) { info.load(id) }
+                val summary by info.summary.collectAsStateWithLifecycle()
+                com.talkora.ui.chats.NewGroupScreen(
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
+                    onCreated = {},
+                    adding = id,
+                    already = summary?.group?.members.orEmpty().toSet(),
                 )
             }
 

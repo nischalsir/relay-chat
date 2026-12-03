@@ -1,0 +1,420 @@
+package com.talkora.ui.chats
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.ConversationRepository
+import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.Friend
+import com.talkora.core.contracts.FriendRepository
+import com.talkora.core.contracts.FriendState
+import com.talkora.core.contracts.GroupMember
+import com.talkora.core.contracts.GroupRepository
+import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.UserId
+import com.talkora.ui.components.PrimaryPillButton
+import com.talkora.ui.components.SettingsRow
+import com.talkora.ui.components.SettingsSectionCard
+import com.talkora.ui.components.SoftPillTextField
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.TalkoraErrorBanner
+import com.talkora.ui.components.toUserMessage
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.profile.SubScreenTopBar
+import com.talkora.ui.theme.TalkoraTheme
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Picking friends for a new group, or for adding to one. */
+@HiltViewModel
+class NewGroupViewModel @Inject constructor(
+    friends: FriendRepository,
+    private val groups: GroupRepository,
+) : ViewModel() {
+    val friends: StateFlow<List<Friend>?> = friends.observe()
+        .map { list -> list?.filter { it.state == FriendState.FRIEND }?.sortedBy { it.displayName.lowercase() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var picked by mutableStateOf(emptySet<UserId>())
+        private set
+    var name by mutableStateOf("")
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+
+    fun toggle(user: UserId) {
+        picked = if (user in picked) picked - user else if (picked.size < GroupRepository.MAX - 1) picked + user else picked
+    }
+
+    fun create(onDone: (ConversationId) -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            when (val r = groups.create(name, picked.toList())) {
+                is AppResult.Success -> onDone(r.value)
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+            busy = false
+        }
+    }
+
+    fun add(group: ConversationId, onDone: () -> Unit) {
+        if (busy || picked.isEmpty()) return
+        busy = true
+        viewModelScope.launch {
+            when (val r = groups.add(group, picked.toList())) {
+                is AppResult.Success -> onDone()
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+            busy = false
+        }
+    }
+}
+
+/**
+ * New group: tick friends, name it, create. With [adding] set, it adds the ticked friends to that group instead,
+ * leaving out [already] (people in it now).
+ */
+@Composable
+fun NewGroupScreen(
+    vm: NewGroupViewModel,
+    onBack: () -> Unit,
+    onCreated: (ConversationId) -> Unit,
+    adding: ConversationId? = null,
+    already: Set<UserId> = emptySet(),
+) {
+    val colors = TalkoraTheme.colors
+    val all by vm.friends.collectAsStateWithLifecycle()
+    val friends = all?.filterNot { it.user in already }
+    Column(
+        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
+    ) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            SubScreenTopBar(if (adding != null) "Add people" else "New group", onBack)
+        }
+        if (adding == null) {
+            SoftPillTextField(
+                value = vm.name,
+                onValueChange = { vm.name = it.take(GroupRepository.NAME_MAX) },
+                placeholder = "Group name",
+                leadingIcon = TalkoraIcons.Friends,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        vm.error?.let {
+            TalkoraErrorBanner(it, onDismiss = { vm.error = null }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        Text(
+            text = if (vm.picked.isEmpty()) "Pick friends" else "${vm.picked.size} picked",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+            when {
+                friends == null -> item {
+                    Text("Loading friends...", color = colors.textSecondary, modifier = Modifier.padding(20.dp))
+                }
+                friends.isEmpty() -> item {
+                    Text(
+                        if (adding != null) "All your friends are already in this group." else "Add friends first: only friends can be in a group.",
+                        color = colors.textSecondary, modifier = Modifier.padding(20.dp),
+                    )
+                }
+                else -> items(friends, key = { it.user.value }) { f ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.toggle(f.user) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TalkoraAvatar(name = f.displayName, photo = f.photo, size = 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(f.displayName, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("@${f.username}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1)
+                        }
+                        Checkbox(
+                            checked = f.user in vm.picked,
+                            onCheckedChange = { vm.toggle(f.user) },
+                            colors = CheckboxDefaults.colors(checkedColor = colors.accent),
+                        )
+                    }
+                }
+            }
+        }
+        PrimaryPillButton(
+            text = if (adding != null) "Add" else "Create group",
+            onClick = { if (adding != null) vm.add(adding, onBack) else vm.create(onCreated) },
+            enabled = vm.picked.isNotEmpty() && (adding != null || vm.name.isNotBlank()),
+            loading = vm.busy,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        )
+    }
+}
+
+/** A group's members and settings. */
+@HiltViewModel
+@OptIn(ExperimentalCoroutinesApi::class)
+class GroupInfoViewModel @Inject constructor(
+    private val conversations: ConversationRepository,
+    auth: AuthRepository,
+    private val groups: GroupRepository,
+) : ViewModel() {
+    private val id = MutableStateFlow<ConversationId?>(null)
+    val summary: StateFlow<ConversationSummary?> = id.filterNotNull().flatMapLatest { conversations.observe(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val me: StateFlow<UserId?> = auth.session.map { (it as? SessionState.Ready)?.userId }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    var members by mutableStateOf<List<GroupMember>?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+        private set
+
+    fun load(group: ConversationId) {
+        id.value = group
+        viewModelScope.launch { reload() }
+    }
+
+    private suspend fun reload() {
+        val group = id.value ?: return
+        if (summary.value?.group?.left == true) return
+        when (val r = groups.members(group)) {
+            is AppResult.Success -> members = r.value
+            is AppResult.Failure -> error = r.error.toUserMessage()
+        }
+    }
+
+    private fun run(after: () -> Unit = {}, block: suspend (ConversationId) -> AppResult<Unit>) {
+        val group = id.value ?: return
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            when (val r = block(group)) {
+                is AppResult.Success -> { reload(); after() }
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+            busy = false
+        }
+    }
+
+    fun rename(name: String) = run { groups.rename(it, name) }
+    fun remove(user: UserId) = run { groups.remove(it, user) }
+    fun setAdmin(user: UserId, admin: Boolean) = run { groups.setAdmin(it, user, admin) }
+    fun leave(onDone: () -> Unit) = run(onDone) { groups.leave(it) }
+    fun refresh() = viewModelScope.launch { reload() }
+
+    /** Opens my own chat with a member. */
+    fun message(user: UserId, onOpen: (ConversationId) -> Unit) {
+        viewModelScope.launch {
+            when (val r = conversations.openDirect(user)) {
+                is AppResult.Success -> onOpen(r.value)
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+        }
+    }
+}
+
+@Composable
+fun GroupInfoScreen(
+    vm: GroupInfoViewModel,
+    onBack: () -> Unit,
+    onAddPeople: (Set<UserId>) -> Unit,
+    onOpenChat: (ConversationId) -> Unit,
+    onLeft: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val summary by vm.summary.collectAsStateWithLifecycle()
+    val me by vm.me.collectAsStateWithLifecycle()
+    val group = summary?.group
+    val admin = group?.admin == true && !group.left
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<UserId?>(null) }
+    LaunchedEffect(group?.members) { vm.refresh() }
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { SubScreenTopBar("Group info", onBack) }
+        item {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TalkoraAvatar(name = summary?.title.orEmpty(), size = 88.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(summary?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+                Text(
+                    if (group?.left == true) "You're no longer in this group" else "${group?.members?.size ?: 0} members",
+                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                )
+            }
+        }
+        vm.error?.let { item { TalkoraErrorBanner(it, onDismiss = { vm.error = null }) } }
+        if (group?.left != true) {
+            item {
+                SettingsSectionCard {
+                    if (admin) {
+                        SettingsRow(TalkoraIcons.Edit, "Change group name", onClick = { renaming = summary?.title.orEmpty() }, showDivider = true)
+                        SettingsRow(
+                            TalkoraIcons.PersonAdd, "Add people", subtitle = "Up to ${GroupRepository.MAX} in a group",
+                            onClick = { onAddPeople(group?.members.orEmpty().toSet()) }, showDivider = true,
+                        )
+                    }
+                    SettingsRow(TalkoraIcons.Lock, "Encrypted", subtitle = "Messages in this group are end-to-end encrypted.", onClick = {}, showChevron = false)
+                }
+            }
+            item {
+                Text("Members", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary, modifier = Modifier.padding(start = 4.dp))
+            }
+            val list = vm.members
+            if (list == null) {
+                item { Text("Loading...", color = colors.textSecondary) }
+            } else {
+                items(list, key = { it.profile.id.value }) { m ->
+                    val isMe = m.profile.id == me
+                    Box {
+                        Row(
+                            Modifier.fillMaxWidth().clip(CircleShape)
+                                .clickable { if (!isMe) menuFor = m.profile.id }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TalkoraAvatar(name = m.profile.displayName, photo = m.profile.photo, size = 44.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (isMe) "You" else m.profile.displayName, color = colors.textPrimary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (m.profile.username.isNotEmpty()) {
+                                    Text("@${m.profile.username}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1)
+                                }
+                            }
+                            if (m.admin) {
+                                Text("Admin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                            }
+                        }
+                        DropdownMenu(expanded = menuFor == m.profile.id, onDismissRequest = { menuFor = null }, containerColor = colors.surfaceElevated) {
+                            DropdownMenuItem(
+                                text = { Text("Message ${m.profile.displayName.substringBefore(' ')}", color = colors.textPrimary) },
+                                onClick = { menuFor = null; vm.message(m.profile.id, onOpenChat) },
+                            )
+                            if (admin) DropdownMenuItem(
+                                text = { Text(if (m.admin) "Remove as admin" else "Make admin", color = colors.textPrimary) },
+                                onClick = { menuFor = null; vm.setAdmin(m.profile.id, !m.admin) },
+                            )
+                            if (admin) DropdownMenuItem(
+                                text = { Text("Remove from group", color = colors.destructive) },
+                                onClick = { menuFor = null; vm.remove(m.profile.id) },
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                SettingsSectionCard {
+                    SettingsRow(TalkoraIcons.SignOut, "Leave group", onClick = { confirmLeave = true }, destructive = true, showChevron = false)
+                }
+            }
+        }
+    }
+
+    renaming?.let { text ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Group name", color = colors.textPrimary) },
+            text = {
+                SoftPillTextField(value = text, onValueChange = { renaming = it.take(GroupRepository.NAME_MAX) }, placeholder = "Group name")
+            },
+            confirmButton = {
+                TextButton(enabled = text.isNotBlank(), onClick = { vm.rename(text); renaming = null }) { Text("Save", color = colors.accent) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Leave this group?", color = colors.textPrimary) },
+            text = { Text("You'll keep what was sent before, but won't get new messages. Only an admin can add you back.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { confirmLeave = false; vm.leave(onLeft) }) { Text("Leave", color = colors.destructive) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
+}
+
+/** The "New group" row at the top of New chat. */
+@Composable
+fun NewGroupRow(onClick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(TalkoraIcons.Friends, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
+        }
+        Text("New group", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+    }
+}

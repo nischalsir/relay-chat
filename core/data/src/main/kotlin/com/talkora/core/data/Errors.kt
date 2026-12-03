@@ -74,6 +74,13 @@ private fun serverCode(code: String): AppError = when (code) {
     "invalid_bio" -> AppError.InvalidInput("bio")
     "invalid_prefix" -> AppError.InvalidInput("usernamePrefix")
     "invalid_reason" -> AppError.InvalidInput("reason")
+    "needs_update" -> AppError.InvalidInput("needsUpdate")
+    "not_admin" -> AppError.InvalidInput("notAdmin")
+    "not_member" -> AppError.InvalidInput("notMember")
+    "group_full" -> AppError.InvalidInput("groupFull")
+    "invalid_name" -> AppError.InvalidInput("groupName")
+    "invalid_members" -> AppError.InvalidInput("members")
+    "encrypted_only" -> AppError.PermissionDenied
     "invalid_user", "invalid_path", "invalid_settings" -> AppError.PermissionDenied
     else -> AppError.Unknown
 }

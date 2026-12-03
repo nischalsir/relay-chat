@@ -50,6 +50,8 @@ fun SearchAndNewChatScreen(
     onDismissError: () -> Unit,
     /** Set on the New call screen: people are rung, not written to. */
     onCall: ((UserId, video: Boolean) -> Unit)? = null,
+    /** Set on New chat: shows "New group" at the top. */
+    onNewGroup: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val cleanQuery = uiState.query.trim().removePrefix("@")
@@ -114,6 +116,9 @@ fun SearchAndNewChatScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
+            if (onNewGroup != null && uiState.query.isBlank()) {
+                item(key = "new_group") { NewGroupRow(onNewGroup) }
+            }
             // Section 1: People directory search
             if (cleanQuery.length >= 3) {
                 item(key = "people_header") {

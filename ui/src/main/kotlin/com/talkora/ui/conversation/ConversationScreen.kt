@@ -256,6 +256,7 @@ fun ConversationScreen(
     var permissionRationale by remember { mutableStateOf<PendingPermission?>(null) }
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
+    val group = uiState.summary?.group
     val peerName = uiState.peerProfile?.displayName ?: uiState.summary?.title.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
@@ -504,13 +505,14 @@ fun ConversationScreen(
                     photo = peerPhoto,
                     presence = uiState.peerPresence,
                     isTyping = uiState.typingUsers.isNotEmpty(),
+                    members = group?.members?.size,
                     onBack = onBack,
                     onTitleClick = onOpenDetails,
                     onAudioCall = { requestCall(video = false) },
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
-                    canCall = uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canCall = group == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
@@ -669,9 +671,13 @@ fun ConversationScreen(
                                     message = message,
                                     onceVoiceId = uiState.onceVoiceId,
                                     myUserId = uiState.myUserId,
-                                    senderName = if (message.fromMe) myName else peerName,
-                                    senderPhoto = if (message.fromMe) myPhoto else peerPhoto,
+                                    senderName = if (message.fromMe) myName else message.senderName ?: peerName,
+                                    senderPhoto = if (message.fromMe) myPhoto else if (group != null) null else peerPhoto,
                                     showAvatar = showAvatar,
+                                    groupSender = message.senderName?.takeIf {
+                                        group != null && (older == null || older.senderId != message.senderId || older.content is MessageContent.System ||
+                                            older.sentAt.localDate() != message.sentAt.localDate())
+                                    },
                                     showDetails = message.id == touchedId,
                                     showStatus = message.id == newestMineId,
                                     selected = message.id in uiState.selectedMessageIds,
@@ -838,7 +844,20 @@ fun ConversationScreen(
                     }
                     val canAttach = features.media && uiState.summary?.otherAccepted != false && uiState.editingMessage == null
                     // Blocked notice OR normal attachment strip + composer
-                    if (summary != null && !summary.accepted) {
+                    if (group?.left == true) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceSubtle,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "You're no longer in this group. You can still read what was sent before.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                        }
+                    } else if (summary != null && !summary.accepted) {
                         RequestBar(peerName, onAcceptRequest, onDeclineRequest, onBlockRequest)
                     } else if (!uiState.isBlocked && friendKnown && friendState != com.talkora.core.contracts.FriendState.FRIEND) {
                         NotFriendsBar(peerName, friendState, onAddFriend)
@@ -1321,6 +1340,8 @@ private fun ConversationHeader(
     photo: com.talkora.core.contracts.MediaRef?,
     onBack: () -> Unit,
     onTitleClick: () -> Unit,
+    /** Set for a group: how many are in it. */
+    members: Int? = null,
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit,
     menuExpanded: Boolean,
@@ -1342,6 +1363,7 @@ private fun ConversationHeader(
     val colors = TalkoraTheme.colors
     val subtitle = when {
         isTyping -> "Typing..."
+        members != null -> "$members members"
         else -> presence.formatLabel()
     }
     val isOnline = isTyping || presence is Presence.Online

@@ -503,7 +503,9 @@ private fun ChatRow(
                     )
                 } else Text(
                     text = if (last != null) {
-                        formatLastMessagePreview(last.kind, last.text)
+                        formatLastMessagePreview(last.kind, last.text).let { text ->
+                            last.senderName?.let { "${it.substringBefore(' ')}: $text" } ?: text
+                        }
                     } else {
                         "Say hello"
                     },

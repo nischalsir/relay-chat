@@ -65,6 +65,8 @@ internal class MessageNotifications(private val context: Context, private val so
         val text: String, val sentAt: Long, val picture: Bitmap? = null,
         /** Someone new: there is nothing to reply to before accepting. */
         val request: Boolean = false,
+        /** Set for a group chat: its name, shown over the messages. */
+        val group: String? = null,
     )
 
     @Synchronized
@@ -76,6 +78,7 @@ internal class MessageNotifications(private val context: Context, private val so
         val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Relay" }).setIcon(icon).build()
         if (!message.request) remember(message.conversationId, sender)
         val style = copyOf(old)
+        if (message.group != null) style.setConversationTitle(message.group).setGroupConversation(true)
         style.addMessage(
             NotificationCompat.MessagingStyle.Message(message.text, message.sentAt, sender)
                 .apply { extras.putString(MESSAGE, message.messageId) },
@@ -99,6 +102,7 @@ internal class MessageNotifications(private val context: Context, private val so
         val last = kept.lastOrNull { it.extras.containsKey(MESSAGE) }?.extras?.getString(MESSAGE)
         if (last == null) return clear(conversationId)
         val style = NotificationCompat.MessagingStyle(me())
+        old.conversationTitle?.let { style.setConversationTitle(it).setGroupConversation(true) }
         kept.forEach(style::addMessage)
         show(conversationId, style, last, quiet = true)
     }
@@ -152,6 +156,8 @@ internal class MessageNotifications(private val context: Context, private val so
 
     private fun copyOf(old: NotificationCompat.MessagingStyle?) = NotificationCompat.MessagingStyle(me()).also { style ->
         old?.messages?.takeLast(MAX_LINES - 1)?.forEach(style::addMessage)
+        // A group keeps its name.
+        old?.conversationTitle?.let { style.setConversationTitle(it).setGroupConversation(true) }
     }
 
     private fun me() = Person.Builder().setName("You").setKey("me").build()

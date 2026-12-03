@@ -50,7 +50,20 @@ internal data class ConversationRow(
     val realName: String = "",
     val pinnedMessageId: String? = null,
     val disappearSeconds: Int? = null,
-)
+    /** "direct" or "group". */
+    val kind: String = "direct",
+    /** A group's members now, me included, comma separated. */
+    val members: String? = null,
+    val admin: Boolean = false,
+    val hasLeft: Boolean = false,
+) {
+    val group get() = kind == "group"
+    fun memberIds(): List<String> = members?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+}
+
+/** Names of people in this phone's groups, for who sent what. */
+@Entity(tableName = "people")
+internal data class PersonRow(@PrimaryKey val id: String, val name: String, val avatarPath: String?)
 
 @Entity(tableName = "messages", indices = [Index("conversationId", "seq"), Index("state")])
 internal data class MessageRow(
@@ -284,6 +297,15 @@ internal interface ChatDao {
     @Upsert
     suspend fun putOwner(owner: OwnerRow)
 
+    @Query("SELECT * FROM people")
+    fun people(): Flow<List<PersonRow>>
+
+    @Query("SELECT * FROM people")
+    suspend fun allPeople(): List<PersonRow>
+
+    @Upsert
+    suspend fun putPeople(rows: List<PersonRow>)
+
     /** Stores the chat list, keeping what only this device knows. */
     @Transaction
     suspend fun replaceInbox(rows: List<ConversationRow>) {
@@ -339,12 +361,12 @@ internal interface ChatDao {
 
 @Database(
     entities = [
-        ConversationRow::class, MessageRow::class, OwnerRow::class, RestoredRow::class,
+        ConversationRow::class, MessageRow::class, OwnerRow::class, RestoredRow::class, PersonRow::class,
         com.talkora.core.data.e2e.E2eLocalRow::class, com.talkora.core.data.e2e.E2eRecordRow::class,
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
         com.talkora.core.data.e2e.E2eFileKeyRow::class, com.talkora.core.data.e2e.E2eOutgoingRow::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 internal abstract class LocalDatabase : RoomDatabase() {
@@ -353,6 +375,17 @@ internal abstract class LocalDatabase : RoomDatabase() {
 
     companion object {
         /** Adds the keys of encrypted files. */
+        /** Adds group chats and the names of people in them. */
+        val toVersion10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'direct'")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN members TEXT")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN hasLeft INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `people` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `avatarPath` TEXT, PRIMARY KEY(`id`))")
+            }
+        }
+
         /** Adds restored backups. */
         val toVersion9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {

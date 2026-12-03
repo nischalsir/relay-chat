@@ -20,7 +20,12 @@ import com.talkora.core.contracts.Attachment
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.GroupMember
+import com.talkora.core.contracts.GroupRepository
+import com.talkora.core.contracts.GroupSummary
 import com.talkora.core.contracts.LastMessage
+import com.talkora.core.contracts.Profile
+import com.talkora.core.contracts.Receipt
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Message
 import com.talkora.core.contracts.MessageContent
@@ -118,9 +123,10 @@ internal class SupabaseConversationRepository(
     private val account: Account,
 ) : ConversationRepository {
     override fun observeInbox(archived: Boolean): Flow<List<ConversationSummary>> =
-        combine(dao.conversations(archived), dao.waiting()) { rows, waiting ->
+        combine(dao.conversations(archived), dao.waiting(), dao.people()) { rows, waiting, people ->
             val newest = waiting.groupBy { it.conversationId }.mapValues { (_, list) -> list.last() }
-            rows.map { summary(it, newest[it.id]) }.sortedWith(
+            val names = people.associate { it.id to it.name }
+            rows.map { summary(it, newest[it.id], names) }.sortedWith(
                 compareByDescending<ConversationSummary> { it.pinned }
                     .thenByDescending { it.lastMessage?.sentAt ?: Instant.EPOCH },
             )
@@ -152,8 +158,8 @@ internal class SupabaseConversationRepository(
     }
 
     override fun observe(id: ConversationId): Flow<ConversationSummary?> =
-        combine(dao.observeConversation(id.value), dao.waiting()) { row, waiting ->
-            row?.let { summary(it, waiting.lastOrNull { m -> m.conversationId == it.id }) }
+        combine(dao.observeConversation(id.value), dao.waiting(), dao.people()) { row, waiting, people ->
+            row?.let { summary(it, waiting.lastOrNull { m -> m.conversationId == it.id }, people.associate { p -> p.id to p.name }) }
         }.distinctUntilChanged()
 
     override fun observeTotalUnread(): Flow<Int> =
@@ -204,7 +210,7 @@ internal class SupabaseConversationRepository(
         }
     }
 
-    private fun summary(row: ConversationRow, waiting: MessageRow?): ConversationSummary {
+    private fun summary(row: ConversationRow, waiting: MessageRow?, names: Map<String, String> = emptyMap()): ConversationSummary {
         val me = account.userId
         val last = when {
             waiting != null -> LastMessage(
@@ -213,10 +219,15 @@ internal class SupabaseConversationRepository(
             )
             row.lastSentAt == null -> null
             else -> LastMessage(
-                row.lastText.orEmpty(), kindOf(row.lastType), Instant.ofEpochMilli(row.lastSentAt),
+                // A group's notices are kept as they came, and told with names here.
+                if (row.lastText?.startsWith("group:") == true) {
+                    noticeText(row.lastText, if (row.lastSenderId == me) "you" else names[row.lastSenderId], me)
+                } else row.lastText.orEmpty(),
+                kindOf(row.lastType), Instant.ofEpochMilli(row.lastSentAt),
                 fromMe = row.lastSenderId == me,
                 status = if (row.lastSenderId == me) statusOf(MessageRow.STORED, row.lastSeq, row) else null,
                 unsent = row.lastUnsent,
+                senderName = if (row.group && row.lastSenderId != me && row.lastType != "notice") names[row.lastSenderId] else null,
             )
         }
         return ConversationSummary(
@@ -235,6 +246,7 @@ internal class SupabaseConversationRepository(
             otherAccepted = row.otherAccepted,
             pinnedMessage = row.pinnedMessageId?.let(::MessageId),
             disappearSeconds = row.disappearSeconds,
+            group = if (row.group) GroupSummary(row.memberIds().map(::UserId), row.admin, row.hasLeft) else null,
         )
     }
 }
@@ -258,15 +270,16 @@ internal class SupabaseMessageRepository(
         val limit = shown.map { it[id.value] ?: PAGE }.distinctUntilChanged()
         return limit.flatMapLatest { count ->
             combine(
-                dao.messages(id.value, count + 1), dao.observeConversation(id.value), loading, errors,
+                dao.messages(id.value, count + 1), dao.observeConversation(id.value), combine(loading, errors, ::Pair), dao.people(),
                 combine(account.state, outbox.changes, expiryClock(id)) { _, change, _ -> change },
-            ) { rows, conversation, busy, failed, _ ->
+            ) { rows, conversation, (busy, failed), people, _ ->
+                val names = people.associate { it.id to it.name }
                 val progress = outbox.progress.value
                 val now = now()
                 MessagePage(
                     // Gone at their time, even before the server removes them.
                     messages = rows.take(count).filterNot { it.expiresAt != null && (it.expiresAt <= now || it.unsent) }
-                        .map { toMessage(it, conversation, progress) },
+                        .map { toMessage(it, conversation, progress, names) },
                     hasMore = rows.size > count || conversation?.hasOlder == true && (conversation.syncedChange > 0 || rows.isNotEmpty()),
                     loadingMore = id.value in busy,
                     error = failed[id.value],
@@ -574,7 +587,7 @@ internal class SupabaseMessageRepository(
     override suspend fun starred(): AppResult<List<StarredMessage>> = attempt {
         remote.starred().map { found ->
             val conversation = dao.conversation(found.conversationId)
-            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(found.card.toRow(), conversation, emptyMap()))
+            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(found.card.toRow(), conversation, emptyMap(), names()))
         }
     }
 
@@ -589,13 +602,13 @@ internal class SupabaseMessageRepository(
             val there = runCatching { remote.search(id.value, wanted).map { it.toRow() } }.getOrDefault(emptyList())
             (here + there.filter { t -> here.none { it.id == t.id } })
                 .sortedByDescending { it.sentAt }
-                .map { toMessage(it, conversation, emptyMap()) }
+                .map { toMessage(it, conversation, emptyMap(), names()) }
         }
     }
 
     override fun observeGallery(id: ConversationId): Flow<List<Message>> =
         combine(dao.gallery(id.value), dao.observeConversation(id.value)) { rows, conversation ->
-            rows.map { toMessage(it, conversation, emptyMap()) }
+            rows.map { toMessage(it, conversation, emptyMap(), names()) }
         }.distinctUntilChanged()
 
     private suspend fun queue(id: ConversationId, text: String, replyTo: MessageId?, forwarded: Boolean, preview: LinkPreview? = null): AppResult<MessageId> {
@@ -660,7 +673,7 @@ internal class SupabaseMessageRepository(
         )
     }
 
-    private fun content(row: MessageRow, progress: Map<String, Float>): MessageContent = when {
+    private fun content(row: MessageRow, progress: Map<String, Float>, who: String): MessageContent = when {
         row.unsent -> MessageContent.Deleted
         row.type == "image" -> MessageContent.Image(attachment(row, progress), row.text.orEmpty())
         row.type == "video" -> MessageContent.Video(attachment(row, progress), row.text.orEmpty())
@@ -677,7 +690,7 @@ internal class SupabaseMessageRepository(
         } ?: MessageContent.Deleted
         row.type == "gif" -> gifOf(row)?.let { MessageContent.Gif(it) } ?: MessageContent.Deleted
         row.type == "encrypted" -> MessageContent.Waiting
-        row.type == "notice" -> MessageContent.System(noticeText(row.text, if (row.senderId == account.userId) "you" else "they"))
+        row.type == "notice" -> MessageContent.System(noticeText(row.text, who, account.userId))
         else -> MessageContent.Text(row.text.orEmpty())
     }
 
@@ -712,19 +725,23 @@ internal class SupabaseMessageRepository(
         )
     }
 
-    private fun toMessage(row: MessageRow, conversation: ConversationRow?, progress: Map<String, Float>): Message {
+    private suspend fun names(): Map<String, String> = dao.allPeople().associate { it.id to it.name }
+
+    private fun toMessage(row: MessageRow, conversation: ConversationRow?, progress: Map<String, Float>, names: Map<String, String> = emptyMap()): Message {
         val mine = row.senderId != null && row.senderId == account.userId
         val stored = row.state == MessageRow.STORED
+        val group = conversation?.group == true
         return Message(
             id = MessageId(row.id),
             senderId = UserId(row.senderId.orEmpty()),
             fromMe = mine,
-            content = content(row, progress),
+            content = content(row, progress, if (mine) "you" else if (group) names[row.senderId] ?: "someone" else "they"),
+            senderName = if (group && !mine && row.type != "notice") names[row.senderId] ?: "Someone" else null,
             replyTo = row.replyToId?.let {
                 val name = when (row.replySenderId) {
                     null -> ""
                     account.userId -> (account.state.value as? AccountState.SignedIn)?.profile?.displayName.orEmpty()
-                    else -> conversation?.title.orEmpty()
+                    else -> if (group) names[row.replySenderId].orEmpty() else conversation?.title.orEmpty()
                 }
                 ReplyPreview(MessageId(it), name, kindOf(row.replyType), row.replyText.orEmpty())
             },

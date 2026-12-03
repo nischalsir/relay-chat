@@ -174,7 +174,9 @@ internal class SyncEngine(
                 fetched += Triple(row, keepOpened(page.map { it.toRow() }), page.size == PAGE)
             } else if (here.syncedChange < row.changeCounter) catchUp(here.copy(changeCounter = row.changeCounter))
         }
+        val before = dao.allConversations().associateBy { it.id }
         dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second.orEmpty()) })
+        attempt { learnPeople(before, incoming) }
         // Now that those chats are listed, they also know how far their history goes.
         for ((row, opened, more) in fetched) dao.storeFirstPage(row.id, opened, row.changeCounter, more)
         for (row in dao.allConversations()) {
@@ -226,9 +228,20 @@ internal class SyncEngine(
 
     /** Encrypted when the other person's phones have keys; otherwise the old way, for older versions of the app. */
     private suspend fun sendText(row: MessageRow, me: String): MessageRow {
-        val other = dao.conversation(row.conversationId)?.otherUserId
-        if (other != null) e2e.sendText(row, listOf(me, other))?.let { return it }
+        val chat = dao.conversation(row.conversationId)
+        val people = if (chat?.group == true) chat.memberIds() + me else listOfNotNull(me, chat?.otherUserId).takeIf { it.size == 2 }
+        if (people != null) e2e.sendText(row, people)?.let { return it }
         return remote.send(row).toRow()
+    }
+
+    /** Names of people in groups, for who sent what; fetched when a group's members change or a name is missing. */
+    private suspend fun learnPeople(before: Map<String, ConversationRow>, now: List<ConversationRow>) {
+        val known = dao.allPeople().map { it.id }.toSet()
+        for (row in now.filter { it.group && !it.hasLeft }) {
+            if (row.members == before[row.id]?.members && row.memberIds().all { it in known }) continue
+            val members = runCatching { remote.groupMembers(row.id) }.getOrNull() ?: continue
+            dao.putPeople(members.map { PersonRow(it.userId, it.name, it.avatarPath?.let { p -> "avatars/$p" }) })
+        }
     }
 
     /**

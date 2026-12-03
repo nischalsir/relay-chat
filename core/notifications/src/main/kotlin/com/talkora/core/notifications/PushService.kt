@@ -67,6 +67,7 @@ internal class PushHandler @Inject constructor(
                         else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
                         if (hidden) null else avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request || hidden,
+                        group = data["groupName"]?.takeIf { !hidden && it.isNotBlank() },
                     ),
                 )
                 confirming?.await()

@@ -52,6 +52,25 @@ internal data class MessageCard(
 }
 
 @Serializable
+internal data class GroupMemberCard(
+    @SerialName("user_id") val userId: String,
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_path") val avatarPath: String? = null,
+    val admin: Boolean = false,
+) {
+    val name get() = displayName?.ifEmpty { null } ?: username.orEmpty()
+}
+
+@Serializable
+internal data class ReceiptCard(
+    @SerialName("user_id") val userId: String,
+    @SerialName("display_name") val name: String? = null,
+    @SerialName("delivered_at") val deliveredAt: String? = null,
+    @SerialName("read_at") val readAt: String? = null,
+)
+
+@Serializable
 internal data class InboxCard(
     @SerialName("conversation_id") val id: String,
     @SerialName("change_counter") val changeCounter: Long,
@@ -71,12 +90,19 @@ internal data class InboxCard(
     val nickname: String? = null,
     @SerialName("pinned_message_id") val pinnedMessageId: String? = null,
     @SerialName("disappear_seconds") val disappearSeconds: Int? = null,
+    val type: String = "direct",
+    val title: String? = null,
+    @SerialName("member_ids") val memberIds: List<String>? = null,
+    @SerialName("is_admin") val isAdmin: Boolean? = null,
+    @SerialName("has_left") val hasLeft: Boolean? = null,
 ) {
+    private val group get() = type == "group"
+
     fun toRow() = ConversationRow(
         id = id,
         otherUserId = otherUserId,
-        title = nickname ?: ownName,
-        avatarPath = otherAvatarPath?.let { "avatars/$it" },
+        title = if (group) title?.ifBlank { null } ?: "Group" else nickname ?: ownName,
+        avatarPath = otherAvatarPath?.takeUnless { group }?.let { "avatars/$it" },
         otherDelivered = otherDelivered,
         otherRead = otherRead,
         unread = unread,
@@ -92,7 +118,7 @@ internal data class InboxCard(
             else -> last?.type
         },
         // A document is listed by its name.
-        lastText = if (last?.type == "gif") (if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "meme") "Meme" else null) else if (last?.type == "notice") noticeText(last.text, null) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
+        lastText = if (last?.type == "gif") (if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "meme") "Meme" else null) else if (last?.type == "notice") (last.text?.takeIf { it.startsWith("group:") } ?: noticeText(last.text, null)) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Audio call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,
@@ -102,6 +128,10 @@ internal data class InboxCard(
         realName = ownName,
         pinnedMessageId = pinnedMessageId,
         disappearSeconds = disappearSeconds,
+        kind = if (group) "group" else "direct",
+        members = memberIds?.joinToString(","),
+        admin = isAdmin == true,
+        hasLeft = hasLeft == true,
     )
 
     private val ownName get() = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty()
@@ -129,6 +159,40 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
 
     suspend fun openDirect(userId: String): String =
         rpc("open_direct_conversation") { put("user_id", userId) }.decodeAs()
+
+    private fun ids(list: List<String>) = kotlinx.serialization.json.JsonArray(list.map { kotlinx.serialization.json.JsonPrimitive(it) })
+
+    suspend fun createGroup(id: String, name: String, members: List<String>): String = rpc("create_group") {
+        put("group_id", id)
+        put("name", name)
+        put("members", ids(members))
+    }.decodeAs()
+
+    suspend fun groupMembers(conversation: String): List<GroupMemberCard> =
+        rpc("get_group_members") { put("conversation_id", conversation) }.decodeList()
+
+    suspend fun addGroupMembers(conversation: String, members: List<String>) {
+        rpc("add_group_members") { put("conversation_id", conversation); put("members", ids(members)) }
+    }
+
+    suspend fun removeGroupMember(conversation: String, member: String) {
+        rpc("remove_group_member") { put("conversation_id", conversation); put("user_id", member) }
+    }
+
+    suspend fun leaveGroup(conversation: String) {
+        rpc("leave_group") { put("conversation_id", conversation) }
+    }
+
+    suspend fun renameGroup(conversation: String, name: String) {
+        rpc("rename_group") { put("conversation_id", conversation); put("name", name) }
+    }
+
+    suspend fun setGroupAdmin(conversation: String, member: String, admin: Boolean) {
+        rpc("set_group_admin") { put("conversation_id", conversation); put("user_id", member); put("make", admin) }
+    }
+
+    suspend fun groupReceipts(message: String): List<ReceiptCard> =
+        rpc("group_message_info") { put("message_id", message) }.decodeList()
 
     suspend fun sync(conversation: String, after: Long, rows: Int): List<MessageCard> = rpc("sync_messages") {
         put("conversation_id", conversation)
@@ -317,7 +381,12 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
 }
 
 /** "disappear:604800" from the server, said in words. [who] is null in the chat list. */
-internal fun noticeText(raw: String?, who: String?): String {
+/**
+ * What a notice in a chat says. [who] did it ("you", a name, or null when not known); [me] is this account, so a
+ * notice about me says "you".
+ */
+internal fun noticeText(raw: String?, who: String?, me: String? = null): String {
+    if (raw != null && raw.startsWith("group:")) return groupNotice(raw.removePrefix("group:"), who, me)
     val seconds = raw?.removePrefix("disappear:")?.toIntOrNull() ?: 0
     val lead = if (who == null) "" else "$who "
     return when (seconds) {
@@ -332,3 +401,22 @@ internal fun disappearLabel(seconds: Int) = when (seconds) {
     7_776_000 -> "90 days"
     else -> "${seconds / 86_400} days"
 }
+
+private fun groupNotice(json: String, who: String?, me: String?): String {
+    val o = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return "The group changed"
+    fun text(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+    val name = text("name").orEmpty()
+    val subject = if (me != null && text("user") == me) "you" else name.ifBlank { "someone" }
+    val text = when (text("k")) {
+        "created" -> if (who != null) "$who created the group \u201c$name\u201d" else "Group \u201c$name\u201d created"
+        "added" -> if (who != null) "$who added $subject" else "$subject joined"
+        "removed" -> if (who != null) "$who removed $subject" else "$subject was removed"
+        "left" -> "${who ?: "someone"} left"
+        "renamed" -> if (who != null) "$who renamed the group to \u201c$name\u201d" else "Group renamed to \u201c$name\u201d"
+        "admin" -> if (who != null) "$who made $subject an admin" else "$subject is now an admin"
+        "not_admin" -> if (who != null) "$who removed $subject as admin" else "$subject is no longer an admin"
+        else -> "The group changed"
+    }
+    return text.replaceFirstChar { it.uppercase() }
+}
+
