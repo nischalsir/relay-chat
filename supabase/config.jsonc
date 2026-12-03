@@ -270,16 +270,9 @@
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
       "otp_expiry": 3600,
-      "template": {
-        "confirmation": {
-          "subject": "Confirm your email address",
-          "content_path": "./supabase/templates/confirmation.html"
-        },
-        "recovery": {
-          "subject": "Reset your password",
-          "content_path": "./supabase/templates/recovery.html"
-        }
-      },
+      // Custom email templates (supabase/templates/confirmation.html, recovery.html) are not declared here: the free
+      // plan refuses template changes without custom SMTP, and a declared template makes every `config push` fail.
+      // Add them back as "template": { "confirmation": { "subject": ..., "content_path": ... }, ... } once SMTP is set up.
 
       // Use a production-ready SMTP server
       // "smtp": {
