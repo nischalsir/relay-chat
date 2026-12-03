@@ -122,6 +122,12 @@ internal object DataModule {
         SupabaseGroupRepository(remote, dao, engine, account)
 
     @Provides @Singleton
+    fun stories(
+        remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account, messages: MessageRepository,
+        groups: com.talkora.core.contracts.GroupRepository,
+    ): com.talkora.core.contracts.StoryRepository = SupabaseStoryRepository(remote, dao, engine, account, messages, groups)
+
+    @Provides @Singleton
     fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)
 
     @Provides @Singleton

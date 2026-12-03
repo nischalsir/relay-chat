@@ -72,6 +72,9 @@ object PreviewModule {
     fun groups(): com.talkora.core.contracts.GroupRepository = com.talkora.core.testing.InMemoryGroups()
 
     @Provides @Singleton
+    fun stories(): com.talkora.core.contracts.StoryRepository = com.talkora.core.testing.InMemoryStories()
+
+    @Provides @Singleton
     fun backups(): com.talkora.core.contracts.ChatBackups = object : com.talkora.core.contracts.ChatBackups {
         override val status = kotlinx.coroutines.flow.MutableStateFlow(com.talkora.core.contracts.BackupStatus())
         override val offer = kotlinx.coroutines.flow.MutableStateFlow<com.talkora.core.contracts.BackupOffer?>(null)

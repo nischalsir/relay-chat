@@ -432,6 +432,8 @@ private fun AuthenticatedAppShell(
                         when (tab) {
                             MainNavTab.CHATS -> {
                                 ChatsScreen(
+                                    stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel()) },
+                                    onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
                                     onConversationClick = { cid ->

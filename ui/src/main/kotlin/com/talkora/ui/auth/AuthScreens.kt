@@ -170,7 +170,7 @@ fun WelcomeScreen(
                 color = colors.textPrimary,
             )
             Text(
-                text = "Quick one-to-one chats with the people you care about. Unsend anything, anytime.",
+                text = "Private chats, groups and stories with the people you care about. Unsend anything, anytime.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
             )

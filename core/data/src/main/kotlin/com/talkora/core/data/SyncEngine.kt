@@ -161,7 +161,10 @@ internal class SyncEngine(
 
     private suspend fun refreshLocked(me: String) {
         flushReads()
-        val incoming = remote.inbox().map { it.toRow() }
+        // Stories come with the chats; if they can't be fetched now, the ones here stay.
+        val stories = attempt { remote.stories().map { it.toRow() } }
+        val incoming = remote.inbox().map { it.toRow() } +
+            ((stories as? AppResult.Success)?.value ?: dao.allConversations().filter { it.story })
         val fetched = mutableListOf<Triple<ConversationRow, List<MessageRow>, Boolean>>()
         // Chats already here whose newest message is encrypted are caught up (and opened) first, so the list shows
         // the words straight away.

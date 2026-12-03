@@ -146,6 +146,7 @@ class MessagingTest {
         val media = StoredMediaRepository(context, files, database.chats())
         val presence = SupabasePresenceRepository(client, remote, account, scope)
         val groups = SupabaseGroupRepository(remote, database.chats(), engine, account)
+        val stories = SupabaseStoryRepository(remote, database.chats(), engine, account, messages, groups)
         private var closed = false
 
         init {
@@ -295,6 +296,43 @@ class MessagingTest {
         // b leaves; a stays admin.
         assertEquals(done, ab.b.groups.leave(g))
         ab.a.inbox("a sees b gone") { l -> l.any { it.id == g && it.group?.members?.toSet() == setOf(ab.idA) } }
+        Unit
+    }
+
+    private suspend fun Device.rings(what: String, ok: (List<com.talkora.core.contracts.StoryRing>) -> Boolean) = try {
+        withTimeout(20_000) { while (true) { val now = stories.observe().first(); if (ok(now)) return@withTimeout now; engine.nudge(); delay(300) }
+            @Suppress("UNREACHABLE_CODE") emptyList() }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        throw AssertionError("$what; last seen: " + stories.observe().first())
+    }
+
+    @Test
+    fun stories() = runBlocking {
+        val p = pair()
+        val stranger = Device()
+        stranger.join()
+        assertEquals(1, p.a.rings("a's own story is listed, empty") { it.singleOrNull()?.mine == true }.size)
+        // Posting waits until b's phone has said it can show stories.
+        withTimeout(20_000) { while (!p.a.e2e.willEncrypt(p.c.value)) { p.a.engine.nudge(); delay(300) } }
+        p.b.engine.nudge()
+        assertEquals(done, p.a.stories.postText("at the beach"))
+        val mine = p.a.rings("a sees the post") { l -> l.first().stories.size == 1 }.first()
+        assertTrue(mine.mine)
+        val ring = p.b.rings("b sees a's story") { l -> l.any { !it.mine && it.stories.isNotEmpty() } }.first { !it.mine }
+        assertEquals(p.idA, ring.owner)
+        val story = ring.stories.single()
+        assertEquals("at the beach", (story.message.content as MessageContent.Text).text)
+        assertFalse(story.seen)
+        assertTrue("not in b's chat list", p.b.chats.observeInbox().first().none { it.id == ring.conversation })
+        p.b.stories.markSeen(ring, story.message.id)
+        p.b.rings("b has seen it") { l -> l.first { !it.mine }.stories.single().seen }
+        withTimeout(20_000) {
+            while ((p.a.stories.viewers(story.message.id) as AppResult.Success).value.none { it.user == p.idB }) delay(300)
+        }
+        assertTrue("a stranger sees nothing", stranger.rings("only theirs") { true }.none { !it.mine })
+        // No longer friends: b no longer sees it.
+        assertEquals(done, p.a.friends.remove(p.idB))
+        p.b.rings("b loses a's story") { l -> l.none { !it.mine } }
         Unit
     }
 

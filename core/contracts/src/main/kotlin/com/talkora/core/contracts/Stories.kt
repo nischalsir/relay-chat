@@ -1,0 +1,32 @@
+package com.talkora.core.contracts
+
+import kotlinx.coroutines.flow.Flow
+
+/** One photo, video or line of text in someone's story; gone 24 hours after it was posted. */
+data class Story(val message: Message, val seen: Boolean)
+
+/** Someone's stories (mine or a friend's), oldest first. */
+data class StoryRing(
+    val owner: UserId,
+    val name: String,
+    val photo: MediaRef?,
+    val conversation: ConversationId,
+    val mine: Boolean,
+    val stories: List<Story>,
+) {
+    val unseen get() = stories.any { !it.seen }
+}
+
+/** Stories: friends see each other's for 24 hours. Encrypted like messages; who saw one comes from read receipts. */
+interface StoryRepository {
+    /** Mine first (even with nothing in it), then friends with something new, then the rest; newest first. */
+    fun observe(): Flow<List<StoryRing>>
+    /** A photo or video, with an optional caption. */
+    suspend fun post(media: OutgoingMedia): AppResult<Unit>
+    suspend fun postText(text: String): AppResult<Unit>
+    /** Seen by me (tells its owner, if read receipts are on). */
+    suspend fun markSeen(ring: StoryRing, story: MessageId)
+    /** For one of mine: friends who saw it. */
+    suspend fun viewers(story: MessageId): AppResult<List<Receipt>>
+    suspend fun delete(story: MessageId): AppResult<Unit>
+}

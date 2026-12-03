@@ -128,7 +128,7 @@ internal data class InboxCard(
         realName = ownName,
         pinnedMessageId = pinnedMessageId,
         disappearSeconds = disappearSeconds,
-        kind = if (group) "group" else "direct",
+        kind = if (group) "group" else if (type == "story") "story" else "direct",
         members = memberIds?.joinToString(","),
         admin = isAdmin == true,
         hasLeft = hasLeft == true,
@@ -190,6 +190,10 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
     suspend fun setGroupAdmin(conversation: String, member: String, admin: Boolean) {
         rpc("set_group_admin") { put("conversation_id", conversation); put("user_id", member); put("make", admin) }
     }
+
+    suspend fun stories(): List<InboxCard> = rpc("get_stories").decodeList()
+
+    suspend fun myStory(): String = rpc("my_story").decodeAs()
 
     suspend fun groupReceipts(message: String): List<ReceiptCard> =
         rpc("group_message_info") { put("message_id", message) }.decodeList()

@@ -86,6 +86,7 @@ fun ChatsScreen(
     onConversationClick: (ConversationId) -> Unit,
     onSearchClick: () -> Unit,
     onNewChatClick: () -> Unit,
+    onNewGroupClick: () -> Unit = {},
     onCamera: () -> Unit,
     requestCount: Int,
     onRequests: () -> Unit,
@@ -104,6 +105,8 @@ fun ChatsScreen(
     onUpdateLater: () -> Unit = {},
     /** Another card under the update card, such as the offer to restore a backup. */
     extraCard: @Composable () -> Unit = {},
+    /** Story circles, over all chats. */
+    stories: @Composable () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -163,6 +166,16 @@ fun ChatsScreen(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("New group", color = colors.textPrimary) },
+                            leadingIcon = {
+                                Icon(TalkoraIcons.Friends, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onNewGroupClick()
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Archived chats", color = colors.textPrimary) },
                             leadingIcon = {
                                 Icon(TalkoraIcons.Archive, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
@@ -213,6 +226,7 @@ fun ChatsScreen(
             )
         }
 
+        if (uiState.filter == ChatFilter.ALL) stories()
         UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         extraCard()
         DeliveryHelp(onFixDelivery)
