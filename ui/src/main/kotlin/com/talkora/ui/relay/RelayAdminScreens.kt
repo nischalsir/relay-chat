@@ -238,7 +238,7 @@ class RelayAdminViewModel @Inject constructor(
         if (_state.value.busy) return
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
-            when (val r = admin.saveAiSettings(key, model, baseUrl)) {
+            when (val r = admin.saveAiSettings(key?.let(::cleanAiKey), model, baseUrl)) {
                 is AppResult.Success -> { _state.update { it.copy(busy = false, ai = r.value, notice = "AI settings saved.") }; done() }
                 is AppResult.Failure -> _state.update {
                     it.copy(busy = false, error = if (r.error is AppError.PermissionDenied) "Only the owner can change the AI key." else r.error.relayMessage())
@@ -1094,6 +1094,21 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     }
 }
 
+/**
+ * Pulls the key out of whatever was pasted: "Bearer nvapi-…", an Authorization line, a code sample, quotes,
+ * or a key that wrapped onto two lines.
+ */
+internal fun cleanAiKey(raw: String): String {
+    // A key that wrapped onto a new line is joined back up before looking for it.
+    val joined = raw.replace(Regex("""(?<=[A-Za-z0-9_-])\r?\n[ \t]*(?=[A-Za-z0-9_-])"""), "")
+    Regex("""(nvapi-|sk-ant-|sk-|gsk_|AIza)[A-Za-z0-9_.-]{8,}""").find(joined)?.let { return it.value }
+    return joined
+        .replace(Regex("""(?i)authorization\s*:"""), " ")
+        .replace(Regex("""(?i)\bbearer\b"""), " ")
+        .replace(Regex("""[\s"'`]"""), "")
+        .take(400)
+}
+
 /** Relay AI: paste the provider key here. It is stored encrypted on the server and never shown again. */
 @Composable
 private fun AiSection(state: AdminUiState, vm: RelayAdminViewModel) {
@@ -1116,14 +1131,14 @@ private fun AiSection(state: AdminUiState, vm: RelayAdminViewModel) {
     )
     OutlinedTextField(
         value = key,
-        onValueChange = { key = it.trim().take(400) },
+        onValueChange = { key = cleanAiKey(it) },
         label = { Text(if (ai?.keySet == true) "New API key (leave empty to keep)" else "API key") },
         singleLine = true,
         enabled = !state.busy,
         visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
         trailingIcon = {
             Row {
-                TextButton(onClick = { clipboard.getText()?.text?.trim()?.let { key = it.take(400) } }, enabled = !state.busy) { Text("Paste") }
+                TextButton(onClick = { clipboard.getText()?.text?.let { key = cleanAiKey(it) } }, enabled = !state.busy) { Text("Paste") }
                 TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
             }
         },

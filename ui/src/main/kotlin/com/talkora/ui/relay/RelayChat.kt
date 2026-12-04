@@ -255,6 +255,9 @@ fun AppError.relayMessage(upload: com.talkora.core.contracts.RelayUpload? = null
     is AppError.InvalidInput if field == "notAdmin" -> "Only the Relay team can do that."
     is AppError.InvalidInput if field == "alreadyVerified" -> "Your account is already verified."
     is AppError.InvalidInput if field == "trialAlreadyUsed" -> "You've already used your 1-month free trial. Renew via Relay chat."
+    is AppError.InvalidInput if field == "invalidKey" -> "That isn't a valid key. Paste only the key itself (for NVIDIA it starts with nvapi-)."
+    is AppError.InvalidInput if field == "invalidModel" -> "That model name is too long."
+    is AppError.InvalidInput if field == "invalidUrl" -> "The address must start with https://"
     is AppError.InvalidInput if field == "settings" -> "Relay didn't accept these settings. Check each field and try again."
     is AppError.UnsupportedType, is AppError.TooLarge -> when (upload) {
         null -> "Send a photo (JPG, PNG or WebP) or a PDF, up to 5 MB."
