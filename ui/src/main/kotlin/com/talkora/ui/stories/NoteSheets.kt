@@ -52,7 +52,7 @@ import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
 
-/** Instagram-style thought-bubble pill with its two signature trailing dots resting on the avatar. */
+/** A note bubble over the photo: a rounded box, song name on top with the singer below, or the note's words. */
 @Composable
 internal fun InstagramThoughtPill(
     text: String,
@@ -60,6 +60,7 @@ internal fun InstagramThoughtPill(
     closeFriends: Boolean,
     verifiedGlow: Boolean = false,
     songTitle: String? = null,
+    songArtist: String? = null,
     maxLines: Int = 2,
     onClick: () -> Unit,
 ) {
@@ -77,78 +78,87 @@ internal fun InstagramThoughtPill(
     val stroke = when {
         closeFriends -> green.copy(alpha = 0.75f)
         verifiedGlow && hasNote -> verifiedBlue.copy(alpha = 0.75f)
-        hasNote -> colors.divider
-        else -> colors.divider.copy(alpha = 0.7f)
+        else -> Color.Transparent
     }
+    val main = when {
+        tinted -> noteColor.text
+        hasNote -> colors.textPrimary
+        else -> colors.textSecondary
+    }
+    val soft = if (tinted) noteColor.text.copy(alpha = 0.78f) else colors.textSecondary
+    val big = maxLines > 2
+    val maxWidth = if (big) 220.dp else 84.dp
     Column(horizontalAlignment = Alignment.Start) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(if (big) 22.dp else 18.dp),
             color = bg,
-            shadowElevation = if (hasNote) 3.dp else 1.dp,
-            border = BorderStroke(if (closeFriends || (verifiedGlow && hasNote)) 1.1.dp else 0.75.dp, stroke),
+            shadowElevation = if (hasNote) 2.dp else 0.dp,
+            border = if (stroke == Color.Transparent) null else BorderStroke(1.1.dp, stroke),
+            modifier = Modifier.widthIn(min = 56.dp, max = maxWidth),
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = if (big) 10.dp else 7.dp),
             ) {
                 val showText = shown.isNotBlank() && (songTitle.isNullOrBlank() || !shown.startsWith("🎵 "))
+                val small = MaterialTheme.typography.labelSmall.copy(fontSize = if (big) 13.sp else 11.sp, lineHeight = if (big) 16.sp else 13.sp)
+                if (showText) {
+                    Text(
+                        text = shown,
+                        style = small,
+                        color = if (songTitle.isNullOrBlank()) main else soft,
+                        maxLines = if (songTitle.isNullOrBlank()) maxLines else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 if (!songTitle.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (closeFriends && !showText) {
-                            Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.size(10.dp))
-                            Spacer(Modifier.width(3.dp))
-                        }
-                        // The song name scrolls when it doesn't fit, like Instagram.
+                        MusicBars(main, Modifier.padding(end = 4.dp))
+                        // Song name scrolls when it doesn't fit.
                         Text(
-                            text = "🎵 $songTitle",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                            color = if (tinted) noteColor.text else colors.accent,
-                            fontWeight = FontWeight.SemiBold,
+                            text = songTitle,
+                            style = small,
+                            color = main,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            modifier = Modifier.widthIn(max = 66.dp).basicMarquee(iterations = Int.MAX_VALUE),
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                        )
+                    }
+                    if (!songArtist.isNullOrBlank()) {
+                        Text(
+                            text = songArtist,
+                            style = small,
+                            color = soft,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                         )
                     }
                 }
-                if (showText) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (closeFriends) {
-                            Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.size(10.dp))
-                            Spacer(Modifier.width(3.dp))
-                        }
-                        Text(
-                            text = shown,
-                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
-                            color = when {
-                                tinted -> noteColor.text
-                                hasNote -> colors.textPrimary
-                                else -> colors.textSecondary
-                            },
-                            maxLines = maxLines,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                if (closeFriends) {
+                    Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.padding(top = 2.dp).size(9.dp))
                 }
             }
         }
-        // Signature two thought-bubble dots connecting pill to the top of the avatar.
+        // The small dot that joins the bubble to the photo.
         Box(
             modifier = Modifier
-                .padding(start = 12.dp)
-                .size(8.dp)
+                .padding(start = 14.dp)
+                .size(7.dp)
                 .clip(CircleShape)
-                .background(bg)
-                .border(0.75.dp, stroke, CircleShape),
+                .background(bg),
         )
-        Box(
-            modifier = Modifier
-                .padding(start = 18.dp, top = 1.dp)
-                .size(4.5.dp)
-                .clip(CircleShape)
-                .background(bg)
-                .border(0.5.dp, stroke, CircleShape),
-        )
+    }
+}
+
+/** Three little bars, the "music" mark on a note. */
+@Composable
+private fun MusicBars(tint: Color, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(1.5.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(6.dp, 10.dp, 7.dp).forEach { h ->
+            Box(Modifier.width(2.dp).height(h).clip(RoundedCornerShape(1.dp)).background(tint))
+        }
     }
 }
 

@@ -32,12 +32,13 @@ class NoteStyleTest {
 
     @Test
     fun `note replies carry the note and its song`() {
-        val raw = StoryReplyCodec.encodeNoteReply("Missing summer", "Sunflower · Post Malone", "Same!")
+        val raw = StoryReplyCodec.encodeNoteReply("Missing summer", "Sunflower", "Post Malone", "Same!")
         val parsed = StoryReplyCodec.parse(raw)!!
         assertEquals("note", parsed.kind)
         assertEquals("Same!", parsed.replyText)
-        assertTrue(parsed.snippet!!.startsWith("Missing summer\n"))
-        assertTrue(parsed.snippet!!.contains("Sunflower · Post Malone"))
+        assertEquals("Missing summer", parsed.snippet)
+        assertEquals("Sunflower", parsed.songTitle)
+        assertEquals("Post Malone", parsed.songArtist)
         assertEquals("Same!", StoryReplyCodec.displayBody(raw))
     }
 

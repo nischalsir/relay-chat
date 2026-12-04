@@ -103,17 +103,17 @@ fun StoriesRow(vm: StoriesViewModel) {
                 val showCloseStar = (!ring.mine && ring.hasCloseFriends) || (ring.mine && ring.hasCloseFriends)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(80.dp),
+                    modifier = Modifier.width(88.dp),
                 ) {
                     // Instagram-style merged Note thought-bubble overlapping the top edge of the circular profile picture.
                     Box(
-                        modifier = Modifier.width(80.dp),
+                        modifier = Modifier.width(88.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         // Circular story ring + avatar sits beneath the overlapping thought bubble.
                         Box(
                             modifier = Modifier
-                                .padding(top = 20.dp)
+                                .padding(top = 30.dp)
                                 .clickable {
                                     if (ring.mine && ring.stories.isEmpty()) camera = true else open = rings.indexOf(ring)
                                 },
@@ -178,6 +178,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                                 closeFriends = note?.isCloseFriends == true,
                                 verifiedGlow = badges[ring.owner]?.verified == true,
                                 songTitle = note?.song?.title,
+                                songArtist = note?.song?.artist,
                                 onClick = {
                                     if (ring.mine) {
                                         if (note != null) viewingOwnNote = true else editingNote = true
@@ -204,11 +205,11 @@ fun StoriesRow(vm: StoriesViewModel) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(80.dp)
+                        .width(88.dp)
                         .clickable { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
                 ) {
-                    Box(modifier = Modifier.width(80.dp), contentAlignment = Alignment.TopCenter) {
-                        Box(modifier = Modifier.padding(top = 20.dp)) {
+                    Box(modifier = Modifier.width(88.dp), contentAlignment = Alignment.TopCenter) {
+                        Box(modifier = Modifier.padding(top = 30.dp)) {
                             Box(Modifier.size(68.dp).padding(4.dp)) {
                                 TalkoraAvatar(name = friend.name, photo = friend.photo, size = 60.dp)
                             }
@@ -235,6 +236,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                             closeFriends = note.isCloseFriends,
                             verifiedGlow = badges[friend.user]?.verified == true,
                             songTitle = note.song?.title,
+                        songArtist = note.song?.artist,
                             onClick = { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
                         )
                     }
@@ -280,7 +282,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(contentAlignment = Alignment.TopCenter) {
-                        Box(Modifier.padding(top = 34.dp)) {
+                        Box(Modifier.padding(top = 46.dp)) {
                             TalkoraAvatar(name = myRing?.name ?: "You", photo = myRing?.photo, size = 84.dp)
                         }
                         InstagramThoughtPill(
@@ -288,6 +290,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                             hasNote = true,
                             closeFriends = existingNote.isCloseFriends,
                             songTitle = existingNote.song?.title,
+                            songArtist = existingNote.song?.artist,
                             maxLines = 3,
                             onClick = {},
                         )
@@ -378,7 +381,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.padding(top = 34.dp)) {
+                    Box(Modifier.padding(top = 46.dp)) {
                         TalkoraAvatar(name = ownerName, photo = ownerPhoto, size = 84.dp)
                     }
                     InstagramThoughtPill(
@@ -386,6 +389,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                         hasNote = true,
                         closeFriends = note.isCloseFriends,
                         songTitle = note.song?.title,
+                        songArtist = note.song?.artist,
                         maxLines = 3,
                         onClick = {},
                     )

@@ -148,7 +148,7 @@ class StoriesViewModel @Inject constructor(
             }
             // The note itself (its words and song) shows above the reply, like a story reply.
             val noteText = NoteStyle.text(note.text).takeUnless { note.song != null && it.startsWith("🎵 ") }.orEmpty()
-            val body = StoryReplyCodec.encodeNoteReply(noteText, note.song?.let { "${it.title} · ${it.artist}" }, clean)
+            val body = StoryReplyCodec.encodeNoteReply(noteText, note.song?.title, note.song?.artist, clean)
             when (val sent = messages.sendText(dm, body)) {
                 is AppResult.Success -> {
                     message = "Reply sent."

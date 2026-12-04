@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
@@ -204,32 +205,40 @@ fun ConversationDetailsScreen(
                 .padding(top = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Name and badge sit exactly in the middle; the nickname pen hangs off to the right.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                NameBadge(
-                    user = summary?.otherUser ?: peer?.id,
-                    size = 21.dp,
-                    modifier = Modifier.padding(start = 6.dp),
-                    name = name,
-                    username = peer?.username,
-                    photo = photo,
-                )
-                // Nickname: only you see it.
-                IconButton(onClick = { naming = true }, modifier = Modifier.padding(start = 2.dp).size(32.dp)) {
-                    Icon(TalkoraIcons.Edit, contentDescription = "Set nickname", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.weight(1f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.widthIn(max = 250.dp),
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    NameBadge(
+                        user = summary?.otherUser ?: peer?.id,
+                        size = 20.dp,
+                        modifier = Modifier.padding(start = 6.dp),
+                        name = name,
+                        username = peer?.username,
+                        photo = photo,
+                    )
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    // Nickname: only you see it.
+                    IconButton(onClick = { naming = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(TalkoraIcons.Edit, contentDescription = "Set nickname", tint = colors.textSecondary, modifier = Modifier.size(17.dp))
+                    }
                 }
             }
             if (summary?.nickname != null) {
@@ -237,10 +246,11 @@ fun ConversationDetailsScreen(
                     text = summary.realName,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
                 )
             }
             if (peer != null && peer.username.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "@${peer.username}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -249,10 +259,10 @@ fun ConversationDetailsScreen(
                 )
             }
             uiState.peerPresence.formatLabel()?.let { presenceText ->
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
                     if (uiState.peerPresence is Presence.Online) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(colors.online))

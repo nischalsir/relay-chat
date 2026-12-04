@@ -145,36 +145,28 @@ fun ChatsScreen(
             .background(colors.background)
             .statusBarsPadding(),
     ) {
-        // Header: "Chats" + Search / Camera / More circular buttons
+        // Header: the app name on the left, camera and menu on the right (search sits below the stories).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+                .padding(start = 20.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Chats",
-                style = MaterialTheme.typography.headlineLarge,
+                text = "Relay",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SoftCircleIconButton(
-                    icon = TalkoraIcons.Search,
-                    contentDescription = "Search chats and users",
-                    onClick = onSearchClick,
-                )
-                if (LocalFeatures.current.media) SoftCircleIconButton(
-                    icon = TalkoraIcons.Camera,
-                    contentDescription = "Take a photo to send",
-                    onClick = onCamera,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (LocalFeatures.current.media) androidx.compose.material3.IconButton(onClick = onCamera) {
+                    Icon(TalkoraIcons.Camera, contentDescription = "Take a photo to send", tint = colors.textPrimary, modifier = Modifier.size(24.dp))
+                }
                 Box {
-                    SoftCircleIconButton(
-                        icon = TalkoraIcons.MoreHorizontal,
-                        contentDescription = "More options",
-                        onClick = { menuExpanded = true },
-                    )
+                    androidx.compose.material3.IconButton(onClick = { menuExpanded = true }) {
+                        Icon(TalkoraIcons.MoreVertical, contentDescription = "More options", tint = colors.textPrimary, modifier = Modifier.size(24.dp))
+                    }
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
@@ -246,6 +238,24 @@ fun ChatsScreen(
             // Stories strip at the top, followed by All / Favorites / Unread / Archived filter pills.
             if (mediaEnabled) {
                 item(key = "stories") { stories() }
+            }
+            item(key = "search") {
+                // Looks like a search box; tapping it opens the full search page.
+                Surface(
+                    onClick = onSearchClick,
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .height(50.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Text("Search chats or @username", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary, maxLines = 1)
+                    }
+                }
             }
             item(key = "filters") {
                 LazyRow(

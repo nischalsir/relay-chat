@@ -46,6 +46,9 @@ data class StoryReplyPayload(
     val replyText: String,
     /** Not a reply: the sender @mentioned this person in their story (the picture is the story). */
     val mention: Boolean = false,
+    /** For a note reply: the note's song and singer. */
+    val songTitle: String? = null,
+    val songArtist: String? = null,
 )
 
 object StoryReplyCodec {
@@ -63,11 +66,13 @@ object StoryReplyCodec {
     }
 
     /** A reply to a note: [song] is "title · artist". Both show above the reply. */
-    fun encodeNoteReply(noteText: String, song: String?, reply: String): String {
+    fun encodeNoteReply(noteText: String, songTitle: String?, songArtist: String?, reply: String): String {
         fun clean(s: String) = s.replace('\n', ' ').replace(']', ' ').replace(NOTE_SONG, ' ').trim()
         val text = clean(noteText).take(90)
-        val music = song?.let(::clean)?.take(70)?.takeIf { it.isNotBlank() }
-        return "${PREFIX}note:$text${music?.let { "$NOTE_SONG$it" }.orEmpty()}]\n${reply.trim()}"
+        val title = songTitle?.let(::clean)?.take(60)?.takeIf { it.isNotBlank() }
+        val artist = songArtist?.let(::clean)?.take(50).orEmpty()
+        val music = title?.let { "$NOTE_SONG$it$NOTE_SONG$artist" }.orEmpty()
+        return "${PREFIX}note:$text$music]\n${reply.trim()}"
     }
 
     private const val NOTE_SONG = '\u001F'
@@ -91,9 +96,15 @@ object StoryReplyCodec {
             meta == "video" -> StoryReplyPayload("video", null, body)
             meta.startsWith("text:") -> StoryReplyPayload("text", meta.removePrefix("text:").trim().ifBlank { null }, body)
             meta.startsWith("note:") -> {
-                val (words, song) = meta.removePrefix("note:").split(NOTE_SONG, limit = 2).let { it[0].trim() to it.getOrNull(1)?.trim() }
-                val snippet = listOfNotNull(words.ifBlank { null }, song?.ifBlank { null }?.let { "🎵 $it" }).joinToString("\n").ifBlank { null }
-                StoryReplyPayload("note", snippet, body)
+                val parts = meta.removePrefix("note:").split(NOTE_SONG, limit = 3).map { it.trim() }
+                var title = parts.getOrNull(1)?.ifBlank { null }
+                var artist = parts.getOrNull(2)?.ifBlank { null }
+                // 0.23.0 kept "title · artist" together.
+                if (parts.size == 2 && title != null && " · " in title) {
+                    artist = title.substringAfter(" · ").ifBlank { null }
+                    title = title.substringBefore(" · ")
+                }
+                StoryReplyPayload("note", parts[0].ifBlank { null }, body, songTitle = title, songArtist = artist)
             }
             else -> null
         }
@@ -303,15 +314,30 @@ fun StoryReplyTextQuoteHeader(
             shape = RoundedCornerShape(14.dp),
             color = colors.surfaceElevated,
         ) {
-            Text(
-                text = payload.snippet ?: "Story",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = colors.textSecondary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                val words = payload.snippet ?: if (payload.songTitle == null) (if (payload.kind == "note") "Note" else "Story") else null
+                words?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                payload.songTitle?.let { title ->
+                    // Song name, with the singer underneath.
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (words != null) 4.dp else 0.dp)) {
+                        Text("\uD83C\uDFB5", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.width(5.dp))
+                        Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    payload.songArtist?.let { artist ->
+                        Text(artist, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 22.dp))
+                    }
+                }
+            }
         }
     }
 }
