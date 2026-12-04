@@ -21,6 +21,8 @@ object AppWindow {
     val inCall = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** The video call is in a small floating window. */
     val pip = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** When true, MainActivity sets FLAG_SECURE to block screenshots and screen recording. */
+    val blockScreenshots = kotlinx.coroutines.flow.MutableStateFlow(false)
 }
 
 /** A newer Relay than the one installed. [downloadUrl] is the APK for this phone, or the release page. */

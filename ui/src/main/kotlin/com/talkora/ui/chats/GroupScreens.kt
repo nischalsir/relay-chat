@@ -93,8 +93,17 @@ class NewGroupViewModel @Inject constructor(
         private set
     var error by mutableStateOf<String?>(null)
 
-    fun toggle(user: UserId) {
-        picked = if (user in picked) picked - user else if (picked.size < GroupRepository.MAX - 1) picked + user else picked
+    fun toggle(user: UserId, existingCount: Int = 1) {
+        val limit = (GroupRepository.MAX - existingCount).coerceAtLeast(0)
+        if (user in picked) {
+            picked -= user
+            error = null
+        } else if (picked.size < limit) {
+            picked += user
+            error = null
+        } else {
+            error = "Groups can have up to ${GroupRepository.MAX} people."
+        }
     }
 
     fun create(onDone: (ConversationId) -> Unit) {
@@ -174,8 +183,9 @@ fun NewGroupScreen(
                     )
                 }
                 else -> items(friends, key = { it.user.value }) { f ->
+                    val existingCount = if (adding != null) already.size else 1
                     Row(
-                        Modifier.fillMaxWidth().clickable { vm.toggle(f.user) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().clickable { vm.toggle(f.user, existingCount) }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -186,7 +196,7 @@ fun NewGroupScreen(
                         }
                         Checkbox(
                             checked = f.user in vm.picked,
-                            onCheckedChange = { vm.toggle(f.user) },
+                            onCheckedChange = { vm.toggle(f.user, existingCount) },
                             colors = CheckboxDefaults.colors(checkedColor = colors.accent),
                         )
                     }
@@ -237,13 +247,13 @@ class GroupInfoViewModel @Inject constructor(
         }
     }
 
-    private fun run(after: () -> Unit = {}, block: suspend (ConversationId) -> AppResult<Unit>) {
+    private fun run(after: () -> Unit = {}, reloadAfter: Boolean = true, block: suspend (ConversationId) -> AppResult<Unit>) {
         val group = id.value ?: return
         if (busy) return
         busy = true
         viewModelScope.launch {
             when (val r = block(group)) {
-                is AppResult.Success -> { reload(); after() }
+                is AppResult.Success -> { if (reloadAfter) reload(); after() }
                 is AppResult.Failure -> error = r.error.toUserMessage()
             }
             busy = false
@@ -253,7 +263,7 @@ class GroupInfoViewModel @Inject constructor(
     fun rename(name: String) = run { groups.rename(it, name) }
     fun remove(user: UserId) = run { groups.remove(it, user) }
     fun setAdmin(user: UserId, admin: Boolean) = run { groups.setAdmin(it, user, admin) }
-    fun leave(onDone: () -> Unit) = run(onDone) { groups.leave(it) }
+    fun leave(onDone: () -> Unit) = run(after = onDone, reloadAfter = false) { groups.leave(it) }
     fun refresh() = viewModelScope.launch { reload() }
 
     /** Opens my own chat with a member. */
@@ -313,7 +323,7 @@ fun GroupInfoScreen(
                             onClick = { onAddPeople(group?.members.orEmpty().toSet()) }, showDivider = true,
                         )
                     }
-                    SettingsRow(TalkoraIcons.Lock, "Encrypted", subtitle = "Messages in this group are end-to-end encrypted.", onClick = {}, showChevron = false)
+                    SettingsRow(TalkoraIcons.Lock, "Encrypted", subtitle = "Messages in this group are end-to-end encrypted.", onClick = null, showChevron = false)
                 }
             }
             item {

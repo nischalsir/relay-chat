@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -75,6 +76,7 @@ import com.talkora.core.contracts.AdminThread
 import com.talkora.core.contracts.AdminThreadMessage
 import com.talkora.core.contracts.AdminTicket
 import com.talkora.core.contracts.AnnouncementDraft
+import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.Audience
 import com.talkora.core.contracts.Faq
@@ -90,13 +92,13 @@ import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.profile.SubScreenTopBar
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -123,6 +125,8 @@ data class AdminUiState(
     val faq: Faq? = null,
     val settings: RelaySettings? = null,
     val admins: List<AdminMember>? = null,
+    /** What failed to load (a tab's name, "history" or "thread"), so it offers to try again instead of spinning. */
+    val failed: Set<String> = emptySet(),
 )
 
 /** The Relay team's screens. Every call is checked on the server; this only shows what it answers. */
@@ -131,16 +135,22 @@ class RelayAdminViewModel @Inject constructor(
     private val admin: RelayAdmin,
     private val media: MediaRepository,
     private val auth: com.talkora.core.contracts.AuthRepository,
+    private val badges: com.talkora.core.contracts.Badges,
 ) : ViewModel() {
     private val me: UserId? get() = (auth.session.value as? com.talkora.core.contracts.SessionState.Ready)?.userId
 
     private val _state = MutableStateFlow(AdminUiState())
     val state: StateFlow<AdminUiState> = _state.asStateFlow()
+    private val loadJobs = mutableMapOf<String, Job>()
 
-    private fun <T> load(call: suspend () -> AppResult<T>, put: (AdminUiState, T) -> AdminUiState) = viewModelScope.launch {
-        when (val r = call()) {
-            is AppResult.Success -> _state.update { put(it, r.value) }
-            is AppResult.Failure -> _state.update { it.copy(error = r.error.relayMessage()) }
+    private fun <T> load(key: String, call: suspend () -> AppResult<T>, put: (AdminUiState, T) -> AdminUiState) {
+        loadJobs[key]?.cancel()
+        loadJobs[key] = viewModelScope.launch {
+            _state.update { it.copy(failed = it.failed - key) }
+            when (val r = call()) {
+                is AppResult.Success -> _state.update { put(it, r.value) }
+                is AppResult.Failure -> _state.update { it.copy(error = r.error.relayMessage(), failed = it.failed + key) }
+            }
         }
     }
 
@@ -159,14 +169,14 @@ class RelayAdminViewModel @Inject constructor(
 
     fun refresh(tab: AdminTab) {
         when (tab) {
-            AdminTab.OVERVIEW -> load({ admin.overview() }) { s, v -> s.copy(overview = v) }
-            AdminTab.VERIFICATION -> load({ admin.requests(_state.value.requestFilter.takeIf { it != "all" }) }) { s, v -> s.copy(requests = v) }
-            AdminTab.INBOX -> load({ admin.inbox(_state.value.inboxFilter) }) { s, v -> s.copy(threads = v) }
-            AdminTab.TICKETS -> load({ admin.tickets(_state.value.ticketFilter.takeIf { it != "all" }) }) { s, v -> s.copy(tickets = v) }
-            AdminTab.ANNOUNCEMENTS -> load({ admin.announcements() }) { s, v -> s.copy(announcements = v) }
-            AdminTab.FAQ -> load({ admin.faq() }) { s, v -> s.copy(faq = v) }
-            AdminTab.SETTINGS -> load({ admin.settings() }) { s, v -> s.copy(settings = v) }
-            AdminTab.ADMINS -> load({ admin.admins() }) { s, v -> s.copy(admins = v) }
+            AdminTab.OVERVIEW -> load(AdminTab.OVERVIEW.name, { admin.overview() }) { s, v -> s.copy(overview = v) }
+            AdminTab.VERIFICATION -> load(AdminTab.VERIFICATION.name, { admin.requests(_state.value.requestFilter.takeIf { it != "all" }) }) { s, v -> s.copy(requests = v) }
+            AdminTab.INBOX -> load(AdminTab.INBOX.name, { admin.inbox(_state.value.inboxFilter) }) { s, v -> s.copy(threads = v) }
+            AdminTab.TICKETS -> load(AdminTab.TICKETS.name, { admin.tickets(_state.value.ticketFilter.takeIf { it != "all" }) }) { s, v -> s.copy(tickets = v) }
+            AdminTab.ANNOUNCEMENTS -> load(AdminTab.ANNOUNCEMENTS.name, { admin.announcements() }) { s, v -> s.copy(announcements = v) }
+            AdminTab.FAQ -> load(AdminTab.FAQ.name, { admin.faq() }) { s, v -> s.copy(faq = v) }
+            AdminTab.SETTINGS -> load(AdminTab.SETTINGS.name, { admin.settings() }) { s, v -> s.copy(settings = v) }
+            AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
         }
     }
 
@@ -176,28 +186,40 @@ class RelayAdminViewModel @Inject constructor(
     fun filterInbox(f: String) { _state.update { it.copy(inboxFilter = f, threads = null) }; refresh(AdminTab.INBOX) }
     fun filterTickets(f: String) { _state.update { it.copy(ticketFilter = f, tickets = null) }; refresh(AdminTab.TICKETS) }
 
-    fun loadHistory(user: UserId) { _state.update { it.copy(history = null) }; load({ admin.history(user) }) { s, v -> s.copy(history = v) } }
-    fun decide(request: String, decision: String, reason: String?, done: () -> Unit) =
+    fun loadHistory(user: UserId) { _state.update { it.copy(history = null) }; load("history", { admin.history(user) }) { s, v -> s.copy(history = v) } }
+    fun decide(request: String, user: UserId, decision: String, reason: String?, done: () -> Unit) =
         act(when (decision) { "approve" -> "Approved. They're verified now."; "reject" -> "Rejected."; else -> "Asked for more." }, { refresh(AdminTab.VERIFICATION) }, done) {
-            admin.decide(request, decision, reason)
+            admin.decide(request, decision, reason).also { res ->
+                if (res is AppResult.Success && decision == "approve") badges.refresh(listOf(user))
+            }
         }
-    fun note(request: String, user: UserId, text: String) = act("Note saved.", { loadHistory(user) }) { admin.note(request, user, text) }
-    fun setVerified(user: UserId, verified: Boolean, reason: String?) =
-        act(if (verified) "Badge given." else "Badge removed.", { refresh(AdminTab.VERIFICATION) }) { admin.setVerified(user, verified, reason) }
+    fun note(request: String, user: UserId, text: String, done: () -> Unit = {}) =
+        act("Note saved.", { loadHistory(user) }, done) { admin.note(request, user, text) }
+    fun setVerified(user: UserId, verified: Boolean, reason: String?, done: () -> Unit = {}) =
+        act(if (verified) "Badge given." else "Badge removed.", { refresh(AdminTab.VERIFICATION) }, done) { admin.setVerified(user, verified, reason) }
 
-    fun openThread(user: UserId) { _state.update { it.copy(thread = null) }; load({ admin.thread(user) }) { s, v -> s.copy(thread = v) } }
-    fun reply(user: UserId, text: String) = act(null, { openThread(user); refresh(AdminTab.INBOX) }) { admin.reply(user, text) }
+    fun openThread(user: UserId) { _state.update { it.copy(thread = null) }; load("thread", { admin.thread(user) }) { s, v -> s.copy(thread = v) } }
+    fun reply(user: UserId, text: String, sent: () -> Unit) = act(null, { openThread(user); refresh(AdminTab.INBOX) }, sent) { admin.reply(user, text) }
     fun threadState(user: UserId, manual: Boolean? = null, resolve: Boolean = false, mine: Boolean = false) =
         act(if (resolve) "Marked as answered." else null, { refresh(AdminTab.INBOX) }) { admin.threadState(user, manual, resolve, if (mine) me else null) }
     fun ticketStatus(id: String, status: String) = act(null, { refresh(AdminTab.TICKETS) }) { admin.ticketStatus(id, status) }
 
-    fun saveAnnouncement(id: String?, draft: AnnouncementDraft, send: Boolean, at: Instant?, done: () -> Unit) =
-        act(if (!send) "Draft saved." else if (at == null) "Sent." else "Scheduled.", { refresh(AdminTab.ANNOUNCEMENTS) }, done) {
-            when (val saved = admin.saveAnnouncement(id, draft)) {
-                is AppResult.Failure -> saved
-                is AppResult.Success -> if (send) admin.sendAnnouncement(saved.value, at) else saved
+    fun saveAnnouncement(
+        id: String?,
+        draft: AnnouncementDraft,
+        send: Boolean,
+        at: Instant?,
+        onSavedId: (String) -> Unit = {},
+        done: () -> Unit,
+    ) = act(if (!send) "Draft saved." else if (at == null) "Sent." else "Scheduled.", { refresh(AdminTab.ANNOUNCEMENTS) }, done) {
+        when (val saved = admin.saveAnnouncement(id, draft)) {
+            is AppResult.Failure -> saved
+            is AppResult.Success -> {
+                onSavedId(saved.value)
+                if (send) admin.sendAnnouncement(saved.value, at) else saved
             }
         }
+    }
     fun removeAnnouncement(id: String, delete: Boolean) =
         act(if (delete) "Deleted from everyone's chat." else "Archived.", { refresh(AdminTab.ANNOUNCEMENTS) }) { admin.removeAnnouncement(id, delete) }
 
@@ -206,10 +228,14 @@ class RelayAdminViewModel @Inject constructor(
     fun saveCategory(id: String?, name: String, position: Int) = act("Saved.", { refresh(AdminTab.FAQ) }) { admin.saveCategory(id, name, position) }
     fun deleteCategory(id: String) = act("Deleted.", { refresh(AdminTab.FAQ) }) { admin.deleteCategory(id) }
 
-    fun saveSettings(s: RelaySettings) = act("Settings saved.", { refresh(AdminTab.SETTINGS) }) {
-        when (val r = admin.saveSettings(s)) {
-            is AppResult.Failure -> r
-            is AppResult.Success -> admin.saveRelayProfile(s.relayBio, null)
+    fun saveSettings(s: RelaySettings) {
+        settingsProblems(s).firstOrNull()?.let { problem -> _state.update { it.copy(error = problem) }; return }
+        act("Settings saved.", { refresh(AdminTab.SETTINGS) }) {
+            when (val r = admin.saveSettings(s)) {
+                // The server answers invalid_settings, which reads as a permission problem; it's the form.
+                is AppResult.Failure -> if (r.error is AppError.PermissionDenied) AppResult.Failure(AppError.InvalidInput("settings")) else r
+                is AppResult.Success -> admin.saveRelayProfile(s.relayBio, null)
+            }
         }
     }
     fun upload(kind: RelayUpload, file: Uri, done: (String) -> Unit) {
@@ -226,11 +252,12 @@ class RelayAdminViewModel @Inject constructor(
                     }
                     done(r.value)
                 }
-                is AppResult.Failure -> _state.update { it.copy(busy = false, error = r.error.relayMessage()) }
+                is AppResult.Failure -> _state.update { it.copy(busy = false, error = r.error.relayMessage(kind)) }
             }
         }
     }
-    fun setAdmin(username: String, role: String?) = act(if (role == null) "Removed." else "Saved.", { refresh(AdminTab.ADMINS) }) { admin.setAdmin(username, role) }
+    fun setAdmin(username: String, role: String?, done: () -> Unit = {}) =
+        act(if (role == null) "Removed." else "Saved.", { refresh(AdminTab.ADMINS) }, done) { admin.setAdmin(username, role) }
 
     fun open(ref: MediaRef, onUri: (Uri) -> Unit) = viewModelScope.launch {
         when (val r = media.download(ref)) {
@@ -242,6 +269,11 @@ class RelayAdminViewModel @Inject constructor(
 
 private val whenFormat = DateTimeFormatter.ofPattern("d MMM, HH:mm")
 private fun Instant?.short(): String = this?.let { whenFormat.format(it.atZone(ZoneId.systemDefault())) } ?: "—"
+private fun ticketKind(k: String) = when (k) {
+    "help" -> "Help"; "report" -> "Report"; "bug" -> "Bug"; "feedback" -> "Feedback"
+    else -> k.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
 private fun statusLabel(s: String) = when (s) {
     "awaiting_payment" -> "Waiting for payment"
     "pending" -> "Receipt to check"
@@ -252,11 +284,16 @@ private fun statusLabel(s: String) = when (s) {
     else -> s.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
     val colors = TalkoraTheme.colors
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(AdminTab.OVERVIEW) }
+    val visible = AdminTab.entries.filter { it != AdminTab.ADMINS || state.overview?.owner == true }
+    LaunchedEffect(visible, tab) {
+        if (tab !in visible) tab = AdminTab.OVERVIEW
+    }
     LaunchedEffect(tab) { vm.refresh(tab) }
     val context = LocalContext.current
     LaunchedEffect(state.notice) {
@@ -264,18 +301,13 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
-        val visible = AdminTab.entries.filter { it != AdminTab.ADMINS || state.overview?.owner == true }
-        ScrollableTabRow(selectedTabIndex = visible.indexOf(tab).coerceAtLeast(0), edgePadding = 12.dp, containerColor = colors.background, contentColor = colors.accent) {
+        PrimaryScrollableTabRow(selectedTabIndex = visible.indexOf(tab).coerceAtLeast(0), edgePadding = 12.dp, containerColor = colors.background, contentColor = colors.accent) {
             visible.forEach { t -> Tab(selected = t == tab, onClick = { tab = t }, text = { Text(t.label) }) }
         }
-        state.error?.let { err ->
-            Surface(color = colors.destructive.copy(alpha = 0.1f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable { vm.dismiss() }) {
-                Text(err, color = colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-            }
-        }
+        AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         Box(Modifier.weight(1f)) {
             when (tab) {
-                AdminTab.OVERVIEW -> OverviewTab(state.overview) { tab = it }
+                AdminTab.OVERVIEW -> OverviewTab(state, vm) { tab = it }
                 AdminTab.VERIFICATION -> VerificationTab(state, vm)
                 AdminTab.INBOX -> InboxTab(state, vm)
                 AdminTab.TICKETS -> TicketsTab(state, vm)
@@ -289,8 +321,31 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
 }
 
 @Composable
+private fun AdminErrorBanner(error: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    if (error == null) return
+    val colors = TalkoraTheme.colors
+    Surface(
+        color = colors.destructive.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onDismiss),
+    ) {
+        Text(error, color = colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+    }
+}
+
+@Composable
 private fun Loading() = Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
     CircularProgressIndicator(strokeWidth = 2.dp, color = TalkoraTheme.colors.accent, modifier = Modifier.size(24.dp))
+}
+
+/** Still loading, or, once it has failed, a way to try again. */
+@Composable
+private fun Waiting(failed: Boolean, onRetry: () -> Unit) {
+    if (!failed) return Loading()
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("This didn't load.", color = TalkoraTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = onRetry, modifier = Modifier.padding(top = 10.dp)) { Text("Try again") }
+    }
 }
 
 @Composable
@@ -317,18 +372,24 @@ private fun Filters(options: List<Pair<String, String>>, current: String, onPick
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OverviewTab(o: AdminOverview?, go: (AdminTab) -> Unit) {
+private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (AdminTab) -> Unit) {
     val colors = TalkoraTheme.colors
-    if (o == null) return Loading()
+    val o = state.overview ?: return Waiting(AdminTab.OVERVIEW.name in state.failed) { vm.refresh(AdminTab.OVERVIEW) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Stat("People", o.users) {}
-            Stat("Verified", o.verified) { go(AdminTab.VERIFICATION) }
-            Stat("Receipts to check", o.pending) { go(AdminTab.VERIFICATION) }
-            Stat("Waiting for payment", o.awaitingPayment) { go(AdminTab.VERIFICATION) }
-            Stat("Rejected", o.rejected) { go(AdminTab.VERIFICATION) }
-            Stat("Waiting for a person", o.waiting) { go(AdminTab.INBOX) }
-            Stat("Open tickets", o.openTickets) { go(AdminTab.TICKETS) }
+        // Two to a row, each half the width, so the cards fit a narrow phone and a large font.
+        FlowRow(
+            Modifier.padding(horizontal = 12.dp), maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val half = Modifier.weight(1f)
+            Stat("People", o.users, half, onClick = null)
+            Stat("Verified", o.verified, half) { go(AdminTab.VERIFICATION) }
+            Stat("Receipts to check", o.pending, half) { go(AdminTab.VERIFICATION) }
+            Stat("Waiting for payment", o.awaitingPayment, half) { go(AdminTab.VERIFICATION) }
+            Stat("Rejected", o.rejected, half) { go(AdminTab.VERIFICATION) }
+            Stat("Waiting for a person", o.waiting, half) { go(AdminTab.INBOX) }
+            Stat("Open tickets", o.openTickets, half) { go(AdminTab.TICKETS) }
+            Spacer(half)
         }
         Text("Recent announcements", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
         if (o.announcements.isEmpty()) Empty("None yet.")
@@ -336,17 +397,23 @@ private fun OverviewTab(o: AdminOverview?, go: (AdminTab) -> Unit) {
         Text("Recent activity", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
         if (o.activity.isEmpty()) Empty("Nothing yet.")
         o.activity.forEach { Card { Text(it.title.replace('_', ' '), color = colors.textPrimary); Text("${it.detail} · ${it.at.short()}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) } }
+        Spacer(Modifier.height(20.dp))
     }
 }
 
 @Composable
-private fun Stat(label: String, value: Int, onClick: () -> Unit) {
+private fun Stat(label: String, value: Int, modifier: Modifier, onClick: (() -> Unit)? = null) {
     val colors = TalkoraTheme.colors
-    Surface(color = colors.surfaceElevated, shape = RoundedCornerShape(16.dp), onClick = onClick, modifier = Modifier.width(160.dp)) {
+    val content: @Composable () -> Unit = {
         Column(Modifier.padding(14.dp)) {
             Text(value.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
         }
+    }
+    if (onClick != null) {
+        Surface(color = colors.surfaceElevated, shape = RoundedCornerShape(16.dp), onClick = onClick, modifier = modifier, content = content)
+    } else {
+        Surface(color = colors.surfaceElevated, shape = RoundedCornerShape(16.dp), modifier = modifier, content = content)
     }
 }
 
@@ -360,9 +427,11 @@ private fun VerificationTab(state: AdminUiState, vm: RelayAdminViewModel) {
             listOf("pending" to "To check", "needs_more" to "Asked for more", "awaiting_payment" to "Not paid", "approved" to "Approved", "rejected" to "Rejected", "all" to "All"),
             state.requestFilter, vm::filterRequests,
         )
-        val list = state.requests ?: return@Column Loading()
+        val list = state.requests ?: return@Column Waiting(AdminTab.VERIFICATION.name in state.failed) { vm.refresh(AdminTab.VERIFICATION) }
         if (list.isEmpty()) Empty("No requests here.")
-        LazyColumn { items(list, key = { it.id }) { r -> RequestRow(r) { open = r; vm.loadHistory(r.person.id) } } }
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(list, key = { it.id }) { r -> RequestRow(r) { open = r; vm.loadHistory(r.person.id) } }
+        }
     }
     open?.let { r -> RequestSheet(state.requests?.firstOrNull { it.id == r.id } ?: r, state, vm) { open = null } }
 }
@@ -383,16 +452,34 @@ private fun RequestRow(r: AdminRequest, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminViewModel, onClose: () -> Unit) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     var deciding by remember { mutableStateOf<String?>(null) }
-    var reason by remember { mutableStateOf("") }
+    // Each dialog starts empty: a reason written for a rejection mustn't turn up when asking for more.
+    var reason by remember(deciding) { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    fun openReceipt(ref: MediaRef, mime: String) {
+        vm.open(ref) { uri ->
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            }.onFailure {
+                android.widget.Toast.makeText(context, "No app found to open this receipt.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(bottom = 10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TalkoraAvatar(name = r.person.name, photo = r.person.photo, size = 52.dp)
                 Spacer(Modifier.width(12.dp))
@@ -415,10 +502,15 @@ private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminVie
                     Column(Modifier.padding(10.dp)) {
                         val pdf = rc.file.path.endsWith(".pdf")
                         if (pdf) {
-                            OutlinedButton(onClick = { vm.open(rc.file) { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } } }) { Text("Open PDF receipt") }
+                            OutlinedButton(onClick = { openReceipt(rc.file, "application/pdf") }) { Text("Open PDF receipt") }
                         } else {
-                            AsyncImage(model = rc.file, contentDescription = "Receipt", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp))
-                                .clickable { vm.open(rc.file) { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } } })
+                            AsyncImage(
+                                model = rc.file,
+                                contentDescription = "Receipt",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp))
+                                    .clickable { openReceipt(rc.file, "image/*") },
+                            )
                         }
                         Text("Transaction: ${rc.transactionId ?: "not given"} · amount: ${rc.amount ?: "not given"}", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary, modifier = Modifier.padding(top = 6.dp))
                         rc.note?.let { Text("Their note: $it", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) }
@@ -426,31 +518,39 @@ private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminVie
                     }
                 }
             }
-            Text(
-                "Check the receipt by hand against your eSewa statement before approving. A screenshot alone can be faked.",
-                style = MaterialTheme.typography.labelSmall, color = colors.warning, modifier = Modifier.padding(top = 10.dp),
-            )
+            Surface(
+                color = colors.warning.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            ) {
+                Text(
+                    "Check the receipt by hand against your statement before approving. A screenshot alone can be faked.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
             if (r.status == "pending") {
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { deciding = "approve" }, enabled = !state.busy) { Text("Approve") }
                     OutlinedButton(onClick = { deciding = "more" }, enabled = !state.busy) { Text("Ask for more") }
                     OutlinedButton(onClick = { deciding = "reject" }, enabled = !state.busy) { Text("Reject", color = colors.destructive) }
                 }
             }
             if (r.status == "approved" || r.person.verified) {
-                TextButton(onClick = { deciding = "remove" }) { Text("Remove badge", color = colors.destructive) }
+                TextButton(onClick = { deciding = "remove" }, enabled = !state.busy) { Text("Remove badge", color = colors.destructive) }
             }
             Spacer(Modifier.height(14.dp))
             Text("Private notes (only the team sees these)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(note, { note = it.take(1000) }, modifier = Modifier.weight(1f), placeholder = { Text("Add a note") })
-                TextButton(onClick = { vm.note(r.id, r.person.id, note); note = "" }, enabled = note.isNotBlank() && !state.busy) { Text("Save") }
+                OutlinedTextField(note, { note = it.take(1000) }, modifier = Modifier.weight(1f), placeholder = { Text("Add a note") }, enabled = !state.busy)
+                TextButton(onClick = { vm.note(r.id, r.person.id, note) { note = "" } }, enabled = note.isNotBlank() && !state.busy) { Text("Save") }
             }
             Spacer(Modifier.height(10.dp))
             Text("History", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
             val history = state.history
-            if (history == null) Loading() else if (history.isEmpty()) Text("Nothing yet.", color = colors.textSecondary)
+            if (history == null) Waiting("history" in state.failed) { vm.loadHistory(r.person.id) } else if (history.isEmpty()) Text("Nothing yet.", color = colors.textSecondary)
             history?.forEach { h ->
                 Text("${h.at.short()} · ${h.action.replace('_', ' ')}" + (h.by?.let { " by @$it" } ?: "") + (h.detail?.let { ": $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, modifier = Modifier.padding(vertical = 2.dp))
             }
@@ -458,19 +558,23 @@ private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminVie
     }
     deciding?.let { d ->
         AlertDialog(
-            onDismissRequest = { deciding = null },
+            onDismissRequest = { if (!state.busy) deciding = null },
+            containerColor = colors.surfaceElevated,
             title = { Text(when (d) { "approve" -> "Approve and give the badge?"; "reject" -> "Reject this request?"; "more" -> "Ask for more?"; else -> "Remove the badge?" }) },
             text = {
-                if (d == "approve") Text("${r.person.name} gets the verified badge and a message in their Relay chat.")
-                else OutlinedTextField(reason, { reason = it.take(500) }, label = { Text(if (d == "more") "What do you need from them?" else "Reason they'll see") })
+                Column {
+                    if (d == "approve") Text("${r.person.name} gets the verified badge and a message in their Relay chat.")
+                    else OutlinedTextField(reason, { reason = it.take(500) }, label = { Text(if (d == "more") "What do you need from them?" else "Reason they'll see") }, enabled = !state.busy)
+                    AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(top = 8.dp))
+                }
             },
             confirmButton = {
                 TextButton(enabled = !state.busy && (d == "approve" || reason.isNotBlank()), onClick = {
-                    if (d == "remove") { vm.setVerified(r.person.id, false, reason); deciding = null; onClose() }
-                    else vm.decide(r.id, d, reason.ifBlank { null }) { deciding = null; reason = "" }
+                    if (d == "remove") vm.setVerified(r.person.id, false, reason) { deciding = null; onClose() }
+                    else vm.decide(r.id, r.person.id, d, reason.ifBlank { null }) { deciding = null; reason = "" }
                 }) { Text("Confirm") }
             },
-            dismissButton = { TextButton(onClick = { deciding = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !state.busy, onClick = { deciding = null }) { Text("Cancel") } },
         )
     }
 }
@@ -485,18 +589,22 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
     var open by remember { mutableStateOf<AdminThread?>(null) }
     Column {
         Filters(listOf("waiting" to "Waiting", "mine" to "Mine", "manual" to "Taken over", "all" to "All"), state.inboxFilter, vm::filterInbox)
-        val list = state.threads ?: return@Column Loading()
+        val list = state.threads ?: return@Column Waiting(AdminTab.INBOX.name in state.failed) { vm.refresh(AdminTab.INBOX) }
         if (list.isEmpty()) Empty("Nobody is waiting.")
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(list, key = { it.person.id.value }) { t ->
                 Card(onClick = { open = t; vm.openThread(t.person.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TalkoraAvatar(name = t.person.name, photo = t.person.photo, size = 40.dp)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(t.person.name + if (t.waiting) "  •" else "", color = colors.textPrimary, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(t.person.name, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                if (t.waiting) Text("  •", color = colors.accent, fontWeight = FontWeight.Bold)
+                            }
                             Text(t.last.orEmpty(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        Spacer(Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(t.at.short(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                             if (t.manual) Text("Taken over", style = MaterialTheme.typography.labelSmall, color = colors.accent)
@@ -510,11 +618,14 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
         var reply by remember(t.person.id) { mutableStateOf("") }
         val current = state.threads?.firstOrNull { it.person.id == t.person.id } ?: t
         ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding()) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding()) {
+                AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(bottom = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(current.person.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                    Text(current.person.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Text("Take over", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                    Switch(checked = current.manual, onCheckedChange = { vm.threadState(current.person.id, manual = it, mine = it) })
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = current.manual, enabled = !state.busy, onCheckedChange = { vm.threadState(current.person.id, manual = it, mine = it) })
                 }
                 Text(
                     if (current.manual) "Automatic replies are off for this person until you hand back." else "Relay answers this person automatically; your replies are labelled as the Relay team.",
@@ -522,7 +633,7 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                 )
                 val messages = state.thread
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp), reverseLayout = true) {
-                    if (messages == null) item { Loading() }
+                    if (messages == null) item { Waiting("thread" in state.failed) { vm.openThread(current.person.id) } }
                     items(messages.orEmpty(), key = { it.id }) { m ->
                         val mine = m.fromRelay
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
@@ -537,10 +648,10 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(reply, { reply = it.take(4000) }, placeholder = { Text("Reply as the Relay team") }, modifier = Modifier.weight(1f), maxLines = 4)
-                    TextButton(onClick = { vm.reply(current.person.id, reply); reply = "" }, enabled = reply.isNotBlank() && !state.busy) { Text("Send") }
+                    OutlinedTextField(reply, { reply = it.take(4000) }, placeholder = { Text("Reply as the Relay team") }, modifier = Modifier.weight(1f), maxLines = 4, enabled = !state.busy)
+                    TextButton(onClick = { vm.reply(current.person.id, reply) { reply = "" } }, enabled = reply.isNotBlank() && !state.busy) { Text("Send") }
                 }
-                if (current.waiting) TextButton(onClick = { vm.threadState(current.person.id, resolve = true) }) { Text("Mark as answered") }
+                if (current.waiting) TextButton(onClick = { vm.threadState(current.person.id, resolve = true) }, enabled = !state.busy) { Text("Mark as answered") }
             }
         }
     }
@@ -555,12 +666,12 @@ private fun TicketsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     val colors = TalkoraTheme.colors
     Column {
         Filters(listOf("open" to "Open", "answered" to "Answered", "closed" to "Closed", "all" to "All"), state.ticketFilter, vm::filterTickets)
-        val list = state.tickets ?: return@Column Loading()
+        val list = state.tickets ?: return@Column Waiting(AdminTab.TICKETS.name in state.failed) { vm.refresh(AdminTab.TICKETS) }
         if (list.isEmpty()) Empty("No tickets here.")
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(list, key = { it.id }) { t ->
                 Card {
-                    Text("#${t.number} · ${t.kind} · @${t.person.username}", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                    Text("#${t.number} · ${ticketKind(t.kind)} · @${t.person.username}", style = MaterialTheme.typography.labelMedium, color = colors.accent)
                     Text(t.body, color = colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
                     Text("${statusLabel(t.status)} · ${t.created.short()}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                     Row {
@@ -586,30 +697,31 @@ private fun AnnouncementsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     var removing by remember { mutableStateOf<Pair<AdminAnnouncement, Boolean>?>(null) }
     Column {
         Button(onClick = { creating = true }, modifier = Modifier.padding(16.dp)) { Text("New announcement") }
-        val list = state.announcements ?: return@Column Loading()
+        val list = state.announcements ?: return@Column Waiting(AdminTab.ANNOUNCEMENTS.name in state.failed) { vm.refresh(AdminTab.ANNOUNCEMENTS) }
         if (list.isEmpty()) Empty("No announcements yet.")
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(list, key = { it.id }) { a ->
                 Card(onClick = { if (a.status != "deleted") editing = a }) {
                     Text(a.draft.title, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
                     Text(a.draft.body, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "${a.status}${if (a.source == "github") " · from GitHub" else ""}${if (a.draft.pinned) " · pinned" else ""} · " +
+                        "${statusLabel(a.status)}${if (a.source == "github") " · from GitHub" else ""}${if (a.draft.pinned) " · pinned" else ""} · " +
                             (if (a.status == "scheduled") "for ${a.sendAt.short()}" else "sent ${a.sentAt.short()}") + " · ${a.delivered} delivered",
                         style = MaterialTheme.typography.labelSmall, color = colors.textSecondary,
                     )
                     if (a.status == "sent" || a.status == "scheduled") Row {
-                        TextButton(onClick = { removing = a to false }) { Text("Archive") }
-                        TextButton(onClick = { removing = a to true }) { Text("Delete", color = colors.destructive) }
+                        TextButton(onClick = { removing = a to false }, enabled = !state.busy) { Text("Archive") }
+                        TextButton(onClick = { removing = a to true }, enabled = !state.busy) { Text("Delete", color = colors.destructive) }
                     }
                 }
             }
         }
     }
-    if (creating || editing != null) AnnouncementEditor(editing, state.busy, vm) { creating = false; editing = null }
+    if (creating || editing != null) AnnouncementEditor(editing, state.busy, state.error, vm) { creating = false; editing = null }
     removing?.let { (a, delete) ->
         AlertDialog(
             onDismissRequest = { removing = null },
+            containerColor = colors.surfaceElevated,
             title = { Text(if (delete) "Delete from everyone's chat?" else "Archive it?") },
             text = { Text(if (delete) "It disappears from every Relay chat it reached." else "It stays in chats but is no longer pinned, and a scheduled one won't go out.") },
             confirmButton = { TextButton(onClick = { vm.removeAnnouncement(a.id, delete); removing = null }) { Text(if (delete) "Delete" else "Archive") } },
@@ -620,58 +732,115 @@ private fun AnnouncementsTab(state: AdminUiState, vm: RelayAdminViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun AnnouncementEditor(existing: AdminAnnouncement?, busy: Boolean, vm: RelayAdminViewModel, onClose: () -> Unit) {
+private fun AnnouncementEditor(existing: AdminAnnouncement?, busy: Boolean, error: String?, vm: RelayAdminViewModel, onClose: () -> Unit) {
     val colors = TalkoraTheme.colors
-    var d by remember { mutableStateOf(existing?.draft ?: AnnouncementDraft()) }
-    var later by remember { mutableStateOf("") }
+    val initial = existing?.draft ?: AnnouncementDraft()
+    val key = existing?.id ?: "new"
+    var draftId by rememberSaveable(key) { mutableStateOf(existing?.id) }
+    var title by rememberSaveable(key) { mutableStateOf(initial.title) }
+    var body by rememberSaveable(key) { mutableStateOf(initial.body) }
+    var category by rememberSaveable(key) { mutableStateOf(initial.category) }
+    var link by rememberSaveable(key) { mutableStateOf(initial.link) }
+    var image by rememberSaveable(key) { mutableStateOf(initial.image) }
+    var video by rememberSaveable(key) { mutableStateOf(initial.video) }
+    var audienceName by rememberSaveable(key) { mutableStateOf(initial.audience.name) }
+    var pinned by rememberSaveable(key) { mutableStateOf(initial.pinned) }
+    // A scheduled announcement opens with its time, so saving it doesn't send it at once.
+    var atMillis by rememberSaveable(key) { mutableStateOf(existing?.takeIf { it.status == "scheduled" }?.sendAt?.toEpochMilli()) }
+    var picking by remember { mutableStateOf(false) }
+    var confirmSend by remember { mutableStateOf(false) }
+    val audience = Audience.entries.firstOrNull { it.name == audienceName } ?: Audience.ALL
+    val at = atMillis?.let(Instant::ofEpochMilli)
+    val d = AnnouncementDraft(title, body, category, link, image, video, audience, pinned)
     val sent = existing?.status == "sent"
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.ANNOUNCEMENT, it) { path -> d = d.copy(image = path) } } }
-    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.ANNOUNCEMENT, it) { path -> d = d.copy(video = path) } } }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).imePadding()) {
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.ANNOUNCEMENT, it) { path -> image = path } } }
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.ANNOUNCEMENT, it) { path -> video = path } } }
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
+            AdminErrorBanner(error, vm::dismiss, Modifier.padding(bottom = 8.dp))
             Text(if (existing == null) "New announcement" else if (sent) "Edit sent announcement" else "Edit announcement", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
             if (sent) Text("Changes show in every chat it reached.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-            OutlinedTextField(d.title, { d = d.copy(title = it.take(120)) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(d.body, { d = d.copy(body = it.take(4000)) }, label = { Text("Message") }, minLines = 4, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(d.link, { d = d.copy(link = it.trim().take(500)) }, label = { Text("Link (https://, optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(body, { body = it.take(4000) }, label = { Text("Message") }, minLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            val badLink = link.isNotBlank() && !link.startsWith("https://")
+            OutlinedTextField(
+                link, { link = it.trim().take(500) },
+                label = { Text("Link (https://, optional)") },
+                isError = badLink,
+                supportingText = if (badLink) ({ Text("Link must start with https://", color = colors.destructive) }) else null,
+                singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+            )
             Text("Category", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(top = 8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { categories.forEach { (k, l) -> FilterChip(selected = d.category == k, onClick = { d = d.copy(category = k) }, label = { Text(l) }) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { categories.forEach { (k, l) -> FilterChip(selected = category == k, onClick = { category = k }, label = { Text(l) }) } }
             if (!sent) {
                 Text("Who gets it", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(Audience.ALL to "Everyone", Audience.VERIFIED to "Verified", Audience.UNVERIFIED to "Not verified").forEach { (k, l) ->
-                        FilterChip(selected = d.audience == k, onClick = { d = d.copy(audience = k) }, label = { Text(l) })
+                        FilterChip(selected = audience == k, onClick = { audienceName = k.name }, label = { Text(l) })
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 Text("Pin at the top of the Relay chat", color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(d.pinned, { d = d.copy(pinned = it) })
+                Switch(pinned, { pinned = it }, enabled = !busy)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy) { Text(if (d.image == null) "Add picture" else "Change picture") }
-                OutlinedButton(onClick = { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }, enabled = !busy) { Text(if (d.video == null) "Add video" else "Change video") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                OutlinedButton(onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy) { Text(if (image == null) "Add picture" else "Change picture") }
+                OutlinedButton(onClick = { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }, enabled = !busy) { Text(if (video == null) "Add video" else "Change video") }
+                if (busy) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(18.dp))
             }
-            d.image?.let { AsyncImage(model = MediaRef("relay-files/$it"), contentDescription = null, modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).padding(top = 8.dp)); TextButton(onClick = { d = d.copy(image = null) }) { Text("Remove picture") } }
-            d.video?.let { Text("Video attached (MP4)", color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp)); TextButton(onClick = { d = d.copy(video = null) }) { Text("Remove video") } }
-            if (!sent) OutlinedTextField(
-                later, { later = it.take(16) }, label = { Text("Send later (yyyy-mm-dd hh:mm, optional)") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            val at = later.takeIf { it.isNotBlank() }?.let { runCatching { LocalDateTime.parse(it.trim().replace(' ', 'T')).atZone(ZoneId.systemDefault()).toInstant() }.getOrNull() }
-            if (later.isNotBlank() && at == null) Text("Write the time like 2026-12-24 18:30.", color = colors.destructive, style = MaterialTheme.typography.labelSmall)
-            val ready = d.title.isNotBlank() && d.body.isNotBlank() && (d.link.isBlank() || d.link.startsWith("https://")) && !busy
+            image?.let { AsyncImage(model = MediaRef("relay-files/$it"), contentDescription = "Announcement picture", modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).padding(top = 8.dp)); TextButton(onClick = { image = null }, enabled = !busy) { Text("Remove picture") } }
+            video?.let { Text("Video attached (MP4)", color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp)); TextButton(onClick = { video = null }, enabled = !busy) { Text("Remove video") } }
+            if (!sent) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Text(
+                    at?.let { "Goes out ${whenFormat.format(it.atZone(ZoneId.systemDefault()))}" } ?: "Goes out when you send it",
+                    color = colors.textPrimary, modifier = Modifier.weight(1f),
+                )
+                if (at != null) TextButton(onClick = { atMillis = null }, enabled = !busy) { Text("Now instead") }
+                TextButton(onClick = { picking = true }, enabled = !busy) { Text(if (at == null) "Send later" else "Change") }
+            }
+            // A time that has passed while the editor was open would go out at once: ask again.
+            val late = at?.let { !it.isAfter(Instant.now()) } == true
+            if (late) Text("That time has passed. Pick another.", color = colors.destructive, style = MaterialTheme.typography.labelSmall)
+            val ready = title.isNotBlank() && body.isNotBlank() && !badLink && !busy
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
-                if (sent) Button(onClick = { vm.saveAnnouncement(existing!!.id, d, send = false, at = null, done = onClose) }, enabled = ready) { Text("Save changes") }
+                if (sent) Button(onClick = { vm.saveAnnouncement(draftId, d, send = false, at = null, onSavedId = { draftId = it }, done = onClose) }, enabled = ready) { Text("Save changes") }
                 else {
-                    OutlinedButton(onClick = { vm.saveAnnouncement(existing?.id, d, send = false, at = null, done = onClose) }, enabled = ready) { Text("Save draft") }
-                    Button(onClick = { vm.saveAnnouncement(existing?.id, d, send = true, at = at, done = onClose) }, enabled = ready && (later.isBlank() || at != null)) {
+                    OutlinedButton(onClick = { vm.saveAnnouncement(draftId, d, send = false, at = null, onSavedId = { draftId = it }, done = onClose) }, enabled = ready) { Text("Save draft") }
+                    Button(
+                        onClick = {
+                            if (at != null) vm.saveAnnouncement(draftId, d, send = true, at = at, onSavedId = { draftId = it }, done = onClose)
+                            else confirmSend = true
+                        },
+                        enabled = ready && !late,
+                    ) {
                         Text(if (at != null) "Schedule" else "Send now")
                     }
                 }
             }
         }
     }
+    if (confirmSend) {
+        val target = when (audience) {
+            Audience.ALL -> "everyone on Relay"
+            Audience.VERIFIED -> "all verified users"
+            Audience.UNVERIFIED -> "all unverified users"
+        }
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmSend = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Send this announcement now?") },
+            text = { Text("\"$title\" will be sent to $target right away.") },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    confirmSend = false
+                    vm.saveAnnouncement(draftId, d, send = true, at = null, onSavedId = { draftId = it }, done = onClose)
+                }) { Text("Send now") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { confirmSend = false }) { Text("Cancel") } },
+        )
+    }
+    if (picking) com.talkora.ui.conversation.ScheduleDialog(onDismiss = { picking = false }, onSchedule = { atMillis = it.toEpochMilli(); picking = false })
 }
 
 // FAQ ------------------------------------------------------------------------------------------------------------------------
@@ -682,13 +851,18 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
     val colors = TalkoraTheme.colors
     var editing by remember { mutableStateOf<FaqEntry?>(null) }
     var category by remember { mutableStateOf<Pair<String?, String>?>(null) }
-    val faq = state.faq ?: return Loading()
-    LazyColumn {
+    var deletingCategory by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var deletingEntry by remember { mutableStateOf<FaqEntry?>(null) }
+    val faq = state.faq ?: return Waiting(AdminTab.FAQ.name in state.failed) { vm.refresh(AdminTab.FAQ) }
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { editing = FaqEntry(null, faq.categories.firstOrNull()?.id, "", "", emptyList(), true, 0) }) { Text("New answer") }
                 OutlinedButton(onClick = { category = null to "" }) { Text("New category") }
             }
+        }
+        if (faq.categories.isEmpty() && faq.entries.isEmpty()) {
+            item(key = "faq-empty") { Empty("No FAQ categories or answers yet.") }
         }
         val groups = faq.categories.sortedBy { it.position }.map { it.id to it.name } + listOf<Pair<String?, String>>(null to "No category")
         groups.forEach { (id, name) ->
@@ -699,11 +873,11 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
                     Text(name, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                     if (id != null) {
                         TextButton(onClick = { category = id to name }) { Text("Rename") }
-                        TextButton(onClick = { vm.deleteCategory(id) }) { Text("Delete", color = colors.destructive) }
+                        TextButton(onClick = { deletingCategory = id to name }) { Text("Delete", color = colors.destructive) }
                     }
                 }
             }
-            items(entries, key = { it.id ?: it.question }) { e ->
+            items(entries, key = { it.id ?: "new-${it.question}-${it.position}" }) { e ->
                 Card(onClick = { editing = e }) {
                     Text(e.question, color = colors.textPrimary, fontWeight = FontWeight.Medium)
                     Text(e.answer, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -715,37 +889,62 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
     editing?.let { start ->
         var e by remember(start) { mutableStateOf(start) }
         var words by remember(start) { mutableStateOf(start.keywords.joinToString(", ")) }
-        ModalBottomSheet(onDismissRequest = { editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).imePadding()) {
-                OutlinedTextField(e.question, { e = e.copy(question = it.take(300)) }, label = { Text("Question") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(e.answer, { e = e.copy(answer = it.take(4000)) }, label = { Text("Answer") }, minLines = 4, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(words, { words = it.take(500) }, label = { Text("Keywords, separated by commas") }, modifier = Modifier.fillMaxWidth())
+        ModalBottomSheet(onDismissRequest = { if (!state.busy) editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
+                AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(bottom = 8.dp))
+                OutlinedTextField(e.question, { e = e.copy(question = it.take(300)) }, label = { Text("Question") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(e.answer, { e = e.copy(answer = it.take(4000)) }, label = { Text("Answer") }, minLines = 4, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(words, { words = it.take(500) }, label = { Text("Keywords, separated by commas") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
                 Text("Category", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = e.category == null, onClick = { e = e.copy(category = null) }, label = { Text("No category") })
                     faq.categories.forEach { c -> FilterChip(selected = e.category == c.id, onClick = { e = e.copy(category = c.id) }, label = { Text(c.name) }) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Shown to people", color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(e.published, { e = e.copy(published = it) })
+                    Switch(e.published, { e = e.copy(published = it) }, enabled = !state.busy)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                     Button(
                         onClick = { vm.saveFaq(e.copy(keywords = words.split(',').map { it.trim() }.filter { it.isNotEmpty() })) { editing = null } },
                         enabled = e.question.isNotBlank() && e.answer.isNotBlank() && !state.busy,
                     ) { Text("Save") }
-                    e.id?.let { id -> OutlinedButton(onClick = { vm.deleteFaq(id); editing = null }) { Text("Delete", color = colors.destructive) } }
+                    if (e.id != null) OutlinedButton(onClick = { deletingEntry = e }, enabled = !state.busy) { Text("Delete", color = colors.destructive) }
                 }
             }
         }
+    }
+    deletingCategory?.let { (id, name) ->
+        AlertDialog(
+            onDismissRequest = { deletingCategory = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Delete \"$name\"?") },
+            text = { Text("Its answers stay, under No category.") },
+            confirmButton = { TextButton(onClick = { vm.deleteCategory(id); deletingCategory = null }) { Text("Delete", color = colors.destructive) } },
+            dismissButton = { TextButton(onClick = { deletingCategory = null }) { Text("Cancel") } },
+        )
+    }
+    deletingEntry?.let { e ->
+        AlertDialog(
+            onDismissRequest = { deletingEntry = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Delete this answer?") },
+            text = { Text("\"${e.question}\" stops being offered to people. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = { e.id?.let(vm::deleteFaq); deletingEntry = null; editing = null }) { Text("Delete", color = colors.destructive) }
+            },
+            dismissButton = { TextButton(onClick = { deletingEntry = null }) { Text("Cancel") } },
+        )
     }
     category?.let { (id, start) ->
         var name by remember(id) { mutableStateOf(start) }
         AlertDialog(
             onDismissRequest = { category = null },
+            containerColor = colors.surfaceElevated,
             title = { Text(if (id == null) "New category" else "Rename category") },
-            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },
+            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true, enabled = !state.busy) },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
+                TextButton(enabled = name.isNotBlank() && !state.busy, onClick = {
                     vm.saveCategory(id, name, faq.categories.firstOrNull { it.id == id }?.position ?: (faq.categories.maxOfOrNull { it.position } ?: 0) + 1)
                     category = null
                 }) { Text("Save") }
@@ -767,17 +966,31 @@ private val textNames = mapOf(
     "unknown" to "No answer found", "human" to "Talk to a person", "menu" to "Help menu",
 )
 
+/** What the server would refuse in these settings, in words: the same limits as relay_admin_save_settings. */
+internal fun settingsProblems(s: RelaySettings): List<String> = buildList {
+    s.fee?.let { if (it <= 0 || it >= 1_000_000) add("The fee must be more than 0 and less than 1,000,000.") }
+    if (!Regex("[A-Z]{3}").matches(s.currency.trim().uppercase())) add("The currency is three letters, like NPR.")
+    if (s.method.trim().length !in 1..40) add("Write the payment method, up to 40 characters.")
+    if (s.note.trim().length > 500) add("The payment note can be up to 500 characters.")
+    val requirements = s.requirements.map { it.trim() }.filter { it.isNotEmpty() }
+    if (requirements.size > 10) add("Up to 10 requirements, one per line.")
+    if (requirements.any { it.length > 200 }) add("Each requirement can be up to 200 characters.")
+    if (s.waitMinutes !in 5..10080) add("The waiting time is between 5 and 10080 minutes (a week).")
+    if (!Regex("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}").matches(s.githubRepo.trim())) add("The GitHub repository looks like owner/name.")
+    RelaySettings.TEXTS.forEach { k -> if ((s.texts[k]?.trim()?.length ?: 0) > 1000) add("\"${textNames[k] ?: k}\" can be up to 1000 characters.") }
+}
+
 @Composable
 private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     val colors = TalkoraTheme.colors
-    val loaded = state.settings ?: return Loading()
+    val loaded = state.settings ?: return Waiting(AdminTab.SETTINGS.name in state.failed) { vm.refresh(AdminTab.SETTINGS) }
     var s by remember(loaded) { mutableStateOf(loaded) }
     var fee by remember(loaded) { mutableStateOf(loaded.fee?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
     var wait by remember(loaded) { mutableStateOf(loaded.waitMinutes.toString()) }
     var reqs by remember(loaded) { mutableStateOf(loaded.requirements.joinToString("\n")) }
     val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.QR, it) { path -> s = s.copy(qr = path) } } }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.AVATAR, it) {} } }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp).imePadding()) {
         Text("Verification payment", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         Text("Verification opens only once the fee and the QR code are set and it's switched on below.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -789,7 +1002,20 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             if (s.qr != null) AsyncImage(model = MediaRef("relay-files/${s.qr}"), contentDescription = "Payment QR code", modifier = Modifier.size(96.dp))
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !state.busy) { Text(if (s.qr == null) "Upload QR code" else "Change QR code") }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !state.busy) {
+                        Text(if (s.qr == null) "Upload QR code" else "Change QR code")
+                    }
+                    if (state.busy) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(18.dp))
+                }
+                if (s.qr != null) {
+                    TextButton(onClick = { s = s.copy(qr = null) }, enabled = !state.busy) { Text("Remove QR code", color = colors.destructive) }
+                }
+            }
+        }
+        if (s.qr != loaded.qr) {
+            Text("Tap Save settings below to apply the QR code change.", style = MaterialTheme.typography.labelSmall, color = colors.accent, modifier = Modifier.padding(top = 4.dp))
         }
         OutlinedTextField(reqs, { reqs = it.take(2000) }, label = { Text("Requirements, one per line") }, minLines = 2, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(wait, { wait = it.filter(Char::isDigit).take(5) }, label = { Text("Usual waiting time (minutes)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -808,20 +1034,29 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
         OutlinedTextField(s.githubRepo, { s = s.copy(githubRepo = it.trim().take(100)) }, label = { Text("GitHub repository (owner/name)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(14.dp))
         Text("Relay's words", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-        Text("Leave one empty to use the built-in words.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+        Text("Leave one empty to use the built-in words (up to 1000 characters each).", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         RelaySettings.TEXTS.forEach { key ->
-            OutlinedTextField(s.texts[key].orEmpty(), { s = s.copy(texts = s.texts + (key to it.take(2000))) }, label = { Text(textNames[key] ?: key) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(s.texts[key].orEmpty(), { s = s.copy(texts = s.texts + (key to it.take(1000))) }, label = { Text(textNames[key] ?: key) }, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(14.dp))
         Text("Relay's profile", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         OutlinedTextField(s.relayBio, { s = s.copy(relayBio = it.take(160)) }, label = { Text("Bio") }, modifier = Modifier.fillMaxWidth())
-        OutlinedButton(onClick = { pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !state.busy, modifier = Modifier.padding(top = 6.dp)) { Text("Change Relay's photo") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton(onClick = { pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !state.busy) { Text("Change Relay's photo") }
+            Text("Saves right away", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+        }
         Spacer(Modifier.height(16.dp))
+        val parsedWait = wait.toIntOrNull()
+        val toSave = s.copy(fee = fee.toDoubleOrNull(), waitMinutes = parsedWait ?: s.waitMinutes, requirements = reqs.lines().map { it.trim() }.filter { it.isNotEmpty() })
+        val problems = buildList {
+            if (fee.isNotBlank() && fee.toDoubleOrNull() == null) add("Write the fee as a number, like 100.")
+            if (parsedWait == null) add("Write the waiting time in minutes (5 to 10080).")
+            addAll(settingsProblems(toSave))
+        }
+        problems.forEach { Text("• $it", color = colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 2.dp)) }
         Button(
-            onClick = {
-                vm.saveSettings(s.copy(fee = fee.toDoubleOrNull(), waitMinutes = wait.toIntOrNull() ?: s.waitMinutes, requirements = reqs.lines().map { it.trim() }.filter { it.isNotEmpty() }))
-            },
-            enabled = !state.busy, modifier = Modifier.fillMaxWidth(),
+            onClick = { vm.saveSettings(toSave) },
+            enabled = !state.busy && problems.isEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         ) { Text("Save settings") }
         Spacer(Modifier.height(24.dp))
     }
@@ -834,27 +1069,63 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     val colors = TalkoraTheme.colors
     var username by remember { mutableStateOf("") }
     var owner by remember { mutableStateOf(false) }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        val list = state.admins ?: return@Column Loading()
+    var changingRole by remember { mutableStateOf<AdminMember?>(null) }
+    var removing by remember { mutableStateOf<AdminMember?>(null) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp).imePadding()) {
+        val list = state.admins ?: return@Column Waiting(AdminTab.ADMINS.name in state.failed) { vm.refresh(AdminTab.ADMINS) }
         list.forEach { a ->
             Card {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(a.name.ifBlank { a.username }, color = colors.textPrimary)
-                        Text("@${a.username} · ${if (a.owner) "owner" else "admin"}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                    }
-                    TextButton(onClick = { vm.setAdmin(a.username, if (a.owner) "admin" else "owner") }, enabled = !state.busy) { Text(if (a.owner) "Make admin" else "Make owner") }
-                    TextButton(onClick = { vm.setAdmin(a.username, null) }, enabled = !state.busy) { Text("Remove", color = colors.destructive) }
+                Text(a.name.ifBlank { a.username }, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("@${a.username} · ${if (a.owner) "owner" else "admin"}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                Row {
+                    TextButton(onClick = { changingRole = a }, enabled = !state.busy) { Text(if (a.owner) "Make admin" else "Make owner") }
+                    TextButton(onClick = { removing = a }, enabled = !state.busy) { Text("Remove", color = colors.destructive) }
                 }
             }
         }
         Text("Add someone to the Relay team", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
         Text("They see every verification receipt and every message sent to Relay.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 20.dp))
-        OutlinedTextField(username, { username = it.take(30) }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        OutlinedTextField(username, { username = it.take(30) }, label = { Text("Username") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
             Text("Owner (can manage the team)", color = colors.textPrimary, modifier = Modifier.weight(1f))
-            Switch(owner, { owner = it })
+            Switch(owner, { owner = it }, enabled = !state.busy)
         }
-        Button(onClick = { vm.setAdmin(username, if (owner) "owner" else "admin"); username = "" }, enabled = username.isNotBlank() && !state.busy, modifier = Modifier.padding(16.dp)) { Text("Add") }
+        Button(
+            onClick = { vm.setAdmin(username, if (owner) "owner" else "admin") { username = "" } },
+            enabled = username.isNotBlank() && !state.busy,
+            modifier = Modifier.padding(16.dp),
+        ) { Text("Add") }
+        Spacer(Modifier.height(16.dp))
+    }
+    changingRole?.let { a ->
+        val nextRole = if (a.owner) "admin" else "owner"
+        AlertDialog(
+            onDismissRequest = { changingRole = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text(if (a.owner) "Change @${a.username} to admin?" else "Make @${a.username} an owner?") },
+            text = {
+                Text(
+                    if (a.owner) "They will no longer be able to add, change, or remove other admins."
+                    else "Owners have full control over the Relay team, including adding or removing admins.",
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !state.busy, onClick = {
+                    changingRole = null
+                    vm.setAdmin(a.username, nextRole)
+                }) { Text(if (a.owner) "Make admin" else "Make owner") }
+            },
+            dismissButton = { TextButton(onClick = { changingRole = null }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { a ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Remove @${a.username} from the Relay team?") },
+            text = { Text("They can no longer see receipts or the inbox, or use any admin tool. You can add them again later.") },
+            confirmButton = { TextButton(onClick = { vm.setAdmin(a.username, null); removing = null }) { Text("Remove", color = colors.destructive) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
     }
 }

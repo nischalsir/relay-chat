@@ -147,7 +147,26 @@ private fun personOf(o: JsonObject) = AdminPerson(
 
 // Badges ----------------------------------------------------------------------------------------------------
 
-internal class SupabaseBadges(private val client: SupabaseClient, private val scope: CoroutineScope) : Badges {
+internal class SupabaseBadges internal constructor(
+    private val scope: CoroutineScope,
+    private val debounceMs: Long,
+    private val fetchBatch: suspend (List<UserId>) -> AppResult<Map<UserId, Badge>>,
+) : Badges {
+    constructor(client: SupabaseClient, scope: CoroutineScope) : this(
+        scope = scope,
+        debounceMs = 250L,
+        fetchBatch = { users ->
+            attempt {
+                buildMap {
+                    for (part in users.chunked(400)) {
+                        val rows = client.call("get_badges") { putJsonArray("ids") { part.forEach { add(JsonPrimitive(it.value)) } } }.objects()
+                        rows.forEach { put(UserId(it.str("user_id").orEmpty()), Badge(it.bool("official"), it.bool("verified"))) }
+                    }
+                }
+            }
+        },
+    )
+
     private val known = MutableStateFlow(mapOf(UserId(RELAY_USER_ID) to Badge(official = true, verified = false)))
     override val all: StateFlow<Map<UserId, Badge>> = known.asStateFlow()
     private val wanted = mutableSetOf<UserId>()
@@ -161,11 +180,28 @@ internal class SupabaseBadges(private val client: SupabaseClient, private val sc
             wanted += fresh
             asked += fresh
             if (job?.isActive == true) return
-            // A screenful at a time.
+            // A screenful at a time; drain anything queued while a fetch was in flight.
             job = scope.launch {
-                delay(250)
-                val batch = synchronized(this@SupabaseBadges) { wanted.toList().also { wanted.clear() } }
-                if (batch.isNotEmpty() && fetch(batch) !is AppResult.Success) synchronized(this@SupabaseBadges) { asked -= batch.toSet() }
+                try {
+                    while (true) {
+                        delay(debounceMs)
+                        val batch = synchronized(this@SupabaseBadges) { wanted.toList().also { wanted.clear() } }
+                        if (batch.isNotEmpty() && fetch(batch) !is AppResult.Success) {
+                            synchronized(this@SupabaseBadges) { asked -= batch.toSet() }
+                        }
+                        val done = synchronized(this@SupabaseBadges) {
+                            if (wanted.isEmpty()) {
+                                job = null
+                                true
+                            } else false
+                        }
+                        if (done) return@launch
+                    }
+                } finally {
+                    synchronized(this@SupabaseBadges) {
+                        if (job === coroutineContext[Job]) job = null
+                    }
+                }
             }
         }
     }
@@ -174,12 +210,13 @@ internal class SupabaseBadges(private val client: SupabaseClient, private val sc
         fetch(users.toList())
     }
 
-    private suspend fun fetch(users: List<UserId>): AppResult<Unit> = attempt {
-        for (part in users.chunked(400)) {
-            val rows = client.call("get_badges") { putJsonArray("ids") { part.forEach { add(JsonPrimitive(it.value)) } } }.objects()
-            val found = rows.associate { UserId(it.str("user_id").orEmpty()) to Badge(it.bool("official"), it.bool("verified")) }
-            known.update { all -> all + part.associateWith { found[it] ?: Badge(official = it.value == RELAY_USER_ID, verified = false) } }
+    private suspend fun fetch(users: List<UserId>): AppResult<Unit> = when (val res = fetchBatch(users)) {
+        is AppResult.Success -> {
+            val found = res.value
+            known.update { all -> all + users.associateWith { found[it] ?: Badge(official = it.value == RELAY_USER_ID, verified = false) } }
+            AppResult.Success(Unit)
         }
+        is AppResult.Failure -> res
     }
 }
 
@@ -194,18 +231,31 @@ internal class SupabaseRelay(
     private val _info = MutableStateFlow<RelayInfo?>(null)
     override val info: StateFlow<RelayInfo?> = _info.asStateFlow()
 
-    override suspend fun refresh(): AppResult<RelayInfo> = attempt {
-        val o = client.call("relay_info").obj()
-        RelayInfo(
-            conversation = o.str("conversation")?.let(::ConversationId),
-            verified = o.bool("verified"),
-            admin = o.bool("admin"),
-            verificationOpen = o.bool("verificationOpen"),
-            request = o.obj("request")?.let { VerificationRequest(it.str("id").orEmpty(), it.str("status").orEmpty(), it.str("reason")) },
-            pinned = o.str("pinned")?.let(::MessageId),
-            announcementPushes = o.obj("prefs")?.str("announcements")?.toBooleanStrictOrNull() ?: true,
-            updatePushes = o.obj("prefs")?.str("updates")?.toBooleanStrictOrNull() ?: true,
-        ).also { _info.value = it }
+    /** Drops cached account-specific Relay state on sign-out or account switch. */
+    fun clear() {
+        _info.value = null
+    }
+
+    override suspend fun refresh(): AppResult<RelayInfo> {
+        val who = account.userId ?: run {
+            _info.value = null
+            return fail(AppError.NotSignedIn)
+        }
+        return attempt {
+            val o = client.call("relay_info").obj()
+            RelayInfo(
+                conversation = o.str("conversation")?.let(::ConversationId),
+                verified = o.bool("verified"),
+                admin = o.bool("admin"),
+                verificationOpen = o.bool("verificationOpen"),
+                request = o.obj("request")?.let { VerificationRequest(it.str("id").orEmpty(), it.str("status").orEmpty(), it.str("reason")) },
+                pinned = o.str("pinned")?.let(::MessageId),
+                announcementPushes = o.obj("prefs")?.str("announcements")?.toBooleanStrictOrNull() ?: true,
+                updatePushes = o.obj("prefs")?.str("updates")?.toBooleanStrictOrNull() ?: true,
+            ).also {
+                if (account.userId == who) _info.value = it
+            }
+        }
     }
 
     override suspend fun startVerification(): AppResult<Unit> = attempt { client.call("relay_verify"); refresh(); Unit }
@@ -445,33 +495,26 @@ internal class SupabaseRelay(
     }
 
     override suspend fun saveSettings(settings: RelaySettings): AppResult<Unit> = attempt {
-        client.call("relay_admin_save_settings") {
-            putJsonObject("patch") {
-                // A whole fee goes as a whole number, so Relay's words say "NPR 100", not "NPR 100.0".
-                val fee = settings.fee
-                when {
-                    fee == null -> put("fee", JsonNull)
-                    fee % 1.0 == 0.0 -> put("fee", fee.toLong())
-                    else -> put("fee", fee)
-                }
-                put("currency", settings.currency.trim().uppercase())
-                put("payment_method", settings.method.trim())
-                put("payment_note", settings.note.trim())
-                putOrNull("qr_path", settings.qr)
-                putJsonArray("requirements") { settings.requirements.map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
-                put("wait_minutes", settings.waitMinutes)
-                put("allow_resubmit", settings.allowResubmit)
-                put("github_repo", settings.githubRepo.trim())
-                putJsonObject("features") { settings.features.forEach { (k, v) -> put(k, v) } }
-                putJsonObject("texts") { settings.texts.filterValues { it.isNotBlank() }.forEach { (k, v) -> put(k, v) } }
-            }
-        }
+        client.call("relay_admin_save_settings") { put("patch", relaySettingsPatch(settings)) }
         Unit
     }
 
     override suspend fun saveRelayProfile(bio: String?, avatar: String?): AppResult<Unit> = attempt {
         client.call("relay_admin_profile") { putOrNull("bio", bio?.trim()); putOrNull("avatar_path", avatar) }
+        if (avatar != null) removeOldRelayPhotos(avatar)
         Unit
+    }
+
+    /** Relay's earlier photos, now unused. Best effort: the new photo is already set, so a failure here changes nothing. */
+    private suspend fun removeOldRelayPhotos(current: String) {
+        try {
+            val bucket = client.storage.from("avatars")
+            val old = bucket.list(RELAY_USER_ID).map { "$RELAY_USER_ID/${it.name}" }.filter { it != current }
+            if (old.isNotEmpty()) bucket.delete(old)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     override suspend fun upload(kind: RelayUpload, file: Uri): AppResult<String> {
@@ -526,5 +569,32 @@ internal class SupabaseRelay(
         val RECEIPT_TYPES = setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
         const val RECEIPT_MAX = 5 * 1024 * 1024
         val UPLOAD_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+    }
+}
+
+/** What relay_admin_save_settings is sent for these settings. */
+internal fun relaySettingsPatch(settings: RelaySettings): JsonObject = buildJsonObject {
+    // A whole fee goes as a whole number, so Relay's words say "NPR 100", not "NPR 100.0".
+    val fee = settings.fee
+    when {
+        fee == null -> put("fee", JsonNull)
+        fee % 1.0 == 0.0 -> put("fee", fee.toLong())
+        else -> put("fee", fee)
+    }
+    put("currency", settings.currency.trim().uppercase())
+    put("payment_method", settings.method.trim())
+    put("payment_note", settings.note.trim())
+    putOrNull("qr_path", settings.qr)
+    putJsonArray("requirements") { settings.requirements.map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
+    put("wait_minutes", settings.waitMinutes)
+    put("allow_resubmit", settings.allowResubmit)
+    put("github_repo", settings.githubRepo.trim())
+    putJsonObject("features") { settings.features.forEach { (k, v) -> put(k, v) } }
+    // An emptied text goes as null, which puts Relay back on its built-in words.
+    putJsonObject("texts") {
+        RelaySettings.TEXTS.forEach { k ->
+            val words = settings.texts[k]?.trim().orEmpty()
+            if (words.isEmpty()) put(k, JsonNull) else put(k, words)
+        }
     }
 }

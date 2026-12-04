@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.talkora.com",
+      "sha256_cert_fingerprints": [
+        "14:AB:C6:26:D1:83:B6:7A:26:19:81:5F:73:22:86:FD:E6:DF:99:E7:FC:6D:59:39:2E:BA:DC:6C:37:C7:6F:67"
+      ]
+    }
+  }
+]

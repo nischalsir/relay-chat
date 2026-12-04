@@ -98,7 +98,7 @@ internal class AndroidCallPlatform(
             }
             .build()
         notifications.cancel(INCOMING)
-        CallService.show(context, notification, call.video, ringing = false)
+        CallService.show(context, notification, call.video, ringing = false, withScreenShare = call.screenSharing)
     }
 
     override fun showIncoming(call: CallState) {
@@ -211,8 +211,10 @@ internal class CallService : Service() {
                 types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 if (video && camera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             } else if (Build.VERSION.SDK_INT >= 29) {
                 types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             }
             try {
                 ServiceCompat.startForeground(this, ID, shown, types)
@@ -242,13 +244,21 @@ internal class CallService : Service() {
         private var notification: Notification? = null
         private var video = false
         private var ringing = false
+        private var screenSharing = false
         private var started = false
 
         /** False if Android does not allow it now. */
-        fun show(context: Context, next: Notification, withVideo: Boolean, ringing: Boolean): Boolean = synchronized(lock) {
+        fun show(
+            context: Context,
+            next: Notification,
+            withVideo: Boolean,
+            ringing: Boolean,
+            withScreenShare: Boolean = false,
+        ): Boolean = synchronized(lock) {
             notification = next
             video = withVideo
             this.ringing = ringing
+            screenSharing = withScreenShare && !ringing
             try {
                 ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
                 true

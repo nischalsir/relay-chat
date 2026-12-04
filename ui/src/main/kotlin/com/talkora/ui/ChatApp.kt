@@ -175,7 +175,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                         email = state.email,
                         uiState = authUiState,
                         onVerify = { code -> authViewModel.verifyEmail(state.email, code) },
-                        onResend = { authViewModel.resendVerification(state.email) },
+                        onResend = { onSent -> authViewModel.resendVerification(state.email, onSent) },
                         onSignOut = authViewModel::signOut,
                         onDismissError = authViewModel::clearMessages,
                     )
@@ -209,6 +209,12 @@ private fun SignedOutNavGraph(
 ) {
     val navController = rememberNavController()
     val reducedMotion = rememberReducedMotion()
+    val switchVm: com.talkora.ui.profile.AccountSwitchViewModel = hiltViewModel()
+    val savedAccounts by switchVm.accounts.collectAsStateWithLifecycle()
+    val canReturn by switchVm.canReturnToPrevious.collectAsStateWithLifecycle()
+    val backLabel = if (canReturn) {
+        savedAccounts.firstOrNull()?.let { "Back to @${it.username}" } ?: "Back to account"
+    } else null
     NavHost(
         navController = navController,
         startDestination = Routes.WELCOME,
@@ -229,13 +235,21 @@ private fun SignedOutNavGraph(
                     authViewModel.clearMessages()
                     navController.navigate(Routes.REGISTER)
                 },
+                backToAccountLabel = backLabel,
+                onBackToAccount = if (canReturn) switchVm::cancelAddAccount else null,
             )
         }
         composable(Routes.LOGIN) {
+            val activityContext = LocalContext.current
             LoginScreen(
                 uiState = authUiState,
                 onBack = { navController.popBackStack() },
                 onSignIn = authViewModel::signIn,
+                onSignInWithPasskey = {
+                    authViewModel.signInWithPasskey { optionsJson ->
+                        com.talkora.ui.auth.PasskeyManager.getPasskey(activityContext, optionsJson)
+                    }
+                },
                 onForgotPassword = {
                     authViewModel.resetPasswordFlowState()
                     navController.navigate(Routes.RESET_PASSWORD)
@@ -311,7 +325,7 @@ private fun AuthenticatedAppShell(
     val withCallPermission = rememberCallPermission()
     val addByCode: com.talkora.ui.profile.AddByCodeViewModel = hiltViewModel()
     fun accept(call: CallState) = withCallPermission(call.video) { callViewModel.accept(call.id) }
-    if (LocalFeatures.current.calls) AskForNotificationsOnce()
+    AskForNotificationsOnce()
 
     val callError by callViewModel.error.collectAsStateWithLifecycle()
     LaunchedEffect(callError) {
@@ -418,6 +432,13 @@ private fun AuthenticatedAppShell(
                 val backupStatus by backupVm.status.collectAsStateWithLifecycle()
                 val backupOffer by backupVm.offer.collectAsStateWithLifecycle()
                 val backupBusy by backupVm.busy.collectAsStateWithLifecycle()
+                val backupNote by backupVm.note.collectAsStateWithLifecycle()
+                LaunchedEffect(backupNote) {
+                    backupNote?.let {
+                        Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+                        backupVm.clearNote()
+                    }
+                }
                 androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                     updateVm.check()
                     backupVm.refresh()
@@ -431,7 +452,7 @@ private fun AuthenticatedAppShell(
                 val friendsState by friendsVm.uiState.collectAsStateWithLifecycle()
                 val requestsVm: RequestsViewModel = hiltViewModel()
                 val requests by requestsVm.requests.collectAsStateWithLifecycle()
-                val takePhoto = rememberPhotoToSend(chatsState.conversations) { id ->
+                val takePhoto = rememberPhotoToSend(chatsState.allActiveConversations) { id ->
                     navController.navigate(Routes.conversation(id.value))
                 }
                 val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
@@ -456,6 +477,7 @@ private fun AuthenticatedAppShell(
                             MainNavTab.CHATS -> {
                                 ChatsScreen(
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel()) },
+                                    userScope = profileState.me?.id?.value.orEmpty(),
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
@@ -498,7 +520,13 @@ private fun AuthenticatedAppShell(
                                             onNotNow = backupVm::notNow,
                                         )
                                     },
-                                    onDeleteChat = chatsVm::deleteChat,
+                                    onDeleteChat = { summary ->
+                                        if (summary.otherUser?.isRelay == true) {
+                                            context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
+                                                .edit().putBoolean("relayIntroSeen", false).apply()
+                                        }
+                                        chatsVm.deleteChat(summary)
+                                    },
                                     drafts = chatDrafts,
                                 )
                             }
@@ -537,6 +565,11 @@ private fun AuthenticatedAppShell(
                             }
 
                             MainNavTab.SETTINGS -> {
+                                LaunchedEffect(Unit) { if (relayInfo == null) relayVm.refresh() }
+                                val switchVm: com.talkora.ui.profile.AccountSwitchViewModel = hiltViewModel()
+                                val savedAccounts by switchVm.accounts.collectAsStateWithLifecycle()
+                                val canAddMore by switchVm.canAddMore.collectAsStateWithLifecycle()
+                                var showSwitcher by remember { mutableStateOf(false) }
                                 ProfileScreen(
                                     uiState = profileState,
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
@@ -552,8 +585,21 @@ private fun AuthenticatedAppShell(
                                     onBackupClick = { navController.navigate(Routes.SETTINGS_BACKUP) },
                                     backupSubtitle = if (backupStatus.on) "On · " + com.talkora.ui.profile.backupSummary(backupStatus) else "Off",
                                     onDismissFeedback = profileVm::clearFeedback,
+                                    savedAccountCount = savedAccounts.size.coerceAtLeast(1),
+                                    onSwitchAccountClick = { showSwitcher = true },
+                                    onLoadReferrals = profileVm::loadReferrals,
+                                    onClaimReferral = profileVm::claimReferral,
                                     onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
                                 )
+                                if (showSwitcher) {
+                                    com.talkora.ui.profile.SwitchAccountSheet(
+                                        accounts = savedAccounts,
+                                        canAddMore = canAddMore,
+                                        onSwitchTo = switchVm::switchTo,
+                                        onAddAccount = switchVm::addAccount,
+                                        onDismiss = { showSwitcher = false },
+                                    )
+                                }
                             }
                         }
                     }
@@ -607,6 +653,10 @@ private fun AuthenticatedAppShell(
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onQueryChange = vm::onQueryChange,
+                    onOpenVault = {
+                        AppLockState.chatsOpen.value = true
+                        navController.navigate(Routes.LOCKED)
+                    },
                     onConversationClick = { cid ->
                         navController.navigate(Routes.conversation(cid.value)) {
                             popUpTo(Routes.HOME)
@@ -781,7 +831,9 @@ private fun AuthenticatedAppShell(
                 LaunchedEffect(peer) { peer?.let(safetyVm::watch) }
                 val relayState by relayVm.state.collectAsStateWithLifecycle()
                 var receiptFor by rememberSaveable { mutableStateOf<String?>(null) }
-                val relayHooks = if (peer?.isRelay == true) com.talkora.ui.relay.RelayChatHooks(relayInfo) { action ->
+                var loadingVideo by remember { mutableStateOf<com.talkora.core.contracts.MediaRef?>(null) }
+                var playingVideo by remember { mutableStateOf<Uri?>(null) }
+                val relayHooks = if (peer?.isRelay == true) com.talkora.ui.relay.RelayChatHooks(relayInfo, loadingVideo = loadingVideo) { action ->
                     when (action) {
                         is com.talkora.ui.relay.RelayAction.Say -> vm.sendQuick(action.text)
                         com.talkora.ui.relay.RelayAction.StartVerification -> relayVm.startVerification()
@@ -789,17 +841,43 @@ private fun AuthenticatedAppShell(
                         is com.talkora.ui.relay.RelayAction.Cancel -> relayVm.cancel(action.request)
                         is com.talkora.ui.relay.RelayAction.OpenLink -> runCatching {
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(action.url)))
+                        }.onFailure {
+                            Toast.makeText(context, "Couldn't open that link.", Toast.LENGTH_SHORT).show()
                         }
-                        is com.talkora.ui.relay.RelayAction.OpenVideo -> vm.downloadMedia(action.ref) { uri, _ ->
-                            if (uri != null) runCatching {
-                                context.startActivity(
-                                    android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
-                                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                )
+                        is com.talkora.ui.relay.RelayAction.OpenVideo -> {
+                            if (loadingVideo != null) return@RelayChatHooks
+                            loadingVideo = action.ref
+                            vm.downloadMedia(action.ref) { uri, err ->
+                                loadingVideo = null
+                                if (uri != null) playingVideo = uri
+                                else Toast.makeText(context, err ?: "Couldn't load the video.", Toast.LENGTH_LONG).show()
                             }
                         }
                     }
                 } else null
+                playingVideo?.let { videoUri ->
+                    androidx.compose.ui.window.Dialog(
+                        onDismissRequest = { playingVideo = null },
+                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                    ) {
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                            com.talkora.ui.conversation.VideoPlayer(uri = videoUri, modifier = Modifier.fillMaxSize())
+                            androidx.compose.material3.IconButton(
+                                onClick = { playingVideo = null },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .statusBarsPadding()
+                                    .padding(12.dp),
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    com.talkora.ui.icons.TalkoraIcons.Close,
+                                    contentDescription = "Close video",
+                                    tint = androidx.compose.ui.graphics.Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
                 LaunchedEffect(peer) { if (peer?.isRelay == true) relayVm.refresh() }
                 relayState.notice?.let { notice ->
                     LaunchedEffect(notice) {
@@ -899,8 +977,15 @@ private fun AuthenticatedAppShell(
                     onCancelLocate = vm::cancelLocate,
                     onSendPlace = vm::sendPlace,
                     onCancelPlace = vm::cancelPlace,
+                    onSendPoll = vm::sendPoll,
                     onDismissLinkPreview = vm::dismissLinkPreview,
-                    onClearChat = { remove -> vm.clearChat(remove) { if (remove) navController.popBackStack() } },
+                    onClearChat = { remove ->
+                        if (peer?.isRelay == true) {
+                            context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
+                                .edit().putBoolean("relayIntroSeen", false).apply()
+                        }
+                        vm.clearChat(remove) { if (remove) navController.popBackStack() }
+                    },
                     textScale = textScale,
                 ) }
             }
@@ -935,10 +1020,27 @@ private fun AuthenticatedAppShell(
                 if (state.summary?.otherUser?.isRelay == true) {
                     val relayState by relayVm.state.collectAsStateWithLifecycle()
                     LaunchedEffect(Unit) { relayVm.refresh() }
+                    relayState.notice?.let { notice ->
+                        LaunchedEffect(notice) {
+                            Toast.makeText(context, notice, Toast.LENGTH_SHORT).show()
+                            relayVm.dismiss()
+                        }
+                    }
+                    val openRelayChat = {
+                        val prev = navController.previousBackStackEntry
+                        if (prev?.destination?.route == Routes.CONVERSATION && prev.arguments?.getString("conversationId") == cid) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(Routes.conversation(vm.conversationId.value)) { launchSingleTop = true }
+                        }
+                    }
                     com.talkora.ui.relay.RelayDetailsScreen(
                         summary = state.summary, info = relayInfo, busy = relayState.busy,
+                        error = relayState.error,
+                        onDismissError = relayVm::dismiss,
                         onBack = { navController.popBackStack() },
-                        onGetVerified = { relayVm.startVerification(); navController.popBackStack() },
+                        onOpenChat = { openRelayChat() },
+                        onGetVerified = { relayVm.startVerification { openRelayChat() } },
                         onAnnouncements = { relayVm.setPushes(announcements = it) },
                         onUpdates = { relayVm.setPushes(updates = it) },
                         onTogglePin = vm::togglePin,
@@ -1023,9 +1125,10 @@ private fun AuthenticatedAppShell(
                     onBack = { navController.popBackStack() },
                     onPickPhoto = vm::setPhoto,
                     onRemovePhoto = vm::removePhoto,
-                    onSave = { name, bio ->
-                        vm.updateProfile(name, bio) { navController.popBackStack() }
+                    onSave = { username, name, bio ->
+                        vm.updateProfile(name, bio, username) { navController.popBackStack() }
                     },
+                    onSelectAccent = vm::setProfileAccent,
                     onDismissFeedback = vm::clearFeedback,
                 )
             }
@@ -1102,7 +1205,19 @@ private fun AuthenticatedAppShell(
                 AccountSecurityScreen(
                     uiState = state,
                     onBack = { navController.popBackStack() },
-                    onChangePassword = vm::changePassword,
+                    onLoadPasskeys = vm::loadPasskeys,
+                    onAddPasskey = {
+                        vm.addPasskey { optionsJson ->
+                            com.talkora.ui.auth.PasskeyManager.createPasskey(context, optionsJson)
+                        }
+                    },
+                    onDeletePasskey = vm::deletePasskey,
+                    onLoadDevices = vm::loadDevices,
+                    onRevokeDevice = vm::revokeDevice,
+                    onRequestPasswordCode = vm::requestPasswordChangeCode,
+                    onResendPasswordCode = vm::resendPasswordChangeCode,
+                    onConfirmPasswordChange = vm::confirmPasswordChange,
+                    onCancelPasswordChange = vm::cancelPasswordChange,
                     onSignOut = vm::signOut,
                     onSignOutEverywhere = vm::signOutEverywhere,
                     onDeleteAccount = vm::deleteAccount,
@@ -1141,6 +1256,9 @@ private fun AuthenticatedAppShell(
                     onSwitchCamera = callViewModel::switchCamera,
                     onCycleAudioRoute = callViewModel::cycleAudioRoute,
                     onTurnIntoVideo = { withCallPermission(true) { callViewModel.turnIntoVideo() } },
+                    onSendReaction = callViewModel::sendReaction,
+                    onStartScreenShare = callViewModel::startScreenShare,
+                    onStopScreenShare = callViewModel::stopScreenShare,
                 )
             }
         }

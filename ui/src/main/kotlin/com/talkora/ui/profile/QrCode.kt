@@ -83,11 +83,15 @@ import javax.inject.Inject
 object Invite {
     const val SCHEME = "relay"
     const val HOST = "add"
+    const val WEB_BASE = "https://relay-chat-1fg.pages.dev"
     fun link(username: String) = "$SCHEME://$HOST/$username"
+    fun webLink(username: String) = "$WEB_BASE/u/$username"
+    fun inviteLink(username: String) = "$WEB_BASE/u/$username?ref=$username"
     fun username(text: String): String? {
         val raw = text.trim()
         val name = when {
-            raw.startsWith("$SCHEME://$HOST/") -> raw.removePrefix("$SCHEME://$HOST/")
+            raw.startsWith("$SCHEME://$HOST/") -> raw.removePrefix("$SCHEME://$HOST/").substringBefore('?')
+            raw.startsWith("$WEB_BASE/u/") -> raw.removePrefix("$WEB_BASE/u/").substringBefore('?').substringBefore('/')
             raw.startsWith("@") -> raw.removePrefix("@")
             else -> return null
         }.trim().lowercase()
@@ -198,7 +202,8 @@ fun MyCodeScreen(name: String, username: String, photo: com.talkora.core.contrac
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(
                 onClick = {
-                    val text = "Chat with me on Relay: @$username\n$link"
+                    val webUrl = Invite.webLink(username)
+                    val text = "Chat with me on Relay (@$username): $webUrl"
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share your Relay link"))
                 },
                 shape = RoundedCornerShape(24.dp), color = colors.surfaceSubtle, modifier = Modifier.weight(1f).height(52.dp),

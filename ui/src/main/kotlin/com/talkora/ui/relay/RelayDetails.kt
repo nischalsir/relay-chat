@@ -28,9 +28,11 @@ import com.talkora.ui.components.SettingsRow
 import com.talkora.ui.components.SettingsSectionCard
 import com.talkora.ui.components.SettingsToggleRow
 import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.components.TalkoraErrorBanner
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.profile.SubScreenTopBar
 import com.talkora.ui.theme.TalkoraTheme
+import java.time.Instant
 
 /** Relay's details: what it is and what this chat is for. No blocking, reporting or calls: it's the app itself. */
 @Composable
@@ -38,7 +40,10 @@ fun RelayDetailsScreen(
     summary: ConversationSummary?,
     info: RelayInfo?,
     busy: Boolean,
+    error: String? = null,
+    onDismissError: () -> Unit = {},
     onBack: () -> Unit,
+    onOpenChat: () -> Unit = onBack,
     onGetVerified: () -> Unit,
     onAnnouncements: (Boolean) -> Unit,
     onUpdates: (Boolean) -> Unit,
@@ -48,11 +53,16 @@ fun RelayDetailsScreen(
     onOpenAdmin: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
+    val isMuted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
         SubScreenTopBar(title = "Details", onBack = onBack)
+        if (error != null) {
+            Spacer(Modifier.height(10.dp))
+            TalkoraErrorBanner(message = error, onDismiss = onDismissError)
+        }
         Spacer(Modifier.height(20.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             TalkoraAvatar(name = "Relay", photo = summary?.photo, size = 92.dp)
@@ -82,19 +92,19 @@ fun RelayDetailsScreen(
         SettingsSectionCard(title = "Verification") {
             val request = info?.request
             when {
-                info == null -> SettingsRow(TalkoraIcons.Shield, "Checking…", onClick = {}, showChevron = false)
-                info.verified -> SettingsRow(TalkoraIcons.Shield, "Your account is verified", "The blue tick shows next to your name.", onClick = {}, showChevron = false)
-                request?.status == "pending" -> SettingsRow(TalkoraIcons.Clock, "Your receipt is being checked", "The Relay team will message you in this chat.", onClick = {}, showChevron = false)
-                request?.status == "awaiting_payment" -> SettingsRow(TalkoraIcons.Clock, "Waiting for your receipt", "Pay, then tap Upload receipt in the chat.", onClick = onBack)
-                request?.status == "needs_more" -> SettingsRow(TalkoraIcons.AlertCircle, "The Relay team needs more", "Open the chat to see what they asked for.", onClick = onBack)
+                info == null -> SettingsRow(TalkoraIcons.Shield, "Checking…", onClick = null, showChevron = false)
+                info.verified -> SettingsRow(TalkoraIcons.Shield, "Your account is verified", "The blue tick shows next to your name.", onClick = null, showChevron = false)
+                request?.status == "pending" -> SettingsRow(TalkoraIcons.Clock, "Your receipt is being checked", "The Relay team will message you in this chat.", onClick = null, showChevron = false)
+                request?.status == "awaiting_payment" -> SettingsRow(TalkoraIcons.Clock, "Waiting for your receipt", "Pay, then tap Upload receipt in the chat.", onClick = onOpenChat)
+                request?.status == "needs_more" -> SettingsRow(TalkoraIcons.AlertCircle, "The Relay team needs more", "Open the chat to see what they asked for.", onClick = onOpenChat)
                 info.verificationOpen -> SettingsRow(TalkoraIcons.Shield, if (busy) "Starting…" else "Get verified", "Shows the fee and how to pay, in the chat.", onClick = { if (!busy) onGetVerified() })
-                else -> SettingsRow(TalkoraIcons.Shield, "Verification isn't open right now", onClick = {}, showChevron = false)
+                else -> SettingsRow(TalkoraIcons.Shield, "Verification isn't open right now", onClick = null, showChevron = false)
             }
         }
         Spacer(Modifier.height(14.dp))
         SettingsSectionCard(title = "Notifications") {
-            SettingsToggleRow(TalkoraIcons.Bell, "Announcements", "News and notices from the Relay team", info?.announcementPushes ?: true, onAnnouncements, showDivider = true)
-            SettingsToggleRow(TalkoraIcons.Download, "App updates", "When a new version of Relay is out", info?.updatePushes ?: true, onUpdates)
+            SettingsToggleRow(TalkoraIcons.Bell, "Announcements", "News and notices from the Relay team", info?.announcementPushes ?: true, onAnnouncements, showDivider = true, enabled = info != null && !busy)
+            SettingsToggleRow(TalkoraIcons.Download, "App updates", "When a new version of Relay is out", info?.updatePushes ?: true, onUpdates, enabled = info != null && !busy)
         }
         Text(
             "Announcements still arrive in the chat; these only decide whether your phone tells you.",
@@ -103,7 +113,7 @@ fun RelayDetailsScreen(
         Spacer(Modifier.height(8.dp))
         SettingsSectionCard {
             SettingsRow(TalkoraIcons.PinOutline, if (summary?.pinned == true) "Unpin chat" else "Pin chat", onClick = onTogglePin, showChevron = false, showDivider = true)
-            SettingsRow(TalkoraIcons.BellOff, if (summary?.mutedUntil != null) "Unmute chat" else "Mute chat", onClick = onToggleMute, showChevron = false, showDivider = true)
+            SettingsRow(TalkoraIcons.BellOff, if (isMuted) "Unmute chat" else "Mute chat", onClick = onToggleMute, showChevron = false, showDivider = true)
             SettingsRow(TalkoraIcons.Image, "Theme & background", onClick = onOpenTheme)
         }
         if (info?.admin == true) {

@@ -82,7 +82,7 @@ fun Presence.formatLabel(now: Instant = Instant.now()): String? = when (this) {
 }
 
 fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (kind) {
-    MessageKind.TEXT -> text.ifBlank { "Message deleted" }
+    MessageKind.TEXT -> com.talkora.ui.conversation.RelayPoll.summaryOf(text) ?: text.ifBlank { "Message deleted" }
     MessageKind.IMAGE -> if (text.isNotBlank()) "Photo: $text" else "Photo"
     MessageKind.VIDEO -> if (text.isNotBlank()) "Video: $text" else "Video"
     MessageKind.FILE -> "\uD83D\uDCC4 " + text.ifBlank { "Document" }
@@ -96,7 +96,7 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
-    is MessageContent.Text -> text
+    is MessageContent.Text -> com.talkora.ui.conversation.RelayPoll.summaryOf(text) ?: text
     is MessageContent.Image -> if (media.once) "\u2460 View once" else if (media.sticker) "Sticker" else if (caption.isNotBlank()) "Photo: $caption" else "Photo"
     is MessageContent.Video -> if (media.once) "\u2460 View once" else if (caption.isNotBlank()) "Video: $caption" else "Video"
     is MessageContent.File -> media.fileName.ifBlank { "Document" }
@@ -149,6 +149,13 @@ fun AppError.toUserMessage(): String = when (this) {
     is AppError.InvalidInput -> when (field) {
         "email" -> "Please enter a valid email address."
         "username" -> "Username must be 3–20 lowercase letters, numbers, or underscores."
+        "usernameCooldown" -> "You can only change your username once every 15 days."
+        "passkeyDisabled" -> "Passkey sign-in isn't enabled on the server yet."
+        "tooManyPasskeys" -> "You've reached the maximum number of passkeys for this account."
+        "webauthnCredentialExists" -> "This passkey is already saved on your account."
+        "webauthnCredentialNotFound" -> "That passkey isn't linked to any Relay account."
+        "webauthnChallengeNotFound", "webauthnChallengeExpired" -> "Passkey check timed out. Try again."
+        "webauthnVerificationFailed" -> "Couldn't verify your passkey. Try again."
         "displayName" -> "Display name must be between 1 and 50 characters."
         "bio" -> "Bio must be 160 characters or fewer."
         "usernamePrefix" -> "Type at least 3 characters to search usernames."

@@ -25,8 +25,8 @@ internal interface SecureStore {
 }
 
 /** Values are encrypted with a key that never leaves the Android Keystore. */
-internal class KeystoreSecureStore(context: Context) : SecureStore {
-    private val prefs = context.getSharedPreferences("secure", Context.MODE_PRIVATE)
+internal class KeystoreSecureStore(context: Context, prefsName: String = "secure") : SecureStore {
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     override suspend fun get(name: String): String? = withContext(Dispatchers.IO) {
         val stored = prefs.getString(name, null) ?: return@withContext null

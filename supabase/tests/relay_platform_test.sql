@@ -287,6 +287,40 @@ select throws_ok($$ insert into storage.objects (bucket_id, name, owner_id) valu
 select ok(private.can_read_avatar('7e1a7000-0000-4000-8000-000000000001/photo.png'), 'everyone can see Relay''s photo');
 select throws_ok($$ select relay_admin_profile(null, '7e1a7000-0000-4000-8000-000000000001/fake.png') $$, 'P0001', 'not_admin', 'or change it');
 
+-- Only admins see Relay's old photos, and they can clear them away but never the one Relay is using.
+reset role;
+insert into storage.objects (bucket_id, name, owner_id) values ('avatars', '7e1a7000-0000-4000-8000-000000000001/old.webp', pg_temp.u('1')::text);
+select pg_temp.act_as('3');
+select is((select count(*)::int from storage.objects where bucket_id = 'avatars' and name like '7e1a7000-0000-4000-8000-000000000001/%'), 1,
+  'people see only Relay''s current photo');
+select pg_temp.act_as('1');
+select is((select count(*)::int from storage.objects where bucket_id = 'avatars' and name like '7e1a7000-0000-4000-8000-000000000001/%'), 2,
+  'admins see every photo in Relay''s folder');
+-- As the Storage API does when it deletes.
+select set_config('storage.allow_delete_query', 'true', true);
+with d as (delete from storage.objects where bucket_id = 'avatars' and name like '7e1a7000-0000-4000-8000-000000000001/%' returning name)
+select is((select array_agg(name) from d), array['7e1a7000-0000-4000-8000-000000000001/old.webp'], 'an admin removes the old photo, not the current one');
+select pg_temp.act_as('3');
+with d as (delete from storage.objects where bucket_id = 'avatars' and name like '7e1a7000-0000-4000-8000-000000000001/%' returning name)
+select is((select count(*)::int from d), 0, 'nobody else removes Relay''s photo');
+select set_config('storage.allow_delete_query', 'false', true);
+
+-- Emptying one of Relay's texts brings back the built-in words.
+select pg_temp.act_as('1');
+select lives_ok($$ select relay_admin_save_settings('{"texts": {"menu": "Pick one"}}') $$, 'an admin rewords the menu');
+reset role;
+select is(private.relay_text('menu'), 'Pick one', 'Relay says the new words');
+select pg_temp.act_as('1');
+select lives_ok($$ select relay_admin_save_settings('{"texts": {"menu": null}}') $$, 'and empties it again');
+reset role;
+select is(private.relay_text('menu'), private.relay_default_text('menu'), 'Relay is back to the built-in words');
+select ok(not ((select data -> 'texts' from private.relay_settings) ? 'menu'), 'nothing is kept for it');
+select ok(private.relay_text('human') <> '', 'a text never saved still has words');
+select pg_temp.act_as('1');
+select throws_ok($$ select relay_admin_save_settings('{"texts": {"menu": ""}}') $$, 'P0001', 'invalid_settings', 'an empty text is sent as null, not ""');
+select throws_ok($$ select relay_admin_save_settings('{"texts": {"menu": 5}}') $$, 'P0001', 'invalid_settings', 'texts are words');
+reset role;
+
 -- Requests through the API run with Supabase's safe-update guard, which refuses an UPDATE or DELETE without a WHERE.
 -- Tests run as postgres and don't get the guard, so check the functions themselves.
 select is(

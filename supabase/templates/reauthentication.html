@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:0;background-color:#0d0f14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#f2f4f8;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">
+      Your Relay security code is {{ .Token }}. Use it to confirm your password change.
+    </div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0d0f14;padding:36px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:480px;background-color:#161a22;border:1px solid #262c38;border-radius:20px;overflow:hidden;">
+            <tr>
+              <td style="height:4px;background-color:#f59e0b;background:linear-gradient(90deg,#f59e0b,#8b5cf6,#2f6bff);font-size:0;line-height:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="padding:32px 28px 28px 28px;">
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:22px;">
+                  <tr>
+                    <td style="background-color:#6366f1;background:linear-gradient(135deg,#8b5cf6,#2f6bff);border-radius:10px;width:32px;height:32px;text-align:center;vertical-align:middle;font-weight:800;font-size:17px;color:#ffffff;">R</td>
+                    <td style="padding-left:10px;font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f2f4f8;">Relay</td>
+                  </tr>
+                </table>
+
+                <div style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#2b2316;border:1px solid #5c4318;color:#fcd34d;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:14px;">
+                  Security Verification
+                </div>
+
+                <h1 style="margin:0 0 10px 0;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.02em;color:#f2f4f8;">
+                  Confirm your password change
+                </h1>
+                <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#a7afbf;">
+                  Enter this 6-digit security code in Relay to confirm changing your password. Other devices will be signed out automatically.
+                </p>
+
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;">
+                  <tr>
+                    <td align="center" style="background-color:#0d0f14;border:1px solid #2e3647;border-radius:16px;padding:22px 16px;">
+                      <div style="font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#7b8499;margin-bottom:8px;">
+                        Security Code
+                      </div>
+                      <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;line-height:1.2;font-weight:800;letter-spacing:10px;color:#ffffff;padding-left:10px;">
+                        {{ .Token }}
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0 0 8px 0;font-size:13px;line-height:1.55;color:#8e97aa;">
+                  This code expires in <strong style="color:#d6dbe5;">60 minutes</strong> and can only be used once.
+                </p>
+                <p style="margin:0;font-size:13px;line-height:1.55;color:#f8b4b4;">
+                  If you didn't request this change, ignore this email and sign out of all devices in Relay Settings immediately.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:16px 28px;border-top:1px solid #222733;background-color:#12151c;font-size:12px;line-height:1.5;color:#6c7589;">
+                Sent by Relay Security &middot; Never share this code with anyone.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

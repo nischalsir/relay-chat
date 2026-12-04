@@ -29,9 +29,18 @@ internal data class ProfileRow(
     @SerialName("display_name") val displayName: String = "",
     val bio: String = "",
     @SerialName("avatar_path") val avatarPath: String? = null,
+    @SerialName("username_changed_at") val usernameChangedAt: String? = null,
+    @SerialName("accent_color") val accentColor: String? = null,
 ) {
-    fun toProfile() =
-        Profile(UserId(id), username.orEmpty(), displayName, bio, avatarPath?.let { MediaRef("avatars/$it") })
+    fun toProfile() = Profile(
+        id = UserId(id),
+        username = username.orEmpty(),
+        displayName = displayName,
+        bio = bio,
+        photo = avatarPath?.let { MediaRef("avatars/$it") },
+        usernameChangedAt = usernameChangedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() },
+        accentColor = accentColor,
+    )
 }
 
 internal sealed interface AccountState {

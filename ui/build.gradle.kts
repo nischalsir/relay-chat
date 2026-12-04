@@ -19,6 +19,8 @@ android {
 dependencies {
     implementation(libs.zxing.core)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
     api(project(":core:contracts"))
     api(platform(libs.compose.bom))
     api(libs.compose.ui)

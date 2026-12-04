@@ -30,7 +30,9 @@ internal fun Throwable.toAppError(): AppError = when (this) {
     is AuthRestException -> when (errorCode) {
         AuthErrorCode.InvalidCredentials -> AppError.InvalidCredentials
         AuthErrorCode.EmailNotConfirmed -> AppError.EmailNotVerified
-        AuthErrorCode.OtpExpired, AuthErrorCode.OtpDisabled -> AppError.InvalidCode
+        AuthErrorCode.OtpExpired, AuthErrorCode.OtpDisabled,
+        AuthErrorCode.ReauthenticationNotValid, AuthErrorCode.ReauthNonceMissing,
+        -> AppError.InvalidCode
         AuthErrorCode.WeakPassword -> AppError.WeakPassword
         AuthErrorCode.SamePassword -> AppError.InvalidInput("password")
         AuthErrorCode.UserAlreadyExists, AuthErrorCode.EmailExists -> AppError.EmailInUse
@@ -40,7 +42,7 @@ internal fun Throwable.toAppError(): AppError = when (this) {
         AuthErrorCode.SessionNotFound, AuthErrorCode.SessionExpired, AuthErrorCode.BadJwt,
         AuthErrorCode.NoAuthorization, AuthErrorCode.RefreshTokenNotFound, AuthErrorCode.UserNotFound,
         -> AppError.NotSignedIn
-        else -> AppError.Unknown
+        else -> serverCode(error)
     }
     is RestException -> serverCode(bodyCode(error) ?: error)
         .let { if (it == AppError.Unknown && this is UnauthorizedRestException) AppError.NotSignedIn else it }
@@ -70,6 +72,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "invalid_reply" -> AppError.InvalidInput("replyTo")
     "invalid_emoji" -> AppError.InvalidInput("emoji")
     "invalid_username" -> AppError.InvalidInput("username")
+    "username_cooldown" -> AppError.InvalidInput("usernameCooldown")
     "invalid_display_name" -> AppError.InvalidInput("displayName")
     "invalid_bio" -> AppError.InvalidInput("bio")
     "invalid_prefix" -> AppError.InvalidInput("usernamePrefix")
@@ -82,6 +85,9 @@ private fun serverCode(code: String): AppError = when (code) {
     "invalid_members" -> AppError.InvalidInput("members")
     "encrypted_only" -> AppError.PermissionDenied
     "invalid_user", "invalid_path", "invalid_settings" -> AppError.PermissionDenied
+    // Passkeys (Supabase Auth WebAuthn).
+    "passkey_disabled", "too_many_passkeys", "webauthn_credential_exists", "webauthn_credential_not_found",
+    "webauthn_challenge_not_found", "webauthn_challenge_expired", "webauthn_verification_failed",
     // Relay.
     "relay_stays", "relay_no_calls", "relay_no_timer", "relay_text_only", "not_open", "duplicate_receipt",
     "duplicate_transaction", "invalid_file", "invalid_transaction", "invalid_amount", "already_decided", "reason_needed",

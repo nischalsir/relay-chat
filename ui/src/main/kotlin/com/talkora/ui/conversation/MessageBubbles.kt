@@ -120,11 +120,13 @@ fun MessageItemRow(
     playbackState: PlaybackState,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onDoubleClick: (() -> Unit)? = null,
     onMediaClick: () -> Unit,
     onVoiceToggle: (MediaRef) -> Unit,
     onVoiceSeek: (Long) -> Unit,
     onSpeedCycle: () -> Unit,
     onReactionClick: (String) -> Unit,
+    onPollVote: (String) -> Unit = {},
     onRetryClick: () -> Unit,
     onCancelSendClick: () -> Unit,
     onCallBackClick: (Boolean) -> Unit,
@@ -140,6 +142,7 @@ fun MessageItemRow(
         com.talkora.ui.relay.OfficialBubble(
             message = message, official = official.message, info = relay?.info, latest = latest && relay != null,
             selected = selected, onClick = onClick, onLongClick = onLongClick, onAction = { relay?.onAction?.invoke(it) },
+            onReactionClick = onReactionClick, loadingVideo = relay?.loadingVideo,
         ) { words -> Text(linkified(words, colors.accent), style = MaterialTheme.typography.bodyLarge, color = colors.bubbleIncomingText) }
         return
     }
@@ -198,6 +201,7 @@ fun MessageItemRow(
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
+                onDoubleClick = onDoubleClick,
             )
             .padding(start = if (isMe) 56.dp else 10.dp, end = if (isMe) 10.dp else 56.dp, top = if (showAvatar) 2.dp else 1.dp, bottom = if (showAvatar) 4.dp else 1.dp),
     ) {
@@ -260,8 +264,27 @@ fun MessageItemRow(
 
                         when (val content = message.content) {
                             is MessageContent.Text -> {
-                                message.preview?.let { LinkPreviewCard(it, isMe, darkBubble, selectionMode = selectionMode, onSelectClick = onClick, onLongClick = onLongClick) }
-                                TextWithMeta(linkified(content.text, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
+                                val poll = remember(content.text) { RelayPoll.parse(content.text) }
+                                if (poll != null) {
+                                    PollBubbleCard(
+                                        poll = poll,
+                                        reactions = message.reactions,
+                                        myUserId = myUserId,
+                                        darkBubble = darkBubble,
+                                        textColor = textColor,
+                                        metaColor = metaColor,
+                                        onVote = onPollVote,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        BubbleMeta(message, metaColor, darkBubble)
+                                    }
+                                } else {
+                                    message.preview?.let { LinkPreviewCard(it, isMe, darkBubble, selectionMode = selectionMode, onSelectClick = onClick, onLongClick = onLongClick) }
+                                    TextWithMeta(linkified(content.text, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
+                                }
                             }
 
                             is MessageContent.Image -> if (content.media.once) {
@@ -419,10 +442,16 @@ fun MessageItemRow(
                     }
                 }
 
-                // Reactions: one small pill on the bubble's lower edge, most used first; tapping shows who reacted.
-                if (message.reactions.isNotEmpty()) {
-                    val total = message.reactions.values.sumOf { it.size }
-                    val emojis = message.reactions.entries.sortedByDescending { it.value.size }.take(3).map { it.key }
+                // Reactions: one small pill on the bubble's lower edge, most used first; hide poll option keys (1️⃣..6️⃣) on polls.
+                val isPollMessage = (message.content as? MessageContent.Text)?.let { RelayPoll.parse(it.text) != null } == true
+                val shownReactions = if (isPollMessage) {
+                    message.reactions.filterKeys { it !in RelayPoll.OPTION_KEYS }
+                } else {
+                    message.reactions
+                }
+                if (shownReactions.isNotEmpty()) {
+                    val total = shownReactions.values.sumOf { it.size }
+                    val emojis = shownReactions.entries.sortedByDescending { it.value.size }.take(3).map { it.key }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(1.dp),
@@ -1233,12 +1262,19 @@ private fun TextWithMeta(text: androidx.compose.ui.text.AnnotatedString, color: 
 }
 
 private val webAddress = Regex("""https?://[^\s<>"]+[^\s<>".,;:!?)\]'"]""")
+private val mentionToken = Regex("""(?<=^|\s)@[a-zA-Z0-9_]{3,20}\b""")
 
-/** Addresses in a message can be tapped. */
+/** Addresses in a message can be tapped, and @mentions stand out. */
 @Composable
 internal fun linkified(text: String, color: Color): androidx.compose.ui.text.AnnotatedString = remember(text, color) {
     androidx.compose.ui.text.buildAnnotatedString {
         append(text)
+        mentionToken.findAll(text).forEach { found ->
+            addStyle(
+                androidx.compose.ui.text.SpanStyle(color = color, fontWeight = FontWeight.SemiBold),
+                found.range.first, found.range.last + 1,
+            )
+        }
         webAddress.findAll(text).forEach { found ->
             addLink(
                 androidx.compose.ui.text.LinkAnnotation.Url(

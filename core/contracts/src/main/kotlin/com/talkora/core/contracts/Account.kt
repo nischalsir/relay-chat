@@ -3,6 +3,7 @@ package com.talkora.core.contracts
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
 
 sealed interface SessionState {
     data object Loading : SessionState
@@ -11,6 +12,39 @@ sealed interface SessionState {
     /** Signed in, but no username claimed yet. */
     data class NeedsProfile(val userId: UserId) : SessionState
     data class Ready(val userId: UserId) : SessionState
+}
+
+data class PasskeyChallenge(
+    val challengeId: String,
+    /** PublicKeyCredentialCreationOptions or PublicKeyCredentialRequestOptions JSON for Credential Manager. */
+    val optionsJson: String,
+)
+
+data class PasskeyInfo(
+    val id: String,
+    val friendlyName: String?,
+    val createdAt: Instant,
+    val lastUsedAt: Instant?,
+)
+
+/** One signed-in account remembered on this device for quick switching. */
+data class SavedAccount(
+    val userId: UserId,
+    val username: String,
+    val displayName: String,
+    val email: String?,
+    val photo: MediaRef?,
+    val active: Boolean,
+)
+
+/** Switches between accounts saved on this device, each with its own isolated database and encryption keys. */
+interface AccountSwitcher {
+    val accounts: StateFlow<List<SavedAccount>>
+    val canReturnToPrevious: StateFlow<Boolean>
+    val canAddMore: StateFlow<Boolean>
+    fun switchTo(userId: UserId)
+    fun addAccount()
+    fun cancelAddAccount()
 }
 
 interface AuthRepository {
@@ -22,11 +56,22 @@ interface AuthRepository {
     suspend fun verifyEmail(email: String, code: String): AppResult<Unit>
     suspend fun resendVerification(email: String): AppResult<Unit>
     suspend fun signIn(email: String, password: String): AppResult<Unit>
+    /** Passkey (WebAuthn) sign-in when logged out. */
+    suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge>
+    suspend fun finishPasskeySignIn(challengeId: String, credentialJson: String): AppResult<Unit>
+    /** Passkey registration and management while signed in. */
+    suspend fun startPasskeyRegistration(): AppResult<PasskeyChallenge>
+    suspend fun finishPasskeyRegistration(challengeId: String, credentialJson: String): AppResult<PasskeyInfo>
+    suspend fun listPasskeys(): AppResult<List<PasskeyInfo>>
+    suspend fun renamePasskey(id: String, friendlyName: String): AppResult<PasskeyInfo>
+    suspend fun deletePasskey(id: String): AppResult<Unit>
     /** Same result whether or not the email is registered. */
     suspend fun sendPasswordReset(email: String): AppResult<Unit>
     suspend fun resetPassword(email: String, code: String, newPassword: String): AppResult<Unit>
     suspend fun reauthenticate(password: String): AppResult<Unit>
-    suspend fun changePassword(new: String): AppResult<Unit>
+    /** Emails a 6-digit security code to confirm sensitive changes like updating the password. */
+    suspend fun requestPasswordChangeCode(): AppResult<Unit>
+    suspend fun changePassword(new: String, code: String? = null): AppResult<Unit>
     suspend fun signOut(): AppResult<Unit>
     suspend fun signOutEverywhere(): AppResult<Unit>
     /** Needs a recent sign-in. */
@@ -39,6 +84,8 @@ data class Profile(
     val displayName: String,
     val bio: String,
     val photo: MediaRef?,
+    val usernameChangedAt: Instant? = null,
+    val accentColor: String? = null,
 )
 
 interface ProfileRepository {

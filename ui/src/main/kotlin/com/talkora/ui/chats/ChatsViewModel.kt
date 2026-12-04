@@ -37,6 +37,7 @@ enum class ChatFilter(val label: String) {
 data class ChatsUiState(
     val filter: ChatFilter = ChatFilter.ALL,
     val conversations: List<ConversationSummary> = emptyList(),
+    val allActiveConversations: List<ConversationSummary> = emptyList(),
     val onlineUsers: Set<UserId> = emptySet(),
     val totalUnread: Int = 0,
     val unreadChatsCount: Int = 0,
@@ -109,6 +110,7 @@ class ChatsViewModel @Inject constructor(
         ChatsUiState(
             filter = filter,
             conversations = filtered,
+            allActiveConversations = open,
             onlineUsers = online,
             totalUnread = totalUnread,
             unreadChatsCount = open.count { it.unreadCount > 0 },

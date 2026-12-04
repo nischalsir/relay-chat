@@ -3,14 +3,19 @@ package com.talkora.core.data
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.PasskeyChallenge
+import com.talkora.core.contracts.PasskeyInfo
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.contracts.UserId
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseExperimental
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.functions.functions
+import kotlinx.serialization.json.JsonObject
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -21,8 +26,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(SupabaseExperimental::class)
 internal class SupabaseAuthRepository(
     private val client: SupabaseClient,
     private val account: Account,
@@ -31,9 +38,23 @@ internal class SupabaseAuthRepository(
     /** Removes chats from the device. */
     private val wipe: suspend () -> Unit,
     scope: CoroutineScope,
+    private val afterSignOut: () -> Unit = {},
     private val before: suspend () -> Unit = {},
 ) : AuthRepository {
     private val unverified = MutableStateFlow<String?>(null)
+
+    init {
+        // Restore any pending signup verification email if the app was closed before entering the OTP.
+        scope.launch {
+            val saved = store.get(PENDING_EMAIL)?.takeIf { it.isNotBlank() }
+            if (saved != null && unverified.value == null) unverified.value = saved
+        }
+    }
+
+    private suspend fun setUnverified(email: String?) {
+        unverified.value = email
+        store.put(PENDING_EMAIL, email.orEmpty())
+    }
 
     override val session: StateFlow<SessionState> = combine(account.state, unverified) { state, email ->
         when (state) {
@@ -62,13 +83,13 @@ internal class SupabaseAuthRepository(
                     put("turnstile", kotlinx.serialization.json.JsonPrimitive(humanCheck))
                 }
             }
-            unverified.value = address
+            setUnverified(address)
         }
     }
 
     override suspend fun verifyEmail(email: String, code: String): AppResult<Unit> = attempt {
         client.auth.verifyEmailOtp(OtpType.Email.SIGNUP, email.trim(), code.trim())
-        unverified.value = null
+        setUnverified(null)
     }
 
     override suspend fun resendVerification(email: String): AppResult<Unit> =
@@ -78,10 +99,70 @@ internal class SupabaseAuthRepository(
         val address = email.trim()
         val result = attempt { signInWith(address, password) }
         when {
-            result is AppResult.Success -> unverified.value = null
-            result is AppResult.Failure && result.error == AppError.EmailNotVerified -> unverified.value = address
+            result is AppResult.Success -> setUnverified(null)
+            result is AppResult.Failure && result.error == AppError.EmailNotVerified -> setUnverified(address)
         }
         return result
+    }
+
+    override suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge> = attempt {
+        val res = client.auth.passkeys.startAuthentication()
+        val requestObj = (res.options["publicKey"] as? JsonObject) ?: res.options
+        PasskeyChallenge(challengeId = res.challengeId, optionsJson = requestObj.toString())
+    }
+
+    override suspend fun finishPasskeySignIn(challengeId: String, credentialJson: String): AppResult<Unit> {
+        val result = attempt {
+            client.auth.passkeys.verifyAuthentication(challengeId, credentialJson)
+            setUnverified(null)
+        }
+        return result
+    }
+
+    override suspend fun startPasskeyRegistration(): AppResult<PasskeyChallenge> = attempt {
+        client.awaitSession()
+        val res = client.auth.passkeys.startRegistration()
+        val requestObj = (res.options["publicKey"] as? JsonObject) ?: res.options
+        PasskeyChallenge(challengeId = res.challengeId, optionsJson = requestObj.toString())
+    }
+
+    override suspend fun finishPasskeyRegistration(challengeId: String, credentialJson: String): AppResult<PasskeyInfo> = attempt {
+        client.awaitSession()
+        val res = client.auth.passkeys.verifyRegistration(challengeId, credentialJson)
+        PasskeyInfo(
+            id = res.id,
+            friendlyName = res.friendlyName,
+            createdAt = Instant.ofEpochMilli(res.createdAt.toEpochMilliseconds()),
+            lastUsedAt = null,
+        )
+    }
+
+    override suspend fun listPasskeys(): AppResult<List<PasskeyInfo>> = attempt {
+        client.awaitSession()
+        client.auth.passkeys.list().map { item ->
+            PasskeyInfo(
+                id = item.id,
+                friendlyName = item.friendlyName,
+                createdAt = Instant.ofEpochMilli(item.createdAt.toEpochMilliseconds()),
+                lastUsedAt = item.lastUsedAt?.let { Instant.ofEpochMilli(it.toEpochMilliseconds()) },
+            )
+        }
+    }
+
+    override suspend fun renamePasskey(id: String, friendlyName: String): AppResult<PasskeyInfo> = attempt {
+        client.awaitSession()
+        val item = client.auth.passkeys.update(id, friendlyName.trim().take(120))
+        PasskeyInfo(
+            id = item.id,
+            friendlyName = item.friendlyName,
+            createdAt = Instant.ofEpochMilli(item.createdAt.toEpochMilliseconds()),
+            lastUsedAt = item.lastUsedAt?.let { Instant.ofEpochMilli(it.toEpochMilliseconds()) },
+        )
+    }
+
+    override suspend fun deletePasskey(id: String): AppResult<Unit> = attempt {
+        client.awaitSession()
+        client.auth.passkeys.delete(id)
     }
 
     override suspend fun sendPasswordReset(email: String): AppResult<Unit> =
@@ -113,10 +194,19 @@ internal class SupabaseAuthRepository(
         return attempt { signInWith(email, password) }
     }
 
-    override suspend fun changePassword(new: String): AppResult<Unit> {
+    override suspend fun requestPasswordChangeCode(): AppResult<Unit> = attempt {
+        client.auth.reauthenticate()
+    }
+
+    override suspend fun changePassword(new: String, code: String?): AppResult<Unit> {
         if (new.length < MIN_PASSWORD) return fail(AppError.WeakPassword)
+        val cleanCode = code?.trim()
+        if (cleanCode != null && cleanCode.length < 6) return fail(AppError.InvalidCode)
         return attempt {
-            client.auth.updateUser { password = new }
+            client.auth.updateUser {
+                password = new
+                if (cleanCode != null) nonce = cleanCode
+            }
             client.auth.signOut(SignOutScope.OTHERS)
         }
     }
@@ -159,9 +249,11 @@ internal class SupabaseAuthRepository(
         store.clear()
         unverified.value = null
         wipe()
+        afterSignOut()
     }
 
     private companion object {
         const val MIN_PASSWORD = 10
+        const val PENDING_EMAIL = "pending_verification_email"
     }
 }

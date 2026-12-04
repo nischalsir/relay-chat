@@ -14,11 +14,11 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** Drafts in the app's private storage; a voice draft whose file has gone is dropped. */
-internal class DeviceDrafts(context: Context) : Drafts {
+internal class DeviceDrafts(context: Context, prefsName: String = "drafts") : Drafts {
     @Serializable
     private data class Saved(val text: String = "", val voice: String? = null, val ms: Long = 0, val bars: List<Int> = emptyList())
 
-    private val prefs = context.getSharedPreferences("drafts", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val state = MutableStateFlow(load())
     override val all: StateFlow<Map<ConversationId, Draft>> = state

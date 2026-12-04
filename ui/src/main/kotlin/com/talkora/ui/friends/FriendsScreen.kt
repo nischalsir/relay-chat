@@ -245,7 +245,7 @@ fun FriendsScreen(
                         val isBusy = f.user in state.busy
                         val isDeclining = isBusy && f.user in declining
                         val isAccepting = isBusy && !isDeclining
-                        PersonRow(f.name, "@" + f.username, f.photo, false) {
+                        PersonRow(f.name, "@" + f.username, f.photo, false, user = f.user) {
                             SmallButton("Accept", primary = true, busy = isAccepting, enabled = !isBusy) {
                                 declining = declining - f.user
                                 onAnswer(f.user, true)
@@ -261,7 +261,7 @@ fun FriendsScreen(
                 if (state.outgoing.isNotEmpty()) {
                     item(key = "h-out") { Header("Sent") }
                     items(state.outgoing, key = { "out-" + it.user.value }) { f ->
-                        PersonRow(f.name, "Waiting for an answer", f.photo, false) {
+                        PersonRow(f.name, "Waiting for an answer", f.photo, false, user = f.user) {
                             SmallButton("Cancel", busy = f.user in state.busy) { onCancel(f.user) }
                         }
                     }
@@ -354,7 +354,7 @@ fun AddFriendScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(state.results, key = { it.id.value }) { p ->
                 val busy = p.id in state.busy
-                PersonRow(p.displayName.ifBlank { p.username }, "@" + p.username, p.photo, false) {
+                PersonRow(p.displayName.ifBlank { p.username }, "@" + p.username, p.photo, false, user = p.id) {
                     when (state.stateOf(p.id)) {
                         FriendState.FRIEND -> SmallButton("Message", primary = true, busy = busy) { onOpen(p) }
                         FriendState.INCOMING -> SmallButton("Accept", primary = true, busy = busy) { onAccept(p.id) }

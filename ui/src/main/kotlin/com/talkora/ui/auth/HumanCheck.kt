@@ -4,13 +4,18 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,33 +84,56 @@ fun HumanCheckDialog(onPassed: (String) -> Unit, onFailed: () -> Unit, onCancel:
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                 )
                 var view by remember { mutableStateOf<WebView?>(null) }
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().height(90.dp).padding(horizontal = 8.dp),
-                    factory = { context ->
-                        WebView(context).apply {
-                            setBackgroundColor(Color.TRANSPARENT)
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    // Cloudflare's own frame inside the page goes where it needs to.
-                                    if (!request.isForMainFrame) return false
-                                    val step = checkStep(request.url.toString())
-                                    answer(step)
-                                    return step != CheckStep.Load
-                                }
+                var loading by remember { mutableStateOf(true) }
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 340.dp).padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+                        factory = { context ->
+                            WebView(context).apply {
+                                setBackgroundColor(Color.TRANSPARENT)
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView, url: String?) {
+                                        loading = false
+                                    }
 
-                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                    if (request.isForMainFrame) answer(CheckStep.Failed)
+                                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                        // Cloudflare's own frame inside the page goes where it needs to.
+                                        if (!request.isForMainFrame) return false
+                                        val step = checkStep(request.url.toString())
+                                        answer(step)
+                                        return step != CheckStep.Load
+                                    }
+
+                                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                        if (request.isForMainFrame) {
+                                            loading = false
+                                            answer(CheckStep.Failed)
+                                        }
+                                    }
+
+                                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                                        if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                                            loading = false
+                                            answer(CheckStep.Failed)
+                                        }
+                                    }
                                 }
+                                loadUrl(HUMAN_CHECK_URL)
+                                view = this
                             }
-                            loadUrl(HUMAN_CHECK_URL)
-                            view = this
-                        }
-                    },
-                )
+                        },
+                    )
+                    if (loading) {
+                        CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    }
+                }
                 DisposableEffect(Unit) { onDispose { view?.destroy() } }
                 TextButton(onClick = onCancel) { Text("Cancel", color = colors.textSecondary) }
             }

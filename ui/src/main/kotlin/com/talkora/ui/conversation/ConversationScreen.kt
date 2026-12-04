@@ -137,6 +137,7 @@ import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.ChatLook
 import com.talkora.core.contracts.MessageStatus
+import com.talkora.core.contracts.isRelay
 import com.talkora.ui.capture.AttachSheet
 import com.talkora.ui.capture.CameraScreen
 import com.talkora.ui.chats.ChoiceButton
@@ -225,6 +226,7 @@ fun ConversationScreen(
     onCancelLocate: () -> Unit = {},
     onSendPlace: () -> Unit = {},
     onCancelPlace: () -> Unit = {},
+    onSendPoll: (String, List<String>) -> Unit = { _, _ -> },
     onDismissLinkPreview: () -> Unit = {},
     onClearChat: (Boolean) -> Unit = {},
     textScale: Float = 1f,
@@ -250,7 +252,13 @@ fun ConversationScreen(
     var moreReactions by remember { mutableStateOf<Message?>(null) }
     var reactionsOf by remember { mutableStateOf<Message?>(null) }
     LaunchedEffect(uiState.selectedMessageIds) {
-        if (uiState.selectedMessageIds.size != 1 || reactingTo !in uiState.selectedMessageIds) reactingTo = null
+        if (uiState.selectedMessageIds.size != 1 || reactingTo !in uiState.selectedMessageIds) {
+            reactingTo = null
+            reactAnchor = null
+        }
+    }
+    LaunchedEffect(reactingTo) {
+        if (reactingTo == null) reactAnchor = null
     }
     var reportMessageId by remember { mutableStateOf<MessageId?>(null) }
     var reportUserId by remember { mutableStateOf<com.talkora.core.contracts.UserId?>(null) }
@@ -261,6 +269,7 @@ fun ConversationScreen(
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
+    val canCompose = !uiState.isBlocked && group?.left != true && (group != null || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
     val peerName = uiState.summary?.title?.ifBlank { null } ?: uiState.peerProfile?.displayName.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
@@ -327,11 +336,12 @@ fun ConversationScreen(
     ) { uri ->
         if (uri != null) {
             val video = context.contentResolver.getType(uri)?.startsWith("video/") == true
-            onStageMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE, if (video) "Selected video" else "Selected photo")
+            if (video) onStageMedia(uri, MessageKind.VIDEO, "Selected video") else snapped = uri
         }
     }
 
     var camera by remember { mutableStateOf<Boolean?>(null) } // true: starts with video
+    var showCreatePoll by remember { mutableStateOf(false) }
 
     // One number the person picks; needs no access to the rest of the contacts.
     val contactPicker = rememberLauncherForActivityResult(PickPhoneNumber) { uri ->
@@ -442,6 +452,17 @@ fun ConversationScreen(
     var askDelete by remember { mutableStateOf<Set<MessageId>?>(null) }
     // The explanation is shown the first time only; after that a tap opens it.
     val hints = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
+    var showRelayIntro by remember(relay != null, uiState.summary?.id) {
+        mutableStateOf(relay != null && !hints.getBoolean("relayIntroSeen", false))
+    }
+    if (showRelayIntro) {
+        com.talkora.ui.relay.RelayIntroDialog(
+            onDismiss = {
+                hints.edit().putBoolean("relayIntroSeen", true).apply()
+                showRelayIntro = false
+            },
+        )
+    }
     var voiceOnce by remember { mutableStateOf(false) }
     var showDisappear by remember { mutableStateOf(false) }
     var showSchedule by remember { mutableStateOf(false) }
@@ -473,21 +494,23 @@ fun ConversationScreen(
                 val picked = uiState.page.messages.filter { it.id in uiState.selectedMessageIds }
                 val one = picked.singleOrNull()
                 val usable = { m: Message -> m.content !is MessageContent.Deleted && m.status != MessageStatus.SENDING && m.status != MessageStatus.FAILED }
-                val copyText = picked.reversed().mapNotNull { (it.content as? MessageContent.Text)?.text }.joinToString("\n")
+                // Relay's own messages can be replied to, but not starred, forwarded or pinned: they only make sense in this chat.
+                val passable = { m: Message -> usable(m) && m.content !is MessageContent.Official }
+                val copyText = picked.reversed().mapNotNull { it.content.copyableText() }.joinToString("\n")
                 MessageActionBar(
                     count = uiState.selectedMessageIds.size,
                     onClose = onClearSelection,
-                    onReply = one?.takeIf { usable(it) && uiState.summary?.accepted != false }?.let { m -> { onClearSelection(); onStartReply(m) } },
-                    onEdit = one?.takeIf { it.canEdit }?.let { m -> { onClearSelection(); onStartEdit(m) } },
-                    onStar = one?.takeIf(usable)?.let { m -> { tools.star(m); onClearSelection() } },
+                    onReply = one?.takeIf { canCompose && usable(it) && uiState.summary?.accepted != false }?.let { m -> { onClearSelection(); onStartReply(m) } },
+                    onEdit = one?.takeIf { canCompose && it.canEdit }?.let { m -> { onClearSelection(); onStartEdit(m) } },
+                    onStar = one?.takeIf(passable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
                     onDelete = { askDelete = uiState.selectedMessageIds },
-                    onForward = one?.takeIf { usable(it) && it.content.attachment()?.once != true && canPassOn(it.content.attachment()?.transfer) }
+                    onForward = one?.takeIf { passable(it) && it.content.attachment()?.once != true && canPassOn(it.content.attachment()?.transfer) }
                         ?.let { m -> { onOpenForward(m) } },
                     menu = buildList {
                         if (one != null) {
                             if (one.fromMe && one.status != null && usable(one)) add(MenuAction("Info") { tools.info(one) { shownInfo = it }; onClearSelection() })
-                            if (usable(one) && uiState.summary?.let { it.accepted && it.otherAccepted } != false) {
+                            if (relay == null && usable(one) && uiState.summary?.let { it.accepted && it.otherAccepted } != false) {
                                 val pinnedNow = uiState.summary?.pinnedMessage == one.id
                                 add(MenuAction(if (pinnedNow) "Unpin" else "Pin") { tools.pin(if (pinnedNow) null else one.id); onClearSelection() })
                             }
@@ -501,13 +524,12 @@ fun ConversationScreen(
                             }
                         }
                         if (copyText.isNotBlank()) add(MenuAction("Copy") { copyToClipboard(context, copyText); onClearSelection() })
-                        if (one != null && !one.fromMe) add(MenuAction("Report", danger = true) { reportMessageId = one.id; reportUserId = one.senderId; showReportDialog = true; onClearSelection() })
+                        if (one != null && !one.fromMe && relay == null) add(MenuAction("Report", danger = true) { reportMessageId = one.id; reportUserId = one.senderId; showReportDialog = true; onClearSelection() })
                     },
                 )
             } else if (search.open) {
                 ChatSearchBar(search, tools::find, tools::closeSearch)
             } else {
-                val canCompose = !uiState.isBlocked && group?.left != true && (group != null || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
                 ConversationHeader(
                     title = peerName,
                     photo = peerPhoto,
@@ -592,11 +614,9 @@ fun ConversationScreen(
             }
 
             if (relay != null && !search.open && !selectionMode) {
-                com.talkora.ui.relay.RelayBanner()
                 relay.info?.pinned?.let { id ->
-                    uiState.page.messages.firstOrNull { it.id == id }?.let { pinned ->
-                        com.talkora.ui.relay.RelayPinnedBar(pinned.content.previewSummary()) { jumpTo = id }
-                    }
+                    val preview = uiState.page.messages.firstOrNull { it.id == id }?.content?.previewSummary() ?: "Tap to see it"
+                    com.talkora.ui.relay.RelayPinnedBar(preview) { jumpTo = id }
                 }
             }
             if (codeChanged && !search.open && !selectionMode) {
@@ -676,7 +696,7 @@ fun ConversationScreen(
                                 val isNew = remember(message.id) { settled && index <= 2 && message.id !in seen }
                                 SideEffect { seen += message.id }
                                 SwipeToReply(
-                                    enabled = !selectionMode && uiState.summary?.accepted != false && message.content !is MessageContent.Deleted &&
+                                    enabled = canCompose && !selectionMode && uiState.summary?.accepted != false && message.content !is MessageContent.Deleted &&
                                         message.status != MessageStatus.FAILED && message.status != MessageStatus.SENDING,
                                     onReply = { onStartReply(message) },
                                 ) {
@@ -714,6 +734,9 @@ fun ConversationScreen(
                                             if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING) reactingTo = message.id
                                         }
                                     },
+                                    onDoubleClick = if (!selectionMode && canCompose && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
+                                        { onReact(message, "❤️") }
+                                    } else null,
                                     onMediaClick = {
                                         val attached = message.content.attachment()
                                         when {
@@ -745,9 +768,14 @@ fun ConversationScreen(
                                     onSpeedCycle = onCycleSpeed,
                                     // Who reacted; one's own can be removed there.
                                     onReactionClick = { _ -> reactionsOf = message },
+                                    onPollVote = { optionKey ->
+                                        if (canCompose && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
+                                            onReact(message, optionKey)
+                                        }
+                                    },
                                     onRetryClick = { onRetry(message.id) },
                                     onCancelSendClick = { onCancelSend(message.id) },
-                                    onCallBackClick = { video -> requestCall(video) },
+                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null) requestCall(video) },
                                     relay = relay,
                                     latest = index == 0,
                                 )
@@ -920,6 +948,16 @@ fun ConversationScreen(
                             }
                         }
                         uiState.linkPreview?.let { LinkPreviewDraft(it, onDismissLinkPreview) }
+                        val mentionQuery = remember(uiState.draftText, uiState.groupMembers) {
+                            if (uiState.groupMembers.isNotEmpty()) activeMentionQuery(uiState.draftText) else null
+                        }
+                        if (mentionQuery != null) {
+                            MentionPickerBar(
+                                members = uiState.groupMembers,
+                                query = mentionQuery,
+                                onPick = { picked -> onDraftChange(insertMention(uiState.draftText, picked.username)) },
+                            )
+                        }
                         // Composer row: Text input OR Active Voice Recording OR Recorded Voice Preview
                         AnimatedContent(
                             targetState = uiState.recorderState,
@@ -1032,7 +1070,7 @@ fun ConversationScreen(
 
     // Context action sheet on message long-press (kept for reference; long-press now picks the message instead)
     contextMenuMessage?.let { msg ->
-        val textContent = (msg.content as? MessageContent.Text)?.text
+        val textContent = msg.content.copyableText()
         MessageContextSheet(
             message = msg,
             onDismiss = { contextMenuMessage = null },
@@ -1044,7 +1082,7 @@ fun ConversationScreen(
             onEdit = if (msg.canEdit) {
                 { onStartEdit(msg) }
             } else null,
-            onForward = if (msg.content.attachment()?.once == true || !canPassOn(msg.content.attachment()?.transfer)) null else ({ onOpenForward(msg) }),
+            onForward = if (msg.content is MessageContent.Official || msg.content.attachment()?.once == true || !canPassOn(msg.content.attachment()?.transfer)) null else ({ onOpenForward(msg) }),
             onKeepSticker = msg.content.attachment()?.takeIf { it.sticker }?.ref?.let { ref ->
                 {
                     stickersVm.keep(ref) { ok ->
@@ -1057,11 +1095,11 @@ fun ConversationScreen(
             onInfo = if (msg.fromMe && msg.status != null && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED && msg.content !is MessageContent.Deleted) {
                 { tools.info(msg) { shownInfo = it } }
             } else null,
-            onStar = if (msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED) {
+            onStar = if (msg.content !is MessageContent.Deleted && msg.content !is MessageContent.Official && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED) {
                 { tools.star(msg) }
             } else null,
             pinned = uiState.summary?.pinnedMessage == msg.id,
-            onPin = if (msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED &&
+            onPin = if (relay == null && msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED &&
                 uiState.summary?.let { it.accepted && it.otherAccepted } != false
             ) {
                 { tools.pin(if (uiState.summary?.pinnedMessage == msg.id) null else msg.id) }
@@ -1070,7 +1108,7 @@ fun ConversationScreen(
             onDeleteForEveryone = if (msg.canDeleteForEveryone) {
                 { onDeleteForEveryone(msg.id) }
             } else null,
-            onReport = if (!msg.fromMe) {
+            onReport = if (!msg.fromMe && msg.content !is MessageContent.Official) {
                 {
                     reportMessageId = msg.id
                     reportUserId = msg.senderId
@@ -1082,7 +1120,7 @@ fun ConversationScreen(
 
     if (uiState.forwardingMessage != null) {
         ForwardMessageSheet(
-            conversations = uiState.allConversations,
+            conversations = uiState.allConversations.filter { it.otherUser?.isRelay != true },
             onDismiss = onDismissForward,
             onForward = onForwardTo,
         )
@@ -1118,6 +1156,10 @@ fun ConversationScreen(
                                             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                         if (ok) onLocate() else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                                     },
+                                    onPoll = {
+                                        panel = ComposerPanel.NONE
+                                        showCreatePoll = true
+                                    },
                                 )
             },
             onDismiss = { panel = ComposerPanel.NONE },
@@ -1125,6 +1167,15 @@ fun ConversationScreen(
                 panel = ComposerPanel.NONE
                 onStageAll(chosen.map { PendingMediaDraft(it.uri, it.kind, "") })
                 onSendPendingMedia(caption, hd, once)
+            },
+        )
+    }
+    if (showCreatePoll) {
+        CreatePollSheet(
+            onDismiss = { showCreatePoll = false },
+            onCreate = { q, opts ->
+                showCreatePoll = false
+                onSendPoll(q, opts)
             },
         )
     }
@@ -1411,7 +1462,7 @@ private fun ConversationHeader(
         members != null -> "$members members"
         else -> presence.formatLabel()
     }
-    val isOnline = isTyping || presence is Presence.Online
+    val isOnline = !official && (isTyping || presence is Presence.Online)
 
     Row(
         modifier = Modifier
@@ -1463,6 +1514,7 @@ private fun ConversationHeader(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = when {
+                            official -> colors.textSecondary
                             isTyping -> colors.accent
                             presence is Presence.Online -> colors.online
                             else -> colors.textSecondary
@@ -1488,7 +1540,7 @@ private fun ConversationHeader(
                     shape = RoundedCornerShape(16.dp),
                 ) {
                     DropdownMenuItem(
-                        text = { Text(if (LocalFeatures.current.media) "Details & shared media" else "Details", color = colors.textPrimary) },
+                        text = { Text(if (!official && LocalFeatures.current.media) "Details & shared media" else "Details", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.PersonCircle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onOpenDetails() },
                     )
@@ -1626,6 +1678,15 @@ private fun DateSeparator(label: String) {
                 .padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
+}
+
+private fun MessageContent.copyableText(): String? = when (this) {
+    is MessageContent.Text -> text
+    is MessageContent.Official -> listOfNotNull(
+        message.title?.takeIf { it.isNotBlank() },
+        message.text.takeIf { it.isNotBlank() },
+    ).joinToString("\n").takeIf { it.isNotBlank() }
+    else -> null
 }
 
 private fun MessageContent.attachment(): Attachment? = when (this) {

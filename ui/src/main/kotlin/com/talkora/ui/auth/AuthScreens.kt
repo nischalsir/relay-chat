@@ -112,6 +112,8 @@ fun SplashScreen() {
 fun WelcomeScreen(
     onSignInClick: () -> Unit,
     onCreateAccountClick: () -> Unit,
+    backToAccountLabel: String? = null,
+    onBackToAccount: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val reducedMotion = rememberReducedMotion()
@@ -147,17 +149,29 @@ fun WelcomeScreen(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.graphicsLayer {
-                    alpha = brandProgress.value
-                    translationY = (1f - brandProgress.value) * 18f
-                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = brandProgress.value
+                        translationY = (1f - brandProgress.value) * 18f
+                    },
             ) {
                 TalkoraLogo(size = 42.dp)
                 Text(
                     text = "Relay",
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
+                if (backToAccountLabel != null && onBackToAccount != null) {
+                    TextButton(onClick = onBackToAccount) {
+                        Text(
+                            text = backToAccountLabel,
+                            color = colors.accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -212,6 +226,7 @@ fun LoginScreen(
     uiState: AuthUiState,
     onBack: () -> Unit,
     onSignIn: (String, String) -> Unit,
+    onSignInWithPasskey: () -> Unit = {},
     onForgotPassword: () -> Unit,
     onCreateAccount: () -> Unit,
     onDismissError: () -> Unit,
@@ -278,7 +293,7 @@ fun LoginScreen(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { onSignIn(email, password) }),
+            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading) onSignIn(email, password) }),
         )
 
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -296,6 +311,12 @@ fun LoginScreen(
             text = "Sign in",
             loading = uiState.loading,
             onClick = { onSignIn(email, password) },
+        )
+        Spacer(Modifier.height(12.dp))
+        SecondaryPillButton(
+            text = "Sign in with passkey",
+            enabled = !uiState.loading,
+            onClick = onSignInWithPasskey,
         )
 
         Spacer(Modifier.height(16.dp))
@@ -408,7 +429,7 @@ fun RegisterScreen(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { onRegister(email, password, confirmPassword) }),
+            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading) onRegister(email, password, confirmPassword) }),
         )
 
         Spacer(Modifier.height(24.dp))
@@ -445,12 +466,19 @@ fun VerifyEmailScreen(
     email: String,
     uiState: AuthUiState,
     onVerify: (String) -> Unit,
-    onResend: () -> Unit,
+    onResend: (onSent: () -> Unit) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     var code by rememberSaveable { mutableStateOf("") }
+    var cooldown by rememberSaveable(email) { androidx.compose.runtime.mutableIntStateOf(60) }
+    androidx.compose.runtime.LaunchedEffect(cooldown) {
+        if (cooldown > 0) {
+            kotlinx.coroutines.delay(1_000)
+            cooldown--
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -462,12 +490,19 @@ fun VerifyEmailScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Back,
-            contentDescription = "Sign out",
-            onClick = onSignOut,
-        )
-        Spacer(Modifier.height(24.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onSignOut) {
+                Text(
+                    text = "Sign out",
+                    color = colors.textSecondary,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
         Text(
             text = "Verify your email",
             style = MaterialTheme.typography.headlineLarge,
@@ -475,7 +510,7 @@ fun VerifyEmailScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Enter the 6-digit code we sent to $email.",
+            text = "Enter the 6-digit code we sent to $email. Don't see it? Check your spam or junk folder.",
             style = MaterialTheme.typography.bodyLarge,
             color = colors.textSecondary,
         )
@@ -495,11 +530,12 @@ fun VerifyEmailScreen(
             onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
             label = "Verification code",
             placeholder = "000000",
+            supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Number,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { onVerify(code) }),
+            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading && code.length == 6) onVerify(code) }),
         )
 
         Spacer(Modifier.height(24.dp))
@@ -511,9 +547,9 @@ fun VerifyEmailScreen(
         )
         Spacer(Modifier.height(12.dp))
         SecondaryPillButton(
-            text = "Resend code",
-            enabled = !uiState.loading,
-            onClick = onResend,
+            text = if (cooldown > 0) "Resend code (${cooldown}s)" else "Resend code",
+            enabled = !uiState.loading && cooldown == 0,
+            onClick = { onResend { cooldown = 60 } },
         )
     }
 }
@@ -558,7 +594,7 @@ fun ResetPasswordScreen(
             text = if (uiState.resetCodeSentTo == null) {
                 "Enter your account email and we'll send you a reset code."
             } else {
-                "Enter the 6-digit code and choose a new password."
+                "Enter the 6-digit code sent to ${uiState.resetCodeSentTo} and choose a new password. Don't see it? Check your spam or junk folder."
             },
             style = MaterialTheme.typography.bodyLarge,
             color = colors.textSecondary,
@@ -589,7 +625,7 @@ fun ResetPasswordScreen(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { onSendCode(email) }),
+                keyboardActions = KeyboardActions(onDone = { if (!uiState.loading) onSendCode(email) }),
             )
             Spacer(Modifier.height(24.dp))
             PrimaryPillButton(
@@ -603,6 +639,7 @@ fun ResetPasswordScreen(
                 onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
                 label = "Reset code",
                 placeholder = "000000",
+                supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Next,
@@ -620,7 +657,7 @@ fun ResetPasswordScreen(
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(
-                    onDone = { onResetPassword(uiState.resetCodeSentTo, code, newPassword) },
+                    onDone = { if (!uiState.loading) onResetPassword(uiState.resetCodeSentTo, code, newPassword) },
                 ),
             )
             Spacer(Modifier.height(24.dp))

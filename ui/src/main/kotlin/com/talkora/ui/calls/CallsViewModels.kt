@@ -136,6 +136,12 @@ class ActiveCallViewModel @Inject constructor(
 
     fun turnIntoVideo() = callManager.turnIntoVideo()
 
+    fun sendReaction(emoji: String) = callManager.sendReaction(emoji)
+
+    fun startScreenShare(permissionData: android.content.Intent) = callManager.startScreenShare(permissionData)
+
+    fun stopScreenShare() = callManager.stopScreenShare()
+
     fun toggleCamera() {
         val state = currentCall.value ?: return
         callManager.setCameraOn(!state.cameraOn)

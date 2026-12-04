@@ -3,13 +3,19 @@ package com.talkora.ui.profile
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.talkora.core.contracts.ActiveDevice
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.ExtrasRepository
+import com.talkora.core.contracts.PasskeyInfo
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.ProfileRepository
+import com.talkora.core.contracts.ReferralStats
 import com.talkora.core.contracts.SettingsRepository
+import com.talkora.core.contracts.StatusNote
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.UserSettings
+import com.talkora.ui.auth.PasskeyCeremonyResult
 import com.talkora.ui.components.toUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +29,7 @@ import javax.inject.Inject
 
 data class ProfileUiState(
     val me: Profile? = null,
+    val email: String? = null,
     val settings: UserSettings = UserSettings(
         messageNotifications = true,
         callNotifications = true,
@@ -31,42 +38,85 @@ data class ProfileUiState(
         shareReadReceipts = true,
     ),
     val blockedUsers: List<Profile> = emptyList(),
+    val passkeys: List<PasskeyInfo> = emptyList(),
+    val devices: List<ActiveDevice> = emptyList(),
+    val referrals: ReferralStats = ReferralStats(),
     val busy: Boolean = false,
+    val passwordCodeSent: Boolean = false,
     val error: String? = null,
     val message: String? = null,
 )
+
+private object NoopExtrasRepository : ExtrasRepository {
+    override val notes: StateFlow<Map<UserId, StatusNote>> = MutableStateFlow(emptyMap())
+    override val closeFriends: StateFlow<Set<UserId>> = MutableStateFlow(emptySet())
+    override suspend fun refreshNotes(): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun setStatusNote(note: String?): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun refreshCloseFriends(): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun setCloseFriend(friendId: UserId, close: Boolean): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun getMyDevices(): AppResult<List<ActiveDevice>> = AppResult.Success(emptyList())
+    override suspend fun revokeDevice(fid: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun setProfileAccent(hex: String?): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun claimReferral(referrerUsername: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun getReferralStats(): AppResult<ReferralStats> = AppResult.Success(ReferralStats())
+}
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val settingsRepository: SettingsRepository,
     private val authRepository: AuthRepository,
+    private val extrasRepository: ExtrasRepository,
 ) : ViewModel() {
+    /** Secondary constructor for unit tests that don't exercise extras. */
+    constructor(
+        profileRepository: ProfileRepository,
+        settingsRepository: SettingsRepository,
+        authRepository: AuthRepository,
+    ) : this(profileRepository, settingsRepository, authRepository, NoopExtrasRepository)
 
     private val busy = MutableStateFlow(false)
+    private val passwordCodeSent = MutableStateFlow(false)
+    private val passkeys = MutableStateFlow<List<PasskeyInfo>>(emptyList())
+    private val devices = MutableStateFlow<List<ActiveDevice>>(emptyList())
+    private val referrals = MutableStateFlow(ReferralStats())
     private val error = MutableStateFlow<String?>(null)
     private val message = MutableStateFlow<String?>(null)
 
+    private val extrasState = combine(passkeys, devices, referrals) { p, d, r -> Triple(p, d, r) }
+
     val uiState: StateFlow<ProfileUiState> = combine(
         profileRepository.observeMe(),
+        authRepository.email,
         settingsRepository.observe(),
         profileRepository.observeBlocked(),
+        extrasState,
         busy,
+        passwordCodeSent,
         error,
         message,
     ) { values ->
         val me = values[0] as Profile?
-        val settings = values[1] as UserSettings
+        val email = values[1] as String?
+        val settings = values[2] as UserSettings
         @Suppress("UNCHECKED_CAST")
-        val blocked = values[2] as List<Profile>
-        val isBusy = values[3] as Boolean
-        val err = values[4] as String?
-        val msg = values[5] as String?
+        val blocked = values[3] as List<Profile>
+        @Suppress("UNCHECKED_CAST")
+        val extras = values[4] as Triple<List<PasskeyInfo>, List<ActiveDevice>, ReferralStats>
+        val isBusy = values[5] as Boolean
+        val codeSent = values[6] as Boolean
+        val err = values[7] as String?
+        val msg = values[8] as String?
         ProfileUiState(
             me = me,
+            email = email,
             settings = settings,
             blockedUsers = blocked,
+            passkeys = extras.first,
+            devices = extras.second,
+            referrals = extras.third,
             busy = isBusy,
+            passwordCodeSent = codeSent,
             error = err,
             message = msg,
         )
@@ -81,21 +131,44 @@ class ProfileViewModel @Inject constructor(
         message.value = null
     }
 
-    fun updateProfile(displayName: String, bio: String, onSuccess: () -> Unit = {}) {
+    fun updateProfile(displayName: String, bio: String, username: String? = null, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             busy.value = true
             error.value = null
-            when (val res = profileRepository.update(displayName.trim(), bio.trim())) {
-                is AppResult.Success -> {
+            val current = uiState.value.me
+            val wantedUsername = username?.trim()?.removePrefix("@")?.lowercase()
+            val usernameChanged = wantedUsername != null && wantedUsername != current?.username
+            if (usernameChanged) {
+                if (!Regex("^[a-z0-9_]{3,20}$").matches(wantedUsername)) {
                     busy.value = false
-                    message.value = "Profile updated."
-                    onSuccess()
+                    error.value = "Username must be 3–20 lowercase letters, numbers, or underscores."
+                    return@launch
                 }
-                is AppResult.Failure -> {
-                    busy.value = false
-                    error.value = res.error.toUserMessage()
+                when (val uRes = profileRepository.claimUsername(wantedUsername)) {
+                    is AppResult.Success -> Unit
+                    is AppResult.Failure -> {
+                        busy.value = false
+                        error.value = uRes.error.toUserMessage()
+                        return@launch
+                    }
                 }
             }
+            val cleanName = displayName.trim()
+            val cleanBio = bio.trim()
+            val profileChanged = !usernameChanged || cleanName != current?.displayName || cleanBio != current?.bio
+            if (profileChanged) {
+                when (val res = profileRepository.update(cleanName, cleanBio)) {
+                    is AppResult.Success -> Unit
+                    is AppResult.Failure -> {
+                        busy.value = false
+                        error.value = res.error.toUserMessage()
+                        return@launch
+                    }
+                }
+            }
+            busy.value = false
+            message.value = if (usernameChanged) "Profile and username updated." else "Profile updated."
+            onSuccess()
         }
     }
 
@@ -152,6 +225,104 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun requestPasswordChangeCode(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onSent: () -> Unit = {},
+    ) {
+        if (currentPassword.isBlank()) {
+            error.value = "Enter your current password."
+            return
+        }
+        if (newPassword.length < 10) {
+            error.value = "New password must be at least 10 characters."
+            return
+        }
+        if (newPassword != confirmPassword) {
+            error.value = "New passwords do not match."
+            return
+        }
+        if (newPassword == currentPassword) {
+            error.value = "Choose a new password different from your current one."
+            return
+        }
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            message.value = null
+            val reauth = authRepository.reauthenticate(currentPassword)
+            if (reauth is AppResult.Failure) {
+                busy.value = false
+                error.value = reauth.error.toUserMessage()
+                return@launch
+            }
+            when (val sent = authRepository.requestPasswordChangeCode()) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    passwordCodeSent.value = true
+                    message.value = "A 6-digit verification code was sent to your email. Check your spam or junk folder if you don't see it."
+                    onSent()
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = sent.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun resendPasswordChangeCode(onSent: () -> Unit = {}) {
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val sent = authRepository.requestPasswordChangeCode()) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    message.value = "A new 6-digit code was sent to your email. Check your spam or junk folder if you don't see it."
+                    onSent()
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = sent.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun confirmPasswordChange(newPassword: String, code: String, onSuccess: () -> Unit) {
+        val clean = code.trim()
+        if (clean.length < 6) {
+            error.value = "Enter the 6-digit verification code."
+            return
+        }
+        if (newPassword.length < 10) {
+            error.value = "New password must be at least 10 characters."
+            return
+        }
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = authRepository.changePassword(newPassword, clean)) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    passwordCodeSent.value = false
+                    message.value = "Password changed. Other devices were signed out."
+                    onSuccess()
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = res.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun cancelPasswordChange() {
+        passwordCodeSent.value = false
+        clearFeedback()
+    }
+
     fun changePassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit) {
         if (newPassword.length < 10) {
             error.value = "New password must be at least 10 characters."
@@ -171,6 +342,153 @@ class ProfileViewModel @Inject constructor(
                     busy.value = false
                     message.value = "Password changed."
                     onSuccess()
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = res.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun loadPasskeys() {
+        viewModelScope.launch {
+            when (val res = authRepository.listPasskeys()) {
+                is AppResult.Success -> passkeys.value = res.value
+                is AppResult.Failure -> Unit // Silently ignore if passkeys aren't enabled yet on server.
+            }
+        }
+    }
+
+    fun loadDevices() {
+        viewModelScope.launch {
+            when (val res = extrasRepository.getMyDevices()) {
+                is AppResult.Success -> devices.value = res.value
+                is AppResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun revokeDevice(fid: String) {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = extrasRepository.revokeDevice(fid)) {
+                is AppResult.Success -> {
+                    devices.update { list -> list.filterNot { it.fid == fid } }
+                    busy.value = false
+                    message.value = "Device removed."
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = res.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun setProfileAccent(hex: String?) {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = extrasRepository.setProfileAccent(hex)) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    message.value = if (hex == null) "Profile accent reset." else "Profile accent updated."
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = if (res.error == com.talkora.core.contracts.AppError.PermissionDenied) {
+                        "Custom profile accents are a Verified perk. Get verified in the Relay chat to unlock them."
+                    } else {
+                        res.error.toUserMessage()
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadReferrals() {
+        viewModelScope.launch {
+            when (val res = extrasRepository.getReferralStats()) {
+                is AppResult.Success -> referrals.value = res.value
+                is AppResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun claimReferral(referrerUsername: String) {
+        val clean = referrerUsername.trim().removePrefix("@").lowercase()
+        if (clean.length < 3) {
+            error.value = "Enter your friend's Relay username."
+            return
+        }
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = extrasRepository.claimReferral(clean)) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    message.value = "Referral linked to @$clean!"
+                    loadReferrals()
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = res.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun addPasskey(runCeremony: suspend (requestJson: String) -> PasskeyCeremonyResult) {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            message.value = null
+            val challenge = when (val started = authRepository.startPasskeyRegistration()) {
+                is AppResult.Success -> started.value
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = started.error.toUserMessage()
+                    return@launch
+                }
+            }
+            when (val ceremony = runCeremony(challenge.optionsJson)) {
+                PasskeyCeremonyResult.Cancelled -> busy.value = false
+                is PasskeyCeremonyResult.Error -> {
+                    busy.value = false
+                    error.value = ceremony.message
+                }
+                is PasskeyCeremonyResult.Success -> {
+                    when (val done = authRepository.finishPasskeyRegistration(challenge.challengeId, ceremony.credentialJson)) {
+                        is AppResult.Success -> {
+                            passkeys.update { it + done.value }
+                            busy.value = false
+                            message.value = "Passkey added. You can use it to sign in when logged out."
+                        }
+                        is AppResult.Failure -> {
+                            busy.value = false
+                            error.value = done.error.toUserMessage()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun deletePasskey(id: String) {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = authRepository.deletePasskey(id)) {
+                is AppResult.Success -> {
+                    passkeys.update { list -> list.filterNot { it.id == id } }
+                    busy.value = false
+                    message.value = "Passkey removed."
                 }
                 is AppResult.Failure -> {
                     busy.value = false

@@ -5,6 +5,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
 import coil3.SingletonImageLoader
+import com.talkora.core.contracts.AccountSwitcher
 import com.talkora.core.contracts.ActiveConversation
 import com.talkora.core.contracts.AppStartup
 import com.talkora.core.contracts.AppearanceRepository
@@ -28,9 +29,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -43,7 +47,15 @@ internal object DataModule {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Provides @Singleton
-    fun store(@ApplicationContext context: Context): SecureStore = KeystoreSecureStore(context)
+    fun vault(@ApplicationContext context: Context): AccountVault =
+        AccountVault(AndroidVaultStore(context), restart = { AccountVault.restartProcess(context) })
+
+    @Provides
+    fun accountSwitcher(vault: AccountVault): AccountSwitcher = vault
+
+    @Provides @Singleton
+    fun store(@ApplicationContext context: Context, vault: AccountVault): SecureStore =
+        KeystoreSecureStore(context, vault.scopedName("secure"))
 
     @Provides @Singleton
     fun sessions(store: SecureStore) = StoredSessionManager(store)
@@ -55,10 +67,30 @@ internal object DataModule {
     fun account(client: SupabaseClient, store: SecureStore, sessions: StoredSessionManager) =
         Account(client, store, sessions, scope)
 
+    /** Keeps the multi-account switcher in sync with the signed-in account's latest profile. */
+    @Provides @IntoSet
+    fun vaultSync(account: Account, client: SupabaseClient, vault: AccountVault) = AppStartup {
+        scope.launch {
+            account.state.collect { state ->
+                val signedIn = state as? AccountState.SignedIn ?: return@collect
+                val profile = signedIn.profile ?: return@collect
+                val username = profile.username ?: return@collect
+                vault.recordSignedIn(
+                    userId = signedIn.userId,
+                    username = username,
+                    displayName = profile.displayName,
+                    email = client.auth.currentUserOrNull()?.email,
+                    avatarPath = profile.avatarPath,
+                )
+            }
+        }
+    }
+
     @Provides @Singleton
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
         files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, stickers: DeviceStickers, drafts: DeviceDrafts,
+        vault: AccountVault,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
@@ -68,11 +100,11 @@ internal object DataModule {
             looks.clear()
             drafts.clear()
             stickers.clear()
-        }, scope) { before.forEach { it.run() } }
+        }, scope, afterSignOut = { vault.onActiveSignedOut() }) { before.forEach { it.run() } }
 
     @Provides @Singleton
-    fun database(@ApplicationContext context: Context): LocalDatabase =
-        Room.databaseBuilder(context, LocalDatabase::class.java, "chats.db")
+    fun database(@ApplicationContext context: Context, vault: AccountVault): LocalDatabase =
+        Room.databaseBuilder(context, LocalDatabase::class.java, vault.scopedName("chats.db"))
             .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9, LocalDatabase.toVersion10)
             .build()
 
@@ -134,6 +166,25 @@ internal object DataModule {
     fun relay(@ApplicationContext context: Context, client: SupabaseClient, account: Account, badges: com.talkora.core.contracts.Badges) =
         SupabaseRelay(context, client, account, badges)
 
+    @Provides @Singleton
+    fun extrasRepo(client: SupabaseClient, account: Account) = SupabaseExtrasRepository(client, account)
+
+    @Provides
+    fun extras(repo: SupabaseExtrasRepository): com.talkora.core.contracts.ExtrasRepository = repo
+
+    @Provides @IntoSet
+    fun extrasStartup(repo: SupabaseExtrasRepository, account: Account) = AppStartup {
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
+                repo.clear()
+                if (user != null) {
+                    repo.refreshNotes()
+                    repo.refreshCloseFriends()
+                }
+            }
+        }
+    }
+
     @Provides
     fun relayService(relay: SupabaseRelay): com.talkora.core.contracts.RelayService = relay
 
@@ -144,7 +195,10 @@ internal object DataModule {
     @Provides @IntoSet
     fun relayStartup(relay: SupabaseRelay, account: Account) = AppStartup {
         scope.launch {
-            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collect { if (it != null) relay.refresh() }
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
+                relay.clear()
+                if (user != null) relay.refresh()
+            }
         }
     }
 
@@ -156,8 +210,15 @@ internal object DataModule {
         MediaOutbox(client, remote, preparer, files, e2e, r2)
 
     @Provides @Singleton
-    fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase, r2: R2Files) =
-        StoredFiles(context, client, keys = database.e2e(), r2 = r2)
+    fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase, r2: R2Files, vault: AccountVault) =
+        StoredFiles(
+            context = context,
+            client = client,
+            root = vault.scopedDir(context.cacheDir),
+            keys = database.e2e(),
+            filesRoot = vault.scopedDir(context.filesDir),
+            r2 = r2,
+        )
 
     @Provides @Singleton
     fun presence(client: SupabaseClient, remote: ChatRemote, account: Account): PresenceRepository =
@@ -176,7 +237,14 @@ internal object DataModule {
     fun pushSync(engine: SyncEngine): PushSync = engine
 
     @Provides @Singleton
-    fun looks(@ApplicationContext context: Context, preparer: MediaPreparer) = DeviceAppearance(context, preparer)
+    fun looks(@ApplicationContext context: Context, preparer: MediaPreparer, vault: AccountVault) =
+        DeviceAppearance(
+            context = context,
+            photos = preparer,
+            looksPrefs = vault.scopedName("looks"),
+            sizesPrefs = vault.scopedName("text_size"),
+            folder = File(vault.scopedDir(context.filesDir), "backgrounds"),
+        )
 
     @Provides @Singleton
     fun stickers(@ApplicationContext context: Context, files: StoredFiles, preparer: MediaPreparer) =
@@ -229,13 +297,14 @@ internal object DataModule {
     @Provides @Singleton
     fun backupService(
         @ApplicationContext context: Context, store: SecureStore, dao: ChatDao, client: SupabaseClient, config: BackendConfig,
-        account: Account, engine: SyncEngine,
+        account: Account, engine: SyncEngine, vault: AccountVault,
     ) = com.talkora.core.data.backup.ChatBackupService(
         context, store, dao,
         backupRemote(client, config),
         user = { account.userId },
         schedule = com.talkora.core.data.backup.WorkBackupSchedule(context),
         afterRestore = { engine.nudge() },
+        prefsName = vault.scopedName("backup"),
     )
 
     @Provides
@@ -275,7 +344,8 @@ internal object DataModule {
     fun recorder(@ApplicationContext context: Context): VoiceRecorder = DeviceVoiceRecorder(context, scope)
 
     @Provides @Singleton
-    fun deviceDrafts(@ApplicationContext context: Context) = DeviceDrafts(context)
+    fun deviceDrafts(@ApplicationContext context: Context, vault: AccountVault) =
+        DeviceDrafts(context, vault.scopedName("drafts"))
 
     @Provides
     fun drafts(store: DeviceDrafts): com.talkora.core.contracts.Drafts = store

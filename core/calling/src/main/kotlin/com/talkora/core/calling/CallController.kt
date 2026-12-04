@@ -249,6 +249,36 @@ internal class CallController(
 
     override fun turnIntoVideo() = onCall(::startVideo)
 
+    override fun sendReaction(emoji: String) = onCall { call ->
+        val clean = emoji.trim().take(16)
+        if (clean.isEmpty()) return@onCall
+        call.session?.sendReaction(clean)
+        change(call) { it.copy(lastReaction = com.talkora.core.contracts.CallReaction(clean, fromMe = true)) }
+    }
+
+    override fun startScreenShare(permissionData: android.content.Intent) = onCall { call ->
+        val session = call.session ?: return@onCall
+        // Android 14+ requires the foreground service to declare mediaProjection BEFORE getMediaProjection().
+        _current.value?.let { platform.show(it.copy(video = true, screenSharing = true)) }
+        delay(120)
+        val started = withContext(Dispatchers.IO) {
+            session.startScreenShare(permissionData) { stopScreenShare() }
+        }
+        if (started) {
+            call.video = true
+            change(call) { it.copy(video = true, screenSharing = true) }
+        } else {
+            _current.value?.let(platform::show)
+        }
+    }
+
+    override fun stopScreenShare() = onCall { call ->
+        val session = call.session ?: return@onCall
+        withContext(Dispatchers.IO) { session.stopScreenShare() }
+        change(call) { it.copy(screenSharing = false) }
+        _current.value?.let(platform::show)
+    }
+
     /** An audio call becomes a video call: the camera comes on, and the sound moves to the speaker. */
     private suspend fun startVideo(call: Active) {
         val session = call.session ?: return
@@ -469,6 +499,21 @@ internal class CallController(
         }
     }
 
+    private suspend fun monitorQuality(call: Active, session: RtcSession) {
+        while (!call.over && call.session === session) {
+            val rtt = runCatching { withTimeoutOrNull(2_000) { session.roundTripMs() } }.getOrNull()
+            if (rtt != null && !call.over) {
+                val q = when {
+                    rtt <= 150 -> com.talkora.core.contracts.CallQuality.GOOD
+                    rtt <= 350 -> com.talkora.core.contracts.CallQuality.FAIR
+                    else -> com.talkora.core.contracts.CallQuality.POOR
+                }
+                change(call) { if (it.quality == q) it else it.copy(quality = q) }
+            }
+            delay(3_000)
+        }
+    }
+
     private fun handle(call: Active, session: RtcSession, event: RtcEvent) {
         when (event) {
             is RtcEvent.RemoteCamera -> {
@@ -480,6 +525,9 @@ internal class CallController(
                 }
                 change(call) { it.copy(remoteVideoOn = event.on, video = call.video, cameraOn = call.cameraOn && session.cameraWorks) }
             }
+            is RtcEvent.Reaction -> {
+                change(call) { it.copy(lastReaction = com.talkora.core.contracts.CallReaction(event.emoji, fromMe = false)) }
+            }
             is RtcEvent.Connection -> when (event.state) {
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     call.recovery?.cancel()
@@ -488,9 +536,16 @@ internal class CallController(
                     audio.quiet()
                     change(call) { it.copy(phase = CallPhase.ACTIVE, connectedAt = it.connectedAt ?: Instant.now(), canAddVideo = session.canSendVideo) }
                     _current.value?.let(platform::show)
+                    call.scope.launch { monitorQuality(call, session) }
                 }
-                PeerConnection.PeerConnectionState.DISCONNECTED -> recover(call, session, wait = 3_000)
-                PeerConnection.PeerConnectionState.FAILED -> recover(call, session, wait = 0)
+                PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                    change(call) { it.copy(quality = com.talkora.core.contracts.CallQuality.POOR) }
+                    recover(call, session, wait = 3_000)
+                }
+                PeerConnection.PeerConnectionState.FAILED -> {
+                    change(call) { it.copy(quality = com.talkora.core.contracts.CallQuality.POOR) }
+                    recover(call, session, wait = 0)
+                }
                 else -> Unit
             }
             is RtcEvent.Candidate -> Unit

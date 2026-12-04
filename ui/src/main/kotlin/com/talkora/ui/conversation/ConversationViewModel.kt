@@ -81,6 +81,7 @@ data class ConversationUiState(
     val myProfile: Profile? = null,
     val summary: ConversationSummary? = null,
     val peerProfile: Profile? = null,
+    val groupMembers: List<Profile> = emptyList(),
     val peerPresence: Presence = Presence.Hidden,
     val typingUsers: List<UserId> = emptyList(),
     val page: MessagePage = MessagePage(emptyList(), hasMore = false, loadingMore = false, error = null),
@@ -166,6 +167,17 @@ class ConversationViewModel @Inject constructor(
         if (peerId != null) presenceRepository.observe(peerId) else flowOf(Presence.Hidden)
     }
 
+    private val groupMembersFlow = summaryFlow.flatMapLatest { summary ->
+        val ids = summary?.group?.members.orEmpty().distinct()
+        if (ids.isEmpty()) {
+            flowOf(emptyList())
+        } else {
+            combine(ids.map { uid -> profileRepository.observe(uid) }) { arr ->
+                arr.filterNotNull()
+            }
+        }
+    }
+
     init {
         activeConversation.set(conversationId)
         // A photo taken from the chat list, on its way to this chat.
@@ -210,12 +222,21 @@ class ConversationViewModel @Inject constructor(
         summaryFlow,
         peerProfileFlow,
         peerPresenceFlow,
-    ) { session, me, summary, peer, presence ->
+        groupMembersFlow,
+    ) { values ->
+        val session = values[0] as SessionState
+        val me = values[1] as Profile?
+        val summary = values[2] as ConversationSummary?
+        val peer = values[3] as Profile?
+        val presence = values[4] as Presence
+        @Suppress("UNCHECKED_CAST")
+        val members = values[5] as List<Profile>
         CoreBundle(
             myUserId = (session as? SessionState.Ready)?.userId ?: me?.id,
             myProfile = me,
             summary = summary,
             peerProfile = peer,
+            groupMembers = members,
             peerPresence = presence,
         )
     }
@@ -245,6 +266,7 @@ class ConversationViewModel @Inject constructor(
             myProfile = core.myProfile,
             summary = core.summary,
             peerProfile = core.peerProfile,
+            groupMembers = core.groupMembers.filterNot { it.id == core.myUserId },
             peerPresence = core.peerPresence,
             typingUsers = thread.typing,
             page = thread.page,
@@ -281,6 +303,7 @@ class ConversationViewModel @Inject constructor(
         val myProfile: Profile?,
         val summary: ConversationSummary?,
         val peerProfile: Profile?,
+        val groupMembers: List<Profile>,
         val peerPresence: Presence,
     )
 
@@ -353,6 +376,16 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun cancelPlace() = localState.update { it.copy(pendingPlace = null) }
+
+    fun sendPoll(question: String, options: List<String>) {
+        val encoded = RelayPoll.encode(question, options)
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(replyingTo = null) }
+        viewModelScope.launch {
+            val res = messageRepository.sendText(conversationId, encoded, replyTo = replyId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
 
     fun sendPlace() {
         val place = localState.value.pendingPlace ?: return

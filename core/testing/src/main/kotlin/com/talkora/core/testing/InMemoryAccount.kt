@@ -3,6 +3,7 @@ package com.talkora.core.testing
 import android.net.Uri
 import com.talkora.core.contracts.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -14,6 +15,7 @@ private const val MIN_PASSWORD = 10
 class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
     override val session: StateFlow<SessionState> = b.session
     override val email: Flow<String?> = flowOf("you@example.com")
+    private val passkeys = MutableStateFlow<List<PasskeyInfo>>(emptyList())
 
     override suspend fun register(email: String, password: String, humanCheck: String?): AppResult<Unit> = when {
         "@" !in email -> fail(AppError.InvalidInput("email"))
@@ -32,6 +34,44 @@ class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
         else -> moveTo(SessionState.Ready(b.me.id))
     }
 
+    override suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge> = AppResult.Success(
+        PasskeyChallenge("inmem-auth-challenge", """{"challenge":"inmem","rpId":"relay-chat-1fg.pages.dev"}"""),
+    )
+
+    override suspend fun finishPasskeySignIn(challengeId: String, credentialJson: String): AppResult<Unit> =
+        if (challengeId.isBlank() || credentialJson.isBlank()) fail(AppError.InvalidInput("webauthnVerificationFailed"))
+        else moveTo(SessionState.Ready(b.me.id))
+
+    override suspend fun startPasskeyRegistration(): AppResult<PasskeyChallenge> = AppResult.Success(
+        PasskeyChallenge("inmem-reg-challenge", """{"challenge":"inmem","rp":{"id":"relay-chat-1fg.pages.dev","name":"Relay"}}"""),
+    )
+
+    override suspend fun finishPasskeyRegistration(challengeId: String, credentialJson: String): AppResult<PasskeyInfo> {
+        if (challengeId.isBlank() || credentialJson.isBlank()) return fail(AppError.InvalidInput("webauthnVerificationFailed"))
+        val created = PasskeyInfo(
+            id = "pk-${passkeys.value.size + 1}",
+            friendlyName = "This device",
+            createdAt = java.time.Instant.now(),
+            lastUsedAt = null,
+        )
+        passkeys.update { it + created }
+        return AppResult.Success(created)
+    }
+
+    override suspend fun listPasskeys(): AppResult<List<PasskeyInfo>> = AppResult.Success(passkeys.value)
+
+    override suspend fun renamePasskey(id: String, friendlyName: String): AppResult<PasskeyInfo> {
+        val current = passkeys.value.firstOrNull { it.id == id } ?: return fail(AppError.NotFound)
+        val updated = current.copy(friendlyName = friendlyName.trim().take(120))
+        passkeys.update { list -> list.map { if (it.id == id) updated else it } }
+        return AppResult.Success(updated)
+    }
+
+    override suspend fun deletePasskey(id: String): AppResult<Unit> {
+        passkeys.update { list -> list.filterNot { it.id == id } }
+        return ok
+    }
+
     override suspend fun sendPasswordReset(email: String): AppResult<Unit> = ok
 
     override suspend fun resetPassword(email: String, code: String, newPassword: String): AppResult<Unit> = when {
@@ -43,8 +83,13 @@ class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
     override suspend fun reauthenticate(password: String): AppResult<Unit> =
         if (password == "wrong") fail(AppError.InvalidCredentials) else ok
 
-    override suspend fun changePassword(new: String): AppResult<Unit> =
-        if (new.length < MIN_PASSWORD) fail(AppError.WeakPassword) else ok
+    override suspend fun requestPasswordChangeCode(): AppResult<Unit> = ok
+
+    override suspend fun changePassword(new: String, code: String?): AppResult<Unit> = when {
+        new.length < MIN_PASSWORD -> fail(AppError.WeakPassword)
+        code != null && code != InMemoryBackend.CODE -> fail(AppError.InvalidCode)
+        else -> ok
+    }
 
     override suspend fun signOut(): AppResult<Unit> = moveTo(SessionState.SignedOut)
     override suspend fun signOutEverywhere(): AppResult<Unit> = signOut()
@@ -63,9 +108,21 @@ class InMemoryProfileRepository(private val b: InMemoryBackend) : ProfileReposit
         if (userId == b.me.id) b.myProfile else flowOf(b.profile(userId))
 
     override suspend fun claimUsername(username: String): AppResult<Unit> {
-        if (!Regex("^[a-z0-9_]{3,20}$").matches(username)) return fail(AppError.InvalidInput("username"))
-        if (b.people.any { it.username == username }) return fail(AppError.UsernameTaken)
-        b.myProfile.update { it.copy(username = username) }
+        val clean = username.trim().lowercase()
+        if (!Regex("^[a-z0-9_]{3,20}$").matches(clean)) return fail(AppError.InvalidInput("username"))
+        val cur = b.myProfile.value
+        if (cur.username == clean) return ok
+        val changedAt = cur.usernameChangedAt
+        if (cur.username.isNotBlank() && changedAt != null && changedAt.plus(15, java.time.temporal.ChronoUnit.DAYS).isAfter(java.time.Instant.now())) {
+            return fail(AppError.InvalidInput("usernameCooldown"))
+        }
+        if (b.people.any { it.username == clean }) return fail(AppError.UsernameTaken)
+        b.myProfile.update {
+            it.copy(
+                username = clean,
+                usernameChangedAt = if (cur.username.isNotBlank()) java.time.Instant.now() else cur.usernameChangedAt,
+            )
+        }
         b.session.value = SessionState.Ready(b.me.id)
         return ok
     }
@@ -112,5 +169,41 @@ class InMemorySettingsRepository(private val b: InMemoryBackend) : SettingsRepos
     override suspend fun update(settings: UserSettings): AppResult<Unit> {
         b.settings.value = settings
         return ok
+    }
+}
+
+class InMemoryAccountSwitcher(private val b: InMemoryBackend) : AccountSwitcher {
+    private val _accounts = MutableStateFlow(
+        listOf(
+            SavedAccount(
+                userId = b.me.id,
+                username = b.me.username,
+                displayName = b.me.displayName,
+                email = "you@example.com",
+                photo = b.me.photo,
+                active = true,
+            ),
+        ),
+    )
+    override val accounts: StateFlow<List<SavedAccount>> = _accounts
+    private val _canReturn = MutableStateFlow(false)
+    override val canReturnToPrevious: StateFlow<Boolean> = _canReturn
+    override val canAddMore: StateFlow<Boolean> = MutableStateFlow(true)
+
+    override fun switchTo(userId: UserId) {
+        _accounts.update { list -> list.map { it.copy(active = it.userId == userId) } }
+        _canReturn.value = false
+        b.session.value = SessionState.Ready(userId)
+    }
+
+    override fun addAccount() {
+        _canReturn.value = true
+        b.session.value = SessionState.SignedOut
+    }
+
+    override fun cancelAddAccount() {
+        _canReturn.value = false
+        val active = _accounts.value.firstOrNull { it.active } ?: _accounts.value.firstOrNull()
+        if (active != null) b.session.value = SessionState.Ready(active.userId)
     }
 }

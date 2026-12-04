@@ -39,8 +39,9 @@ internal class ChatBackupService(
     /** Runs sync again once restored messages are in, so the chat list shows their words. */
     private val afterRestore: () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
+    prefsName: String = "backup",
 ) : ChatBackups {
-    private val prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val lock = Mutex()
     private val _status = MutableStateFlow(BackupStatus())
     override val status: StateFlow<BackupStatus> = _status.asStateFlow()

@@ -15,14 +15,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal class DeviceAppearance(context: Context, private val photos: MediaPreparer) : AppearanceRepository {
-    private val store = context.getSharedPreferences("looks", Context.MODE_PRIVATE)
-    private val folder = File(context.filesDir, "backgrounds")
+internal class DeviceAppearance(
+    context: Context,
+    private val photos: MediaPreparer,
+    looksPrefs: String = "looks",
+    sizesPrefs: String = "text_size",
+    private val folder: File = File(context.filesDir, "backgrounds"),
+) : AppearanceRepository {
+    private val store = context.getSharedPreferences(looksPrefs, Context.MODE_PRIVATE)
     private val looks = MutableStateFlow(
         store.all.mapNotNull { (key, value) -> (value as? String)?.let(::read)?.let { key to it } }.toMap(),
     )
 
-    private val sizes = context.getSharedPreferences("text_size", Context.MODE_PRIVATE)
+    private val sizes = context.getSharedPreferences(sizesPrefs, Context.MODE_PRIVATE)
     private val _textScale = MutableStateFlow(sizes.getFloat("scale", 1f))
     override val textScale: kotlinx.coroutines.flow.StateFlow<Float> = _textScale
 

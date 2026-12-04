@@ -52,6 +52,7 @@ import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.isRelay
 import com.talkora.core.contracts.MediaRepository
 import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.MessageRepository
@@ -122,7 +123,7 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onOpen: (ConversationI
     }
     taken?.let { item ->
         SendToChats(
-            chats = chats.filter { it.otherAccepted && it.accepted },
+            chats = chats.filter { it.otherAccepted && it.accepted && it.otherUser?.isRelay != true },
             video = item.kind == MessageKind.VIDEO,
             onBack = { taken = null },
             onSend = { picked, caption ->
@@ -155,11 +156,14 @@ private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack
     var searching by remember { mutableStateOf(false) }
     val shown = chats.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
 
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(
+        onDismissRequest = { if (searching) { searching = false; query = "" } else onBack() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack).semantics { contentDescription = "Back" },
+                    Modifier.size(44.dp).clip(CircleShape).clickable { if (searching) { searching = false; query = "" } else onBack() }.semantics { contentDescription = "Back" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(TalkoraIcons.Back, contentDescription = null, tint = colors.textPrimary) }
                 if (searching) {
@@ -185,6 +189,8 @@ private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack
             }
             if (chats.isEmpty()) {
                 Text("Start a chat first.", color = colors.textSecondary, modifier = Modifier.padding(20.dp))
+            } else if (shown.isEmpty()) {
+                Text("No matching chats.", color = colors.textSecondary, modifier = Modifier.padding(20.dp))
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (shown.isNotEmpty()) item {
@@ -207,7 +213,7 @@ private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack
                             if (on) {
                                 Surface(shape = CircleShape, color = colors.accent, modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(TalkoraIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Icon(TalkoraIcons.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(13.dp))
                                     }
                                 }
                             }
@@ -242,7 +248,7 @@ private fun SendToChats(chats: List<ConversationSummary>, video: Boolean, onBack
                         onClick = { onSend(picked.toList(), if (video) caption.trim() else null) }, shape = CircleShape, color = colors.accent,
                         modifier = Modifier.size(54.dp).semantics { contentDescription = "Send" },
                     ) {
-                        Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Send, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }

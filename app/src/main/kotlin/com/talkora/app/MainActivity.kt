@@ -45,6 +45,14 @@ class MainActivity : FragmentActivity() {
             if (locks.app.value.enabled) AppLockState.locked.value = true
         }
         showOverLock(hasCall(calls.current.value?.phase))
+        val privacyPrefs = getSharedPreferences("privacy_flags", MODE_PRIVATE)
+        AppWindow.blockScreenshots.value = privacyPrefs.getBoolean("blockScreenshots", false)
+        lifecycleScope.launch {
+            AppWindow.blockScreenshots.collect { block ->
+                if (block) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
         // Only a call may be seen over a locked screen, and only while there is one.
         lifecycleScope.launch {
             calls.current.map { hasCall(it?.phase) }.distinctUntilChanged().collect(::showOverLock)
@@ -134,7 +142,15 @@ class MainActivity : FragmentActivity() {
             return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
         }
         if (intent?.getBooleanExtra(LaunchExtras.FRIENDS, false) == true) return StartTarget.Friends
-        intent?.data?.takeIf { it.scheme == "relay" && it.host == "add" }?.lastPathSegment?.let { return StartTarget.AddUser(it) }
+        intent?.data?.let { uri ->
+            val username = when {
+                uri.scheme == "relay" && uri.host == "add" -> uri.lastPathSegment
+                uri.scheme == "https" && uri.host == "relay-chat-1fg.pages.dev" && uri.pathSegments.size >= 2 && uri.pathSegments[0] == "u" ->
+                    uri.pathSegments[1]
+                else -> null
+            }
+            if (!username.isNullOrBlank()) return StartTarget.AddUser(username)
+        }
         return intent?.getStringExtra(LaunchExtras.CONVERSATION_ID)?.let { StartTarget.Conversation(ConversationId(it), null) }
     }
 }

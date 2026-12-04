@@ -46,6 +46,7 @@ internal sealed interface RtcEvent {
     data class Candidate(val value: CandidateInfo) : RtcEvent
     data class Connection(val state: PeerConnection.PeerConnectionState) : RtcEvent
     data class RemoteCamera(val on: Boolean) : RtcEvent
+    data class Reaction(val emoji: String) : RtcEvent
 }
 
 /** The WebRTC engine, once per process. */
@@ -88,6 +89,7 @@ internal class RtcSession(
 ) {
     /** Made when the camera is first wanted: an audio call does not open it. */
     private var capturer: VideoCapturer? = null
+    private var screenCapturer: org.webrtc.ScreenCapturerAndroid? = null
     val events = Channel<RtcEvent>(Channel.UNLIMITED)
 
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
@@ -149,9 +151,14 @@ internal class RtcSession(
 
             override fun onMessage(buffer: DataChannel.Buffer) {
                 val bytes = ByteArray(buffer.data.remaining().coerceAtMost(100)).also { buffer.data.get(it) }
-                when (String(bytes)) {
-                    "camera:on" -> events.trySend(RtcEvent.RemoteCamera(true))
-                    "camera:off" -> events.trySend(RtcEvent.RemoteCamera(false))
+                val msg = String(bytes)
+                when {
+                    msg == "camera:on" -> events.trySend(RtcEvent.RemoteCamera(true))
+                    msg == "camera:off" -> events.trySend(RtcEvent.RemoteCamera(false))
+                    msg.startsWith("react:") -> {
+                        val emoji = msg.removePrefix("react:").trim().take(16)
+                        if (emoji.isNotEmpty()) events.trySend(RtcEvent.Reaction(emoji))
+                    }
                 }
             }
         })
@@ -251,8 +258,77 @@ internal class RtcSession(
 
     private fun announceCamera() {
         if (closed || state.state() != DataChannel.State.OPEN) return
-        val on = cameraOn && capturer != null
+        val on = (cameraOn && capturer != null) || screenCapturer != null
         state.send(DataChannel.Buffer(ByteBuffer.wrap((if (on) "camera:on" else "camera:off").toByteArray()), false))
+    }
+
+    fun sendReaction(emoji: String) {
+        if (closed || state.state() != DataChannel.State.OPEN) return
+        val payload = "react:${emoji.take(16)}".toByteArray()
+        state.send(DataChannel.Buffer(ByteBuffer.wrap(payload), false))
+    }
+
+    @Synchronized
+    fun startScreenShare(permissionData: android.content.Intent, onStopped: () -> Unit): Boolean {
+        if (closed) return false
+        return try {
+            if (capturing) {
+                runCatching { capturer?.stopCapture() }
+                capturing = false
+            }
+            screenCapturer?.let {
+                runCatching { it.stopCapture() }
+                runCatching { it.dispose() }
+            }
+            val sc = org.webrtc.ScreenCapturerAndroid(
+                permissionData,
+                object : android.media.projection.MediaProjection.Callback() {
+                    override fun onStop() {
+                        onStopped()
+                    }
+                },
+            )
+            sc.initialize(helper, context, videoSource.capturerObserver)
+            sc.startCapture(720, 1280, 15)
+            screenCapturer = sc
+            localVideo.setEnabled(true)
+            announceCamera()
+            true
+        } catch (_: Exception) {
+            screenCapturer = null
+            false
+        }
+    }
+
+    @Synchronized
+    fun stopScreenShare() {
+        val sc = screenCapturer ?: return
+        screenCapturer = null
+        runCatching { sc.stopCapture() }
+        runCatching { sc.dispose() }
+        if (!closed && cameraOn) {
+            capturer?.let {
+                runCatching { it.startCapture(1280, 720, 30); capturing = true }
+            }
+            localVideo.setEnabled(capturing)
+        } else if (!closed) {
+            localVideo.setEnabled(false)
+        }
+        announceCamera()
+    }
+
+    /** Current ICE candidate-pair round-trip time in milliseconds, or null if unavailable. */
+    suspend fun roundTripMs(): Int? = suspendCancellableCoroutine { waiting ->
+        if (closed) {
+            waiting.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        connection.getStats { report ->
+            val rttSec = report.statsMap.values
+                .firstOrNull { it.type == "candidate-pair" && it.members["state"] == "succeeded" && it.members["nominated"] == true }
+                ?.members?.get("currentRoundTripTime") as? Number
+            waiting.resume(rttSec?.let { (it.toDouble() * 1000.0).toInt() })
+        }
     }
 
     /** Total bytes of sound and picture received. */
@@ -270,6 +346,7 @@ internal class RtcSession(
     @Synchronized
     fun close() {
         if (closed) return
+        stopScreenShare()
         setCamera(false)
         closed = true
         _remoteVideo.value = null

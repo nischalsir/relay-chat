@@ -133,7 +133,9 @@ internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, o
                 val x = (if (alignEnd) anchor.right.toInt() - popupContentSize.width else anchor.left.toInt())
                     .coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap))
                 val above = anchor.top.toInt() - popupContentSize.height - gap
-                val y = if (above >= top) above else anchor.bottom.toInt() + gap
+                val rawY = if (above >= top) above else anchor.bottom.toInt() + gap
+                val maxY = (windowSize.height - popupContentSize.height - gap).coerceAtLeast(top)
+                val y = rawY.coerceIn(top, maxY)
                 return IntOffset(x, y)
             }
         }

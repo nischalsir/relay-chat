@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.UserId
+import com.talkora.core.contracts.isRelay
 import com.talkora.ui.components.SoftCircleIconButton
 import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.TalkoraAvatar
@@ -52,16 +54,29 @@ fun SearchAndNewChatScreen(
     onCall: ((UserId, video: Boolean) -> Unit)? = null,
     /** Set on New chat: shows "New group" at the top. */
     onNewGroup: (() -> Unit)? = null,
+    /** Set on Search: typing the user's secret vault code silently unlocks hidden locked chats. */
+    onOpenVault: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
     val cleanQuery = uiState.query.trim().removePrefix("@")
+    androidx.compose.runtime.LaunchedEffect(uiState.query) {
+        if (onOpenVault != null && com.talkora.ui.profile.PrivacyFlags.matchesVaultCode(context, uiState.query)) {
+            onQueryChange("")
+            onOpenVault()
+        }
+    }
+    // Relay takes no calls and calls are one-to-one, so picking someone to call leaves Relay and groups out.
+    val people = if (onCall == null) uiState.userResults else uiState.userResults.filterNot { it.id.isRelay }
+    val chats = if (onCall == null) uiState.matchingConversations else uiState.matchingConversations.filter { it.group == null && it.otherUser?.isRelay != true }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier
@@ -145,7 +160,7 @@ fun SearchAndNewChatScreen(
                             )
                         }
                     }
-                } else if (uiState.userResults.isEmpty()) {
+                } else if (people.isEmpty()) {
                     item(key = "people_empty") {
                         Text(
                             text = "No users found starting with \"@$cleanQuery\".",
@@ -155,7 +170,7 @@ fun SearchAndNewChatScreen(
                         )
                     }
                 } else {
-                    items(uiState.userResults, key = { "u_${it.id.value}" }) { profile ->
+                    items(people, key = { "u_${it.id.value}" }) { profile ->
                         UserSearchRow(
                             profile = profile,
                             opening = uiState.openingUserId == profile.id,
@@ -176,11 +191,11 @@ fun SearchAndNewChatScreen(
             }
 
             // Section 2: Matching existing conversations / contacts
-            if (uiState.matchingConversations.isNotEmpty()) {
+            if (chats.isNotEmpty()) {
                 item(key = "chats_header") {
                     SectionLabel(if (uiState.query.isBlank()) "Contacts & recent chats" else "Conversations")
                 }
-                items(uiState.matchingConversations, key = { "c_${it.id.value}" }) { summary ->
+                items(chats, key = { "c_${it.id.value}" }) { summary ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -194,13 +209,17 @@ fun SearchAndNewChatScreen(
                         TalkoraAvatar(name = summary.title, photo = summary.photo, size = 48.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = summary.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = summary.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (summary.group == null) com.talkora.ui.relay.NameBadge(summary.otherUser, 15.dp, Modifier.padding(start = 4.dp))
+                            }
                             summary.lastMessage?.text?.takeIf { it.isNotBlank() && onCall == null }?.let { preview ->
                                 Text(
                                     text = preview,
@@ -265,13 +284,17 @@ private fun UserSearchRow(
         TalkoraAvatar(name = profile.displayName, photo = profile.photo, size = 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = profile.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = profile.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                com.talkora.ui.relay.NameBadge(profile.id, 15.dp, Modifier.padding(start = 4.dp))
+            }
             Text(
                 text = "@${profile.username}" + if (profile.bio.isNotBlank()) " · ${profile.bio}" else "",
                 style = MaterialTheme.typography.bodySmall,

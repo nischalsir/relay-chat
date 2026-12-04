@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.talkora.core.contracts.isRelay
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.UserId
@@ -107,11 +108,23 @@ fun ChatsScreen(
     extraCard: @Composable () -> Unit = {},
     /** Story circles, over all chats. */
     stories: @Composable () -> Unit = {},
+    /** Current signed-in user id to scope custom chat folders per account. */
+    userScope: String = "",
 ) {
     val colors = TalkoraTheme.colors
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<ConversationSummary?>(null) }
     var confirmDelete by remember { mutableStateOf<ConversationSummary?>(null) }
+    var folders by remember(userScope) { mutableStateOf(ChatFoldersStore.load(context, userScope)) }
+    var activeFolderId by remember(userScope) { mutableStateOf<String?>(null) }
+    var editingFolder by remember { mutableStateOf<ChatFolder?>(null) }
+    var creatingFolder by remember { mutableStateOf(false) }
+    val activeFolder = folders.firstOrNull { it.id == activeFolderId }
+    val visibleConversations = remember(uiState.conversations, uiState.allActiveConversations, activeFolder) {
+        if (activeFolder != null) uiState.allActiveConversations.filter { it.id.value in activeFolder.chatIds }
+        else uiState.conversations
+    }
 
     Column(
         modifier = Modifier
@@ -200,24 +213,6 @@ fun ChatsScreen(
             }
         }
 
-        // Category filter pills (All, Favorites [pinned], Unread, Archived)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-        ) {
-            items(ChatFilter.entries, key = { it.name }) { filter ->
-                TalkoraFilterPill(
-                    label = filter.label,
-                    selected = uiState.filter == filter,
-                    badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
-                    onClick = { onSelectFilter(filter) },
-                )
-            }
-        }
-
         val mediaEnabled = LocalFeatures.current.media
         LazyColumn(
             modifier = Modifier
@@ -235,8 +230,80 @@ fun ChatsScreen(
                 }
             }
 
-            if (uiState.filter == ChatFilter.ALL && mediaEnabled) {
+            // Stories strip at the top, followed by All / Favorites / Unread / Archived filter pills.
+            if (mediaEnabled) {
                 item(key = "stories") { stories() }
+            }
+            item(key = "filters") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 10.dp),
+                ) {
+                    items(ChatFilter.entries, key = { it.name }) { filter ->
+                        TalkoraFilterPill(
+                            label = filter.label,
+                            selected = activeFolder == null && uiState.filter == filter,
+                            badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
+                            onClick = {
+                                activeFolderId = null
+                                onSelectFilter(filter)
+                            },
+                        )
+                    }
+                    items(folders, key = { "folder_${it.id}" }) { folder ->
+                        val selected = activeFolder?.id == folder.id
+                        val unreadInFolder = uiState.allActiveConversations.count { it.id.value in folder.chatIds && it.unreadCount > 0 }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) colors.accent else colors.surfaceSubtle,
+                            modifier = Modifier.combinedClickable(
+                                onClick = { activeFolderId = folder.id },
+                                onLongClick = { editingFolder = folder },
+                            ),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) colors.onAccent else colors.textPrimary,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                                if (unreadInFolder > 0) {
+                                    Text(
+                                        text = unreadInFolder.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (folders.size < 6) {
+                        item(key = "add_folder") {
+                            Surface(
+                                onClick = { creatingFolder = true },
+                                shape = RoundedCornerShape(50),
+                                color = colors.surfaceSubtle,
+                            ) {
+                                Text(
+                                    text = "+ Folder",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             item(key = "update") {
                 UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -249,15 +316,22 @@ fun ChatsScreen(
                 }
             }
             item(key = "locked") {
-                AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                val hideLocked = com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)
+                AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL && activeFolder == null && !hideLocked, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     LockedBanner(uiState.lockedCount, onLockedChats, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
             }
 
             when {
                 uiState.loading -> item(key = "skeleton") { TalkoraLoadingListSkeleton() }
-                uiState.conversations.isEmpty() -> item(key = "empty") {
-                    val (title, subtitle, actionLabel) = when (uiState.filter) {
+                visibleConversations.isEmpty() -> item(key = "empty") {
+                    val (title, subtitle, actionLabel) = if (activeFolder != null) {
+                        Triple(
+                            "No chats in ${activeFolder.name}",
+                            "Edit this folder to add conversations, or long-press the folder pill anytime.",
+                            "Edit folder",
+                        )
+                    } else when (uiState.filter) {
                         ChatFilter.ALL -> Triple(
                             "No conversations yet",
                             "Chat with your friends. Add someone from the Friends tab, and once they accept you can talk.",
@@ -289,13 +363,17 @@ fun ChatsScreen(
                             title = title,
                             subtitle = subtitle,
                             actionLabel = actionLabel,
-                            onAction = if (actionLabel != null) onNewChatClick else null,
+                            onAction = when {
+                                activeFolder != null -> ({ editingFolder = activeFolder })
+                                actionLabel != null -> onNewChatClick
+                                else -> null
+                            },
                         )
                     }
                 }
                 else -> {
                     items(
-                        items = uiState.conversations,
+                        items = visibleConversations,
                         key = { it.id.value },
                     ) { summary ->
                         ChatRow(
@@ -310,6 +388,30 @@ fun ChatsScreen(
                 }
             }
         }
+    }
+
+    if (creatingFolder || editingFolder != null) {
+        val target = editingFolder
+        FolderEditorSheet(
+            editing = target,
+            conversations = uiState.allActiveConversations,
+            onSave = { name, chatIds ->
+                folders = ChatFoldersStore.upsert(context, userScope, target?.id, name, chatIds)
+                creatingFolder = false
+                editingFolder = null
+            },
+            onDelete = target?.let { f ->
+                {
+                    folders = ChatFoldersStore.delete(context, userScope, f.id)
+                    if (activeFolderId == f.id) activeFolderId = null
+                    editingFolder = null
+                }
+            },
+            onDismiss = {
+                creatingFolder = false
+                editingFolder = null
+            },
+        )
     }
 
     actionTarget?.let { target ->
@@ -366,7 +468,8 @@ fun ChatsScreen(
                         },
                     )
                 }
-                SettingsRow(
+                // Relay is part of the app: its chat always stays, so it can't be deleted.
+                if (target.otherUser?.isRelay != true) SettingsRow(
                     icon = TalkoraIcons.Trash,
                     title = "Delete chat",
                     showChevron = false,

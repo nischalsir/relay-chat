@@ -270,9 +270,21 @@
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
       "otp_expiry": 3600,
-      // Custom email templates (supabase/templates/confirmation.html, recovery.html) are not declared here: the free
-      // plan refuses template changes without custom SMTP, and a declared template makes every `config push` fail.
-      // Add them back as "template": { "confirmation": { "subject": ..., "content_path": ... }, ... } once SMTP is set up.
+      // Custom email templates used for 6-digit OTP flows (signup, password reset, password change).
+      "template": {
+        "confirmation": {
+          "subject": "Confirm your Relay email",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Reset your Relay password",
+          "content_path": "./supabase/templates/recovery.html"
+        },
+        "reauthentication": {
+          "subject": "{{ .Token }} is your Relay verification code",
+          "content_path": "./supabase/templates/reauthentication.html"
+        }
+      },
 
       // Use a production-ready SMTP server
       // "smtp": {
@@ -515,15 +527,27 @@
         "site_url": "https://mewtlobdjevshyhpsobp.supabase.co",
         "additional_redirect_urls": [],
         "rate_limit": {
-          "email_sent": 2,
+          // Brevo custom SMTP is configured on the hosted project (300 emails/day free tier).
+          "email_sent": 30,
           "sign_in_sign_ups": 30,
           "token_verifications": 30
         },
         "email": {
-          // Temporary, by owner's choice on 2026-12-01: nobody outside the team can receive codes until
-          // custom SMTP is set up. Turn back on then.
-          "enable_confirmations": false,
+          "enable_confirmations": true,
+          "secure_password_change": true,
           "max_frequency": "1m0s"
+        },
+        "passkey": {
+          "enabled": true,
+          "max_passkeys_per_user": 10
+        },
+        "webauthn": {
+          "rp_display_name": "Relay",
+          "rp_id": "relay-chat-1fg.pages.dev",
+          "rp_origins": [
+            "https://relay-chat-1fg.pages.dev",
+            "android:apk-key-hash:FKvGJtGDtnomGYFfcyKG_ebfmef8bVk5LrrcbDfHb2c"
+          ]
         },
         // New accounts need a pass from the Cloudflare Turnstile check on the sign-up screen (signup-check function).
         // Live only: local tests sign up without it.

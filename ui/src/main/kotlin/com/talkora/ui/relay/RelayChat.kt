@@ -32,19 +32,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -114,6 +120,9 @@ val LocalBadges = staticCompositionLocalOf { BadgeSource(emptyMap()) {} }
 fun ProvideBadges(source: BadgeSource, content: @Composable () -> Unit) = CompositionLocalProvider(LocalBadges provides source, content = content)
 
 private val VerifiedBlue = Color(0xFF0095F6)
+private val OfficialGoldLight = Color(0xFFFFDF6B)
+private val OfficialGoldMid = Color(0xFFF59E0B)
+private val OfficialGoldDeep = Color(0xFFB45309)
 
 /** Relay's own mark, or the verified tick. Nothing for everyone else. */
 @Composable
@@ -129,14 +138,14 @@ fun NameBadge(user: UserId?, size: Dp = 16.dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun OfficialMark(size: Dp = 16.dp, modifier: Modifier = Modifier) = Seal(size, "Official Relay account", modifier)
+fun OfficialMark(size: Dp = 16.dp, modifier: Modifier = Modifier) = Seal(size, "Official Relay account", golden = true, modifier = modifier)
 
 @Composable
-fun VerifiedMark(size: Dp = 16.dp, modifier: Modifier = Modifier) = Seal(size, "Verified", modifier)
+fun VerifiedMark(size: Dp = 16.dp, modifier: Modifier = Modifier) = Seal(size, "Verified", golden = false, modifier = modifier)
 
-/** The verified seal: a blue rosette with eight rounded scallops and a white tick, the badge people know from big apps. */
+/** The verified seal: an eight-scallop rosette with a crisp white tick — gold for Relay's official account, blue for verified users. */
 @Composable
-private fun Seal(size: Dp, description: String, modifier: Modifier) {
+private fun Seal(size: Dp, description: String, golden: Boolean, modifier: Modifier) {
     Canvas(modifier.size(size).semantics { contentDescription = description }) {
         val s = this.size.minDimension
         val outer = s / 2f
@@ -152,13 +161,23 @@ private fun Seal(size: Dp, description: String, modifier: Modifier) {
             }
             close()
         }
-        drawPath(rosette, VerifiedBlue)
+        if (golden) {
+            val gold = androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = listOf(OfficialGoldLight, OfficialGoldMid, OfficialGoldDeep),
+                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                end = androidx.compose.ui.geometry.Offset(s, s),
+            )
+            drawPath(rosette, brush = gold)
+            drawPath(rosette, color = OfficialGoldDeep.copy(alpha = 0.45f), style = Stroke(width = s * 0.045f))
+        } else {
+            drawPath(rosette, VerifiedBlue)
+        }
         val tick = Path().apply {
             moveTo(s * 0.3f, s * 0.51f)
             lineTo(s * 0.44f, s * 0.645f)
             lineTo(s * 0.71f, s * 0.375f)
         }
-        drawPath(tick, Color.White, style = Stroke(width = s * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(tick, Color.White, style = Stroke(width = s * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -192,9 +211,11 @@ class RelayViewModel @Inject constructor(private val relay: RelayService, privat
         }
     }
 
-    fun startVerification() = run { relay.startVerification() }
+    fun startVerification(done: () -> Unit = {}) = run(done = done) { relay.startVerification() }
     fun submitReceipt(request: String, file: Uri, transactionId: String, amount: String, note: String, done: () -> Unit) {
-        val paid = amount.trim().takeIf { it.isNotEmpty() }?.let { it.toDoubleOrNull() ?: return _state.update { s -> s.copy(error = "Check the amount.") } }
+        val paid = amount.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+            raw.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return _state.update { s -> s.copy(error = "Check the amount.") }
+        }
         run("Receipt sent. The Relay team will check it.", done) { relay.submitReceipt(request, file, transactionId, paid, note) }
     }
     fun cancel(request: String) = run("Request cancelled.") { relay.cancelVerification(request) }
@@ -202,9 +223,15 @@ class RelayViewModel @Inject constructor(private val relay: RelayService, privat
     fun dismiss() = _state.update { it.copy(error = null, notice = null) }
 }
 
-fun AppError.relayMessage(): String = when (this) {
+fun AppError.relayMessage(upload: com.talkora.core.contracts.RelayUpload? = null): String = when (this) {
     is AppError.InvalidInput if field == "notAdmin" -> "Only the Relay team can do that."
-    is AppError.UnsupportedType, is AppError.TooLarge -> "Send a photo (JPG, PNG or WebP) or a PDF, up to 5 MB."
+    is AppError.InvalidInput if field == "settings" -> "Relay didn't accept these settings. Check each field and try again."
+    is AppError.UnsupportedType, is AppError.TooLarge -> when (upload) {
+        null -> "Send a photo (JPG, PNG or WebP) or a PDF, up to 5 MB."
+        com.talkora.core.contracts.RelayUpload.AVATAR -> "Choose a valid photo (JPG, PNG or WebP)."
+        com.talkora.core.contracts.RelayUpload.QR -> "Choose an image (JPG, PNG, WebP or GIF), up to 10 MB."
+        com.talkora.core.contracts.RelayUpload.ANNOUNCEMENT -> "Choose an image (up to 10 MB) or an MP4 video (up to 50 MB)."
+    }
     else -> toUserMessage()
 }
 
@@ -221,9 +248,41 @@ sealed interface RelayAction {
 }
 
 /** What the conversation screen needs to know when the chat is with Relay. */
-class RelayChatHooks(val info: RelayInfo?, val onAction: (RelayAction) -> Unit)
+class RelayChatHooks(
+    val info: RelayInfo?,
+    val loadingVideo: MediaRef? = null,
+    val onAction: (RelayAction) -> Unit,
+)
 
 // The chat --------------------------------------------------------------------------------------------------------
+
+/** One-time popup explaining how the Official Relay chat works (shown on first open or after clearing/deleting). */
+@Composable
+fun RelayIntroDialog(onDismiss: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceElevated,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OfficialMark(size = 20.dp)
+                Text("Official Relay chat", color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        text = {
+            Text(
+                "This is Relay's official account. Unlike your other chats, messages here aren't end-to-end encrypted so the Relay team can read what you send and help you. Your chats with friends and groups stay end-to-end encrypted.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Got it", color = colors.accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
+}
 
 /** Always at the top of the Relay chat: this chat is the one that isn't end-to-end encrypted. */
 @Composable
@@ -270,11 +329,15 @@ fun OfficialBubble(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onAction: (RelayAction) -> Unit,
+    onReactionClick: (String) -> Unit = {},
+    loadingVideo: MediaRef? = null,
     text: @Composable (String) -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val announcement = official.kind == OfficialKind.ANNOUNCEMENT
-    var bigImage by remember { mutableStateOf<MediaRef?>(null) }
+    var bigImage by remember { mutableStateOf<Pair<MediaRef, Boolean>?>(null) }
+    val outlineBorder = BorderStroke(1.dp, colors.accent.copy(alpha = 0.5f))
+    val outlineColors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent)
     Column(
         Modifier.fillMaxWidth()
             .background(if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
@@ -303,7 +366,8 @@ fun OfficialBubble(
                 official.announcement?.image?.let { ref ->
                     AsyncImage(
                         model = ref, contentDescription = "Announcement picture", contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)).clickable { bigImage = ref },
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(onClick = { bigImage = ref to false }, onLongClick = onLongClick),
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -313,26 +377,74 @@ fun OfficialBubble(
                 }
                 if (official.text.isNotBlank()) text(official.text)
                 official.announcement?.video?.let { ref ->
+                    val loadingThis = loadingVideo == ref
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { onAction(RelayAction.OpenVideo(ref)) }, shape = RoundedCornerShape(12.dp)) {
-                        Icon(TalkoraIcons.Play, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Play video")
+                    OutlinedButton(
+                        onClick = { onAction(RelayAction.OpenVideo(ref)) },
+                        enabled = loadingVideo == null,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = outlineColors,
+                        border = outlineBorder,
+                    ) {
+                        if (loadingThis) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Loading…")
+                        } else {
+                            Icon(TalkoraIcons.Play, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play video")
+                        }
                     }
                 }
                 official.announcement?.link?.let { url ->
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { onAction(RelayAction.OpenLink(url)) }, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(
+                        onClick = { onAction(RelayAction.OpenLink(url)) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = outlineColors,
+                        border = outlineBorder,
+                    ) {
                         Text(if (official.announcement?.category == "release") "Download" else "Open ${Uri.parse(url).host ?: "link"}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                official.verification?.let { card -> VerificationPart(card, info, onAction, onImage = { bigImage = it }) }
+                official.verification?.let { card ->
+                    VerificationPart(card, info, onAction, onImage = { bigImage = it to true }, onLongClick = onLongClick)
+                }
                 official.ticket?.let {
                     Spacer(Modifier.height(6.dp))
                     Text("Ticket #$it", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(message.sentAt.formatMessageClock(), style = MaterialTheme.typography.labelSmall, color = colors.bubbleIncomingTime, modifier = Modifier.align(Alignment.End))
+            }
+        }
+        if (message.reactions.isNotEmpty()) {
+            val total = message.reactions.values.sumOf { it.size }
+            val emojis = message.reactions.entries.sortedByDescending { it.value.size }.take(3).map { it.key }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                modifier = Modifier
+                    .padding(horizontal = 10.dp)
+                    .offset(y = (-7).dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceElevated)
+                    .border(2.dp, colors.background, CircleShape)
+                    .clickable { onReactionClick(emojis.first()) }
+                    .semantics { contentDescription = "Reactions: " + emojis.joinToString(" ") + if (total > 1) ", $total" else "" }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                emojis.forEach { Text(text = it, fontSize = 17.sp) }
+                if (total > 1) {
+                    Text(
+                        text = total.toString(),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(start = 3.dp),
+                    )
+                }
             }
         }
         if (latest && official.chips.isNotEmpty()) {
@@ -352,19 +464,46 @@ fun OfficialBubble(
             }
         }
     }
-    bigImage?.let { ref ->
+    bigImage?.let { (ref, isQr) ->
         Dialog(onDismissRequest = { bigImage = null }) {
-            Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
-                AsyncImage(model = ref, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().padding(8.dp).clickable { bigImage = null })
+            Surface(shape = RoundedCornerShape(16.dp), color = if (isQr) Color.White else colors.surfaceElevated) {
+                Box {
+                    AsyncImage(
+                        model = ref,
+                        contentDescription = if (isQr) "Payment QR code" else "Announcement picture",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().padding(if (isQr) 12.dp else 8.dp).clickable { bigImage = null },
+                    )
+                    IconButton(
+                        onClick = { bigImage = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .size(34.dp),
+                    ) {
+                        Icon(TalkoraIcons.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VerificationPart(card: VerificationCard, info: RelayInfo?, onAction: (RelayAction) -> Unit, onImage: (MediaRef) -> Unit) {
+private fun VerificationPart(
+    card: VerificationCard,
+    info: RelayInfo?,
+    onAction: (RelayAction) -> Unit,
+    onImage: (MediaRef) -> Unit,
+    onLongClick: () -> Unit,
+) {
     val colors = TalkoraTheme.colors
-    val current = card.request != null && info?.request?.id == card.request
+    var confirmCancel by remember { mutableStateOf<String?>(null) }
+    val req = card.request
+    val current = req != null && info?.request?.id == req
     val open = current && info?.request?.status in setOf("awaiting_payment", "needs_more")
     when (card.stage) {
         VerificationStage.PAYMENT, VerificationStage.MORE -> {
@@ -389,17 +528,23 @@ private fun VerificationPart(card: VerificationCard, info: RelayInfo?, onAction:
                 Surface(color = Color.White, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     AsyncImage(
                         model = qr, contentDescription = "Payment QR code", contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).clickable { onImage(qr) },
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp)
+                            .combinedClickable(onClick = { onImage(qr) }, onLongClick = onLongClick),
                     )
                 }
                 Text("Tap the code to make it bigger.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
             }
-            if (open) {
+            if (open && req != null) {
                 Spacer(Modifier.height(10.dp))
-                Button(onClick = { onAction(RelayAction.UploadReceipt(card.request!!)) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { onAction(RelayAction.UploadReceipt(req)) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text("Upload receipt")
                 }
-                TextButton(onClick = { onAction(RelayAction.Cancel(card.request!!)) }, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { confirmCancel = req }, modifier = Modifier.fillMaxWidth()) {
                     Text("Cancel request", color = colors.textSecondary)
                 }
             }
@@ -416,6 +561,24 @@ private fun VerificationPart(card: VerificationCard, info: RelayInfo?, onAction:
         }
         VerificationStage.CANCELLED -> StagePill("Cancelled", colors.textSecondary)
         VerificationStage.REMOVED -> StagePill("Badge removed", colors.textSecondary)
+    }
+    confirmCancel?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmCancel = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Cancel verification request?", color = colors.textPrimary) },
+            text = { Text("You can start a new verification request anytime.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { confirmCancel = null; onAction(RelayAction.Cancel(id)) }) {
+                    Text("Cancel request", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCancel = null }) {
+                    Text("Keep", color = colors.textSecondary)
+                }
+            },
+        )
     }
 }
 
@@ -458,7 +621,15 @@ fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit:
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) file = it }
     val isPdf = file?.let { context.contentResolver.getType(it) == "application/pdf" } == true
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
             Text("Send your receipt", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -480,11 +651,19 @@ fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit:
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            val outlineColors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent)
+            val outlineBorder = BorderStroke(1.dp, colors.accent.copy(alpha = 0.5f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy, shape = RoundedCornerShape(12.dp)) {
+                OutlinedButton(
+                    onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = !busy, shape = RoundedCornerShape(12.dp), colors = outlineColors, border = outlineBorder,
+                ) {
                     Text(if (file == null) "Choose screenshot" else "Change")
                 }
-                OutlinedButton(onClick = { pickPdf.launch(arrayOf("application/pdf")) }, enabled = !busy, shape = RoundedCornerShape(12.dp)) { Text("PDF") }
+                OutlinedButton(
+                    onClick = { pickPdf.launch(arrayOf("application/pdf")) },
+                    enabled = !busy, shape = RoundedCornerShape(12.dp), colors = outlineColors, border = outlineBorder,
+                ) { Text("PDF") }
             }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(transaction, { transaction = it.take(64) }, label = { Text("Transaction ID (optional)") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
@@ -497,7 +676,7 @@ fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit:
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = { file?.let { onSubmit(it, transaction, amount, note) } }, enabled = file != null && !busy,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
                 if (busy) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.onAccent, modifier = Modifier.size(20.dp)) else Text("Send receipt")

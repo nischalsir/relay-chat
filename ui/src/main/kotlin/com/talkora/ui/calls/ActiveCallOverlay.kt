@@ -101,6 +101,9 @@ fun ActiveCallOverlay(
     onSwitchCamera: () -> Unit,
     onCycleAudioRoute: () -> Unit,
     onTurnIntoVideo: () -> Unit = {},
+    onSendReaction: (String) -> Unit = {},
+    onStartScreenShare: (android.content.Intent) -> Unit = {},
+    onStopScreenShare: () -> Unit = {},
 ) {
     val statusText = rememberCallStatus(call)
 
@@ -254,6 +257,11 @@ fun ActiveCallOverlay(
                             Color.White.copy(alpha = 0.8f)
                         },
                     )
+                    if (call.phase == CallPhase.ACTIVE && call.quality != com.talkora.core.contracts.CallQuality.UNKNOWN) {
+                        CallQualityBadge(call.quality, call.screenSharing)
+                    } else if (call.screenSharing) {
+                        Text("Sharing screen", style = MaterialTheme.typography.labelSmall, color = TalkoraTheme.colors.accent)
+                    }
                 }
             } else {
                 Spacer(Modifier.weight(1f))
@@ -321,6 +329,38 @@ fun ActiveCallOverlay(
                         else -> Color.White.copy(alpha = 0.78f)
                     },
                 )
+                if (call.phase == CallPhase.ACTIVE && call.quality != com.talkora.core.contracts.CallQuality.UNKNOWN) {
+                    Spacer(Modifier.height(6.dp))
+                    CallQualityBadge(call.quality, call.screenSharing)
+                }
+            }
+        }
+
+        // Floating in-call reaction burst (both local & peer reactions over WebRTC DataChannel).
+        val reaction = call.lastReaction
+        if (reaction != null && call.phase == CallPhase.ACTIVE) {
+            var visibleReaction by remember(reaction.id) { mutableStateOf(true) }
+            val burst = remember(reaction.id) { Animatable(0f) }
+            LaunchedEffect(reaction.id) {
+                burst.animateTo(1f, tween(1_100))
+                visibleReaction = false
+            }
+            if (visibleReaction) {
+                val p = burst.value
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 170.dp)
+                        .offset { IntOffset(0, (-p * 220f).roundToInt()) },
+                ) {
+                    Text(
+                        text = reaction.emoji,
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Color.White.copy(alpha = (1f - p).coerceIn(0f, 1f)),
+                    )
+                }
             }
         }
 
@@ -393,14 +433,80 @@ fun ActiveCallOverlay(
         }
 
         // Bottom Controls Dock
-        Box(
+        val screenShareContext = LocalContext.current
+        val screenShareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+        ) { res ->
+            val data = res.data
+            if (res.resultCode == Activity.RESULT_OK && data != null) {
+                onStartScreenShare(data)
+            }
+        }
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            contentAlignment = Alignment.Center,
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (call.phase == CallPhase.ACTIVE) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.42f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf("👍", "❤️", "😂", "🔥", "👏").forEach { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onSendReaction(emoji) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(emoji, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (call.video) {
+                        Surface(
+                            onClick = {
+                                if (call.screenSharing) {
+                                    onStopScreenShare()
+                                } else {
+                                    val mgr = screenShareContext.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as? android.media.projection.MediaProjectionManager
+                                    mgr?.let { runCatching { screenShareLauncher.launch(it.createScreenCaptureIntent()) } }
+                                }
+                            },
+                            shape = CircleShape,
+                            color = if (call.screenSharing) TalkoraTheme.colors.accent else Color.Black.copy(alpha = 0.42f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                        ) {
+                            Text(
+                                text = if (call.screenSharing) "Stop share" else "Share screen",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
             when (call.phase) {
                 CallPhase.INCOMING_RINGING -> {
                     Row(
@@ -502,7 +608,37 @@ fun ActiveCallOverlay(
                     }
                 }
             }
+            }
         }
+    }
+}
+
+@Composable
+private fun CallQualityBadge(quality: com.talkora.core.contracts.CallQuality, screenSharing: Boolean) {
+    val (label, tint, activeBars) = when (quality) {
+        com.talkora.core.contracts.CallQuality.GOOD -> Triple("Good", Color(0xFF22C55E), 3)
+        com.talkora.core.contracts.CallQuality.FAIR -> Triple("Fair", Color(0xFFF59E0B), 2)
+        com.talkora.core.contracts.CallQuality.POOR -> Triple("Weak", Color(0xFFEF4444), 1)
+        com.talkora.core.contracts.CallQuality.UNKNOWN -> return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(6.dp, 9.dp, 12.dp).forEachIndexed { idx, h ->
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .height(h)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(if (idx < activeBars) tint else Color.White.copy(alpha = 0.28f)),
+                )
+            }
+        }
+        Text(
+            text = if (screenSharing) "$label · Sharing screen" else label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

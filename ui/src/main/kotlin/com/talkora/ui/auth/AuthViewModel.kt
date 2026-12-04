@@ -93,6 +93,30 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    fun signInWithPasskey(runCeremony: suspend (requestJson: String) -> PasskeyCeremonyResult) {
+        if (_uiState.value.loading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
+            val challenge = when (val started = authRepository.startPasskeySignIn()) {
+                is AppResult.Success -> started.value
+                is AppResult.Failure -> {
+                    _uiState.update { it.copy(loading = false, error = started.error.toUserMessage()) }
+                    return@launch
+                }
+            }
+            when (val ceremony = runCeremony(challenge.optionsJson)) {
+                PasskeyCeremonyResult.Cancelled -> _uiState.update { it.copy(loading = false) }
+                is PasskeyCeremonyResult.Error -> _uiState.update { it.copy(loading = false, error = ceremony.message) }
+                is PasskeyCeremonyResult.Success -> {
+                    when (val res = authRepository.finishPasskeySignIn(challenge.challengeId, ceremony.credentialJson)) {
+                        is AppResult.Success -> _uiState.update { it.copy(loading = false) }
+                        is AppResult.Failure -> _uiState.update { it.copy(loading = false, error = res.error.toUserMessage()) }
+                    }
+                }
+            }
+        }
+    }
+
     fun verifyEmail(email: String, code: String) {
         val clean = code.trim()
         if (clean.length < 6) {
@@ -110,12 +134,18 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun resendVerification(email: String) {
+    fun resendVerification(email: String, onSent: () -> Unit = {}) {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             when (val res = authRepository.resendVerification(email)) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(loading = false, infoMessage = "A new code has been sent to $email.")
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            loading = false,
+                            infoMessage = "A new code has been sent to $email. Check your spam or junk folder if you don't see it.",
+                        )
+                    }
+                    onSent()
                 }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(loading = false, error = res.error.toUserMessage())
@@ -137,7 +167,7 @@ class AuthViewModel @Inject constructor(
                     it.copy(
                         loading = false,
                         resetCodeSentTo = trimmedEmail,
-                        infoMessage = "If an account exists for $trimmedEmail, a reset code was sent.",
+                        infoMessage = "If an account exists for $trimmedEmail, a reset code was sent. Check your spam or junk folder if you don't see it.",
                     )
                 }
                 is AppResult.Failure -> _uiState.update {
@@ -199,7 +229,11 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(loading = true, error = null) }
             val photoUri = _uiState.value.pickedAvatarUri
             if (photoUri != null) {
-                profileRepository.setPhoto(photoUri)
+                val photoRes = profileRepository.setPhoto(photoUri)
+                if (photoRes is AppResult.Failure) {
+                    _uiState.update { it.copy(loading = false, error = photoRes.error.toUserMessage()) }
+                    return@launch
+                }
             }
             val updateRes = profileRepository.update(cleanName, cleanBio)
             if (updateRes is AppResult.Failure) {
@@ -207,7 +241,7 @@ class AuthViewModel @Inject constructor(
                 return@launch
             }
             when (val claimRes = profileRepository.claimUsername(cleanUser)) {
-                is AppResult.Success -> _uiState.update { it.copy(loading = false) }
+                is AppResult.Success -> _uiState.update { it.copy(loading = false, pickedAvatarUri = null) }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(loading = false, error = claimRes.error.toUserMessage())
                 }
@@ -216,6 +250,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun signOut() {
+        _uiState.value = AuthUiState()
         viewModelScope.launch {
             authRepository.signOut()
         }

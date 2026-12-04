@@ -342,7 +342,14 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
     var part by remember { mutableStateOf(0L..0L) }
     var muted by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf<Float?>(null) }
+    var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    fun cancelAndClose() {
+        exportJob?.cancel()
+        exportJob = null
+        sharing = null
+        onCancel()
+    }
 
     LaunchedEffect(start) {
         if (start !is StoryStart.Media) return@LaunchedEffect
@@ -369,7 +376,7 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
     fun share() {
         if (sharing != null || !loaded || (start is StoryStart.Words && empty)) return
         sharing = 0f
-        scope.launch {
+        exportJob = scope.launch {
             val v = video
             val made: Uri? = if (v != null) {
                 StoryArt.exportVideo(context, v, draft, part, muted) { sharing = it }
@@ -382,17 +389,18 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
                 }
             }
             sharing = null
+            exportJob = null
             if (made == null) problem = "Couldn't make your story. Try again." else onShare(made, v != null)
         }
     }
 
     Dialog(
-        onDismissRequest = { if (writing == null && !choosingEmoji && sharing == null) onCancel() },
+        onDismissRequest = { if (writing == null && !choosingEmoji) cancelAndClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                EditorButton(TalkoraIcons.Close, "Discard", false) { if (sharing == null) onCancel() }
+                EditorButton(TalkoraIcons.Close, "Discard", false) { cancelAndClose() }
                 Spacer(Modifier.weight(1f))
                 if (!drawing) {
                     if (undo.isNotEmpty()) EditorButton(TalkoraIcons.Undo, "Undo", false) { draft = undo.removeAt(undo.lastIndex) }
@@ -496,16 +504,63 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
             }
         }
         if (choosingEmoji) {
+            val timeTag = remember {
+                "🕒 " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+            }
+            val quickTags = listOf(
+                timeTag to android.graphics.Color.WHITE,
+                "📍 Location" to 0xFF60A5FA.toInt(),
+                "@mention" to 0xFFA78BFA.toInt(),
+                "🎵 Music" to 0xFFF472B6.toInt(),
+            )
             ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22)) {
-                LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(320.dp).padding(horizontal = 8.dp)) {
-                    items(editorEmoji) { e ->
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).clickable {
-                                choosingEmoji = false
-                                change(draft.copy(labels = draft.labels + Label(System.nanoTime(), e, true, android.graphics.Color.WHITE, y = 0.4f, scale = 1.3f)))
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, fontSize = 28.sp) }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        quickTags.forEach { (tagText, tagColor) ->
+                            Surface(
+                                onClick = {
+                                    choosingEmoji = false
+                                    change(
+                                        draft.copy(
+                                            labels = draft.labels + Label(
+                                                id = System.nanoTime(),
+                                                text = tagText,
+                                                emoji = false,
+                                                color = tagColor,
+                                                y = 0.35f,
+                                                scale = 1.0f,
+                                            ),
+                                        ),
+                                    )
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.12f),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = tagText,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                    LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(300.dp)) {
+                        items(editorEmoji) { e ->
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape).clickable {
+                                    choosingEmoji = false
+                                    change(draft.copy(labels = draft.labels + Label(System.nanoTime(), e, true, android.graphics.Color.WHITE, y = 0.4f, scale = 1.3f)))
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) { Text(e, fontSize = 28.sp) }
+                        }
                     }
                 }
             }
@@ -687,6 +742,8 @@ private fun VideoPreview(video: StoryVideo, part: LongRange, muted: Boolean, dra
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { player.pause() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { player.play() }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(part.first) { player.seekTo(part.first) }
     LaunchedEffect(part) {

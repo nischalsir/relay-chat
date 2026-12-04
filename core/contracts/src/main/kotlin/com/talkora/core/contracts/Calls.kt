@@ -12,6 +12,14 @@ enum class CallOutcome { COMPLETED, MISSED, DECLINED, CANCELLED, BUSY, FAILED }
 
 enum class AudioRoute { EARPIECE, SPEAKER, BLUETOOTH, WIRED }
 
+enum class CallQuality { UNKNOWN, GOOD, FAIR, POOR }
+
+data class CallReaction(
+    val emoji: String,
+    val fromMe: Boolean,
+    val id: Long = System.nanoTime(),
+)
+
 data class CallState(
     val id: CallId,
     val peer: Profile,
@@ -28,6 +36,9 @@ data class CallState(
     val availableRoutes: List<AudioRoute>,
     /** An audio call can become a video call: both phones have this version of the app. */
     val canAddVideo: Boolean = false,
+    val quality: CallQuality = CallQuality.UNKNOWN,
+    val lastReaction: CallReaction? = null,
+    val screenSharing: Boolean = false,
 )
 
 data class CallRecord(
@@ -52,6 +63,9 @@ interface CallManager {
     fun turnIntoVideo()
     fun switchCamera()
     fun setAudioRoute(route: AudioRoute)
+    fun sendReaction(emoji: String) {}
+    fun startScreenShare(permissionData: android.content.Intent) {}
+    fun stopScreenShare() {}
     fun observeHistory(): Flow<List<CallRecord>>
     /** Removes calls from my call history only; null removes every finished call. Chat call entries stay. */
     suspend fun deleteHistory(ids: Collection<CallId>?): AppResult<Unit>

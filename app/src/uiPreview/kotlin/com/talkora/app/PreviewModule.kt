@@ -25,7 +25,13 @@ object PreviewModule {
     fun auth(b: InMemoryBackend): AuthRepository = InMemoryAuthRepository(b)
 
     @Provides @Singleton
+    fun accountSwitcher(b: InMemoryBackend): AccountSwitcher = InMemoryAccountSwitcher(b)
+
+    @Provides @Singleton
     fun profiles(b: InMemoryBackend): ProfileRepository = InMemoryProfileRepository(b)
+
+    @Provides @Singleton
+    fun extras(b: InMemoryBackend): ExtrasRepository = InMemoryExtrasRepository(b)
 
     @Provides @Singleton
     fun drafts(): com.talkora.core.contracts.Drafts = com.talkora.core.testing.InMemoryDrafts()
