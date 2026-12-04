@@ -3,6 +3,7 @@ package com.talkora.core.data
 import com.talkora.core.contracts.ActiveDevice
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ExtrasRepository
+import com.talkora.core.contracts.NoteSong
 import com.talkora.core.contracts.ReferralStats
 import com.talkora.core.contracts.StatusNote
 import com.talkora.core.contracts.UserId
@@ -26,6 +27,12 @@ import java.time.temporal.ChronoUnit
 private data class StatusNoteRow(
     @SerialName("user_id") val userId: String,
     val text: String,
+    val audience: String = "friends",
+    @SerialName("song_title") val songTitle: String? = null,
+    @SerialName("song_artist") val songArtist: String? = null,
+    @SerialName("song_artwork") val songArtwork: String? = null,
+    @SerialName("song_preview_url") val songPreviewUrl: String? = null,
+    @SerialName("song_start_ms") val songStartMs: Int = 0,
     @SerialName("expires_at") val expiresAt: String,
     @SerialName("updated_at") val updatedAt: String,
 )
@@ -62,29 +69,61 @@ internal class SupabaseExtrasRepository(
 
     override suspend fun refreshNotes(): AppResult<Unit> = attempt {
         client.awaitSession()
-        val rows = client.postgrest.rpc("get_status_notes").decodeList<StatusNoteRow>()
+        val rows = client.postgrest.rpc("get_status_notes_v3").decodeList<StatusNoteRow>()
         _notes.value = rows.associate { row ->
             val uid = UserId(row.userId)
+            val song = if (!row.songTitle.isNullOrBlank() && !row.songPreviewUrl.isNullOrBlank()) {
+                NoteSong(
+                    title = row.songTitle,
+                    artist = row.songArtist.orEmpty(),
+                    artworkUrl = row.songArtwork,
+                    previewUrl = row.songPreviewUrl,
+                    startMs = row.songStartMs,
+                )
+            } else null
             uid to StatusNote(
                 userId = uid,
                 text = row.text,
                 expiresAt = parseInstant(row.expiresAt),
                 updatedAt = parseInstant(row.updatedAt),
+                audience = row.audience,
+                song = song,
             )
         }
     }
 
-    override suspend fun setStatusNote(note: String?): AppResult<Unit> = attempt {
+    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: NoteSong?): AppResult<Unit> = attempt {
         client.awaitSession()
         val clean = note?.trim().orEmpty()
-        client.postgrest.rpc("set_status_note", buildJsonObject { put("note", clean) })
+        val aud = if (closeFriendsOnly) "close_friends" else "friends"
+        client.postgrest.rpc(
+            "set_status_note_v3",
+            buildJsonObject {
+                put("note", clean)
+                put("audience", aud)
+                if (song != null) {
+                    put("song_title", song.title)
+                    put("song_artist", song.artist)
+                    if (song.artworkUrl != null) put("song_artwork", song.artworkUrl) else put("song_artwork", JsonNull)
+                    put("song_preview_url", song.previewUrl)
+                    put("song_start_ms", song.startMs)
+                } else {
+                    put("song_title", JsonNull)
+                    put("song_artist", JsonNull)
+                    put("song_artwork", JsonNull)
+                    put("song_preview_url", JsonNull)
+                    put("song_start_ms", 0)
+                }
+            },
+        )
         client.auth.currentUserOrNull()?.id?.let { uid ->
             val userId = UserId(uid)
-            if (clean.isEmpty()) {
+            if (clean.isEmpty() && song == null) {
                 _notes.update { it - userId }
             } else {
                 val now = Instant.now()
-                _notes.update { it + (userId to StatusNote(userId, clean, now.plus(24, ChronoUnit.HOURS), now)) }
+                val shown = clean.ifEmpty { "🎵 ${song!!.title}".take(60) }
+                _notes.update { it + (userId to StatusNote(userId, shown, now.plus(24, ChronoUnit.HOURS), now, aud, song)) }
             }
         }
         runCatching { refreshNotes() }
@@ -100,7 +139,7 @@ internal class SupabaseExtrasRepository(
     override suspend fun setCloseFriend(friendId: UserId, close: Boolean): AppResult<Unit> = attempt {
         client.awaitSession()
         client.postgrest.rpc(
-            "set_close_friend",
+            "set_close_friend_v2",
             buildJsonObject {
                 put("friend_id", friendId.value)
                 put("close", close)

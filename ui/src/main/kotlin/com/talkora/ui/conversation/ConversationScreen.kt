@@ -152,6 +152,29 @@ import com.talkora.ui.theme.rememberReducedMotion
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.pressScale
 
+/** Grouped optional hooks for [ConversationScreen] to stay well below Compose's 64-parameter default bitmask limit. */
+class ConversationExtras(
+    val friendKnown: Boolean = false,
+    val friendState: com.talkora.core.contracts.FriendState? = null,
+    val onAddFriend: () -> Unit = {},
+    val onPauseRecording: () -> Unit = {},
+    val onResumeRecording: () -> Unit = {},
+    val onSendVoiceNow: (Boolean) -> Unit = {},
+    val onSetDisappearing: (Int?) -> Unit = {},
+    val onLocate: () -> Unit = {},
+    val onCancelLocate: () -> Unit = {},
+    val onSendPlace: () -> Unit = {},
+    val onCancelPlace: () -> Unit = {},
+    val onSendPoll: (String, List<String>) -> Unit = { _, _ -> },
+    val onDismissLinkPreview: () -> Unit = {},
+    val onClearChat: (Boolean) -> Unit = {},
+    val textScale: Float = 1f,
+    val codeChanged: Boolean = false,
+    val onVerifyCode: () -> Unit = {},
+    val onCodeSeen: () -> Unit = {},
+    val relay: com.talkora.ui.relay.RelayChatHooks? = null,
+)
+
 /**
  * One-to-one Conversation screen matching the right screen of d7ee638f3450a9afe694e41c333ec3cc.webp:
  * circular back, centered title + green active presence subtitle, audio/video/more circular buttons,
@@ -212,31 +235,30 @@ fun ConversationScreen(
     onAcceptRequest: () -> Unit,
     onDeclineRequest: () -> Unit,
     onBlockRequest: () -> Unit,
-    /** In a direct chat, once the friend list has loaded. */
-    friendKnown: Boolean = false,
-    friendState: com.talkora.core.contracts.FriendState? = null,
-    onAddFriend: () -> Unit = {},
     onOpenTheme: () -> Unit,
     onDismissFeedback: () -> Unit,
-    onPauseRecording: () -> Unit = {},
-    onResumeRecording: () -> Unit = {},
-    onSendVoiceNow: (Boolean) -> Unit = {},
-    onSetDisappearing: (Int?) -> Unit = {},
-    onLocate: () -> Unit = {},
-    onCancelLocate: () -> Unit = {},
-    onSendPlace: () -> Unit = {},
-    onCancelPlace: () -> Unit = {},
-    onSendPoll: (String, List<String>) -> Unit = { _, _ -> },
-    onDismissLinkPreview: () -> Unit = {},
-    onClearChat: (Boolean) -> Unit = {},
-    textScale: Float = 1f,
-    /** The other person's security code changed since this phone last saw it. */
-    codeChanged: Boolean = false,
-    onVerifyCode: () -> Unit = {},
-    onCodeSeen: () -> Unit = {},
-    /** Set when this is the chat with Relay. */
-    relay: com.talkora.ui.relay.RelayChatHooks? = null,
+    extras: ConversationExtras = ConversationExtras(),
 ) {
+    val friendKnown = extras.friendKnown
+    val friendState = extras.friendState
+    val onAddFriend = extras.onAddFriend
+    val onPauseRecording = extras.onPauseRecording
+    val onResumeRecording = extras.onResumeRecording
+    val onSendVoiceNow = extras.onSendVoiceNow
+    val onSetDisappearing = extras.onSetDisappearing
+    val onLocate = extras.onLocate
+    val onCancelLocate = extras.onCancelLocate
+    val onSendPlace = extras.onSendPlace
+    val onCancelPlace = extras.onCancelPlace
+    val onSendPoll = extras.onSendPoll
+    val onDismissLinkPreview = extras.onDismissLinkPreview
+    val onClearChat = extras.onClearChat
+    val textScale = extras.textScale
+    val codeChanged = extras.codeChanged
+    val onVerifyCode = extras.onVerifyCode
+    val onCodeSeen = extras.onCodeSeen
+    val relay = extras.relay
+
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -470,6 +492,56 @@ fun ConversationScreen(
     var shownInfo by remember { mutableStateOf<com.talkora.core.contracts.MessageInfo?>(null) }
     var confirmClear by remember { mutableStateOf<Boolean?>(null) }
 
+    // 1-tap message translation & on-device voice-note transcription state (local to this open chat).
+    val smartScope = rememberCoroutineScope()
+    val translations = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, TranslationResult>() }
+    val translating = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, Boolean>() }
+    val transcripts = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, String>() }
+    val transcribing = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, Boolean>() }
+
+    fun translatableText(m: Message): String? = when (val c = m.content) {
+        is MessageContent.Text -> if (RelayPoll.parse(c.text) != null) null else (StoryReplyCodec.parse(c.text)?.replyText ?: c.text).trim().takeIf { it.isNotEmpty() }
+        is MessageContent.Image -> (StoryReplyCodec.parse(c.caption)?.replyText ?: c.caption).trim().takeIf { it.isNotEmpty() }
+        is MessageContent.Video -> c.caption.trim().takeIf { it.isNotEmpty() }
+        else -> null
+    }
+
+    fun translateMessage(m: Message, targetLang: String? = null) {
+        val text = translatableText(m) ?: return
+        val lang = targetLang ?: MessageTranslator.defaultTargetFor(text)
+        translating[m.id] = true
+        smartScope.launch {
+            val res = MessageTranslator.translate(text, lang)
+            translating.remove(m.id)
+            if (res != null) {
+                translations[m.id] = res
+            } else {
+                android.widget.Toast.makeText(context, "Couldn't translate right now.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun transcribeVoice(m: Message) {
+        val ref = (m.content as? MessageContent.Voice)?.media?.ref ?: return
+        if (transcribing[m.id] == true) return
+        transcribing[m.id] = true
+        onDownloadMedia(ref) { uri, err ->
+            if (uri == null) {
+                transcribing.remove(m.id)
+                android.widget.Toast.makeText(context, err ?: "Couldn't load voice note.", android.widget.Toast.LENGTH_SHORT).show()
+                return@onDownloadMedia
+            }
+            smartScope.launch {
+                val res = VoiceTranscriber.transcribe(context, uri)
+                transcribing.remove(m.id)
+                res.onSuccess { transcripts[m.id] = it }
+                    .onFailure {
+                        android.widget.Toast.makeText(context, it.message ?: "Couldn't transcribe voice note.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+            }
+        }
+    }
+
     // Messages that were here when the chat opened do not bounce in.
     val seen = remember { mutableSetOf<MessageId>() }
     var settled by remember { mutableStateOf(false) }
@@ -501,6 +573,7 @@ fun ConversationScreen(
                     count = uiState.selectedMessageIds.size,
                     onClose = onClearSelection,
                     onReply = one?.takeIf { canCompose && usable(it) && uiState.summary?.accepted != false }?.let { m -> { onClearSelection(); onStartReply(m) } },
+                    onTranslate = one?.takeIf { usable(it) && translatableText(it) != null }?.let { m -> { translateMessage(m); onClearSelection() } },
                     onEdit = one?.takeIf { canCompose && it.canEdit }?.let { m -> { onClearSelection(); onStartEdit(m) } },
                     onStar = one?.takeIf(passable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
@@ -509,6 +582,9 @@ fun ConversationScreen(
                         ?.let { m -> { onOpenForward(m) } },
                     menu = buildList {
                         if (one != null) {
+                            if (usable(one) && translatableText(one) != null) {
+                                add(MenuAction("Translate") { translateMessage(one); onClearSelection() })
+                            }
                             if (one.fromMe && one.status != null && usable(one)) add(MenuAction("Info") { tools.info(one) { shownInfo = it }; onClearSelection() })
                             if (relay == null && usable(one) && uiState.summary?.let { it.accepted && it.otherAccepted } != false) {
                                 val pinnedNow = uiState.summary?.pinnedMessage == one.id
@@ -543,7 +619,7 @@ fun ConversationScreen(
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
                     canCall = relay == null && group == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
-                    canTakePhoto = relay == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canTakePhoto = canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     official = relay != null,
                     peer = uiState.summary?.otherUser,
                     onOpenTheme = onOpenTheme,
@@ -778,6 +854,25 @@ fun ConversationScreen(
                                     onCallBackClick = { video -> if (canCompose && relay == null && group == null) requestCall(video) },
                                     relay = relay,
                                     latest = index == 0,
+                                    smart = run {
+                                        val tr = translations[message.id]
+                                        val trBusy = translating[message.id] == true
+                                        val tc = transcripts[message.id]
+                                        val tcBusy = transcribing[message.id] == true
+                                        val isVoice = message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.ref != null
+                                        if (tr != null || trBusy || tc != null || tcBusy || isVoice) {
+                                            MessageSmartState(
+                                                translation = tr,
+                                                translating = trBusy,
+                                                onChangeTranslationLang = { lang -> translateMessage(message, lang) },
+                                                onDismissTranslation = { translations.remove(message.id) },
+                                                transcript = tc,
+                                                transcribing = tcBusy,
+                                                onTranscribeVoice = if (isVoice) { { transcribeVoice(message) } } else null,
+                                                onDismissTranscript = { transcripts.remove(message.id) },
+                                            )
+                                        } else null
+                                    },
                                 )
                                 }
                                 }
@@ -892,7 +987,7 @@ fun ConversationScreen(
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                         )
                     }
-                    val canAttach = relay == null && features.media && uiState.summary?.otherAccepted != false && uiState.editingMessage == null
+                    val canAttach = features.media && uiState.summary?.otherAccepted != false && uiState.editingMessage == null
                     // Blocked notice OR normal attachment strip + composer
                     if (group?.left == true) {
                         Surface(
@@ -930,6 +1025,35 @@ fun ConversationScreen(
                         val isRecorderIdle = uiState.recorderState is RecorderState.Idle ||
                             uiState.recorderState is RecorderState.Failed
 
+                        val openReceiptReq = relay?.info?.request?.takeIf {
+                            it.status in setOf("awaiting_payment", "needs_more")
+                        }
+                        if (openReceiptReq != null) {
+                            Surface(
+                                onClick = { relay.onAction(com.talkora.ui.relay.RelayAction.UploadReceipt(openReceiptReq.id)) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.accentSoft,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(TalkoraIcons.Image, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "Upload payment screenshot / receipt",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accent,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
                         if (scheduledItems.isNotEmpty()) {
                             Surface(
                                 onClick = { showScheduled = true },
@@ -1001,8 +1125,8 @@ fun ConversationScreen(
                                         canAttach = canAttach,
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
-                                        onMic = if (features.voice && canAttach) ({ requestVoiceRecord() }) else null,
-                                        onSchedule = if (canAttach && uiState.editingMessage == null) ({ showSchedule = true }) else null,
+                                        onMic = if (relay == null && features.voice && canAttach) ({ requestVoiceRecord() }) else null,
+                                        onSchedule = if (relay == null && canAttach && uiState.editingMessage == null) ({ showSchedule = true }) else null,
                                     )
                                 }
                             }

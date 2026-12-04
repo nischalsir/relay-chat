@@ -125,54 +125,78 @@ fun ConversationDetailsScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        Column(
+        val accentTint = remember(peer?.accentColor) {
+            peer?.accentColor?.let { hex ->
+                runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = accentTint?.copy(alpha = 0.14f) ?: Color.Transparent,
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TalkoraAvatar(
-                name = name,
-                photo = photo,
-                size = 86.dp,
-                isOnline = uiState.peerPresence is Presence.Online,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = name,
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-            )
-            if (summary?.nickname != null) {
-                Text(
-                    text = summary.realName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = if (accentTint != null) 18.dp else 0.dp, horizontal = if (accentTint != null) 14.dp else 0.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TalkoraAvatar(
+                    name = name,
+                    photo = photo,
+                    size = 86.dp,
+                    isOnline = uiState.peerPresence is Presence.Online,
                 )
-            }
-            if (peer != null && peer.username.isNotBlank()) {
-                Text(
-                    text = "@${peer.username}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.accent,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-            uiState.peerPresence.formatLabel()?.let { presenceText ->
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = presenceText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (uiState.peerPresence is Presence.Online) colors.online else colors.textSecondary,
-                )
-            }
-            if (peer != null && peer.bio.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = peer.bio,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    com.talkora.ui.relay.NameBadge(
+                        user = summary?.otherUser ?: peer?.id,
+                        size = 22.dp,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                if (summary?.nickname != null) {
+                    Text(
+                        text = summary.realName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                    )
+                }
+                if (peer != null && peer.username.isNotBlank()) {
+                    Text(
+                        text = "@${peer.username}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.accent,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                uiState.peerPresence.formatLabel()?.let { presenceText ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = presenceText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (uiState.peerPresence is Presence.Online) colors.online else colors.textSecondary,
+                    )
+                }
+                if (peer != null && peer.bio.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = peer.bio,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
 

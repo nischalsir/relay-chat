@@ -901,22 +901,10 @@ private fun AuthenticatedAppShell(
                     )
                 }
                 ChatTheming(look.look) { ConversationScreen(
-                    relay = relayHooks,
-                    codeChanged = safety.changed,
-                    onVerifyCode = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
-                    onCodeSeen = safetyVm::dismissChange,
                     look = look.look,
                     onAcceptRequest = vm::acceptRequest,
                     onDeclineRequest = { vm.declineRequest { navController.popBackStack() } },
                     onBlockRequest = { vm.blockRequest { navController.popBackStack() } },
-                    friendKnown = standing != null || (peer != null && friendsState.all != null),
-                    friendState = standing,
-                    onAddFriend = {
-                        peer?.let { id ->
-                            if (standing == com.talkora.core.contracts.FriendState.INCOMING) friendsVm.answer(id, true)
-                            else friendsVm.add(com.talkora.core.contracts.Profile(id, "", state.summary?.title.orEmpty(), "", null))
-                        }
-                    },
                     onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                     uiState = state,
                     onBack = { navController.popBackStack() },
@@ -969,24 +957,38 @@ private fun AuthenticatedAppShell(
                     onTogglePin = vm::togglePin,
                     onReport = vm::reportUser,
                     onDismissFeedback = vm::clearFeedback,
-                    onPauseRecording = vm::pauseVoiceRecording,
-                    onResumeRecording = vm::resumeVoiceRecording,
-                    onSendVoiceNow = vm::sendVoiceNow,
-                    onSetDisappearing = vm::setDisappearing,
-                    onLocate = vm::locate,
-                    onCancelLocate = vm::cancelLocate,
-                    onSendPlace = vm::sendPlace,
-                    onCancelPlace = vm::cancelPlace,
-                    onSendPoll = vm::sendPoll,
-                    onDismissLinkPreview = vm::dismissLinkPreview,
-                    onClearChat = { remove ->
-                        if (peer?.isRelay == true) {
-                            context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
-                                .edit().putBoolean("relayIntroSeen", false).apply()
-                        }
-                        vm.clearChat(remove) { if (remove) navController.popBackStack() }
-                    },
-                    textScale = textScale,
+                    extras = com.talkora.ui.conversation.ConversationExtras(
+                        friendKnown = standing != null || (peer != null && friendsState.all != null),
+                        friendState = standing,
+                        onAddFriend = {
+                            peer?.let { id ->
+                                if (standing == com.talkora.core.contracts.FriendState.INCOMING) friendsVm.answer(id, true)
+                                else friendsVm.add(com.talkora.core.contracts.Profile(id, "", state.summary?.title.orEmpty(), "", null))
+                            }
+                        },
+                        onPauseRecording = vm::pauseVoiceRecording,
+                        onResumeRecording = vm::resumeVoiceRecording,
+                        onSendVoiceNow = vm::sendVoiceNow,
+                        onSetDisappearing = vm::setDisappearing,
+                        onLocate = vm::locate,
+                        onCancelLocate = vm::cancelLocate,
+                        onSendPlace = vm::sendPlace,
+                        onCancelPlace = vm::cancelPlace,
+                        onSendPoll = vm::sendPoll,
+                        onDismissLinkPreview = vm::dismissLinkPreview,
+                        onClearChat = { remove ->
+                            if (peer?.isRelay == true) {
+                                context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
+                                    .edit().putBoolean("relayIntroSeen", false).apply()
+                            }
+                            vm.clearChat(remove) { if (remove) navController.popBackStack() }
+                        },
+                        textScale = textScale,
+                        codeChanged = safety.changed,
+                        onVerifyCode = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
+                        onCodeSeen = safetyVm::dismissChange,
+                        relay = relayHooks,
+                    ),
                 ) }
             }
 

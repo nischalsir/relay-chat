@@ -134,6 +134,8 @@ fun MessageItemRow(
     relay: com.talkora.ui.relay.RelayChatHooks? = null,
     /** The newest message in the chat. */
     latest: Boolean = false,
+    /** Optional 1-tap translation & voice-note transcription state for this message. */
+    smart: MessageSmartState? = null,
 ) {
     val colors = TalkoraTheme.colors
 
@@ -181,9 +183,17 @@ fun MessageItemRow(
         is MessageContent.Video -> c.media
         else -> null
     }
+    val storyReplyImage = remember(message.content) {
+        (message.content as? MessageContent.Image)?.let { img ->
+            StoryReplyCodec.parse(img.caption)?.let { img to it }
+        }
+    }
+    val storyReplyText = remember(message.content) {
+        (message.content as? MessageContent.Text)?.let { StoryReplyCodec.parse(it.text) }
+    }
     val gifKind = (message.content as? MessageContent.Gif)?.gif?.kind
     val sticker = media?.sticker == true || gifKind == com.talkora.core.contracts.GifKind.STICKER
-    val picture = (media != null && !media.once && !sticker) || (gifKind != null && !sticker)
+    val picture = (media != null && !media.once && !sticker && storyReplyImage == null) || (gifKind != null && !sticker)
     val bubbleShape = RoundedCornerShape(
         topStart = 14.dp,
         topEnd = 14.dp,
@@ -221,6 +231,17 @@ fun MessageItemRow(
                         color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
                     )
+                }
+                if (storyReplyImage != null && !deleted) {
+                    StoryReplyThumbnailHeader(
+                        attachment = storyReplyImage.first.media,
+                        payload = storyReplyImage.second,
+                        fromMe = isMe,
+                        onClick = if (selectionMode) onClick else onMediaClick,
+                        onLongClick = onLongClick,
+                    )
+                } else if (storyReplyText != null && !deleted) {
+                    StoryReplyTextQuoteHeader(payload = storyReplyText, fromMe = isMe)
                 }
                 Surface(
                     shape = bubbleShape,
@@ -281,13 +302,17 @@ fun MessageItemRow(
                                     ) {
                                         BubbleMeta(message, metaColor, darkBubble)
                                     }
+                                } else if (storyReplyText != null) {
+                                    TextWithMeta(linkified(storyReplyText.replyText, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                                 } else {
                                     message.preview?.let { LinkPreviewCard(it, isMe, darkBubble, selectionMode = selectionMode, onSelectClick = onClick, onLongClick = onLongClick) }
                                     TextWithMeta(linkified(content.text, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                                 }
                             }
 
-                            is MessageContent.Image -> if (content.media.once) {
+                            is MessageContent.Image -> if (storyReplyImage != null) {
+                                TextWithMeta(linkified(storyReplyImage.second.replyText, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
+                            } else if (content.media.once) {
                                 OnceCard(content.media, isMe, isVideo = false, selectionMode = selectionMode, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
                             } else if (sticker) {
                                 StickerView(content.media, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
@@ -377,6 +402,10 @@ fun MessageItemRow(
                                     onLongClick = onLongClick,
                                     selecting = selectionMode,
                                     onSelectClick = onClick,
+                                    transcript = smart?.transcript,
+                                    transcribing = smart?.transcribing == true,
+                                    onTranscribe = smart?.onTranscribeVoice,
+                                    onDismissTranscript = { smart?.onDismissTranscript?.invoke() },
                                 )
                             }
 
@@ -422,6 +451,14 @@ fun MessageItemRow(
                                     )
                                 }
                             }
+                        }
+                        if (smart != null && (smart.translating || smart.translation != null)) {
+                            InlineTranslationBlock(
+                                smart = smart,
+                                onBlue = isMe,
+                                textColor = textColor,
+                                metaColor = metaColor,
+                            )
                         }
                         if (message.content !is MessageContent.Text && !(message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.let { m ->
                         // Played in the bubble, which shows its own time.
@@ -917,6 +954,10 @@ private fun VoiceBubbleContent(
     onSelectClick: () -> Unit = {},
     /** Plays only once: marked as such, and it cannot be skipped through. */
     once: Boolean = false,
+    transcript: String? = null,
+    transcribing: Boolean = false,
+    onTranscribe: (() -> Unit)? = null,
+    onDismissTranscript: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val isThisActive = playbackState.messageId == messageId
@@ -1004,7 +1045,7 @@ private fun VoiceBubbleContent(
                 modifier = Modifier.weight(1f).padding(end = 4.dp).height(30.dp),
             )
         }
-        // Underneath, starting where the waveform starts: the length on the left, the time and ticks on the right, on one line.
+        // Underneath, starting where the waveform starts: the length on the left, optional Aa transcribe chip, and the time/ticks on the right.
         Row(Modifier.fillMaxWidth().padding(start = 92.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (attachment.transfer == TransferState.Expired) "Expired"
@@ -1013,7 +1054,159 @@ private fun VoiceBubbleContent(
                 color = sub,
                 modifier = Modifier.weight(1f),
             )
+            if (!once && attachment.transfer != TransferState.Expired && onTranscribe != null) {
+                Surface(
+                    onClick = {
+                        if (transcript != null) onDismissTranscript()
+                        else if (!transcribing) onTranscribe()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = ink.copy(alpha = 0.12f),
+                    modifier = Modifier.padding(end = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        if (transcribing) {
+                            CircularProgressIndicator(
+                                color = ink,
+                                strokeWidth = 1.5.dp,
+                                modifier = Modifier.size(10.dp),
+                            )
+                        }
+                        Text(
+                            text = when {
+                                transcribing -> "…"
+                                transcript != null -> "Hide"
+                                else -> "Aa"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ink.copy(alpha = 0.9f),
+                        )
+                    }
+                }
+            }
             meta()
+        }
+        if (transcript != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ink.copy(alpha = 0.09f))
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Transcript",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sub,
+                )
+                Text(
+                    text = transcript,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ink,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineTranslationBlock(
+    smart: MessageSmartState,
+    onBlue: Boolean,
+    textColor: Color,
+    metaColor: Color,
+) {
+    val colors = TalkoraTheme.colors
+    var langMenu by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val bg = if (onBlue) textColor.copy(alpha = 0.14f) else colors.background.copy(alpha = 0.65f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (smart.translating) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CircularProgressIndicator(
+                    color = metaColor,
+                    strokeWidth = 1.6.dp,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = "Translating…",
+                    fontSize = 11.sp,
+                    fontStyle = FontStyle.Italic,
+                    color = metaColor,
+                )
+            }
+        } else if (smart.translation != null) {
+            val res = smart.translation
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "文A ${MessageTranslator.labelFor(res.targetLang)} ▾",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = metaColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { langMenu = true }
+                            .padding(vertical = 1.dp),
+                    )
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = langMenu,
+                        onDismissRequest = { langMenu = false },
+                        containerColor = colors.surfaceElevated,
+                    ) {
+                        MessageTranslator.languages.forEach { lang ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (lang.code == res.targetLang) "✓ ${lang.label}" else lang.label,
+                                        color = if (lang.code == res.targetLang) colors.accent else colors.textPrimary,
+                                        fontWeight = if (lang.code == res.targetLang) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    langMenu = false
+                                    smart.onChangeTranslationLang(lang.code)
+                                },
+                            )
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = TalkoraIcons.Close,
+                    contentDescription = "Hide translation",
+                    tint = metaColor,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = smart.onDismissTranslation),
+                )
+            }
+            Text(
+                text = res.translatedText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = textColor,
+            )
         }
     }
 }

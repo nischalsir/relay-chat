@@ -254,14 +254,21 @@ internal object StoryArt {
         return File(folder, UUID.randomUUID().toString() + "." + extension)
     }
 
-    /** Trims, mutes and draws on a video. Media3 must be driven from the main thread. */
+    /** Trims, mutes, draws, and optionally mixes a song onto a video. Media3 must be driven from the main thread. */
     @OptIn(UnstableApi::class)
     suspend fun exportVideo(
-        context: Context, video: StoryVideo, draft: StoryDraft, part: LongRange, muted: Boolean, onProgress: (Float) -> Unit,
+        context: Context,
+        video: StoryVideo,
+        draft: StoryDraft,
+        part: LongRange,
+        muted: Boolean,
+        musicFile: File? = null,
+        musicStartMs: Int = 0,
+        onProgress: (Float) -> Unit,
     ): Uri? {
         val overlay = withContext(Dispatchers.Default) { overlay(draft) }
         // Nothing changed: the video goes as it is.
-        if (overlay == null && !muted && !moved(draft) && part.first == 0L && part.last >= video.durationMs) return video.uri
+        if (musicFile == null && overlay == null && !muted && !moved(draft) && part.first == 0L && part.last >= video.durationMs) return video.uri
         val target = withContext(Dispatchers.IO) { newFile(context, "mp4") }
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { waiting ->
@@ -298,7 +305,96 @@ internal object StoryArt {
                         }
                     })
                     .build()
-                transformer.start(item, target.path)
+                if (musicFile != null) {
+                    val clipDur = (part.last - part.first).coerceIn(1_500L, 15_000L)
+                    val audioStart = musicStartMs.toLong().coerceIn(0L, 25_000L)
+                    val audioItem = EditedMediaItem.Builder(
+                        MediaItem.Builder()
+                            .setUri(Uri.fromFile(musicFile))
+                            .setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(audioStart)
+                                    .setEndPositionMs((audioStart + clipDur).coerceAtMost(29_500L))
+                                    .build(),
+                            )
+                            .build(),
+                    ).setRemoveVideo(true).build()
+                    val vSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(item).build()
+                    val aSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(audioItem).build()
+                    transformer.start(Composition.Builder(listOf(vSeq, aSeq)).build(), target.path)
+                } else {
+                    transformer.start(item, target.path)
+                }
+                val holder = ProgressHolder()
+                val tick = object : Runnable {
+                    override fun run() {
+                        if (!waiting.isActive) return
+                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress / 100f)
+                        handler.postDelayed(this, 200)
+                    }
+                }
+                handler.post(tick)
+                waiting.invokeOnCancellation { handler.post { transformer.cancel(); target.delete() } }
+            }
+        }
+    }
+
+    /** Muxes a 9:16 still story picture + 15-second song clip into an E2E-encryptable MP4 video story. */
+    @OptIn(UnstableApi::class)
+    suspend fun exportPhotoWithMusic(
+        context: Context,
+        stillJpg: File,
+        musicFile: File,
+        musicStartMs: Int,
+        onProgress: (Float) -> Unit,
+    ): Uri? {
+        val target = withContext(Dispatchers.IO) { newFile(context, "mp4") }
+        return withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { waiting ->
+                val imageItem = EditedMediaItem.Builder(
+                    MediaItem.Builder()
+                        .setUri(Uri.fromFile(stillJpg))
+                        .setImageDurationMs(15_000L)
+                        .build(),
+                )
+                    .setFrameRate(24)
+                    .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(VIDEO_WIDTH, VIDEO_HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT))))
+                    .build()
+                val audioStart = musicStartMs.toLong().coerceIn(0L, 15_000L)
+                val audioItem = EditedMediaItem.Builder(
+                    MediaItem.Builder()
+                        .setUri(Uri.fromFile(musicFile))
+                        .setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(audioStart)
+                                .setEndPositionMs((audioStart + 15_000L).coerceAtMost(29_500L))
+                                .build(),
+                        )
+                        .build(),
+                ).setRemoveVideo(true).build()
+                val vSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(imageItem).build()
+                val aSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(audioItem).build()
+                val handler = Handler(Looper.getMainLooper())
+                val transformer = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setEncoderFactory(
+                        DefaultEncoderFactory.Builder(context)
+                            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(2_500_000).build())
+                            .build(),
+                    )
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (waiting.isActive) waiting.resume(Uri.fromFile(target))
+                        }
+
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            target.delete()
+                            if (waiting.isActive) waiting.resume(null)
+                        }
+                    })
+                    .build()
+                transformer.start(Composition.Builder(listOf(vSeq, aSeq)).build(), target.path)
                 val holder = ProgressHolder()
                 val tick = object : Runnable {
                     override fun run() {
@@ -321,7 +417,13 @@ internal object StoryArt {
  */
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, video: Boolean) -> Unit) {
+fun StoryEditor(
+    start: StoryStart,
+    closeFriendsCount: Int = 0,
+    onEditCloseFriends: () -> Unit = {},
+    onCancel: () -> Unit,
+    onShare: (uri: Uri, video: Boolean, closeFriends: Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isVideo = start is StoryStart.Media && start.video
@@ -372,25 +474,63 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
         draft = next
     }
 
-    val empty = draft.labels.isEmpty() && draft.strokes.isEmpty()
-    fun share() {
+    var sharingCloseFriends by remember { mutableStateOf(false) }
+    var selectedSong by remember { mutableStateOf<com.talkora.core.contracts.NoteSong?>(null) }
+    var pickingMusic by remember { mutableStateOf(false) }
+
+    // Live audio preview while editing when a song is attached to the story.
+    val previewPlayer = remember {
+        ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE }
+    }
+    DisposableEffect(Unit) {
+        onDispose { previewPlayer.release() }
+    }
+    LaunchedEffect(selectedSong?.previewUrl, selectedSong?.startMs, pickingMusic, sharing) {
+        val song = selectedSong
+        if (song == null || pickingMusic || sharing != null) {
+            previewPlayer.pause()
+        } else {
+            previewPlayer.setMediaItem(MediaItem.fromUri(song.previewUrl))
+            previewPlayer.prepare()
+            previewPlayer.seekTo(song.startMs.toLong())
+            previewPlayer.playWhenReady = true
+        }
+    }
+
+    val empty = draft.labels.isEmpty() && draft.strokes.isEmpty() && selectedSong == null
+    fun share(closeFriends: Boolean) {
         if (sharing != null || !loaded || (start is StoryStart.Words && empty)) return
+        if (closeFriends && closeFriendsCount == 0) {
+            onEditCloseFriends()
+            return
+        }
+        sharingCloseFriends = closeFriends
         sharing = 0f
         exportJob = scope.launch {
             val v = video
+            val song = selectedSong
+            val musicFile = song?.let { MusicSearchApi.downloadPreview(context, it.previewUrl) }
+            val resultIsVideo = v != null || musicFile != null
             val made: Uri? = if (v != null) {
-                StoryArt.exportVideo(context, v, draft, part, muted) { sharing = it }
+                StoryArt.exportVideo(context, v, draft, part, muted, musicFile, song?.startMs ?: 0) { sharing = it }
             } else {
-                withContext(Dispatchers.IO) {
+                val stillFile = withContext(Dispatchers.IO) {
                     runCatching {
                         val out = StoryArt.picture(draft, photo, StoryArt.colors(draft, photoColors))
                         StoryArt.newFile(context, "jpg").also { f -> f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
-                    }.getOrNull()?.let { Uri.fromFile(it) }
+                    }.getOrNull()
+                }
+                if (stillFile == null) null
+                else if (musicFile != null && song != null) {
+                    StoryArt.exportPhotoWithMusic(context, stillFile, musicFile, song.startMs) { sharing = it }
+                        ?: Uri.fromFile(stillFile)
+                } else {
+                    Uri.fromFile(stillFile)
                 }
             }
             sharing = null
             exportJob = null
-            if (made == null) problem = "Couldn't make your story. Try again." else onShare(made, v != null)
+            if (made == null) problem = "Couldn't make your story. Try again." else onShare(made, resultIsVideo, closeFriends)
         }
     }
 
@@ -413,6 +553,7 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
                             change(draft.copy(background = if (next >= StoryArt.backgrounds.size) first else next))
                         }
                     }
+                    EditorButton(null, "Add music", selectedSong != null, glyph = "🎵") { pickingMusic = true }
                     EditorButton(TalkoraIcons.Sticker, "Add emoji", false) { choosingEmoji = true }
                     EditorButton(null, "Add text", false, glyph = "Aa") { writing = newLabel() }
                     EditorButton(TalkoraIcons.Edit, "Draw", false) { drawing = true }
@@ -467,26 +608,105 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
                     }
                 }
                 else -> Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    selectedSong?.let { song ->
+                        Surface(
+                            onClick = { pickingMusic = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("🎵", fontSize = 16.sp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                    Text("${song.artist} · 15s from ${song.startMs / 1000}s", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
+                                }
+                                Icon(
+                                    TalkoraIcons.Close,
+                                    contentDescription = "Remove music",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp).clickable { selectedSong = null },
+                                )
+                            }
+                        }
+                    }
                     video?.let { v -> TrimBar(v, part) { s, e -> part = StoryArt.trim(part, s, e, v.durationMs) } }
                     problem?.let {
                         Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         val ready = loaded && !(start is StoryStart.Words && empty)
+                        val progress = sharing
                         Surface(
-                            onClick = ::share, enabled = ready && sharing == null, shape = CircleShape,
+                            onClick = { share(closeFriends = false) },
+                            enabled = ready && sharing == null,
+                            shape = CircleShape,
                             color = if (ready) Color.White else Color.White.copy(alpha = 0.3f),
-                            modifier = Modifier.semantics { contentDescription = "Share to your story" },
+                            modifier = Modifier.weight(1f).semantics { contentDescription = "Share to your story" },
                         ) {
-                            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val progress = sharing
-                                if (progress != null) {
-                                    CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                    Text(if (isVideo && progress > 0f) "Preparing ${(progress * 100).toInt()}%" else "Preparing…", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                if (progress != null && !sharingCloseFriends) {
+                                    CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isVideo && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 } else {
-                                    Text("Your story", color = Color.Black, fontWeight = FontWeight.Bold)
-                                    Icon(TalkoraIcons.Send, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                                    Text("Your story", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(TalkoraIcons.Send, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                        Surface(
+                            onClick = { share(closeFriends = true) },
+                            enabled = ready && sharing == null,
+                            shape = CircleShape,
+                            color = if (ready) Color(0xFF22C55E) else Color(0xFF22C55E).copy(alpha = 0.35f),
+                            modifier = Modifier.weight(1f).semantics { contentDescription = "Share to Close Friends" },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                if (progress != null && sharingCloseFriends) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isVideo && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                } else {
+                                    Icon(TalkoraIcons.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        if (closeFriendsCount > 0) "Close Friends ($closeFriendsCount)" else "Close Friends",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        if (closeFriendsCount > 0) {
+                            Surface(
+                                onClick = onEditCloseFriends,
+                                enabled = sharing == null,
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.size(42.dp).semantics { contentDescription = "Edit Close Friends list" },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(TalkoraIcons.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -523,18 +743,22 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
                             Surface(
                                 onClick = {
                                     choosingEmoji = false
-                                    change(
-                                        draft.copy(
-                                            labels = draft.labels + Label(
-                                                id = System.nanoTime(),
-                                                text = tagText,
-                                                emoji = false,
-                                                color = tagColor,
-                                                y = 0.35f,
-                                                scale = 1.0f,
+                                    if (tagText == "🎵 Music") {
+                                        pickingMusic = true
+                                    } else {
+                                        change(
+                                            draft.copy(
+                                                labels = draft.labels + Label(
+                                                    id = System.nanoTime(),
+                                                    text = tagText,
+                                                    emoji = false,
+                                                    color = tagColor,
+                                                    y = 0.35f,
+                                                    scale = 1.0f,
+                                                ),
                                             ),
-                                        ),
-                                    )
+                                        )
+                                    }
                                 },
                                 shape = RoundedCornerShape(50),
                                 color = Color.White.copy(alpha = 0.12f),
@@ -564,6 +788,31 @@ fun StoryEditor(start: StoryStart, onCancel: () -> Unit, onShare: (uri: Uri, vid
                     }
                 }
             }
+        }
+        if (pickingMusic) {
+            MusicPickerSheet(
+                initialSong = selectedSong,
+                onDismiss = { pickingMusic = false },
+                onPick = { picked ->
+                    pickingMusic = false
+                    selectedSong = picked
+                    val musicStickerText = "🎵 ${picked.title} · ${picked.artist}".take(42)
+                    val filtered = draft.labels.filterNot { it.text.startsWith("🎵 ") }
+                    change(
+                        draft.copy(
+                            labels = filtered + Label(
+                                id = System.nanoTime(),
+                                text = musicStickerText,
+                                emoji = false,
+                                color = android.graphics.Color.WHITE,
+                                y = 0.78f,
+                                scale = 0.92f,
+                                boxed = 1,
+                            ),
+                        ),
+                    )
+                },
+            )
         }
     }
 }

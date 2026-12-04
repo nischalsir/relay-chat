@@ -75,6 +75,7 @@ internal fun MessageActionBar(
     onDelete: () -> Unit,
     onForward: (() -> Unit)?,
     menu: List<MenuAction>,
+    onTranslate: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     var open by remember { mutableStateOf(false) }
@@ -88,6 +89,23 @@ internal fun MessageActionBar(
             modifier = Modifier.padding(start = 8.dp).weight(1f),
         )
         onReply?.let { BarIcon(TalkoraIcons.Reply, "Reply", it) }
+        onTranslate?.let { translate ->
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = translate)
+                    .semantics { contentDescription = "Translate" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "文A",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                )
+            }
+        }
         onEdit?.let { BarIcon(TalkoraIcons.Edit, "Edit", it) }
         onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", it) }
         BarIcon(TalkoraIcons.Trash, "Delete", onDelete)

@@ -82,8 +82,11 @@ fun Presence.formatLabel(now: Instant = Instant.now()): String? = when (this) {
 }
 
 fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (kind) {
-    MessageKind.TEXT -> com.talkora.ui.conversation.RelayPoll.summaryOf(text) ?: text.ifBlank { "Message deleted" }
-    MessageKind.IMAGE -> if (text.isNotBlank()) "Photo: $text" else "Photo"
+    MessageKind.TEXT -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
+        ?: com.talkora.ui.conversation.RelayPoll.summaryOf(text)
+        ?: text.ifBlank { "Message deleted" }
+    MessageKind.IMAGE -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
+        ?: if (text.isNotBlank()) "Photo: $text" else "Photo"
     MessageKind.VIDEO -> if (text.isNotBlank()) "Video: $text" else "Video"
     MessageKind.FILE -> "\uD83D\uDCC4 " + text.ifBlank { "Document" }
     MessageKind.VOICE -> "Voice message"
@@ -96,8 +99,13 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
-    is MessageContent.Text -> com.talkora.ui.conversation.RelayPoll.summaryOf(text) ?: text
-    is MessageContent.Image -> if (media.once) "\u2460 View once" else if (media.sticker) "Sticker" else if (caption.isNotBlank()) "Photo: $caption" else "Photo"
+    is MessageContent.Text -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
+        ?: com.talkora.ui.conversation.RelayPoll.summaryOf(text)
+        ?: text
+    is MessageContent.Image -> if (media.once) "\u2460 View once"
+        else if (media.sticker) "Sticker"
+        else com.talkora.ui.conversation.StoryReplyCodec.previewSummary(caption)
+            ?: if (caption.isNotBlank()) "Photo: $caption" else "Photo"
     is MessageContent.Video -> if (media.once) "\u2460 View once" else if (caption.isNotBlank()) "Video: $caption" else "Video"
     is MessageContent.File -> media.fileName.ifBlank { "Document" }
     is MessageContent.Voice -> "Voice message"

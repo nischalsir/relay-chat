@@ -93,7 +93,24 @@ internal class SyncEngine(
         nudge()
         while (true) {
             val row = dao.message(messageId)
-            if (row != null && row.type != "encrypted") return@withTimeoutOrNull row.text
+            if (row != null && row.type != "encrypted") {
+                val raw = row.text.orEmpty()
+                return@withTimeoutOrNull when {
+                    raw.startsWith("[relay-story-reply:") -> {
+                        val body = raw.substringAfter(']', "").trim()
+                        if (body.isNotEmpty()) "Replied to your story: $body" else "Replied to your story"
+                    }
+                    raw.startsWith("[relay-poll:") -> {
+                        val q = raw.lineSequence().drop(1).firstOrNull()?.trim().orEmpty()
+                        if (q.isNotEmpty()) "📊 Poll: $q" else "📊 Poll"
+                    }
+                    raw.isNotBlank() -> raw
+                    row.type == "image" -> "📷 Photo"
+                    row.type == "video" -> "🎥 Video"
+                    row.type == "voice" -> "🎤 Voice message"
+                    else -> row.text
+                }
+            }
             delay(400)
         }
         @Suppress("UNREACHABLE_CODE") null

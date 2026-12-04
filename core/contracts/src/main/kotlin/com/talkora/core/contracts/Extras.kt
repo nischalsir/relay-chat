@@ -3,12 +3,24 @@ package com.talkora.core.contracts
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Instant
 
+data class NoteSong(
+    val title: String,
+    val artist: String,
+    val artworkUrl: String? = null,
+    val previewUrl: String,
+    val startMs: Int = 0,
+)
+
 data class StatusNote(
     val userId: UserId,
     val text: String,
     val expiresAt: Instant,
     val updatedAt: Instant,
-)
+    val audience: String = "friends",
+    val song: NoteSong? = null,
+) {
+    val isCloseFriends: Boolean get() = audience == "close_friends"
+}
 
 data class ActiveDevice(
     val fid: String,
@@ -28,7 +40,7 @@ interface ExtrasRepository {
     val notes: StateFlow<Map<UserId, StatusNote>>
     val closeFriends: StateFlow<Set<UserId>>
     suspend fun refreshNotes(): AppResult<Unit>
-    suspend fun setStatusNote(note: String?): AppResult<Unit>
+    suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean = false, song: NoteSong? = null): AppResult<Unit>
     suspend fun refreshCloseFriends(): AppResult<Unit>
     suspend fun setCloseFriend(friendId: UserId, close: Boolean): AppResult<Unit>
     suspend fun getMyDevices(): AppResult<List<ActiveDevice>>

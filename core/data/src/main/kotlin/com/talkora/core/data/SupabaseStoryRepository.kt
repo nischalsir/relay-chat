@@ -60,15 +60,30 @@ internal class SupabaseStoryRepository(
             // Opened (and described) by the message repository, as in a chat.
             val pages = shown.map { chat -> messages.observe(ConversationId(chat.id)).map { page -> chat to page.messages } }
             combine(pages) { all ->
-                all.map { (chat, list) ->
-                    val ids = live[chat.id].orEmpty().map { it.id }.toSet()
-                    val seq = live[chat.id].orEmpty().associate { it.id to (it.seq ?: Long.MAX_VALUE) }
-                    val mine = chat.otherUserId == me
+                // Merge a person's regular story & Close Friends story into one unified Instagram-style ring.
+                val byOwner = all.groupBy { (chat, _) -> UserId(chat.otherUserId.orEmpty()) }
+                byOwner.map { (owner, pairs) ->
+                    val primary = pairs.firstOrNull { !it.first.closeFriendsStory }?.first ?: pairs.first().first
+                    val mine = owner.value == me
+                    val mergedStories = pairs.flatMap { (chat, list) ->
+                        val ids = live[chat.id].orEmpty().map { it.id }.toSet()
+                        val seq = live[chat.id].orEmpty().associate { it.id to (it.seq ?: Long.MAX_VALUE) }
+                        list.filter { it.id.value in ids && it.content !is MessageContent.Deleted }.map { msg ->
+                            Story(
+                                message = msg,
+                                seen = mine || (seq[msg.id.value] ?: Long.MAX_VALUE) <= chat.readWanted,
+                                closeFriends = chat.closeFriendsStory,
+                                conversation = ConversationId(chat.id),
+                            )
+                        }
+                    }.sortedBy { it.message.sentAt }
                     StoryRing(
-                        owner = UserId(chat.otherUserId.orEmpty()), name = chat.title, photo = chat.avatarPath?.let(::MediaRef),
-                        conversation = ConversationId(chat.id), mine = mine,
-                        stories = list.filter { it.id.value in ids && it.content !is MessageContent.Deleted }.sortedBy { it.sentAt }
-                            .map { Story(it, mine || (seq[it.id.value] ?: Long.MAX_VALUE) <= chat.readWanted) },
+                        owner = owner,
+                        name = primary.title,
+                        photo = primary.avatarPath?.let(::MediaRef),
+                        conversation = ConversationId(primary.id),
+                        mine = mine,
+                        stories = mergedStories,
                     )
                 }.plus(empty).sortedWith(
                     compareByDescending<StoryRing> { it.mine }.thenByDescending { it.unseen }
@@ -77,24 +92,30 @@ internal class SupabaseStoryRepository(
             }
         }.distinctUntilChanged()
 
-    /** My story's chat, made the first time and fetched so this phone has it. */
-    private suspend fun mine(): AppResult<ConversationId> = making.withLock {
-        val made = attempt { remote.myStory().also { if (dao.conversation(it)?.story != true) engine.refresh() } }
+    /** My story's chat (all friends or Close Friends), created/synced and fetched so this phone has its latest members. */
+    private suspend fun mine(closeFriends: Boolean): AppResult<ConversationId> = making.withLock {
+        val made = attempt {
+            if (closeFriends) {
+                remote.myCloseStory().also { engine.refresh() }
+            } else {
+                remote.myStory().also { if (dao.conversation(it)?.story != true) engine.refresh() }
+            }
+        }
         if (made is AppResult.Failure) return@withLock made
         val id = (made as AppResult.Success).value
         if (dao.conversation(id) == null) fail(AppError.Unknown) else AppResult.Success(ConversationId(id))
     }
 
-    override suspend fun post(media: OutgoingMedia): AppResult<Unit> {
-        val id = when (val r = mine()) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
+    override suspend fun post(media: OutgoingMedia, closeFriends: Boolean): AppResult<Unit> {
+        val id = when (val r = mine(closeFriends)) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
         return when (val sent = messages.sendMedia(id, listOf(media.copy(once = false, sticker = false)))) {
             is AppResult.Success -> AppResult.Success(Unit)
             is AppResult.Failure -> sent
         }
     }
 
-    override suspend fun postText(text: String): AppResult<Unit> {
-        val id = when (val r = mine()) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
+    override suspend fun postText(text: String, closeFriends: Boolean): AppResult<Unit> {
+        val id = when (val r = mine(closeFriends)) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
         return when (val sent = messages.sendText(id, text)) {
             is AppResult.Success -> AppResult.Success(Unit)
             is AppResult.Failure -> sent
@@ -102,7 +123,9 @@ internal class SupabaseStoryRepository(
     }
 
     override suspend fun markSeen(ring: StoryRing, story: MessageId) {
-        if (!ring.mine) messages.markRead(ring.conversation, story)
+        if (ring.mine) return
+        val conv = dao.message(story.value)?.conversationId?.let(::ConversationId) ?: ring.conversation
+        messages.markRead(conv, story)
     }
 
     override suspend fun viewers(story: MessageId): AppResult<List<Receipt>> =
@@ -111,8 +134,8 @@ internal class SupabaseStoryRepository(
             is AppResult.Failure -> r
         }
 
-    override suspend fun notShownTo(): AppResult<List<String>> {
-        val id = when (val r = mine()) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
+    override suspend fun notShownTo(closeFriends: Boolean): AppResult<List<String>> {
+        val id = when (val r = mine(closeFriends)) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
         val ids = e2e.withoutStories(id.value) ?: return fail(AppError.Unknown)
         if (ids.isEmpty()) return AppResult.Success(emptyList())
         val names = dao.allPeople().associate { it.id to it.name }

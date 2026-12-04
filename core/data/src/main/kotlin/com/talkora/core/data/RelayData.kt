@@ -262,13 +262,47 @@ internal class SupabaseRelay(
 
     override suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
-        val mime = context.contentResolver.getType(file) ?: "image/jpeg"
-        if (mime !in RECEIPT_TYPES) return fail(AppError.UnsupportedType(mime))
-        val bytes = try {
+        var mime = context.contentResolver.getType(file) ?: "image/jpeg"
+        val rawBytes = try {
             withContext(Dispatchers.IO) { context.contentResolver.openInputStream(file)?.use { it.readBytes() } }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         } ?: return fail(AppError.NotFound)
+
+        // Automatically compress oversized screenshots (> 4 MB) or non-standard image formats (e.g. HEIC) into JPEG so uploads never fail.
+        val bytes: ByteArray = if (mime != "application/pdf" && (mime !in RECEIPT_TYPES || rawBytes.size > 4_000_000)) {
+            val reencoded = withContext(Dispatchers.Default) {
+                runCatching {
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@runCatching null
+                    val maxSide = 2048
+                    val scaled = if (decoded.width > maxSide || decoded.height > maxSide) {
+                        val scale = maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+                        android.graphics.Bitmap.createScaledBitmap(
+                            decoded,
+                            (decoded.width * scale).toInt().coerceAtLeast(1),
+                            (decoded.height * scale).toInt().coerceAtLeast(1),
+                            true,
+                        ).also { if (it !== decoded) decoded.recycle() }
+                    } else {
+                        decoded
+                    }
+                    val out = java.io.ByteArrayOutputStream()
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                    scaled.recycle()
+                    out.toByteArray()
+                }.getOrNull()
+            }
+            if (reencoded != null) {
+                mime = "image/jpeg"
+                reencoded
+            } else {
+                rawBytes
+            }
+        } else {
+            rawBytes
+        }
+
+        if (mime !in RECEIPT_TYPES) return fail(AppError.UnsupportedType(mime))
         if (bytes.size > RECEIPT_MAX) return fail(AppError.TooLarge(RECEIPT_MAX.toLong()))
         val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "application/pdf" -> "pdf"; else -> "jpg" }
         val path = "$me/$request/${newMessageId()}.$ext"

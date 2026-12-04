@@ -73,11 +73,22 @@ class ExtrasAndPerksTest {
         advanceUntilIdle()
         assertEquals("maya", vm.uiState.value.referrals?.referredBy)
 
-        // 24h status notes + close friends
-        extras.setStatusNote("Shipping Relay v20!")
+        // 24h status notes (friends & close friends audience) + close friends
+        extras.setStatusNote("Shipping Relay v20!", closeFriendsOnly = true)
         assertEquals("Shipping Relay v20!", extras.notes.value[backend.me.id]?.text)
+        assertTrue(extras.notes.value[backend.me.id]?.isCloseFriends == true)
         extras.setStatusNote("")
         assertFalse(backend.me.id in extras.notes.value)
+
+        // Story reply thumbnail codec
+        val encodedPhoto = com.talkora.ui.conversation.StoryReplyCodec.encodeMediaReply(isVideo = false, reply = "Love this!")
+        val parsedPhoto = com.talkora.ui.conversation.StoryReplyCodec.parse(encodedPhoto)
+        assertEquals("photo", parsedPhoto?.kind)
+        assertEquals("Love this!", parsedPhoto?.replyText)
+        assertEquals("Replied to story: Love this!", com.talkora.ui.conversation.StoryReplyCodec.previewSummary(encodedPhoto))
+
+        val encodedVideo = com.talkora.ui.conversation.StoryReplyCodec.encodeMediaReply(isVideo = true, reply = "So cool")
+        assertEquals("video", com.talkora.ui.conversation.StoryReplyCodec.parse(encodedVideo)?.kind)
 
         val friend = UserId("friend-1")
         extras.setCloseFriend(friend, true)

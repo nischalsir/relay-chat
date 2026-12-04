@@ -94,10 +94,21 @@ internal class StoredMediaRepository(
         voiceBytes = 0,
     )
 
-    private suspend fun nameOf(ref: MediaRef): String =
-        dao.mediaNamed("%" + ref.path.substringAfter('/') + "%")
-            ?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it).fileName }
-            ?: ref.path.substringAfterLast('/')
+    private suspend fun nameOf(ref: MediaRef): String {
+        if (ref.path.endsWith("/f2") || ref.path.endsWith("/thumb.jpg")) return "thumb.jpg"
+        val info = dao.mediaNamed("%" + ref.path.substringAfter('/') + "%")
+            ?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() }
+        val rawName = info?.fileName?.takeIf { it.isNotBlank() } ?: ref.path.substringAfterLast('/')
+        if ('.' in rawName) return rawName
+        val ext = when {
+            info?.mimeType == "image/png" -> "png"
+            info?.mimeType == "image/webp" -> "webp"
+            info?.mimeType?.startsWith("image/") == true -> "jpg"
+            info?.mimeType?.startsWith("video/") == true -> "mp4"
+            else -> null
+        }
+        return if (ext != null) "$rawName.$ext" else rawName
+    }
 
     /** A name from another person must not be able to choose a folder. */
     private fun safeName(name: String): String =

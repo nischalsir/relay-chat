@@ -23,16 +23,17 @@ class InMemoryStories(private val me: UserId = UserId("me"), name: String = "You
 
     override fun observe(): Flow<List<StoryRing>> = rings
 
-    private fun add(content: MessageContent) {
+    private fun add(content: MessageContent, closeFriends: Boolean) {
         val message = Message(
             id = MessageId(UUID.randomUUID().toString()), senderId = me, fromMe = true, content = content, replyTo = null,
             forwarded = false, reactions = emptyMap(), sentAt = Instant.now(), edited = false, status = null,
             canEdit = false, canDeleteForEveryone = true,
         )
-        rings.update { list -> list.map { if (it.mine) it.copy(stories = it.stories + Story(message, true)) else it } }
+        val conv = ConversationId(if (closeFriends) "my-close-story" else "my-story")
+        rings.update { list -> list.map { if (it.mine) it.copy(stories = it.stories + Story(message, true, closeFriends, conv)) else it } }
     }
 
-    override suspend fun post(media: OutgoingMedia): AppResult<Unit> {
+    override suspend fun post(media: OutgoingMedia, closeFriends: Boolean): AppResult<Unit> {
         // Kept on the phone, as a photo or video that is already here.
         val video = media.kind == com.talkora.core.contracts.MessageKind.VIDEO
         val attachment = com.talkora.core.contracts.Attachment(
@@ -40,12 +41,12 @@ class InMemoryStories(private val me: UserId = UserId("me"), name: String = "You
             fileName = if (video) "story.mp4" else "story.jpg", mimeType = if (video) "video/mp4" else "image/jpeg",
             sizeBytes = 0, width = null, height = null, durationMs = null, transfer = com.talkora.core.contracts.TransferState.Ready,
         )
-        add(if (video) MessageContent.Video(attachment, media.caption) else MessageContent.Image(attachment, media.caption))
+        add(if (video) MessageContent.Video(attachment, media.caption) else MessageContent.Image(attachment, media.caption), closeFriends)
         return AppResult.Success(Unit)
     }
 
-    override suspend fun postText(text: String): AppResult<Unit> {
-        add(MessageContent.Text(text))
+    override suspend fun postText(text: String, closeFriends: Boolean): AppResult<Unit> {
+        add(MessageContent.Text(text), closeFriends)
         return AppResult.Success(Unit)
     }
 
@@ -54,7 +55,7 @@ class InMemoryStories(private val me: UserId = UserId("me"), name: String = "You
     /** Friends shown as not able to see stories yet. */
     var notShown: List<String> = emptyList()
 
-    override suspend fun notShownTo(): AppResult<List<String>> = AppResult.Success(notShown)
+    override suspend fun notShownTo(closeFriends: Boolean): AppResult<List<String>> = AppResult.Success(notShown)
     /** Who is shown as having seen each of my stories. */
     var seenBy: List<Receipt> = emptyList()
 

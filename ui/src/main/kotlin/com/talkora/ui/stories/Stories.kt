@@ -113,6 +113,7 @@ import androidx.compose.material3.Surface
 
 @HiltViewModel
 class StoriesViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val stories: StoryRepository,
     private val media: MediaRepository,
     private val messages: MessageRepository,
@@ -145,10 +146,14 @@ class StoriesViewModel @Inject constructor(
         viewModelScope.launch { extras.refreshCloseFriends() }
     }
 
-    fun saveNote(text: String?) {
+    fun saveNote(text: String?, closeFriendsOnly: Boolean = false, song: com.talkora.core.contracts.NoteSong? = null) {
         viewModelScope.launch {
-            when (val res = extras.setStatusNote(text)) {
-                is AppResult.Success -> message = if (text.isNullOrBlank()) "Note cleared." else "Note shared for 24 hours."
+            when (val res = extras.setStatusNote(text, closeFriendsOnly, song)) {
+                is AppResult.Success -> message = when {
+                    text.isNullOrBlank() && song == null -> "Note cleared."
+                    closeFriendsOnly -> "Note shared with Close Friends for 24h."
+                    else -> "Note shared for 24 hours."
+                }
                 is AppResult.Failure -> message = res.error.toUserMessage()
             }
         }
@@ -185,11 +190,12 @@ class StoriesViewModel @Inject constructor(
         private set
     var message by mutableStateOf<String?>(null)
 
-    private suspend fun posted(r: AppResult<Unit>) {
+    private suspend fun posted(r: AppResult<Unit>, closeFriends: Boolean = false) {
         message = when (r) {
             is AppResult.Success -> {
-                val missing = (stories.notShownTo() as? AppResult.Success)?.value.orEmpty()
-                "Added to your story. Friends can see it for 24 hours." + if (missing.isEmpty()) "" else " " + notShownText(missing)
+                val missing = (stories.notShownTo(closeFriends) as? AppResult.Success)?.value.orEmpty()
+                val who = if (closeFriends) "Close Friends can see it for 24 hours." else "Friends can see it for 24 hours."
+                "Added to your story. $who" + if (missing.isEmpty()) "" else " " + notShownText(missing)
             }
             is AppResult.Failure -> r.error.toUserMessage()
         }
@@ -198,15 +204,17 @@ class StoriesViewModel @Inject constructor(
 
     fun newFile(kind: MessageKind): Uri = media.createCaptureUri(kind)
 
-    fun post(uri: Uri, video: Boolean) {
+    fun post(uri: Uri, video: Boolean, closeFriends: Boolean = false) {
         posting = true
-        viewModelScope.launch { posted(stories.post(OutgoingMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE))) }
+        viewModelScope.launch {
+            posted(stories.post(OutgoingMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE), closeFriends), closeFriends)
+        }
     }
 
-    fun postText(text: String) {
+    fun postText(text: String, closeFriends: Boolean = false) {
         if (text.isBlank()) return
         posting = true
-        viewModelScope.launch { posted(stories.postText(text.trim())) }
+        viewModelScope.launch { posted(stories.postText(text.trim(), closeFriends), closeFriends) }
     }
 
     fun seen(ring: StoryRing, story: Story) {
@@ -214,10 +222,62 @@ class StoriesViewModel @Inject constructor(
     }
 
     fun react(ring: StoryRing, story: Story, emoji: String?) {
+        val conv = story.conversation ?: ring.conversation
         viewModelScope.launch {
-            (messages.react(ring.conversation, story.message.id, emoji) as? AppResult.Failure)?.let {
+            (messages.react(conv, story.message.id, emoji) as? AppResult.Failure)?.let {
                 message = it.error.toUserMessage()
             }
+        }
+    }
+
+    private suspend fun prepareStoryReplyThumb(att: com.talkora.core.contracts.Attachment, isVideo: Boolean): Uri? {
+        val candidates = buildList {
+            if (!isVideo && att.localPreview != null) add(att.localPreview!!)
+            att.thumbnail?.let { (media.download(it) as? AppResult.Success)?.value?.let(::add) }
+            att.ref?.let { (media.download(it) as? AppResult.Success)?.value?.let(::add) }
+            if (isVideo && att.localPreview != null) add(att.localPreview!!)
+        }
+        if (candidates.isEmpty()) return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            for (src in candidates) {
+                val bmp = runCatching {
+                    appContext.contentResolver.openInputStream(src)?.use {
+                        android.graphics.BitmapFactory.decodeStream(it)
+                    }
+                }.getOrNull() ?: if (isVideo) {
+                    runCatching {
+                        val retriever = android.media.MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(appContext, src)
+                            retriever.getFrameAtTime(0)
+                        } finally {
+                            retriever.release()
+                        }
+                    }.getOrNull()
+                } else null
+                if (bmp != null) {
+                    val maxSide = 480
+                    val scaled = if (bmp.width > maxSide || bmp.height > maxSide) {
+                        val s = maxSide.toFloat() / maxOf(bmp.width, bmp.height).toFloat()
+                        android.graphics.Bitmap.createScaledBitmap(
+                            bmp,
+                            (bmp.width * s).toInt().coerceAtLeast(1),
+                            (bmp.height * s).toInt().coerceAtLeast(1),
+                            true,
+                        ).also { if (it !== bmp) bmp.recycle() }
+                    } else bmp
+                    val dir = java.io.File(appContext.cacheDir, "capture").apply { mkdirs() }
+                    val outFile = java.io.File(dir, "story_reply_${java.util.UUID.randomUUID()}.jpg")
+                    val ok = runCatching {
+                        outFile.outputStream().use { out ->
+                            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                        }
+                    }.getOrDefault(false)
+                    scaled.recycle()
+                    if (ok && outFile.length() > 0L) return@withContext Uri.fromFile(outFile)
+                }
+            }
+            null
         }
     }
 
@@ -233,7 +293,31 @@ class StoriesViewModel @Inject constructor(
                     return@launch onResult(err)
                 }
             }
-            val body = "${storyReplyPrefix(story)}\n$clean"
+            val content = story.message.content
+            val mediaAttach = when (content) {
+                is MessageContent.Image -> content.media to false
+                is MessageContent.Video -> content.media to true
+                else -> null
+            }
+            if (mediaAttach != null) {
+                val (att, isVideo) = mediaAttach
+                val thumbUri = prepareStoryReplyThumb(att, isVideo)
+                if (thumbUri != null) {
+                    val caption = com.talkora.ui.conversation.StoryReplyCodec.encodeMediaReply(isVideo, clean)
+                    val sent = messages.sendMedia(dm, listOf(OutgoingMedia(thumbUri, MessageKind.IMAGE, caption = caption)))
+                    return@launch when (sent) {
+                        is AppResult.Success -> onResult(null)
+                        is AppResult.Failure -> {
+                            val err = sent.error.toUserMessage()
+                            message = err
+                            onResult(err)
+                        }
+                    }
+                }
+            }
+            val snippet = (content as? MessageContent.Text)?.text?.takeIf { it.isNotBlank() }
+                ?: if (content is MessageContent.Video) "Video story" else "Photo story"
+            val body = com.talkora.ui.conversation.StoryReplyCodec.encodeTextReply(snippet, clean)
             when (val sent = messages.sendText(dm, body)) {
                 is AppResult.Success -> onResult(null)
                 is AppResult.Failure -> {
@@ -269,6 +353,7 @@ fun StoriesRow(vm: StoriesViewModel) {
     var camera by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<StoryStart?>(null) }
     var editingNote by remember { mutableStateOf(false) }
+    var viewingOwnNote by remember { mutableStateOf(false) }
     var viewingNote by remember { mutableStateOf<Triple<UserId, String, Pair<MediaRef?, StatusNote>>?>(null) }
     var manageCloseFriends by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshExtras() }
@@ -279,231 +364,266 @@ fun StoriesRow(vm: StoriesViewModel) {
         allFriends.filter { it.user in notes && it.user !in ringOwnerIds }
     }
 
+    val myRing = rings.firstOrNull { it.mine }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(rings, key = { it.conversation.value.ifEmpty { "mine" } }) { ring ->
-            val note = notes[ring.owner]
-            val isClose = !ring.mine && ring.owner in closeFriends
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(74.dp),
-            ) {
-                // 24h Status Note bubble above the avatar (tap own to write/edit, friend's to reply).
-                val bubbleLabel = note?.text ?: if (ring.mine) "Note…" else null
-                Box(modifier = Modifier.height(30.dp), contentAlignment = Alignment.BottomCenter) {
-                    if (bubbleLabel != null) {
-                        Surface(
-                            onClick = {
-                                if (ring.mine) editingNote = true
-                                else if (note != null) viewingNote = Triple(ring.owner, ring.name, ring.photo to note)
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (note != null) colors.surfaceElevated else colors.surfaceSubtle,
-                            shadowElevation = if (note != null) 1.5.dp else 0.dp,
-                            border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(rings, key = { it.owner.value.ifEmpty { "mine" } }) { ring ->
+                val note = notes[ring.owner]
+                val ringCloseGreen = !ring.mine && ring.hasUnseenCloseFriends
+                val showCloseStar = (!ring.mine && ring.hasCloseFriends) || (ring.mine && ring.hasCloseFriends)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(80.dp),
+                ) {
+                    // Instagram-style merged Note thought-bubble overlapping the top edge of the circular profile picture.
+                    Box(
+                        modifier = Modifier.width(80.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        // Circular story ring + avatar sits beneath the overlapping thought bubble.
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 20.dp)
+                                .clickable {
+                                    if (ring.mine && ring.stories.isEmpty()) camera = true else open = rings.indexOf(ring)
+                                },
                         ) {
-                            Text(
+                            Box(
+                                Modifier
+                                    .size(68.dp)
+                                    .border(
+                                        width = 2.5.dp,
+                                        color = when {
+                                            ring.stories.isEmpty() -> Color.Transparent
+                                            ringCloseGreen -> Color(0xFF22C55E)
+                                            ring.unseen -> colors.accent
+                                            ring.mine && ring.hasCloseFriends -> Color(0xFF22C55E).copy(alpha = 0.7f)
+                                            else -> colors.textSecondary.copy(alpha = 0.35f)
+                                        },
+                                        shape = CircleShape,
+                                    )
+                                    .padding(4.dp),
+                            ) {
+                                TalkoraAvatar(name = ring.name, photo = ring.photo, size = 60.dp)
+                            }
+                            if (ring.mine) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.background)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (vm.posting) CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+                                    else Icon(TalkoraIcons.Plus, contentDescription = "Add to your story", tint = Color.White, modifier = Modifier.size(14.dp))
+                                }
+                            } else if (showCloseStar) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.background)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(TalkoraIcons.Star, contentDescription = "Close Friends story", tint = Color.White, modifier = Modifier.size(11.dp))
+                                }
+                            }
+                        }
+
+                        // Thought-bubble pill merged onto the top edge of the profile avatar (Instagram style).
+                        val bubbleLabel = note?.text ?: if (ring.mine) "Note…" else null
+                        if (bubbleLabel != null) {
+                            InstagramThoughtPill(
                                 text = bubbleLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (note != null) colors.textPrimary else colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                hasNote = note != null,
+                                closeFriends = note?.isCloseFriends == true,
+                                songTitle = note?.song?.title,
+                                onClick = {
+                                    if (ring.mine) {
+                                        if (note != null) viewingOwnNote = true else editingNote = true
+                                    } else if (note != null) {
+                                        viewingNote = Triple(ring.owner, ring.name, ring.photo to note)
+                                    }
+                                },
                             )
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (ring.mine) "Your note" else ring.name.substringBefore(' '),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (ring.unseen || note != null) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Spacer(Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier.clickable {
-                        if (ring.mine && ring.stories.isEmpty()) camera = true else open = rings.indexOf(ring)
-                    },
-                ) {
-                    Box(
-                        Modifier.size(64.dp).border(
-                            2.5.dp,
-                            when {
-                                ring.stories.isEmpty() -> Color.Transparent
-                                ring.unseen && isClose -> Color(0xFF22C55E)
-                                ring.unseen -> colors.accent
-                                else -> colors.textSecondary.copy(alpha = 0.35f)
-                            },
-                            CircleShape,
-                        ).padding(4.dp),
-                    ) { TalkoraAvatar(name = ring.name, photo = ring.photo, size = 56.dp) }
-                    if (ring.mine) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colors.background)
-                                .padding(2.dp)
-                                .clip(CircleShape).background(colors.accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (vm.posting) CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
-                            else Icon(TalkoraIcons.Plus, contentDescription = "Add to your story", tint = Color.White, modifier = Modifier.size(14.dp))
-                        }
-                    } else if (isClose) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(colors.background)
-                                .padding(2.dp)
-                                .clip(CircleShape).background(Color(0xFF22C55E)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(TalkoraIcons.Star, contentDescription = "Close friend", tint = Color.White, modifier = Modifier.size(11.dp))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (ring.mine) "Your story" else ring.name.substringBefore(' '),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (ring.unseen) colors.textPrimary else colors.textSecondary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
             }
-        }
-        items(noteOnlyFriends, key = { "note_${it.user.value}" }) { friend ->
-            val note = notes[friend.user] ?: return@items
-            val isClose = friend.user in closeFriends
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(74.dp)
-                    .clickable { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
-            ) {
-                Box(modifier = Modifier.height(30.dp), contentAlignment = Alignment.BottomCenter) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.surfaceElevated,
-                        shadowElevation = 1.5.dp,
-                        border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
-                    ) {
-                        Text(
+
+            items(noteOnlyFriends, key = { "note_${it.user.value}" }) { friend ->
+                val note = notes[friend.user] ?: return@items
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(80.dp)
+                        .clickable { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
+                ) {
+                    Box(modifier = Modifier.width(80.dp), contentAlignment = Alignment.TopCenter) {
+                        Box(modifier = Modifier.padding(top = 20.dp)) {
+                            Box(Modifier.size(68.dp).padding(4.dp)) {
+                                TalkoraAvatar(name = friend.name, photo = friend.photo, size = 60.dp)
+                            }
+                            if (note.isCloseFriends) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.background)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = Color.White, modifier = Modifier.size(11.dp))
+                                }
+                            }
+                        }
+                        InstagramThoughtPill(
                             text = note.text,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            hasNote = true,
+                            closeFriends = note.isCloseFriends,
+                            songTitle = note.song?.title,
+                            onClick = { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = friend.name.substringBefore(' '),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Spacer(Modifier.height(3.dp))
-                Box {
-                    Box(Modifier.size(64.dp).padding(4.dp)) {
-                        TalkoraAvatar(name = friend.name, photo = friend.photo, size = 56.dp)
-                    }
-                    if (isClose) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(colors.background)
-                                .padding(2.dp)
-                                .clip(CircleShape).background(Color(0xFF22C55E)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(TalkoraIcons.Star, contentDescription = "Close friend", tint = Color.White, modifier = Modifier.size(11.dp))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    friend.name.substringBefore(' '),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
-        item(key = "close_friends_chip") {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(68.dp).clickable {
-                    vm.refreshCloseFriendsList()
-                    manageCloseFriends = true
-                },
-            ) {
-                Spacer(Modifier.height(33.dp))
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF22C55E).copy(alpha = 0.14f))
-                        .border(1.5.dp, Color(0xFF22C55E).copy(alpha = 0.5f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(TalkoraIcons.Star, contentDescription = "Close friends", tint = Color(0xFF22C55E), modifier = Modifier.size(24.dp))
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (closeFriends.isEmpty()) "Close friends" else "Close (${closeFriends.size})",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+
+        vm.message?.let { text ->
+            LaunchedEffect(text) { kotlinx.coroutines.delay(if (text.length > 60) 7_000 else 3_500); vm.message = null }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
         }
     }
 
-    vm.message?.let { text ->
-        LaunchedEffect(text) { kotlinx.coroutines.delay(if (text.length > 60) 7_000 else 3_500); vm.message = null }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-        )
-    }
+    if (viewingOwnNote) {
+        val myOwnerId = myRing?.owner ?: meId
+        val existingNote = myOwnerId?.let { notes[it] }
+        if (existingNote == null) {
+            viewingOwnNote = false
+        } else {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { viewingOwnNote = false },
+                containerColor = colors.surfaceElevated,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.padding(top = 34.dp)) {
+                            TalkoraAvatar(name = myRing?.name ?: "You", photo = myRing?.photo, size = 84.dp)
+                        }
+                        InstagramThoughtPill(
+                            text = existingNote.text,
+                            hasNote = true,
+                            closeFriends = existingNote.isCloseFriends,
+                            songTitle = existingNote.song?.title,
+                            maxLines = 3,
+                            onClick = {},
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = if (existingNote.isCloseFriends) "Shared with Close Friends" else "Shared with Friends",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (existingNote.isCloseFriends) Color(0xFF22C55E) else colors.textSecondary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    existingNote.song?.let { song ->
+                        Spacer(Modifier.height(14.dp))
+                        NoteMusicCard(song = song, autoPlay = true)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            viewingOwnNote = false
+                            editingNote = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Leave a new note", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            viewingOwnNote = false
+                            vm.saveNote(null, false)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Delete note", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 
     if (editingNote) {
-        val myOwnerId = rings.firstOrNull { it.mine }?.owner ?: meId
-        val currentNote = myOwnerId?.let { notes[it]?.text }.orEmpty()
-        var draft by remember(currentNote) { mutableStateOf(currentNote) }
-        AlertDialog(
-            onDismissRequest = { editingNote = false },
-            containerColor = colors.surfaceElevated,
-            title = { Text("Share a 24h note", color = colors.textPrimary) },
-            text = {
-                Column {
-                    Text(
-                        "Friends see your note above your story for 24 hours.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    com.talkora.ui.components.SoftPillTextField(
-                        value = draft,
-                        onValueChange = { draft = it.take(60) },
-                        label = "What's on your mind?",
-                        placeholder = "Grabbing coffee ☕",
-                        supportingText = "${draft.length}/60",
-                    )
-                }
+        val myOwnerId = myRing?.owner ?: meId
+        val existingNote = myOwnerId?.let { notes[it] }
+        InstagramNoteComposerDialog(
+            myName = myRing?.name ?: "You",
+            myPhoto = myRing?.photo,
+            initialText = "",
+            initialCloseFriends = existingNote?.isCloseFriends == true,
+            closeFriendsCount = closeFriends.size,
+            onEditCloseFriends = {
+                vm.refreshCloseFriendsList()
+                manageCloseFriends = true
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        editingNote = false
-                        vm.saveNote(draft)
-                    },
-                ) {
-                    Text("Share", color = colors.accent, fontWeight = FontWeight.SemiBold)
-                }
+            onDismiss = { editingNote = false },
+            onClear = {
+                editingNote = false
+                vm.saveNote(null, false)
             },
-            dismissButton = {
-                Row {
-                    if (currentNote.isNotEmpty()) {
-                        TextButton(onClick = { editingNote = false; vm.saveNote(null) }) {
-                            Text("Clear", color = colors.destructive)
-                        }
-                    }
-                    TextButton(onClick = { editingNote = false }) {
-                        Text("Cancel", color = colors.textSecondary)
-                    }
-                }
+            onShare = { text, cfOnly, song ->
+                editingNote = false
+                vm.saveNote(text, cfOnly, song)
             },
         )
     }
@@ -511,43 +631,119 @@ fun StoriesRow(vm: StoriesViewModel) {
     viewingNote?.let { (ownerId, ownerName, photoAndNote) ->
         val (ownerPhoto, note) = photoAndNote
         var reply by remember(note.userId) { mutableStateOf("") }
-        AlertDialog(
+        androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { viewingNote = null },
             containerColor = colors.surfaceElevated,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TalkoraAvatar(name = ownerName, photo = ownerPhoto, size = 34.dp)
-                    Text(ownerName, color = colors.textPrimary)
-                }
-            },
-            text = {
-                Column {
-                    Surface(shape = RoundedCornerShape(14.dp), color = colors.surfaceSubtle, modifier = Modifier.fillMaxWidth()) {
-                        Text(note.text, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, modifier = Modifier.padding(14.dp))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.padding(top = 34.dp)) {
+                        TalkoraAvatar(name = ownerName, photo = ownerPhoto, size = 84.dp)
                     }
-                    Spacer(Modifier.height(12.dp))
-                    com.talkora.ui.components.SoftPillTextField(
-                        value = reply,
-                        onValueChange = { reply = it.take(500) },
-                        label = "Reply",
-                        placeholder = "Reply to ${ownerName.substringBefore(' ')}…",
+                    InstagramThoughtPill(
+                        text = note.text,
+                        hasNote = true,
+                        closeFriends = note.isCloseFriends,
+                        songTitle = note.song?.title,
+                        maxLines = 3,
+                        onClick = {},
                     )
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = reply.isNotBlank(),
-                    onClick = {
-                        val txt = reply
-                        viewingNote = null
-                        vm.replyToNote(ownerId, note.text, txt) {}
-                    },
-                ) { Text("Send", color = colors.accent, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewingNote = null }) { Text("Close", color = colors.textSecondary) }
-            },
-        )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(ownerName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    if (note.isCloseFriends) {
+                        Surface(shape = CircleShape, color = Color(0xFF22C55E).copy(alpha = 0.16f)) {
+                            Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(TalkoraIcons.Star, null, tint = Color(0xFF22C55E), modifier = Modifier.size(11.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Close Friends", style = MaterialTheme.typography.labelSmall, color = Color(0xFF22C55E), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+                note.song?.let { song ->
+                    Spacer(Modifier.height(12.dp))
+                    NoteMusicCard(song = song, autoPlay = true)
+                }
+                Spacer(Modifier.height(14.dp))
+                // Quick emoji reactions that send straight to DM
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("❤️", "😂", "🔥", "😮", "👏").forEach { emoji ->
+                        Surface(
+                            onClick = {
+                                viewingNote = null
+                                vm.replyToNote(ownerId, note.text, emoji) {}
+                            },
+                            shape = CircleShape,
+                            color = colors.surfaceSubtle,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) { Text(emoji, fontSize = 20.sp) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = colors.surfaceSubtle,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            if (reply.isEmpty()) {
+                                Text("Reply to ${ownerName.substringBefore(' ')}…", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                            }
+                            BasicTextField(
+                                value = reply,
+                                onValueChange = { reply = it.take(500) },
+                                textStyle = TextStyle(color = colors.textPrimary, fontSize = 15.sp),
+                                cursorBrush = SolidColor(colors.accent),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(onSend = {
+                                    if (reply.isNotBlank()) {
+                                        val txt = reply
+                                        viewingNote = null
+                                        vm.replyToNote(ownerId, note.text, txt) {}
+                                    }
+                                }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            if (reply.isNotBlank()) {
+                                val txt = reply
+                                viewingNote = null
+                                vm.replyToNote(ownerId, note.text, txt) {}
+                            }
+                        },
+                        enabled = reply.isNotBlank(),
+                        shape = CircleShape,
+                        color = if (reply.isNotBlank()) colors.accent else colors.surfaceSubtle,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(TalkoraIcons.Send, contentDescription = "Send reply", tint = if (reply.isNotBlank()) Color.White else colors.textSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (manageCloseFriends) {
@@ -556,10 +752,18 @@ fun StoriesRow(vm: StoriesViewModel) {
             containerColor = colors.surfaceElevated,
         ) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-                Text("Close friends", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF22C55E)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Star, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                    Text("Close Friends", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    "Close friends get a green star ring in your Stories bar.",
+                    "Choose who sees your Close Friends stories and notes. Nobody is notified when you edit this list.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                 )
@@ -591,10 +795,20 @@ fun StoriesRow(vm: StoriesViewModel) {
                                 androidx.compose.material3.Checkbox(
                                     checked = isClose,
                                     onCheckedChange = { vm.toggleCloseFriend(f.user, it) },
+                                    colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = Color(0xFF22C55E)),
                                 )
                             }
                         }
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.Button(
+                    onClick = { manageCloseFriends = false },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E), contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Done (${closeFriends.size})", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -612,13 +826,385 @@ fun StoriesRow(vm: StoriesViewModel) {
     editing?.let { start ->
         StoryEditor(
             start = start,
+            closeFriendsCount = closeFriends.size,
+            onEditCloseFriends = {
+                vm.refreshCloseFriendsList()
+                manageCloseFriends = true
+            },
             onCancel = { editing = null },
-            onShare = { uri, video -> editing = null; vm.post(uri, video) },
+            onShare = { uri, video, cf ->
+                editing = null
+                vm.post(uri, video, closeFriends = cf)
+            },
         )
     }
 
     open?.let { start ->
         StoryViewer(vm, rings, start, onClose = { open = null }, onAdd = { open = null; camera = true })
+    }
+}
+
+/** Instagram-style thought-bubble pill with its two signature trailing dots resting on the avatar. */
+@Composable
+private fun InstagramThoughtPill(
+    text: String,
+    hasNote: Boolean,
+    closeFriends: Boolean,
+    songTitle: String? = null,
+    maxLines: Int = 2,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val green = Color(0xFF22C55E)
+    val bg = when {
+        hasNote -> colors.surfaceElevated
+        else -> colors.surfaceSubtle
+    }
+    val stroke = when {
+        closeFriends -> green.copy(alpha = 0.75f)
+        hasNote -> colors.divider
+        else -> colors.divider.copy(alpha = 0.7f)
+    }
+    Column(horizontalAlignment = Alignment.Start) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
+            color = bg,
+            shadowElevation = if (hasNote) 3.dp else 1.dp,
+            border = androidx.compose.foundation.BorderStroke(if (closeFriends) 1.dp else 0.75.dp, stroke),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                if (!songTitle.isNullOrBlank()) {
+                    Text(
+                        text = "🎵 $songTitle",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        color = colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val showText = songTitle.isNullOrBlank() || !text.startsWith("🎵 ")
+                if (showText) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (closeFriends) {
+                            Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.size(10.dp))
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                            color = if (hasNote) colors.textPrimary else colors.textSecondary,
+                            maxLines = maxLines,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+        // Signature two thought-bubble dots connecting pill to the top of the avatar.
+        Box(
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .border(0.75.dp, stroke, CircleShape),
+        )
+        Box(
+            modifier = Modifier
+                .padding(start = 18.dp, top = 1.dp)
+                .size(4.5.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .border(0.5.dp, stroke, CircleShape),
+        )
+    }
+}
+
+/** Instagram-style full-screen visual Note composer: type directly inside the thought bubble floating over your avatar. */
+@Composable
+private fun InstagramNoteComposerDialog(
+    myName: String,
+    myPhoto: MediaRef?,
+    initialText: String,
+    initialCloseFriends: Boolean,
+    closeFriendsCount: Int,
+    onEditCloseFriends: () -> Unit,
+    onDismiss: () -> Unit,
+    onClear: () -> Unit,
+    onShare: (text: String, closeFriendsOnly: Boolean, song: com.talkora.core.contracts.NoteSong?) -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    var draft by remember(initialText) { mutableStateOf(initialText) }
+    var closeFriendsOnly by remember(initialCloseFriends) { mutableStateOf(initialCloseFriends) }
+    var selectedSong by remember { mutableStateOf<com.talkora.core.contracts.NoteSong?>(null) }
+    var pickingMusic by remember { mutableStateOf(false) }
+    val green = Color(0xFF22C55E)
+    val canShare = draft.trim().isNotEmpty() || selectedSong != null
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            // Top bar: Close · "New note" · Share
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Close, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Text(
+                    text = "New note",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    onClick = {
+                        if (closeFriendsOnly && closeFriendsCount == 0) {
+                            onEditCloseFriends()
+                        } else if (canShare) {
+                            onShare(draft.trim(), closeFriendsOnly, selectedSong)
+                        }
+                    },
+                    enabled = canShare,
+                    shape = CircleShape,
+                    color = if (canShare) (if (closeFriendsOnly) green else colors.accent) else colors.surfaceSubtle,
+                ) {
+                    Text(
+                        text = "Share",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (canShare) Color.White else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Center visual stage: live thought-bubble right on top of your large circular avatar
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.padding(top = 62.dp)) {
+                            TalkoraAvatar(name = myName, photo = myPhoto, size = 108.dp)
+                        }
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = colors.surfaceElevated,
+                                shadowElevation = 6.dp,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    width = if (closeFriendsOnly) 1.5.dp else 1.dp,
+                                    color = if (closeFriendsOnly) green else colors.divider,
+                                ),
+                                modifier = Modifier.width(240.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        selectedSong?.let { song ->
+                                            Text(
+                                                text = "🎵 ${song.title}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(bottom = 4.dp),
+                                            )
+                                        }
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (draft.isEmpty()) {
+                                                Text(
+                                                    text = if (selectedSong != null) "Add a thought (optional)…" else "Share a thought…",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = colors.textSecondary,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = draft,
+                                                onValueChange = { draft = it.replace('\n', ' ').take(60) },
+                                                textStyle = TextStyle(
+                                                    color = colors.textPrimary,
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    textAlign = TextAlign.Center,
+                                                ),
+                                                cursorBrush = SolidColor(if (closeFriendsOnly) green else colors.accent),
+                                                maxLines = 3,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 42.dp)
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, if (closeFriendsOnly) green else colors.divider, CircleShape),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 54.dp, top = 2.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, if (closeFriendsOnly) green else colors.divider, CircleShape),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "${draft.length}/60 · Disappears in 24h",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    val chosen = selectedSong
+                    if (chosen != null) {
+                        NoteMusicCard(
+                            song = chosen,
+                            autoPlay = true,
+                            onRemove = { selectedSong = null },
+                            onClick = { pickingMusic = true },
+                        )
+                    } else {
+                        Surface(
+                            onClick = { pickingMusic = true },
+                            shape = CircleShape,
+                            color = colors.surfaceSubtle,
+                            border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("🎵", fontSize = 15.sp)
+                                Text("Add music", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            }
+                        }
+                    }
+                    if (initialText.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = onClear) {
+                            Text("Leave empty / Delete note", color = colors.destructive, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            if (pickingMusic) {
+                MusicPickerSheet(
+                    initialSong = selectedSong,
+                    onDismiss = { pickingMusic = false },
+                    onPick = { picked ->
+                        selectedSong = picked
+                        pickingMusic = false
+                    },
+                )
+            }
+
+            // Bottom Instagram-style audience bar: Friends vs Close Friends (+ Edit list)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    onClick = { closeFriendsOnly = false },
+                    shape = CircleShape,
+                    color = if (!closeFriendsOnly) colors.accentSoft else colors.surfaceSubtle,
+                    border = if (!closeFriendsOnly) androidx.compose.foundation.BorderStroke(1.dp, colors.accent) else null,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(TalkoraIcons.Friends, null, tint = if (!closeFriendsOnly) colors.accent else colors.textSecondary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Friends",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (!closeFriendsOnly) colors.accent else colors.textSecondary,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        closeFriendsOnly = true
+                        if (closeFriendsCount == 0) onEditCloseFriends()
+                    },
+                    shape = CircleShape,
+                    color = if (closeFriendsOnly) green.copy(alpha = 0.16f) else colors.surfaceSubtle,
+                    border = if (closeFriendsOnly) androidx.compose.foundation.BorderStroke(1.dp, green) else null,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(TalkoraIcons.Star, null, tint = if (closeFriendsOnly) green else colors.textSecondary, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (closeFriendsCount > 0) "Close Friends ($closeFriendsCount)" else "Close Friends",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (closeFriendsOnly) green else colors.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onEditCloseFriends,
+                    shape = CircleShape,
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Edit, contentDescription = "Edit Close Friends", tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -775,7 +1361,21 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TalkoraAvatar(name = ring.name, photo = ring.photo, size = 34.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(if (ring.mine) "Your story" else ring.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(if (ring.mine) "Your story" else ring.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (story.closeFriends) {
+                                Surface(shape = CircleShape, color = Color(0xFF22C55E)) {
+                                    Row(
+                                        Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(TalkoraIcons.Star, null, tint = Color.White, modifier = Modifier.size(10.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("Close Friends", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
                         Text(story.message.sentAt.formatChatListTime(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                     }
                     Icon(
@@ -932,23 +1532,74 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                             )
                         }
                     }
-                    StoryReactionBar(
-                        selected = myReaction,
-                        onPick = { emoji ->
-                            val next = if (emoji == myReaction) null else emoji
-                            vm.react(ring, story, next)
-                            if (next != null) burst = next to ((burst?.second ?: 0) + 1)
-                        },
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    StoryReplyBar(
-                        value = replyText,
-                        placeholder = "Reply to ${ring.name.substringBefore(' ')}…",
-                        sending = sendingReply,
-                        onValueChange = { replyText = it.take(1_000) },
-                        onFocusChanged = { replyFocused = it },
-                        onSend = ::submitReply,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        StoryReplyBar(
+                            value = replyText,
+                            placeholder = "Reply to ${ring.name.substringBefore(' ')}…",
+                            sending = sendingReply,
+                            onValueChange = { replyText = it.take(1_000) },
+                            onFocusChanged = { replyFocused = it },
+                            onSend = ::submitReply,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val liked = myReaction == "❤️"
+                        val heartScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (liked) 1.15f else 1f,
+                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
+                            label = "storyHeart",
+                        )
+                        // Clean Instagram-style single Love heart icon (no circle ring, tap once to like/unlike).
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    val next = if (liked) null else "❤️"
+                                    vm.react(ring, story, next)
+                                    if (next != null) burst = next to ((burst?.second ?: 0) + 1)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.foundation.Canvas(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .graphicsLayer {
+                                        scaleX = heartScale
+                                        scaleY = heartScale
+                                    },
+                            ) {
+                                val w = size.width
+                                val h = size.height
+                                val heart = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(w * 0.5f, h * 0.86f)
+                                    cubicTo(w * 0.14f, h * 0.62f, w * 0.04f, h * 0.34f, w * 0.24f, h * 0.18f)
+                                    cubicTo(w * 0.36f, h * 0.09f, w * 0.47f, h * 0.17f, w * 0.5f, h * 0.27f)
+                                    cubicTo(w * 0.53f, h * 0.17f, w * 0.64f, h * 0.09f, w * 0.76f, h * 0.18f)
+                                    cubicTo(w * 0.96f, h * 0.34f, w * 0.86f, h * 0.62f, w * 0.5f, h * 0.86f)
+                                    close()
+                                }
+                                if (liked) {
+                                    drawPath(heart, color = Color(0xFFFF3040))
+                                } else {
+                                    drawPath(
+                                        path = heart,
+                                        color = Color.White,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 2.2.dp.toPx(),
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1213,6 +1864,7 @@ private fun StoryReplyBar(
     onValueChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onSend: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val accent = TalkoraTheme.colors.accent
     val onAccent = TalkoraTheme.colors.onAccent
@@ -1221,7 +1873,7 @@ private fun StoryReplyBar(
         shape = RoundedCornerShape(26.dp),
         color = Color.Black.copy(alpha = 0.55f),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     ) {
         Row(
             modifier = Modifier

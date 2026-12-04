@@ -58,7 +58,8 @@ internal data class ConversationRow(
     val hasLeft: Boolean = false,
 ) {
     val group get() = kind == "group"
-    val story get() = kind == "story"
+    val story get() = kind == "story" || kind == "story_cf"
+    val closeFriendsStory get() = kind == "story_cf"
     fun memberIds(): List<String> = members?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
 }
 
@@ -127,14 +128,14 @@ internal data class RestoredRow(
 
 @Dao
 internal interface ChatDao {
-    @Query("SELECT * FROM conversations WHERE archived = :archived AND accepted = 1 AND kind != 'story'")
+    @Query("SELECT * FROM conversations WHERE archived = :archived AND accepted = 1 AND kind NOT IN ('story', 'story_cf')")
     fun conversations(archived: Boolean): Flow<List<ConversationRow>>
 
-    @Query("SELECT * FROM conversations WHERE kind = 'story'")
+    @Query("SELECT * FROM conversations WHERE kind IN ('story', 'story_cf')")
     fun stories(): Flow<List<ConversationRow>>
 
     /** Everything in stories, oldest first. */
-    @Query("SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversationId WHERE c.kind = 'story' AND m.unsent = 0 ORDER BY m.sentAt")
+    @Query("SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversationId WHERE c.kind IN ('story', 'story_cf') AND m.unsent = 0 ORDER BY m.sentAt")
     fun storyMessages(): Flow<List<MessageRow>>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
@@ -143,7 +144,7 @@ internal interface ChatDao {
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun conversation(id: String): ConversationRow?
 
-    @Query("SELECT * FROM conversations WHERE accepted = 0 AND kind != 'story'")
+    @Query("SELECT * FROM conversations WHERE accepted = 0 AND kind NOT IN ('story', 'story_cf')")
     fun requests(): Flow<List<ConversationRow>>
 
     @Query("SELECT nickname FROM conversations WHERE otherUserId = :user LIMIT 1")
