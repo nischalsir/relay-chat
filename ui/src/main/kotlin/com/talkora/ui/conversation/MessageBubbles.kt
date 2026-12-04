@@ -453,7 +453,8 @@ fun MessageItemRow(
                                 metaColor = metaColor,
                             )
                         }
-                        if (message.content !is MessageContent.Text && !(message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.let { m ->
+                        // A story reply already shows its time beside the words.
+                        if (message.content !is MessageContent.Text && storyReplyImage == null && !(message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.let { m ->
                         // Played in the bubble, which shows its own time.
                         !m.once || (!isMe && (!m.opened || message.id == onceVoiceId))
                     })) {

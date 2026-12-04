@@ -241,6 +241,16 @@ class StoriesViewModel @Inject constructor(
     }
 
     private suspend fun prepareStoryReplyThumb(att: Attachment, isVideo: Boolean): File? {
+        if (isVideo) {
+            // Preview first; if it is only black, open the video itself for a real frame.
+            val quick = buildList {
+                att.localPreview?.let(::add)
+                att.thumbnail?.let { (media.download(it) as? AppResult.Success)?.value?.let(::add) }
+            }
+            thumbFrom(quick, isVideo = true, allowBlack = false)?.let { return it }
+            val full = att.ref?.let { (media.download(it) as? AppResult.Success)?.value }
+            return thumbFrom(listOfNotNull(full), isVideo = true) ?: thumbFrom(quick, isVideo = true)
+        }
         val candidates = buildList {
             if (!isVideo && att.localPreview != null) add(att.localPreview!!)
             att.thumbnail?.let { (media.download(it) as? AppResult.Success)?.value?.let(::add) }
@@ -253,11 +263,31 @@ class StoriesViewModel @Inject constructor(
         return thumbFrom(candidates, isVideo)
     }
 
+    /** True when a picture is almost all black (a blank first video frame). */
+    private fun nearlyBlack(bmp: Bitmap): Boolean {
+        val stepX = maxOf(1, bmp.width / 12)
+        val stepY = maxOf(1, bmp.height / 12)
+        var total = 0L
+        var count = 0
+        var y = stepY / 2
+        while (y < bmp.height) {
+            var x = stepX / 2
+            while (x < bmp.width) {
+                val c = bmp.getPixel(x, y)
+                total += ((c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF)) / 3
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return count > 0 && total / count < 12
+    }
+
     /** A small JPEG of the first picture (or video frame) that opens, for a story reply or mention. */
-    private suspend fun thumbFrom(candidates: List<Uri>, isVideo: Boolean): File? {
+    private suspend fun thumbFrom(candidates: List<Uri>, isVideo: Boolean, allowBlack: Boolean = true): File? {
         if (candidates.isEmpty()) return null
         return withContext(Dispatchers.IO) {
-            for (src in candidates) {
+            for ((index, src) in candidates.withIndex()) {
                 val bmp = runCatching {
                     appContext.contentResolver.openInputStream(src)?.use {
                         BitmapFactory.decodeStream(it)
@@ -267,12 +297,18 @@ class StoriesViewModel @Inject constructor(
                         val retriever = MediaMetadataRetriever()
                         try {
                             retriever.setDataSource(appContext, src)
-                            retriever.getFrameAtTime(0)
+                            // The first frame is often black: take one about a second in.
+                            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: retriever.getFrameAtTime(0)
                         } finally {
                             retriever.release()
                         }
                     }.getOrNull()
                 } else null
+                if (bmp != null && (index < candidates.lastIndex || !allowBlack) && nearlyBlack(bmp)) {
+                    bmp.recycle()
+                    continue
+                }
                 if (bmp != null) {
                     val maxSide = 480
                     val scaled = if (bmp.width > maxSide || bmp.height > maxSide) {
