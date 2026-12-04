@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -291,31 +292,48 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
 
 @Composable
 internal fun CodeCamera(onText: (String) -> Unit, resetKey: Int = 0) {
-    val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val latestOnText by rememberUpdatedState(onText)
     val worker = remember { Executors.newSingleThreadExecutor() }
     val reader = remember { MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) } }
     val last = remember { java.util.concurrent.atomic.AtomicReference("") }
+    val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val boundProvider = remember { java.util.concurrent.atomic.AtomicReference<ProcessCameraProvider?>(null) }
     LaunchedEffect(resetKey) { last.set("") }
-    DisposableEffect(Unit) { onDispose { worker.shutdown() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            disposed.set(true)
+            runCatching { boundProvider.getAndSet(null)?.unbindAll() }
+            worker.shutdown()
+        }
+    }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             val view = PreviewView(ctx)
             val future = ProcessCameraProvider.getInstance(ctx)
+            var frameBuf = ByteArray(0)
             future.addListener({
-                val provider = future.get()
+                if (disposed.get()) return@addListener
+                val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
+                if (disposed.get()) return@addListener
+                boundProvider.set(provider)
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                 analysis.setAnalyzer(worker) { image ->
                     try {
+                        if (disposed.get()) return@setAnalyzer
                         val plane = image.planes[0]
-                        val bytes = ByteArray(plane.buffer.remaining()).also { plane.buffer.get(it) }
-                        val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
+                        val needed = plane.buffer.remaining()
+                        if (frameBuf.size < needed) frameBuf = ByteArray(needed)
+                        plane.buffer.get(frameBuf, 0, needed)
+                        val source = PlanarYUVLuminanceSource(frameBuf, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
                         val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
                         reader.reset()
-                        if (text != null && last.getAndSet(text) != text) {
-                            ContextCompat.getMainExecutor(ctx).execute { onText(text) }
+                        if (text != null && !disposed.get() && last.getAndSet(text) != text) {
+                            ContextCompat.getMainExecutor(ctx).execute {
+                                if (!disposed.get()) latestOnText(text)
+                            }
                         }
                     } finally {
                         image.close()
@@ -328,6 +346,9 @@ internal fun CodeCamera(onText: (String) -> Unit, resetKey: Int = 0) {
             }, ContextCompat.getMainExecutor(ctx))
             view
         },
-        onRelease = { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } },
+        onRelease = {
+            disposed.set(true)
+            runCatching { boundProvider.getAndSet(null)?.unbindAll() }
+        },
     )
 }

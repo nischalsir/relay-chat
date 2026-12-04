@@ -233,7 +233,7 @@ fun LoginScreen(
 ) {
     val colors = TalkoraTheme.colors
     var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -351,8 +351,8 @@ fun RegisterScreen(
 ) {
     val colors = TalkoraTheme.colors
     var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -566,7 +566,14 @@ fun ResetPasswordScreen(
     val colors = TalkoraTheme.colors
     var email by rememberSaveable { mutableStateOf(uiState.resetCodeSentTo.orEmpty()) }
     var code by rememberSaveable { mutableStateOf("") }
-    var newPassword by rememberSaveable { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var cooldown by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(cooldown) {
+        if (cooldown > 0) {
+            delay(1_000)
+            cooldown--
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -668,9 +675,12 @@ fun ResetPasswordScreen(
             )
             Spacer(Modifier.height(12.dp))
             SecondaryPillButton(
-                text = "Resend code",
-                enabled = !uiState.loading,
-                onClick = { onSendCode(uiState.resetCodeSentTo) },
+                text = if (cooldown > 0) "Resend code (${cooldown}s)" else "Resend code",
+                enabled = !uiState.loading && cooldown == 0,
+                onClick = {
+                    cooldown = 60
+                    onSendCode(uiState.resetCodeSentTo)
+                },
             )
         }
     }

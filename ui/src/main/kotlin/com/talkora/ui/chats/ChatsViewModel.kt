@@ -17,9 +17,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -57,47 +59,72 @@ class ChatsViewModel @Inject constructor(
     /** What is left unsent, by chat. */
     val drafts = drafts.all
 
+    private data class OptimisticFlag(
+        val pinned: Boolean? = null,
+        val archived: Boolean? = null,
+        val mutedUntil: Instant? = null,
+        val mutedSet: Boolean = false,
+    )
+
     private val selectedFilter = MutableStateFlow(ChatFilter.ALL)
     private val errorMessage = MutableStateFlow<String?>(null)
+    private val optimistic = MutableStateFlow<Map<ConversationId, OptimisticFlag>>(emptyMap())
 
     private val activeInbox = conversationRepository.observeInbox(archived = false)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
     private val archivedInbox = conversationRepository.observeInbox(archived = true)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    private val onlineUsersFlow: Flow<Set<UserId>> = activeInbox.flatMapLatest { list ->
-        val peerIds = list.mapNotNull { it.otherUser }.distinct()
-        if (peerIds.isEmpty()) {
-            flowOf(emptySet())
-        } else {
-            combine(
-                peerIds.map { uid ->
-                    presenceRepository.observe(uid).map { presence -> uid to (presence is Presence.Online) }
-                },
-            ) { pairs ->
-                pairs.filter { it.second }.map { it.first }.toSet()
+    private val onlineUsersFlow: Flow<Set<UserId>> = activeInbox
+        .map { list -> list.mapNotNull { it.otherUser }.distinct().sortedBy { it.value } }
+        .distinctUntilChanged()
+        .flatMapLatest { peerIds ->
+            if (peerIds.isEmpty()) {
+                flowOf(emptySet())
+            } else {
+                combine(
+                    peerIds.map { uid ->
+                        presenceRepository.observe(uid).map { presence -> uid to (presence is Presence.Online) }
+                    },
+                ) { pairs ->
+                    pairs.filter { it.second }.map { it.first }.toSet()
+                }
             }
         }
-    }
 
     val uiState: StateFlow<ChatsUiState> = combine(
         selectedFilter,
         activeInbox,
         archivedInbox,
         onlineUsersFlow,
-        conversationRepository.observeTotalUnread(),
+        optimistic,
         errorMessage,
         locks.chats,
     ) { values ->
         val filter = values[0] as ChatFilter
         @Suppress("UNCHECKED_CAST")
-        val active = values[1] as List<ConversationSummary>
+        val rawActive = values[1] as List<ConversationSummary>
         @Suppress("UNCHECKED_CAST")
-        val archived = values[2] as List<ConversationSummary>
+        val rawArchived = values[2] as List<ConversationSummary>
         @Suppress("UNCHECKED_CAST")
         val online = values[3] as Set<UserId>
-        val totalUnread = values[4] as Int
+        @Suppress("UNCHECKED_CAST")
+        val overrides = values[4] as Map<ConversationId, OptimisticFlag>
         val err = values[5] as String?
         @Suppress("UNCHECKED_CAST")
         val locked = values[6] as Set<String>
+
+        fun applyOverride(c: ConversationSummary): ConversationSummary {
+            val f = overrides[c.id] ?: return c
+            return c.copy(
+                pinned = f.pinned ?: c.pinned,
+                archived = f.archived ?: c.archived,
+                mutedUntil = if (f.mutedSet) f.mutedUntil else c.mutedUntil,
+            )
+        }
+        val combined = (rawActive + rawArchived).map(::applyOverride)
+        val active = combined.filterNot { it.archived }
+        val archived = combined.filter { it.archived }
         val open = active.filterNot { it.id.value in locked }
 
         val filtered = when (filter) {
@@ -112,9 +139,9 @@ class ChatsViewModel @Inject constructor(
             conversations = filtered,
             allActiveConversations = open,
             onlineUsers = online,
-            totalUnread = totalUnread,
+            totalUnread = open.sumOf { it.unreadCount },
             unreadChatsCount = open.count { it.unreadCount > 0 },
-            lockedCount = (active + archived).count { it.id.value in locked },
+            lockedCount = combined.count { it.id.value in locked },
             loading = false,
             error = err,
         )
@@ -133,8 +160,11 @@ class ChatsViewModel @Inject constructor(
     }
 
     fun togglePin(summary: ConversationSummary) {
+        val next = !summary.pinned
+        optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(pinned = next)) }
         viewModelScope.launch {
-            val res = conversationRepository.setPinned(summary.id, !summary.pinned)
+            val res = conversationRepository.setPinned(summary.id, next)
+            optimistic.update { it - summary.id }
             if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
         }
     }
@@ -148,17 +178,22 @@ class ChatsViewModel @Inject constructor(
     }
 
     fun toggleArchive(summary: ConversationSummary) {
+        val next = !summary.archived
+        optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(archived = next)) }
         viewModelScope.launch {
-            val res = conversationRepository.setArchived(summary.id, !summary.archived)
+            val res = conversationRepository.setArchived(summary.id, next)
+            optimistic.update { it - summary.id }
             if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
         }
     }
 
     fun toggleMute(summary: ConversationSummary) {
+        val isMuted = summary.mutedUntil?.isAfter(Instant.now()) == true
+        val until = if (isMuted) null else Instant.now().plus(365, ChronoUnit.DAYS)
+        optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(mutedUntil = until, mutedSet = true)) }
         viewModelScope.launch {
-            val isMuted = summary.mutedUntil?.isAfter(Instant.now()) == true
-            val until = if (isMuted) null else Instant.now().plus(365, ChronoUnit.DAYS)
             val res = conversationRepository.mute(summary.id, until)
+            optimistic.update { it - summary.id }
             if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
         }
     }

@@ -27,6 +27,8 @@ interface Badges {
 enum class OfficialKind {
     /** Relay answered by itself. */
     AUTO,
+    /** Answered by Relay AI (Gemini). */
+    AI,
     /** Written by someone on the Relay team. */
     ADMIN,
     ANNOUNCEMENT,
@@ -81,13 +83,22 @@ data class RelayInfo(
     val pinned: MessageId?,
     val announcementPushes: Boolean,
     val updatePushes: Boolean,
+    val verifiedAt: Instant? = null,
+    val verifiedUntil: Instant? = null,
+    val trialEligible: Boolean = false,
+    val trialUsed: Boolean = false,
+    val fee: Double? = null,
+    val currency: String = "NPR",
 )
 
 /** What a person does with Relay besides writing to it. */
 interface RelayService {
     val info: StateFlow<RelayInfo?>
     suspend fun refresh(): AppResult<RelayInfo>
+    suspend fun claimTrial(): AppResult<Unit> = AppResult.Success(Unit)
     suspend fun startVerification(): AppResult<Unit>
+    /** Starts a paid Relay Verified plan: 1, 3 or 12 months, paid in Relay chat. */
+    suspend fun startVerificationPlan(months: Int): AppResult<Unit> = startVerification()
     /** Uploads the receipt privately (only the Relay team can see it) and hands it in. */
     suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit>
     suspend fun cancelVerification(request: String): AppResult<Unit>

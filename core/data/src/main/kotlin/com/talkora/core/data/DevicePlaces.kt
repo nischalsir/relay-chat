@@ -27,7 +27,7 @@ internal class DevicePlaces(private val context: Context) : DeviceLocation {
         val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) return fail(AppError.PermissionMissing(Manifest.permission.ACCESS_FINE_LOCATION))
-        val manager = context.getSystemService(LocationManager::class.java)
+        val manager = context.getSystemService(LocationManager::class.java) ?: return fail(AppError.InvalidInput("locationOff"))
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.FUSED_PROVIDER)
             .filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
         if (providers.isEmpty()) return fail(AppError.InvalidInput("locationOff"))
@@ -47,8 +47,19 @@ internal class DevicePlaces(private val context: Context) : DeviceLocation {
             done.invokeOnCancellation { cancel.cancel() }
             manager.getCurrentLocation(provider, cancel, context.mainExecutor) { done.resume(it) }
         } else {
+            val listener = object : android.location.LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    manager.removeUpdates(this)
+                    if (done.isActive) done.resume(location)
+                }
+                override fun onProviderDisabled(p: String) {}
+                override fun onProviderEnabled(p: String) {}
+                @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+                override fun onStatusChanged(p: String?, status: Int, extras: android.os.Bundle?) {}
+            }
+            done.invokeOnCancellation { runCatching { manager.removeUpdates(listener) } }
             @Suppress("DEPRECATION")
-            manager.requestSingleUpdate(provider, { done.resume(it) }, context.mainLooper)
+            manager.requestSingleUpdate(provider, listener, context.mainLooper)
         }
     }
 

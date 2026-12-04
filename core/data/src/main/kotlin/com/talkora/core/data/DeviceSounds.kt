@@ -7,13 +7,17 @@ import com.talkora.core.contracts.SoundRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-internal class DeviceSounds(context: Context) : SoundRepository {
-    private val store = context.getSharedPreferences("sounds", Context.MODE_PRIVATE)
+internal class DeviceSounds(
+    context: Context,
+    soundsPrefs: String = "sounds",
+    chatSoundsPrefs: String = "chat_sounds",
+) : SoundRepository {
+    private val store = context.getSharedPreferences(soundsPrefs, Context.MODE_PRIVATE)
     private val _message = MutableStateFlow(AppSounds.message(store.getString(MESSAGE, "").orEmpty()).id)
     private val _ringtone = MutableStateFlow(AppSounds.ringtone(store.getString(RINGTONE, "").orEmpty()).id)
     override val message: StateFlow<String> = _message
     override val ringtone: StateFlow<String> = _ringtone
-    private val chatStore = context.getSharedPreferences("chat_sounds", Context.MODE_PRIVATE)
+    private val chatStore = context.getSharedPreferences(chatSoundsPrefs, Context.MODE_PRIVATE)
     private val _chats = MutableStateFlow(chatStore.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
     override val chats: StateFlow<Map<String, String>> = _chats
 

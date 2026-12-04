@@ -104,13 +104,18 @@ class RecentMediaViewModel @Inject constructor(@param:ApplicationContext private
     /** Null means every recent one. */
     val album: StateFlow<MediaAlbum?> = _album
 
-    fun load() {
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    fun load(limit: Int? = null) {
         if (!MediaAccess.any(context)) return
         val chosen = _album.value
-        viewModelScope.launch {
-            val found = withContext(Dispatchers.IO) { runCatching { query(chosen?.id) }.getOrDefault(emptyList<RecentMedia>() to emptyList()) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching { query(chosen?.id, limit) }.getOrDefault(emptyList<RecentMedia>() to emptyList())
+            }
             _items.value = found.first
-            if (chosen == null) _albums.value = found.second
+            if (chosen == null && limit == null) _albums.value = found.second
         }
     }
 
@@ -120,8 +125,10 @@ class RecentMediaViewModel @Inject constructor(@param:ApplicationContext private
         load()
     }
 
-    private fun query(bucket: String?): Pair<List<RecentMedia>, List<MediaAlbum>> {
+    private fun query(bucket: String?, maxItems: Int? = null): Pair<List<RecentMedia>, List<MediaAlbum>> {
         val q = Build.VERSION.SDK_INT >= 29
+        val collectAlbums = q && bucket == null && maxItems == null
+        val cap = maxItems ?: LIMIT
         val columns = buildList {
             add(MediaStore.Files.FileColumns._ID)
             add(MediaStore.Files.FileColumns.MEDIA_TYPE)
@@ -148,15 +155,15 @@ class RecentMediaViewModel @Inject constructor(@param:ApplicationContext private
             while (rows.moveToNext()) {
                 val id = rows.getLong(0)
                 val isVideo = rows.getInt(1) == video
-                if (q && bucket == null) {
+                if (collectAlbums) {
                     val key = rows.getString(3)
                     if (key != null) {
                         val name = rows.getString(4) ?: "Other"
                         folders[key] = name to ((folders[key]?.second ?: 0) + 1)
                     }
                 }
-                if (found.size >= LIMIT) {
-                    if (!q || bucket != null) break else continue
+                if (found.size >= cap) {
+                    if (!collectAlbums) break else continue
                 }
                 val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                 found += RecentMedia(
@@ -189,7 +196,10 @@ internal object MediaAccess {
         wanted().take(if (Build.VERSION.SDK_INT >= 33) 2 else 1).all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 }
 
-private val thumbnails = LruCache<Long, Bitmap>(240)
+// Cap thumbnail memory to 16 MB so large galleries don't pin ~60+ MB of static RAM.
+private val thumbnails = object : LruCache<Long, Bitmap>(16 * 1024) {
+    override fun sizeOf(key: Long, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
+}
 
 @Composable
 fun MediaThumb(item: RecentMedia, modifier: Modifier = Modifier) {
@@ -237,6 +247,7 @@ fun AttachSheet(
     val albums by vm.albums.collectAsStateWithLifecycle()
     val album by vm.album.collectAsStateWithLifecycle()
     var access by remember { mutableStateOf(MediaAccess.any(context)) }
+    var fullAccess by remember { mutableStateOf(MediaAccess.full(context)) }
     var chosen by remember { mutableStateOf(emptyList<RecentMedia>()) }
     // Edited copies, by the photo they came from.
     var edited by remember { mutableStateOf(emptyMap<Long, Uri>()) }
@@ -247,6 +258,7 @@ fun AttachSheet(
     var folders by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         access = MediaAccess.any(context)
+        fullAccess = MediaAccess.full(context)
         vm.load()
     }
     LaunchedEffect(Unit) { vm.load() }
@@ -317,7 +329,7 @@ fun AttachSheet(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (!full) item(span = { GridItemSpan(maxLineSpan) }) { choices() }
-                    if (!MediaAccess.full(context)) {
+                    if (!fullAccess) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Surface(
                                 onClick = { ask.launch(MediaAccess.wanted()) },

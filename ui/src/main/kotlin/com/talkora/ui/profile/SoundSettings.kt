@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,12 +88,19 @@ private fun SoundSheet(
     val context = LocalContext.current
     val preview = remember { Preview() }
     DisposableEffect(Unit) { onDispose { preview.stop() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { preview.stop() }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surfaceElevated,
     ) {
-        Column(Modifier.padding(bottom = 28.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(bottom = 28.dp),
+        ) {
             Text(
                 title, style = MaterialTheme.typography.titleLarge, color = colors.textPrimary,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -130,19 +139,40 @@ private class Preview {
         val uri = AppSounds.uri(context, sound) ?: RingtoneManager.getActualDefaultRingtoneUri(
             context, if (ringtone) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_NOTIFICATION,
         ) ?: return
-        player = runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                setDataSource(context, uri)
-                setOnPreparedListener { it.start() }
-                prepareAsync()
+        val mp = MediaPlayer()
+        val ok = runCatching {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            mp.setDataSource(context, uri)
+            mp.setOnPreparedListener {
+                if (player === it) runCatching { it.start() } else runCatching { it.release() }
             }
-        }.getOrNull()
+            mp.setOnCompletionListener {
+                if (player === it) player = null
+                runCatching { it.release() }
+            }
+            mp.setOnErrorListener { failed, _, _ ->
+                if (player === failed) player = null
+                runCatching { failed.release() }
+                true
+            }
+            player = mp
+            mp.prepareAsync()
+        }.isSuccess
+        if (!ok) {
+            if (player === mp) player = null
+            runCatching { mp.release() }
+        }
     }
 
     fun stop() {
-        player?.release()
+        val current = player
         player = null
+        runCatching { current?.release() }
     }
 }
 

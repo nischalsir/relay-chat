@@ -77,16 +77,21 @@ fun unlockWithPhone(context: Context, title: String, onResult: (String?) -> Unit
             }
         },
     )
-    prompt.authenticate(
-        BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle("Use your fingerprint, face or phone PIN")
-            .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
-            .build(),
-    )
+    runCatching {
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle("Use your fingerprint, face or phone PIN")
+                .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+                .build(),
+        )
+    }.onFailure {
+        LockPrompt.showing = false
+        onResult("Could not open the lock screen prompt.")
+    }
 }
 
-private tailrec fun Context.findActivity(): FragmentActivity? = when (this) {
+internal tailrec fun Context.findActivity(): FragmentActivity? = when (this) {
     is FragmentActivity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

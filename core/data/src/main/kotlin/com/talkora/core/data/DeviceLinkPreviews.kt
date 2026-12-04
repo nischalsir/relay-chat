@@ -15,7 +15,10 @@ import java.net.URL
 import java.util.UUID
 
 /** Reads a page's own description of itself (Open Graph), and a small copy of its picture. Only the sender's phone looks. */
-internal class DeviceLinkPreviews(private val context: Context) : LinkPreviews {
+internal class DeviceLinkPreviews(
+    private val context: Context,
+    private val previewDir: File = File(context.cacheDir, "previews"),
+) : LinkPreviews {
     override suspend fun fetch(url: String): LinkPreview? = withContext(Dispatchers.IO) {
         runCatching {
             if (!url.startsWith("https://")) return@runCatching null
@@ -73,10 +76,17 @@ internal class DeviceLinkPreviews(private val context: Context) : LinkPreviews {
         while (bounds.outWidth / (sample * 2) >= SIDE && bounds.outHeight / (sample * 2) >= SIDE) sample *= 2
         val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
         val scale = SIDE.toFloat() / maxOf(full.width, full.height)
-        val small = if (scale < 1f) Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true) else full
-        val file = File(File(context.cacheDir, "previews").apply { mkdirs() }, UUID.randomUUID().toString() + ".jpg")
-        file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-        return Uri.fromFile(file)
+        val small = if (scale < 1f) Bitmap.createScaledBitmap(full, (full.width * scale).toInt().coerceAtLeast(1), (full.height * scale).toInt().coerceAtLeast(1), true) else full
+        if (small !== full) full.recycle()
+        return try {
+            val dir = previewDir.apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24L * 60 * 60 * 1000 }?.forEach { it.delete() }
+            val file = File(dir, UUID.randomUUID().toString() + ".jpg")
+            file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            Uri.fromFile(file)
+        } finally {
+            small.recycle()
+        }
     }
 
     private fun InputStream.readUpTo(limit: Int): ByteArray {

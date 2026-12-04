@@ -286,10 +286,11 @@ internal object SceneArt {
                 else -> 0f
             }
         } ?: 0f
-        val upright = if (degrees != 0f) rotate(decoded, degrees) else decoded
+        val upright = if (degrees != 0f) rotate(decoded, degrees).also { if (it !== decoded) decoded.recycle() } else decoded
         val long = max(upright.width, upright.height)
         if (long <= MAX_SIDE) upright
         else Bitmap.createScaledBitmap(upright, upright.width * MAX_SIDE / long, upright.height * MAX_SIDE / long, true)
+            .also { if (it !== upright) upright.recycle() }
     }.getOrNull()
 
     /** A new file in the app's own cache; it is sent like any other photo. */
@@ -402,12 +403,27 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
                         onApply = { turns, area ->
                             val cropped = area.left > 0.001f || area.top > 0.001f || area.right < 0.999f || area.bottom < 0.999f
                             if (turns != 0 || cropped) {
-                                var bitmap = SceneArt.flatten(current)
-                                if (turns != 0) bitmap = SceneArt.rotate(bitmap, -90f * turns)
-                                if (cropped) bitmap = SceneArt.crop(bitmap, area)
-                                change(Scene(bitmap))
+                                scope.launch {
+                                    val result = withContext(Dispatchers.Default) {
+                                        var bitmap = SceneArt.flatten(current)
+                                        if (turns != 0) {
+                                            val turned = SceneArt.rotate(bitmap, -90f * turns)
+                                            if (turned !== bitmap) bitmap.recycle()
+                                            bitmap = turned
+                                        }
+                                        if (cropped) {
+                                            val cut = SceneArt.crop(bitmap, area)
+                                            if (cut !== bitmap) bitmap.recycle()
+                                            bitmap = cut
+                                        }
+                                        bitmap
+                                    }
+                                    change(Scene(result))
+                                    tool = Tool.NONE
+                                }
+                            } else {
+                                tool = Tool.NONE
                             }
-                            tool = Tool.NONE
                         },
                         onCancel = { tool = Tool.NONE },
                     )
@@ -432,7 +448,7 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items(palette.size) { i ->
+                        items(palette.size, key = { palette[it] }) { i ->
                             val c = palette[i]
                             Swatch(c, c == color) { color = c }
                         }
@@ -533,7 +549,7 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
         if (choosingEmoji) {
             ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22)) {
                 LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(320.dp).padding(horizontal = 8.dp)) {
-                    items(editorEmoji) { e ->
+                    items(editorEmoji, key = { it }) { e ->
                         Box(
                             Modifier.size(48.dp).clip(CircleShape).clickable {
                                 choosingEmoji = false
@@ -712,7 +728,6 @@ private fun SceneView(
                 Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Trash, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(22.dp)) }
             }
         }
-        if (!drawing && scene.labels.isEmpty() && scene.strokes.isEmpty()) Unit
     }
 }
 
@@ -721,14 +736,22 @@ private fun SceneView(
 private fun CropView(scene: Scene, onApply: (quarterTurns: Int, area: RectF) -> Unit, onCancel: () -> Unit) {
     var quarterTurns by remember(scene) { mutableIntStateOf(0) }
     var rect by remember(scene) { mutableStateOf(RectF(0f, 0f, 1f, 1f)) }
-    val baseFlat = remember(scene) { SceneArt.flatten(scene) }
-    val flat = remember(baseFlat, quarterTurns) {
-        if (quarterTurns == 0) baseFlat else SceneArt.rotate(baseFlat, -90f * quarterTurns)
+    val baseFlat by androidx.compose.runtime.produceState<Bitmap?>(initialValue = null, scene) {
+        value = withContext(Dispatchers.Default) { SceneArt.flatten(scene) }
     }
+    val flat by androidx.compose.runtime.produceState<Bitmap?>(initialValue = baseFlat, baseFlat, quarterTurns) {
+        val base = baseFlat
+        value = when {
+            base == null -> null
+            quarterTurns == 0 -> base
+            else -> withContext(Dispatchers.Default) { SceneArt.rotate(base, -90f * quarterTurns) }
+        }
+    }
+    val shown = flat ?: scene.picture
     val grab = with(LocalDensity.current) { 34.dp.toPx() }
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
-            val area = fit(flat.width, flat.height, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+            val area = fit(shown.width, shown.height, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
             val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
             androidx.compose.foundation.Canvas(
                 Modifier.fillMaxSize().pointerInput(area) {
@@ -773,7 +796,7 @@ private fun CropView(scene: Scene, onApply: (quarterTurns: Int, area: RectF) -> 
             ) {
                 drawIntoCanvas { c ->
                     val n = c.nativeCanvas
-                    n.drawBitmap(flat, null, area, paint)
+                    n.drawBitmap(shown, null, area, paint)
                     val l = area.left + rect.left * area.width()
                     val t = area.top + rect.top * area.height()
                     val r = area.left + rect.right * area.width()
@@ -806,7 +829,7 @@ private fun CropView(scene: Scene, onApply: (quarterTurns: Int, area: RectF) -> 
                 rect = RectF(0f, 0f, 1f, 1f)
             }
             CropText("Square") {
-                val ratio = flat.width.toFloat() / flat.height
+                val ratio = shown.width.toFloat() / shown.height
                 rect = if (ratio >= 1f) {
                     val w = 1f / ratio
                     RectF((1f - w) / 2f, 0f, (1f + w) / 2f, 1f)
@@ -890,7 +913,7 @@ internal fun LabelEntry(start: Label, onDone: (Label) -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(labelFonts.size) { i ->
+                items(labelFonts.size, key = { labelFonts[it].first }) { i ->
                     val chosen = i == font
                     Text(
                         labelFonts[i].first,
@@ -908,7 +931,7 @@ internal fun LabelEntry(start: Label, onDone: (Label) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(palette.size) { i ->
+                items(palette.size, key = { palette[it] }) { i ->
                     val c = palette[i]
                     Swatch(c, c == color) { color = c }
                 }

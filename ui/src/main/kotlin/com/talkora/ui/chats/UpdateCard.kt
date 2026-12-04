@@ -19,6 +19,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,8 +54,10 @@ internal fun updateSummary(update: AppUpdate): String =
 @Composable
 fun UpdateCard(update: AppUpdate?, onUpdate: (AppUpdate) -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier) {
     val colors = TalkoraTheme.colors
+    var last by remember { mutableStateOf(update) }
+    if (update != null) last = update
     AnimatedVisibility(update != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        val shown = update ?: return@AnimatedVisibility
+        val shown = update ?: last ?: return@AnimatedVisibility
         Surface(shape = RoundedCornerShape(20.dp), color = colors.accentSoft, modifier = modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 10.dp, bottom = 8.dp)) {
                 Text("Relay ${shown.version} is out", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)

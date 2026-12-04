@@ -26,7 +26,7 @@ class StoredFilesFolderTest {
     @Test
     fun `a chat file downloaded by an older version is found and moved`() {
         val path = "chat-media/c/s/m/photo"
-        val old = cache.resolve("stored").resolve(home.fileFor(path).name).apply { parentFile.mkdirs(); writeText("old") }
+        val old = cache.resolve("stored").resolve(home.fileFor(path).name).apply { parentFile?.mkdirs(); writeText("old") }
 
         val found = home.kept(path)
 

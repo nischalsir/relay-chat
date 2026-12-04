@@ -71,8 +71,11 @@ class LockedChatsViewModel @Inject constructor(conversations: ConversationReposi
         conversations.observeInbox(archived = false),
         conversations.observeInbox(archived = true),
         locks.chats,
-    ) { active, archived, locked -> (active + archived).filter { it.id.value in locked } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    ) { active, archived, locked ->
+        (active + archived)
+            .filter { it.id.value in locked }
+            .sortedByDescending { it.lastMessage?.sentAt ?: java.time.Instant.EPOCH }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
 
 @Composable

@@ -24,9 +24,9 @@ internal class DeviceStickers(
     private val context: Context,
     private val files: StoredFiles,
     private val photos: MediaPreparer,
+    private val folder: File = File(context.filesDir, "stickers"),
+    private val emojiFolder: File = File(context.cacheDir, "emoji"),
 ) : StickerRepository {
-    private val folder = File(context.filesDir, "stickers")
-    private val emojiFolder = File(context.cacheDir, "emoji")
     private val all = MutableStateFlow(list())
 
     override fun observe(): Flow<List<Uri>> = all
@@ -36,9 +36,17 @@ internal class DeviceStickers(
         try {
             val photo = photos.background(source, temporary)?.let { BitmapFactory.decodeFile(it.path) }
                 ?: return@withContext fail(AppError.UnsupportedType(""))
-            val sticker = cut(photo)
+            val sticker = try {
+                cut(photo)
+            } finally {
+                photo.recycle()
+            }
             val file = File(folder.apply { mkdirs() }, "${System.currentTimeMillis()}-${UUID.randomUUID()}.webp")
-            write(sticker, file)
+            try {
+                write(sticker, file)
+            } finally {
+                sticker.recycle()
+            }
             all.value = list()
             AppResult.Success(Uri.fromFile(file))
         } finally {
@@ -65,13 +73,17 @@ internal class DeviceStickers(
         val file = File(emojiFolder.apply { mkdirs() }, "$name.webp")
         if (!file.exists()) {
             val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                textSize = SIZE * 0.8f
-                textAlign = Paint.Align.CENTER
+            try {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    textSize = SIZE * 0.8f
+                    textAlign = Paint.Align.CENTER
+                }
+                val baseline = SIZE / 2f - (paint.ascent() + paint.descent()) / 2
+                Canvas(bitmap).drawText(emoji, SIZE / 2f, baseline, paint)
+                write(bitmap, file)
+            } finally {
+                bitmap.recycle()
             }
-            val baseline = SIZE / 2f - (paint.ascent() + paint.descent()) / 2
-            Canvas(bitmap).drawText(emoji, SIZE / 2f, baseline, paint)
-            write(bitmap, file)
         }
         AppResult.Success(Uri.fromFile(file))
     }

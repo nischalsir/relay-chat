@@ -9,7 +9,13 @@ object PrivacyFlags {
     private const val KEY_SCREENSHOTS = "blockScreenshots"
     private const val KEY_VAULT_CODE = "vaultCode"
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context): android.content.SharedPreferences {
+        val slot = context.getSharedPreferences("account_vault", Context.MODE_PRIVATE)
+            .getString("active_slot", "default")
+            .orEmpty()
+        val name = if (slot.isBlank() || slot == "default") PREFS else "${PREFS}_$slot"
+        return context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    }
 
     fun blockScreenshots(context: Context): Boolean = prefs(context).getBoolean(KEY_SCREENSHOTS, false)
 

@@ -155,7 +155,7 @@ class ProfileViewModel @Inject constructor(
             }
             val cleanName = displayName.trim()
             val cleanBio = bio.trim()
-            val profileChanged = !usernameChanged || cleanName != current?.displayName || cleanBio != current?.bio
+            val profileChanged = !usernameChanged || cleanName != current?.displayName || cleanBio != current.bio
             if (profileChanged) {
                 when (val res = profileRepository.update(cleanName, cleanBio)) {
                     is AppResult.Success -> Unit
@@ -197,6 +197,40 @@ class ProfileViewModel @Inject constructor(
                 is AppResult.Success -> {
                     busy.value = false
                     message.value = "Profile photo removed."
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = res.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun setCoverPhoto(uri: Uri) {
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = profileRepository.setCoverPhoto(uri)) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    message.value = "Cover photo updated."
+                }
+                is AppResult.Failure -> {
+                    busy.value = false
+                    error.value = res.error.toUserMessage()
+                }
+            }
+        }
+    }
+
+    fun removeCoverPhoto() {
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = profileRepository.removeCoverPhoto()) {
+                is AppResult.Success -> {
+                    busy.value = false
+                    message.value = "Cover photo removed."
                 }
                 is AppResult.Failure -> {
                     busy.value = false

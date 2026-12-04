@@ -13,7 +13,7 @@ import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.presenceDataFlow
 import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -92,29 +91,44 @@ internal class SupabasePresenceRepository(
         @Volatile private var lastSent = 0L
         @Volatile private var wasTyping = false
 
-        @OptIn(ExperimentalCoroutinesApi::class)
         val typing: Flow<List<UserId>> = channelFlow {
             val channel = client.channel("conversation:$conversation") { isPrivate = true }
             open = channel
+            val active = linkedMapOf<UserId, Job>()
+            val lock = Any()
             try {
                 coroutineScope {
                     launch {
                         channel.broadcastFlow<TypingEvent>("typing").collect { event ->
-                            if (event.user != account.userId) send(event)
+                            if (event.user == account.userId) return@collect
+                            val uid = UserId(event.user)
+                            val snapshot = synchronized(lock) {
+                                active.remove(uid)?.cancel()
+                                if (event.typing) {
+                                    active[uid] = launch {
+                                        delay(EXPIRES_MS) // The other device may have vanished mid-word.
+                                        val after = synchronized(lock) {
+                                            active.remove(uid)
+                                            active.keys.toList()
+                                        }
+                                        send(after)
+                                    }
+                                }
+                                active.keys.toList()
+                            }
+                            send(snapshot)
                         }
                     }
                     channel.stayJoined(client)
                 }
             } finally {
+                synchronized(lock) {
+                    active.values.forEach { it.cancel() }
+                    active.clear()
+                }
                 open = null
                 withContext(NonCancellable) { attempt { client.realtime.removeChannel(channel) } }
             }
-        }.transformLatest { event ->
-            if (event.typing) {
-                emit(listOf(UserId(event.user)))
-                delay(EXPIRES_MS) // The other device may have vanished mid-word.
-            }
-            emit(emptyList())
         }.onStart { emit(emptyList()) } // Screens wait for a first value.
             .distinctUntilChanged()
             .shareIn(scope, SharingStarted.WhileSubscribed(2_000, 0), replay = 1)

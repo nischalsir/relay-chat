@@ -40,11 +40,17 @@ internal class UploadService : Service() {
     }
 
     private fun stop() {
+        wanted = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onTimeout(startId: Int, type: Int) = stop()
+
+    override fun onDestroy() {
+        wanted = false
+        super.onDestroy()
+    }
 
     companion object {
         private const val ID = 4103

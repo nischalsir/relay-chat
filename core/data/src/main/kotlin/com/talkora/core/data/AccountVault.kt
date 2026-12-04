@@ -37,7 +37,7 @@ internal class AndroidVaultStore(private val context: Context) : VaultStore {
     override fun purgeSlot(slotId: String) {
         val dbName = AccountVault.scopedNameFor(slotId, "chats.db")
         runCatching { context.deleteDatabase(dbName) }
-        for (base in listOf("secure", "drafts", "looks", "text_size", "backup")) {
+        for (base in listOf("secure", "drafts", "looks", "text_size", "backup", "locks", "sounds", "chat_sounds", "privacy_flags", "safety_numbers")) {
             val name = AccountVault.scopedNameFor(slotId, base)
             runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
             if (slotId != AccountVault.DEFAULT_SLOT) {
@@ -47,6 +47,8 @@ internal class AndroidVaultStore(private val context: Context) : VaultStore {
         if (slotId != AccountVault.DEFAULT_SLOT) {
             runCatching { File(context.cacheDir, "acct_$slotId").deleteRecursively() }
             runCatching { File(context.filesDir, "acct_$slotId").deleteRecursively() }
+            runCatching { File(File(context.cacheDir, "shared"), "acct_$slotId").deleteRecursively() }
+            runCatching { File(File(context.cacheDir, "capture"), "acct_$slotId").deleteRecursively() }
         }
     }
 }
@@ -232,8 +234,13 @@ internal class AccountVault(
 
     private fun publish() {
         val entries = loadEntries()
+        val prev = store.getString(KEY_PREVIOUS_SLOT)
         val mapped = entries
-            .sortedWith(compareByDescending<SavedAccountEntry> { it.slotId == activeSlot }.thenBy { it.addedAtMs })
+            .sortedWith(
+                compareByDescending<SavedAccountEntry> { it.slotId == activeSlot }
+                    .thenByDescending { it.slotId == prev }
+                    .thenBy { it.addedAtMs },
+            )
             .map { e ->
                 SavedAccount(
                     userId = UserId(e.userId),
@@ -266,6 +273,7 @@ internal class AccountVault(
         }
 
         fun restartProcess(context: Context) {
+            runCatching { androidx.core.app.NotificationManagerCompat.from(context).cancelAll() }
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             context.startActivity(launch)

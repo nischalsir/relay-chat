@@ -86,6 +86,8 @@ data class Profile(
     val photo: MediaRef?,
     val usernameChangedAt: Instant? = null,
     val accentColor: String? = null,
+    val coverPhoto: MediaRef? = null,
+    val verifiedAt: Instant? = null,
 )
 
 interface ProfileRepository {
@@ -95,6 +97,8 @@ interface ProfileRepository {
     suspend fun update(displayName: String, bio: String): AppResult<Unit>
     suspend fun setPhoto(source: Uri): AppResult<Unit>
     suspend fun removePhoto(): AppResult<Unit>
+    suspend fun setCoverPhoto(source: Uri): AppResult<Unit> = AppResult.Success(Unit)
+    suspend fun removeCoverPhoto(): AppResult<Unit> = AppResult.Success(Unit)
     /** At least 3 characters; debounce in the UI. */
     suspend fun search(usernamePrefix: String): AppResult<List<Profile>>
     fun observeBlocked(): Flow<List<Profile>>

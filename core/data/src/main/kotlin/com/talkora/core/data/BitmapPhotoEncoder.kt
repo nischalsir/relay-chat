@@ -37,9 +37,11 @@ internal class BitmapPhotoEncoder(private val context: Context) : PhotoEncoder {
             val square = Bitmap.createBitmap(
                 bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, matrix, true,
             )
+            if (square !== bitmap) bitmap.recycle()
             val out = ByteArrayOutputStream()
             @Suppress("DEPRECATION") // WEBP_LOSSY needs API 30.
             square.compress(Bitmap.CompressFormat.WEBP, 85, out)
+            square.recycle()
             AppResult.Success(out.toByteArray())
         } catch (_: IOException) {
             fail(AppError.NotFound)
@@ -64,5 +66,57 @@ internal class BitmapPhotoEncoder(private val context: Context) : PhotoEncoder {
 
     private companion object {
         const val SIZE = 512
+    }
+}
+
+/** Landscape cover photo up to 1280 px wide, EXIF-rotated and compressed to WebP. */
+internal class CoverPhotoEncoder(private val context: Context) : PhotoEncoder {
+    override suspend fun encode(source: Uri): AppResult<ByteArray> = withContext(Dispatchers.IO) {
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            open(source).use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0) return@withContext unsupported(source)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= MAX_DIM) inSampleSize *= 2
+            }
+            val bitmap = open(source).use { BitmapFactory.decodeStream(it, null, options) }
+                ?: return@withContext unsupported(source)
+            val rotation = open(source).use { degrees(ExifInterface(it)) }
+            val scale = minOf(1f, MAX_DIM.toFloat() / maxOf(bitmap.width, bitmap.height))
+            val matrix = Matrix().apply {
+                postScale(scale, scale)
+                postRotate(rotation)
+            }
+            val finalBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (finalBitmap !== bitmap) bitmap.recycle()
+            val out = ByteArrayOutputStream()
+            @Suppress("DEPRECATION") // WEBP_LOSSY needs API 30.
+            finalBitmap.compress(Bitmap.CompressFormat.WEBP, 85, out)
+            finalBitmap.recycle()
+            AppResult.Success(out.toByteArray())
+        } catch (_: IOException) {
+            fail(AppError.NotFound)
+        } catch (_: SecurityException) {
+            fail(AppError.PermissionDenied)
+        }
+    }
+
+    private fun open(source: Uri): InputStream =
+        context.contentResolver.openInputStream(source) ?: throw IOException("no stream")
+
+    private fun unsupported(source: Uri) =
+        fail(AppError.UnsupportedType(context.contentResolver.getType(source).orEmpty()))
+
+    private fun degrees(exif: ExifInterface): Float =
+        when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+
+    private companion object {
+        const val MAX_DIM = 1280
     }
 }

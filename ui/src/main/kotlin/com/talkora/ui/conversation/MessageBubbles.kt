@@ -1,97 +1,82 @@
 package com.talkora.ui.conversation
 
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.AnimatedVisibility
-import com.talkora.ui.theme.TalkoraMotion
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import com.talkora.core.contracts.Attachment
 import com.talkora.core.contracts.CallOutcome
+import com.talkora.core.contracts.GifKind
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Message
 import com.talkora.core.contracts.MessageContent
+import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.MessageStatus
 import com.talkora.core.contracts.PlaybackState
-import com.talkora.core.contracts.ReplyPreview
 import com.talkora.core.contracts.TransferState
 import com.talkora.core.contracts.UserId
 import com.talkora.ui.components.DeliveryTicks
 import com.talkora.ui.components.TalkoraAvatar
-import com.talkora.ui.components.formatDurationMs
-import com.talkora.ui.components.formatDurationSeconds
-import com.talkora.ui.components.formatFileSize
 import com.talkora.ui.components.formatMessageClock
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.relay.OfficialBubble
+import com.talkora.ui.relay.RelayChatHooks
 import com.talkora.ui.theme.LocalChatTheme
+import com.talkora.ui.theme.TalkoraMotion
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.chatBubble
-import com.talkora.ui.theme.onBackdrop
 import com.talkora.ui.theme.popOn
 
 /**
@@ -225,12 +210,21 @@ fun MessageItemRow(
                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
                 modifier = Modifier.weight(1f, fill = false),
             ) {
+                val parsedPoll = remember((message.content as? MessageContent.Text)?.text) {
+                    (message.content as? MessageContent.Text)?.let { RelayPoll.parse(it.text) }
+                }
                 if (groupSender != null) {
-                    Text(
-                        groupSender, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                        color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.surfaceElevated.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(start = 8.dp, bottom = 3.dp),
+                    ) {
+                        Text(
+                            groupSender, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                            color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (storyReplyImage != null && !deleted) {
                     StoryReplyThumbnailHeader(
@@ -285,10 +279,9 @@ fun MessageItemRow(
 
                         when (val content = message.content) {
                             is MessageContent.Text -> {
-                                val poll = remember(content.text) { RelayPoll.parse(content.text) }
-                                if (poll != null) {
+                                if (parsedPoll != null) {
                                     PollBubbleCard(
-                                        poll = poll,
+                                        poll = parsedPoll,
                                         reactions = message.reactions,
                                         myUserId = myUserId,
                                         darkBubble = darkBubble,
@@ -306,7 +299,7 @@ fun MessageItemRow(
                                     TextWithMeta(linkified(storyReplyText.replyText, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                                 } else {
                                     message.preview?.let { LinkPreviewCard(it, isMe, darkBubble, selectionMode = selectionMode, onSelectClick = onClick, onLongClick = onLongClick) }
-                                    TextWithMeta(linkified(content.text, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
+                                    TextWithMeta(linkified(MessageEffect.strip(content.text), if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                                 }
                             }
 
@@ -480,7 +473,7 @@ fun MessageItemRow(
                 }
 
                 // Reactions: one small pill on the bubble's lower edge, most used first; hide poll option keys (1️⃣..6️⃣) on polls.
-                val isPollMessage = (message.content as? MessageContent.Text)?.let { RelayPoll.parse(it.text) != null } == true
+                val isPollMessage = parsedPoll != null
                 val shownReactions = if (isPollMessage) {
                     message.reactions.filterKeys { it !in RelayPoll.OPTION_KEYS }
                 } else {
@@ -551,725 +544,6 @@ fun MessageItemRow(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun StickerView(attachment: Attachment, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Box(contentAlignment = Alignment.Center) {
-        AsyncImage(
-            model = attachment.localPreview ?: attachment.ref,
-            contentDescription = "Sticker",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .size(148.dp)
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    onClick = onClick, onLongClick = onLongClick,
-                ),
-        )
-        if (attachment.transfer is TransferState.InProgress) {
-            CircularProgressIndicator(color = TalkoraTheme.colors.accent, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
-        }
-    }
-}
-
-/** Says only that there is something to open. */
-@Composable
-private fun OnceCard(
-    attachment: Attachment,
-    mine: Boolean,
-    isVideo: Boolean,
-    selectionMode: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    label: String? = null,
-) {
-    val colors = TalkoraTheme.colors
-    val color = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
-    val canTap = selectionMode || (!mine && !attachment.opened && attachment.transfer is TransferState.Ready)
-    Row(
-        modifier = Modifier.combinedClickable(
-            onClick = { if (canTap) onClick() },
-            onLongClick = onLongClick,
-        ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (attachment.transfer is TransferState.InProgress) {
-            CircularProgressIndicator(color = color, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-        } else {
-            Icon(TalkoraIcons.Once, contentDescription = "View once", tint = color.copy(alpha = if (attachment.opened) 0.6f else 1f), modifier = Modifier.size(24.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = if (attachment.opened) "Opened" else label ?: if (isVideo) "Video" else "Photo",
-            style = MaterialTheme.typography.bodyLarge,
-            fontStyle = if (attachment.opened) FontStyle.Italic else FontStyle.Normal,
-            fontWeight = if (attachment.opened || mine) FontWeight.Normal else FontWeight.SemiBold,
-            color = color.copy(alpha = if (attachment.opened) 0.75f else 1f),
-        )
-    }
-}
-
-@Composable
-private fun ReplyPreviewChip(reply: ReplyPreview, onBlue: Boolean) {
-    val colors = TalkoraTheme.colors
-    val bg = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.16f) else colors.background.copy(alpha = 0.7f)
-    val barColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
-    val nameColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
-    val bodyColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.86f) else colors.textSecondary
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(28.dp)
-                .clip(CircleShape)
-                .background(barColor),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column {
-            Text(
-                text = reply.senderName.ifBlank { "Message" },
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = nameColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = reply.text.ifBlank { reply.kind.name.lowercase().replaceFirstChar { it.uppercase() } },
-                style = MaterialTheme.typography.bodySmall,
-                color = bodyColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MediaThumbnailCard(
-    attachment: Attachment,
-    isVideo: Boolean,
-    onBlue: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    val ratio = if (attachment.width != null && attachment.height != null && attachment.height!! > 0) {
-        (attachment.width!!.toFloat() / attachment.height!!.toFloat()).coerceIn(0.75f, 1.6f)
-    } else {
-        4f / 3f
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(ratio)
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.15f) else colors.surfaceBorder)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Placeholder layer shown when MediaRef has no Coil fetcher yet
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(12.dp),
-        ) {
-            Icon(
-                imageVector = if (isVideo) TalkoraIcons.PlayBox else TalkoraIcons.Image,
-                contentDescription = null,
-                tint = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.85f) else colors.textSecondary,
-                modifier = Modifier.size(32.dp),
-            )
-            Text(
-                text = attachment.fileName.ifBlank { if (isVideo) "Video" else "Photo" },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.85f) else colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        // A photo is shown in full once it is on this phone; until then, and for a video, its small preview.
-        val full = showsFullPicture(attachment.transfer)
-        val model: Any? = attachment.localPreview ?: if (!isVideo && full) attachment.ref ?: attachment.thumbnail else attachment.thumbnail
-        if (model != null) {
-            AsyncImage(
-                model = model,
-                contentDescription = attachment.fileName,
-                contentScale = ContentScale.Crop,
-                // The small preview is softened, as a hint of what comes on tap.
-                modifier = Modifier.fillMaxSize().then(if (!full && attachment.localPreview == null && !isVideo) Modifier.blur(6.dp) else Modifier),
-            )
-        }
-
-        if (isVideo && attachment.transfer == TransferState.Ready) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.52f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = TalkoraIcons.Play,
-                    contentDescription = "Play video",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (attachment.hd) {
-                Text(
-                    text = "HD",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF14171C),
-                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color.White).padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-            attachment.durationMs?.takeIf { isVideo }?.let { dur ->
-                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
-                    Text(
-                        text = formatDurationMs(dur),
-                        fontSize = 12.sp,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-
-        when (val transfer = attachment.transfer) {
-            // Sending or downloading: a ring that fills, with how far it has got.
-            is TransferState.InProgress -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.30f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TransferRing(transfer.fraction)
-                }
-            }
-            // Not on this phone yet: tap to download, WhatsApp-style.
-            TransferState.NotDownloaded -> DownloadButton(attachment.sizeBytes)
-            is TransferState.Failed -> {
-                if (attachment.ref != null) DownloadButton(attachment.sizeBytes)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(colors.destructive),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(TalkoraIcons.AlertCircle, "Failed", tint = Color.White, modifier = Modifier.size(16.dp))
-                }
-            }
-            TransferState.Expired -> {
-                Text(
-                    text = "Expired",
-                    fontSize = 12.sp,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-            else -> Unit
-        }
-    }
-}
-
-/** A round ring that fills as a file goes or comes, with the percentage inside; it spins until bytes move. */
-@Composable
-private fun TransferRing(fraction: Float) {
-    Box(
-        modifier = Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (fraction > 0f) {
-            CircularProgressIndicator(
-                progress = { fraction.coerceIn(0f, 1f) },
-                color = Color.White,
-                trackColor = Color.White.copy(alpha = 0.25f),
-                strokeWidth = 3.dp,
-                modifier = Modifier.size(48.dp),
-            )
-            Text(
-                text = "${(fraction.coerceIn(0f, 1f) * 100).toInt()}%",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-            )
-        } else {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
-        }
-    }
-}
-
-/** The round download button over a picture not yet on this phone, with its size. */
-@Composable
-private fun DownloadButton(sizeBytes: Long) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            modifier = Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(TalkoraIcons.Download, contentDescription = "Download", tint = Color.White, modifier = Modifier.size(26.dp))
-        }
-        if (sizeBytes > 0) {
-            Text(
-                text = formatFileSize(sizeBytes),
-                fontSize = 12.sp,
-                color = Color.White,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun FileAttachmentCard(
-    attachment: Attachment,
-    onBlue: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    val containerBg = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.16f) else colors.background
-    val titleColor = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
-    val subColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(containerBg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.2f) else colors.accentSoft),
-            contentAlignment = Alignment.Center,
-        ) {
-            val extension = attachment.fileName.substringAfterLast('.', "").uppercase()
-            if (extension.length in 2..4) {
-                Text(
-                    text = extension,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (onBlue) colors.bubbleOutgoingText else colors.accent,
-                    maxLines = 1,
-                )
-            } else {
-                Icon(
-                    imageVector = TalkoraIcons.Folder,
-                    contentDescription = null,
-                    tint = if (onBlue) colors.bubbleOutgoingText else colors.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = attachment.fileName.ifBlank { "Document" },
-                style = MaterialTheme.typography.titleSmall,
-                color = titleColor,
-                maxLines = 3,
-                // The ending says what kind of document it is.
-                overflow = TextOverflow.MiddleEllipsis,
-            )
-            Text(
-                text = buildString {
-                    append(formatFileSize(attachment.sizeBytes))
-                    when (val t = attachment.transfer) {
-                        is TransferState.InProgress -> append(if (t.fraction > 0f) " · ${(t.fraction * 100).toInt()}%" else if (attachment.ref == null) " · Sending" else " · Downloading")
-                        is TransferState.Failed -> append(" · Failed")
-                        TransferState.Expired -> append(" · Expired")
-                        else -> Unit
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = subColor,
-                maxLines = 1,
-            )
-        }
-        // Nothing once it is here: a tap opens it.
-        when (attachment.transfer) {
-            TransferState.NotDownloaded -> Icon(
-                imageVector = TalkoraIcons.Download,
-                contentDescription = "Download",
-                tint = titleColor,
-                modifier = Modifier.padding(start = 8.dp).size(18.dp),
-            )
-            is TransferState.InProgress -> if (attachment.transfer.let { it as TransferState.InProgress }.fraction > 0f) CircularProgressIndicator(
-                progress = { (attachment.transfer as TransferState.InProgress).fraction.coerceIn(0f, 1f) },
-                color = titleColor, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).size(18.dp),
-            ) else CircularProgressIndicator(
-                color = titleColor, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).size(18.dp),
-            )
-            else -> Unit
-        }
-    }
-}
-
-@Composable
-private fun VoiceBubbleContent(
-    messageId: com.talkora.core.contracts.MessageId,
-    attachment: Attachment,
-    waveform: List<Int>,
-    onBlue: Boolean,
-    senderName: String,
-    senderPhoto: MediaRef?,
-    meta: @Composable () -> Unit,
-    playbackState: PlaybackState,
-    onTogglePlay: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onSpeedCycle: () -> Unit,
-    onLongClick: () -> Unit = {},
-    selecting: Boolean = false,
-    onSelectClick: () -> Unit = {},
-    /** Plays only once: marked as such, and it cannot be skipped through. */
-    once: Boolean = false,
-    transcript: String? = null,
-    transcribing: Boolean = false,
-    onTranscribe: (() -> Unit)? = null,
-    onDismissTranscript: () -> Unit = {},
-) {
-    val colors = TalkoraTheme.colors
-    val isThisActive = playbackState.messageId == messageId
-    val isThisPlaying = isThisActive && playbackState.playing
-    val totalMs = (if (isThisActive && playbackState.durationMs > 0) playbackState.durationMs else attachment.durationMs) ?: 1_000L
-    val posMs = if (isThisActive) playbackState.positionMs else 0L
-    val progress = (posMs.toFloat() / totalMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val bubble = if (onBlue) colors.bubbleOutgoing else colors.bubbleIncoming
-    val ink = if (onBlue) colors.bubbleOutgoingText else colors.textPrimary
-    val ownDark = onBlue && colors.bubbleOutgoingText.luminance() > 0.5f
-    val played = if (ownDark) colors.bubbleOutgoingText else colors.accent
-    val unplayed = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.3f) else colors.textSecondary.copy(alpha = 0.35f)
-    val sub = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.8f) else colors.textSecondary
-
-    // The player reports where it is a few times a second; between reports the dot glides on by itself,
-    // frame by frame, only while this message plays.
-    var shown by remember(messageId) { androidx.compose.runtime.mutableFloatStateOf(progress) }
-    LaunchedEffect(messageId, isThisPlaying, posMs, totalMs, playbackState.speed) {
-        if (!isThisPlaying) {
-            shown = progress
-            return@LaunchedEffect
-        }
-        // A jump (a seek, or a restart) is followed at once; small differences are smoothed over.
-        if (kotlin.math.abs(progress - shown) * totalMs > 700) shown = progress
-        val from = maxOf(shown, progress)
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                val moved = (now - start) / 1_000_000f * playbackState.speed
-                shown = (from + moved / totalMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-            }
-        }
-    }
-    val heard = (if (isThisPlaying) shown else progress) * totalMs
-
-    Column(Modifier.width(270.dp).padding(top = 2.dp)) {
-        // One line: who spoke (or the speed while it plays), play or pause, and the waveform, all centred together.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                if (isThisActive) {
-                    Surface(onClick = onSpeedCycle, shape = RoundedCornerShape(14.dp), color = ink.copy(alpha = 0.14f)) {
-                        Text(
-                            if (playbackState.speed % 1f == 0f) "${playbackState.speed.toInt()}×" else "${playbackState.speed}×",
-                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                } else if (once) {
-                    Icon(TalkoraIcons.Once, contentDescription = "Plays once", tint = played, modifier = Modifier.size(30.dp))
-                } else {
-                    TalkoraAvatar(name = senderName, photo = senderPhoto, size = 46.dp)
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(bubble),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(TalkoraIcons.Mic, contentDescription = null, tint = played, modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
-            Box(
-                Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).combinedClickable(onClick = { if (selecting) onSelectClick() else onTogglePlay() }, onLongClick = onLongClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isThisActive && playbackState.buffering) {
-                    CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                } else {
-                    Icon(
-                        imageVector = if (isThisPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
-                        contentDescription = if (isThisPlaying) "Pause" else "Play voice message",
-                        tint = ink.copy(alpha = 0.8f),
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-            }
-            WaveformBars(
-                bars = waveform,
-                progress = if (isThisPlaying) shown else progress,
-                activeColor = played,
-                inactiveColor = unplayed,
-                thumbColor = played,
-                // While picking messages a tap picks this one; a long press anywhere opens the message menu.
-                onSeekFraction = { frac -> if (selecting) onSelectClick() else if (isThisActive) onSeek((frac * totalMs).toLong()) else onTogglePlay() },
-                onLongPress = onLongClick,
-                modifier = Modifier.weight(1f).padding(end = 4.dp).height(30.dp),
-            )
-        }
-        // Underneath, starting where the waveform starts: the length on the left, optional Aa transcribe chip, and the time/ticks on the right.
-        Row(Modifier.fillMaxWidth().padding(start = 92.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (attachment.transfer == TransferState.Expired) "Expired"
-                else formatDurationMs(if (isThisActive && heard > 0) heard.toLong() else totalMs),
-                fontSize = 11.sp,
-                color = sub,
-                modifier = Modifier.weight(1f),
-            )
-            if (!once && attachment.transfer != TransferState.Expired && onTranscribe != null) {
-                Surface(
-                    onClick = {
-                        if (transcript != null) onDismissTranscript()
-                        else if (!transcribing) onTranscribe()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = ink.copy(alpha = 0.12f),
-                    modifier = Modifier.padding(end = 6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        if (transcribing) {
-                            CircularProgressIndicator(
-                                color = ink,
-                                strokeWidth = 1.5.dp,
-                                modifier = Modifier.size(10.dp),
-                            )
-                        }
-                        Text(
-                            text = when {
-                                transcribing -> "…"
-                                transcript != null -> "Hide"
-                                else -> "Aa"
-                            },
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ink.copy(alpha = 0.9f),
-                        )
-                    }
-                }
-            }
-            meta()
-        }
-        if (transcript != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ink.copy(alpha = 0.09f))
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Transcript",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sub,
-                )
-                Text(
-                    text = transcript,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ink,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun InlineTranslationBlock(
-    smart: MessageSmartState,
-    onBlue: Boolean,
-    textColor: Color,
-    metaColor: Color,
-) {
-    val colors = TalkoraTheme.colors
-    var langMenu by remember { androidx.compose.runtime.mutableStateOf(false) }
-    val bg = if (onBlue) textColor.copy(alpha = 0.14f) else colors.background.copy(alpha = 0.65f)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        if (smart.translating) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CircularProgressIndicator(
-                    color = metaColor,
-                    strokeWidth = 1.6.dp,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = "Translating…",
-                    fontSize = 11.sp,
-                    fontStyle = FontStyle.Italic,
-                    color = metaColor,
-                )
-            }
-        } else if (smart.translation != null) {
-            val res = smart.translation
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "文A ${MessageTranslator.labelFor(res.targetLang)} ▾",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = metaColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { langMenu = true }
-                            .padding(vertical = 1.dp),
-                    )
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = langMenu,
-                        onDismissRequest = { langMenu = false },
-                        containerColor = colors.surfaceElevated,
-                    ) {
-                        MessageTranslator.languages.forEach { lang ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (lang.code == res.targetLang) "✓ ${lang.label}" else lang.label,
-                                        color = if (lang.code == res.targetLang) colors.accent else colors.textPrimary,
-                                        fontWeight = if (lang.code == res.targetLang) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
-                                onClick = {
-                                    langMenu = false
-                                    smart.onChangeTranslationLang(lang.code)
-                                },
-                            )
-                        }
-                    }
-                }
-                Icon(
-                    imageVector = TalkoraIcons.Close,
-                    contentDescription = "Hide translation",
-                    tint = metaColor,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = smart.onDismissTranslation),
-                )
-            }
-            Text(
-                text = res.translatedText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = textColor,
-            )
-        }
-    }
-}
-
-@Composable
-fun WaveformBars(
-    bars: List<Int>,
-    progress: Float,
-    activeColor: Color,
-    inactiveColor: Color,
-    onSeekFraction: ((Float) -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    thumbColor: Color? = null,
-    onLongPress: (() -> Unit)? = null,
-) {
-    val sampled = if (bars.isEmpty()) List(36) { 30 }
-    else if (bars.size > 40) {
-        val step = bars.size / 40f
-        List(40) { i -> bars[(i * step).toInt().coerceIn(bars.indices)] }
-    } else bars
-
-    val latestSeek by androidx.compose.runtime.rememberUpdatedState(onSeekFraction)
-    val latestLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
-    val hasSeek = onSeekFraction != null
-
-    Canvas(
-        modifier = modifier.then(
-            if (hasSeek) {
-                Modifier.pointerInput(sampled) {
-                    detectTapGestures(onLongPress = { latestLongPress?.invoke() }) { offset ->
-                        if (size.width > 0) {
-                            latestSeek?.invoke((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
-                        }
-                    }
-                }
-            } else Modifier,
-        ),
-    ) {
-        val count = sampled.size.coerceAtLeast(1)
-        val slotW = size.width / count
-        val barW = (slotW * 0.5f).coerceIn(2.dp.toPx(), 3.dp.toPx())
-        sampled.forEachIndexed { index, raw ->
-            val norm = (raw.coerceIn(10, 100) / 100f)
-            val barH = (size.height * norm).coerceAtLeast(4.dp.toPx())
-            val x = index * slotW + (slotW - barW) / 2f
-            val y = (size.height - barH) / 2f
-            val isPlayed = (index.toFloat() / count.toFloat()) <= progress
-            drawRoundRect(
-                color = if (isPlayed) activeColor else inactiveColor,
-                topLeft = Offset(x, y),
-                size = Size(barW, barH),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-            )
-        }
-        if (thumbColor != null) {
-            val r = 6.dp.toPx()
-            if (size.width >= r * 2f) {
-                drawCircle(thumbColor, r, Offset((progress * size.width).coerceIn(r, size.width - r), size.height / 2f))
-            }
-        }
-    }
-}
-
 @Composable
 private fun CallEventBubbleContent(
     call: MessageContent.Call,
@@ -1398,23 +672,6 @@ fun TypingIndicatorRow(
     }
 }
 
-private fun messageDetails(message: Message, withTime: Boolean): String = buildList {
-    if (withTime) {
-        add(message.sentAt.formatMessageClock())
-        if (message.edited) add("Edited")
-        if (message.starred) add("\u2605 Starred")
-    }
-    if (message.fromMe && message.content !is MessageContent.Deleted) {
-        when (message.status) {
-            MessageStatus.SENDING -> add("Sending")
-            MessageStatus.SENT -> add("Sent")
-            MessageStatus.DELIVERED -> add("Delivered")
-            MessageStatus.READ -> add("Seen")
-            MessageStatus.FAILED, null -> Unit
-        }
-    }
-}.joinToString(" · ")
-
 /** Time, and how far it has got: inside the bubble, at its end. */
 @Composable
 private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
@@ -1430,16 +687,16 @@ private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
 
 /** The time sits at the end of the last line when it fits there, and below it when not. */
 @Composable
-private fun TextWithMeta(text: androidx.compose.ui.text.AnnotatedString, color: Color, meta: @Composable () -> Unit) {
-    val last = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
-    androidx.compose.ui.layout.Layout(
+private fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Unit) {
+    val last = remember { arrayOfNulls<TextLayoutResult>(1) }
+    Layout(
         content = {
             Text(text = text, style = MaterialTheme.typography.bodyLarge, color = color, onTextLayout = { last[0] = it })
             meta()
         },
     ) { measurables, constraints ->
         val words = measurables[0].measure(constraints.copy(minWidth = 0))
-        val stamp = measurables[1].measure(androidx.compose.ui.unit.Constraints())
+        val stamp = measurables[1].measure(Constraints())
         val gap = 8.dp.roundToPx()
         val layout = last[0]
         val lastLine = layout?.let { (it.getLineRight(it.lineCount - 1) - it.getLineLeft(it.lineCount - 1)).toInt() } ?: words.width
@@ -1459,94 +716,23 @@ private val mentionToken = Regex("""(?<=^|\s)@[a-zA-Z0-9_]{3,20}\b""")
 
 /** Addresses in a message can be tapped, and @mentions stand out. */
 @Composable
-internal fun linkified(text: String, color: Color): androidx.compose.ui.text.AnnotatedString = remember(text, color) {
-    androidx.compose.ui.text.buildAnnotatedString {
+internal fun linkified(text: String, color: Color): AnnotatedString = remember(text, color) {
+    buildAnnotatedString {
         append(text)
         mentionToken.findAll(text).forEach { found ->
             addStyle(
-                androidx.compose.ui.text.SpanStyle(color = color, fontWeight = FontWeight.SemiBold),
+                SpanStyle(color = color, fontWeight = FontWeight.SemiBold),
                 found.range.first, found.range.last + 1,
             )
         }
         webAddress.findAll(text).forEach { found ->
             addLink(
-                androidx.compose.ui.text.LinkAnnotation.Url(
+                LinkAnnotation.Url(
                     found.value,
-                    androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = color, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)),
+                    TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline)),
                 ),
                 found.range.first, found.range.last + 1,
             )
-        }
-    }
-}
-
-@Composable
-private fun LinkPreviewCard(
-    preview: com.talkora.core.contracts.LinkPreview,
-    mine: Boolean,
-    darkBubble: Boolean,
-    selectionMode: Boolean,
-    onSelectClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
-    Column(
-        Modifier
-            .padding(bottom = 6.dp)
-            .widthIn(max = 270.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(ink.copy(alpha = if (darkBubble) 0.14f else 0.06f))
-            .combinedClickable(
-                onClick = { if (selectionMode) onSelectClick() else runCatching { uri.openUri(preview.url) } },
-                onLongClick = onLongClick,
-            ),
-    ) {
-        val image = preview.localImage ?: preview.image
-        if (image != null) {
-            AsyncImage(
-                model = image, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(140.dp),
-            )
-        }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            preview.title?.let { Text(it, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            preview.description?.let { Text(it, fontSize = 13.sp, color = ink.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            preview.site?.let { Text(it, fontSize = 12.sp, color = ink.copy(alpha = 0.6f), maxLines = 1) }
-        }
-    }
-}
-
-@Composable
-private fun LocationCard(place: com.talkora.core.contracts.Place, mine: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
-    Column(Modifier.width(240.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        Box(
-            Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp))
-                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFDDEFD9), Color(0xFFCFE3F3)))),
-            contentAlignment = Alignment.Center,
-        ) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val line = Color.White.copy(alpha = 0.7f)
-                val step = 28.dp.toPx()
-                var x = -step / 2
-                while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x + size.height * 0.4f, size.height), 3.dp.toPx()); x += step * 2 }
-                var y = step
-                while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y - 10.dp.toPx()), 2.dp.toPx()); y += step * 1.5f }
-            }
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFE5484D)), contentAlignment = Alignment.Center) {
-                Icon(TalkoraIcons.MapPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-            }
-        }
-        Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
-            Text(place.address ?: "Shared location", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                "%.5f, %.5f".format(java.util.Locale.US, place.latitude, place.longitude) + (place.accuracyMeters?.let { " \u00B7 \u00B1$it m" } ?: ""),
-                fontSize = 12.sp, color = ink.copy(alpha = 0.65f),
-            )
-            Text("Open in Maps", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (mine && ink.luminance() > 0.5f) ink else colors.accent, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }

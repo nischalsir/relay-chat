@@ -20,12 +20,8 @@ import com.talkora.core.contracts.Attachment
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
-import com.talkora.core.contracts.GroupMember
-import com.talkora.core.contracts.GroupRepository
 import com.talkora.core.contracts.GroupSummary
 import com.talkora.core.contracts.LastMessage
-import com.talkora.core.contracts.Profile
-import com.talkora.core.contracts.Receipt
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Message
 import com.talkora.core.contracts.MessageContent
@@ -62,7 +58,12 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
 
-private const val EDIT_WINDOW_MS = 24 * 60 * 60 * 1000L
+/** Messages can be edited for 15 minutes after sending (the server checks the same). */
+internal const val EDIT_WINDOW_MS = 15 * 60 * 1000L
+
+/** `@name` as a whole word, any case (a longer @namexyz is someone else). */
+internal fun mentionRegex(username: String): Regex =
+    Regex("(?<![A-Za-z0-9_])@" + Regex.escape(username) + "(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
 
 private fun kindOf(type: String?): MessageKind =
     MessageKind.entries.firstOrNull { it.name.equals(type, ignoreCase = true) } ?: MessageKind.TEXT
@@ -94,7 +95,7 @@ internal fun gifOf(row: MessageRow): Gif? {
 }
 
 private fun MessageRow.shownKind(): MessageKind {
-    val info = media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) }
+    val info = media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() }
     return when {
         info?.once == true -> MessageKind.VIEW_ONCE
         info?.sticker == true -> MessageKind.STICKER
@@ -104,7 +105,7 @@ private fun MessageRow.shownKind(): MessageKind {
 }
 
 private fun MessageRow.fileName(): String? =
-    media?.takeIf { type == "file" }?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it).fileName }
+    media?.takeIf { type == "file" }?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it).fileName }.getOrNull() }
 
 /** Time-ordered UUID (version 7), so new messages sit together in the server's index. */
 internal fun newMessageId(now: Long = System.currentTimeMillis()): String {
@@ -265,6 +266,30 @@ internal class SupabaseMessageRepository(
     private val loading = MutableStateFlow(emptySet<String>())
     private val errors = MutableStateFlow(emptyMap<String, AppError>())
 
+    override suspend fun mentionsOfMe(): AppResult<List<com.talkora.core.contracts.Mention>> = attempt {
+        val me = account.userId ?: throw ServerCodeException("not_signed_in")
+        val username = (account.state.value as? AccountState.SignedIn)?.profile?.username?.trim().orEmpty()
+        if (username.length < 3) return@attempt emptyList()
+        val token = mentionRegex(username)
+        val escaped = username.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val people = dao.allPeople().associate { it.id to it.name }
+        val chats = HashMap<String, ConversationRow?>()
+        dao.textFromOthers(me, "%@$escaped%").mapNotNull { row ->
+            val text = row.text ?: return@mapNotNull null
+            if (!token.containsMatchIn(text)) return@mapNotNull null
+            val chat = chats.getOrPut(row.conversationId) { dao.conversation(row.conversationId) } ?: return@mapNotNull null
+            if (chat.story) return@mapNotNull null
+            com.talkora.core.contracts.Mention(
+                conversation = ConversationId(row.conversationId),
+                message = MessageId(row.id),
+                chatTitle = chat.title,
+                senderName = row.senderId?.let { people[it] }?.ifBlank { null } ?: "Someone",
+                text = text,
+                sentAt = java.time.Instant.ofEpochMilli(row.sentAt),
+            )
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observe(id: ConversationId): Flow<MessagePage> {
         val limit = shown.map { it[id.value] ?: PAGE }.distinctUntilChanged()
@@ -347,12 +372,22 @@ internal class SupabaseMessageRepository(
         if (!e2e.willEncrypt(id.value)) return null
         val me = account.userId ?: return null
         val row = waiting(messageId, id, me, type, null, replyTo?.let { dao.message(it.value) }, forwarded)
+            .copy(media = what.toString(), encrypted = true)
+        dao.put(row)
         val content = buildJsonObject {
             put("v", 1)
             put("t", type)
             put("media", what)
         }
-        val card = e2e.send(row, content, null) ?: return null
+        val card = try {
+            e2e.send(row, content, null)
+        } catch (t: Throwable) {
+            dao.deleteWaiting(messageId)
+            throw t
+        } ?: run {
+            dao.deleteWaiting(messageId)
+            return null
+        }
         return card.toRow().copy(type = type, media = what.toString(), encrypted = true)
     }
 
@@ -521,7 +556,7 @@ internal class SupabaseMessageRepository(
     private suspend fun forwardMedia(row: MessageRow, to: List<ConversationId>): AppResult<Unit> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (row.media == null) return fail(AppError.NotFound)
-        if (mediaJson.decodeFromString(MediaInfo.serializer(), row.media).once) return fail(AppError.PermissionDenied)
+        if (runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), row.media).once }.getOrDefault(false)) return fail(AppError.PermissionDenied)
         for (target in to) {
             if (dao.conversation(target.value) == null) return fail(AppError.NotFound)
             val id = newMessageId(now())
@@ -544,17 +579,19 @@ internal class SupabaseMessageRepository(
 
     override suspend fun openOnce(id: ConversationId, messageId: MessageId): AppResult<OpenedOnce> {
         val row = dao.message(messageId.value) ?: return fail(AppError.NotFound)
-        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return fail(AppError.NotFound)
+        val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return fail(AppError.NotFound)
         if (!info.once || info.opened || info.path.isEmpty() || row.senderId == account.userId) return fail(AppError.NotFound)
         val video = row.type == "video"
         val voice = row.type == "voice"
+        val fullPath = "${MediaOutbox.BUCKET}/${info.path}"
         // Fetched first: a lost connection must not use up the one look.
-        val file = when (val taken = attempt { outbox.takeOnce("${MediaOutbox.BUCKET}/${info.path}", if (video) ".mp4" else if (voice) ".m4a" else ".jpg") }) {
+        val file = when (val taken = attempt { outbox.takeOnce(fullPath, if (video) ".mp4" else if (voice) ".m4a" else ".jpg") }) {
             is AppResult.Success -> taken.value
             is AppResult.Failure -> return taken
         }
         return when (val opened = attempt { remote.openOnce(messageId.value).toRow() }) {
             is AppResult.Success -> {
+                outbox.finishOnce(fullPath)
                 engine.store(opened.value)
                 AppResult.Success(OpenedOnce(Uri.fromFile(file), video, voice))
             }
@@ -585,9 +622,10 @@ internal class SupabaseMessageRepository(
     }
 
     override suspend fun starred(): AppResult<List<StarredMessage>> = attempt {
+        val people = names()
         remote.starred().map { found ->
             val conversation = dao.conversation(found.conversationId)
-            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(found.card.toRow(), conversation, emptyMap(), names()))
+            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(found.card.toRow(), conversation, emptyMap(), people))
         }
     }
 
@@ -596,19 +634,21 @@ internal class SupabaseMessageRepository(
         if (wanted.length < 2) return AppResult.Success(emptyList())
         return attempt {
             val conversation = dao.conversation(id.value)
+            val people = names()
             // Encrypted messages can only be searched here, on the phone; older ones the server can still find.
             val pattern = "%" + wanted.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             val here = dao.searchHere(id.value, pattern)
             val there = runCatching { remote.search(id.value, wanted).map { it.toRow() } }.getOrDefault(emptyList())
             (here + there.filter { t -> here.none { it.id == t.id } })
                 .sortedByDescending { it.sentAt }
-                .map { toMessage(it, conversation, emptyMap(), names()) }
+                .map { toMessage(it, conversation, emptyMap(), people) }
         }
     }
 
     override fun observeGallery(id: ConversationId): Flow<List<Message>> =
-        combine(dao.gallery(id.value), dao.observeConversation(id.value)) { rows, conversation ->
-            rows.map { toMessage(it, conversation, emptyMap(), names()) }
+        combine(dao.gallery(id.value), dao.observeConversation(id.value), dao.people()) { rows, conversation, people ->
+            val names = people.associate { it.id to it.name }
+            rows.map { toMessage(it, conversation, emptyMap(), names) }
         }.distinctUntilChanged()
 
     private suspend fun queue(id: ConversationId, text: String, replyTo: MessageId?, forwarded: Boolean, preview: LinkPreview? = null): AppResult<MessageId> {
@@ -646,7 +686,7 @@ internal class SupabaseMessageRepository(
     }
 
     private fun attachment(row: MessageRow, progress: Map<String, Float>): Attachment {
-        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: MediaInfo()
+        val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: MediaInfo()
         val stored = row.state == MessageRow.STORED
         val mine = row.senderId != null && row.senderId == account.userId
         return Attachment(
@@ -680,7 +720,7 @@ internal class SupabaseMessageRepository(
         row.type == "file" -> MessageContent.File(attachment(row, progress))
         row.type == "voice" -> attachment(row, progress).let { MessageContent.Voice(it, info(row).waveform.orEmpty()) }
         row.type == "call" -> callOf(row)
-        row.type == "location" -> row.media?.let { Json.parseToJsonElement(it).jsonObject }?.let { m ->
+        row.type == "location" -> row.media?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }?.let { m ->
             MessageContent.Location(
                 Place(
                     m["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0, m["lng"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
@@ -711,10 +751,10 @@ internal class SupabaseMessageRepository(
         )
     }
 
-    private fun info(row: MessageRow) = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: MediaInfo()
+    private fun info(row: MessageRow) = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: MediaInfo()
 
     private fun callOf(row: MessageRow): MessageContent.Call {
-        val media = row.media?.let { Json.parseToJsonElement(it).jsonObject }
+        val media = row.media?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
         val outcome = CallOutcome.entries.firstOrNull { it.name.equals(media?.get("outcome")?.jsonPrimitive?.content, ignoreCase = true) }
             ?: CallOutcome.FAILED
         val mine = row.senderId == account.userId
@@ -751,7 +791,6 @@ internal class SupabaseMessageRepository(
             sentAt = Instant.ofEpochMilli(row.sentAt),
             edited = row.edited,
             status = if (mine && row.type != "call") statusOf(row.state, row.seq, conversation) else null,
-            // Editing encrypted messages comes later; the server cannot change what it cannot read.
             canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
             canDeleteForEveryone = mine && !row.unsent && row.type != "call" && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
             starred = row.starred,
@@ -759,10 +798,11 @@ internal class SupabaseMessageRepository(
         )
     }
 
-    private fun reactions(text: String): Map<String, List<UserId>> =
+    private fun reactions(text: String): Map<String, List<UserId>> = runCatching {
         Json.parseToJsonElement(text).jsonObject.mapValues { (_, users) ->
             users.jsonArray.map { UserId(it.jsonPrimitive.content) }
         }
+    }.getOrDefault(emptyMap())
 
     private companion object {
         const val PAGE = 50

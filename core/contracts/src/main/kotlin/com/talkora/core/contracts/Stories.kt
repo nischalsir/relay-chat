@@ -38,4 +38,8 @@ interface StoryRepository {
     suspend fun delete(story: MessageId): AppResult<Unit>
     /** Friends who can't see my story yet: their app is too old for stories, or they aren't signed in anywhere. */
     suspend fun notShownTo(closeFriends: Boolean = false): AppResult<List<String>>
+    /** I opened a story I had already seen (feeds its owner's replay count). */
+    suspend fun markReplay(story: MessageId) {}
+    /** For one of mine, while Verified: friends who watched it again, and how many extra times. */
+    suspend fun replays(story: MessageId): AppResult<Map<UserId, Int>> = AppResult.Success(emptyMap())
 }

@@ -181,8 +181,20 @@ data class OutgoingMedia(
 /** A view-once picture or video, for as long as it is being looked at. */
 data class OpenedOnce(val file: Uri, val video: Boolean, val voice: Boolean = false)
 
+/** A message where a friend wrote my @username (the Verified mentions log). */
+data class Mention(
+    val conversation: ConversationId,
+    val message: MessageId,
+    val chatTitle: String,
+    val senderName: String,
+    val text: String,
+    val sentAt: Instant,
+)
+
 interface MessageRepository {
     fun observe(id: ConversationId): Flow<MessagePage>
+    /** Newest first: messages on this phone where someone else wrote my @username. */
+    suspend fun mentionsOfMe(): AppResult<List<Mention>> = AppResult.Success(emptyList())
     suspend fun loadOlder(id: ConversationId): AppResult<Unit>
     suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId? = null, preview: LinkPreview? = null): AppResult<MessageId>
     suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId? = null): AppResult<MessageId>

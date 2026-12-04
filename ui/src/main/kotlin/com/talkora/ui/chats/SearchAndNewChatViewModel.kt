@@ -16,6 +16,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -51,7 +52,7 @@ class SearchAndNewChatViewModel @Inject constructor(
             queryFlow
                 .debounce(260)
                 .distinctUntilChanged()
-                .collect { raw ->
+                .collectLatest { raw ->
                     val clean = raw.trim().removePrefix("@").lowercase()
                     if (clean.length < 3) {
                         userResults.value = emptyList()
@@ -130,6 +131,7 @@ class SearchAndNewChatViewModel @Inject constructor(
     }
 
     fun openChatWith(userId: UserId, onOpened: (ConversationId) -> Unit) {
+        if (openingUserId.value != null) return
         viewModelScope.launch {
             openingUserId.value = userId
             error.value = null

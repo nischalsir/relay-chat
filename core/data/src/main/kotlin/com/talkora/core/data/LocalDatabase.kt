@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** The device's copy of chats. Screens read this; the sync engine keeps it up to date. */
-@Entity(tableName = "conversations")
+@Entity(tableName = "conversations", indices = [Index("kind"), Index("otherUserId")])
 internal data class ConversationRow(
     @PrimaryKey val id: String,
     val otherUserId: String?,
@@ -67,7 +67,15 @@ internal data class ConversationRow(
 @Entity(tableName = "people")
 internal data class PersonRow(@PrimaryKey val id: String, val name: String, val avatarPath: String?)
 
-@Entity(tableName = "messages", indices = [Index("conversationId", "seq"), Index("state")])
+@Entity(
+    tableName = "messages",
+    indices = [
+        Index("conversationId", "seq"),
+        Index("state"),
+        Index("replyToId"),
+        Index("type", "unsent", "hidden", "sentAt"),
+    ],
+)
 internal data class MessageRow(
     @PrimaryKey val id: String,
     val conversationId: String,
@@ -116,7 +124,7 @@ internal data class MessageRow(
 internal data class OwnerRow(@PrimaryKey val key: Int = 0, val userId: String)
 
 /** A message as a restored backup had it, waiting for the server's copy to arrive (see SyncEngine.keepOpened). */
-@Entity(tableName = "restored")
+@Entity(tableName = "restored", indices = [Index("conversationId")])
 internal data class RestoredRow(
     @PrimaryKey val id: String,
     val conversationId: String,
@@ -241,6 +249,10 @@ internal interface ChatDao {
     /** Words in this chat's messages on this phone, newest first; LIKE with the wildcards in [pattern] escaped by '\'. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversation AND unsent = 0 AND hidden = 0 AND type != 'encrypted' AND text LIKE :pattern ESCAPE '\\' ORDER BY sentAt DESC LIMIT 100")
     suspend fun searchHere(conversation: String, pattern: String): List<MessageRow>
+
+    /** Text from other people containing [pattern] (LIKE, wildcards escaped by '\'), newest first. */
+    @Query("SELECT * FROM messages WHERE (senderId IS NULL OR senderId != :me) AND unsent = 0 AND hidden = 0 AND type = 'text' AND text LIKE :pattern ESCAPE '\\' ORDER BY sentAt DESC LIMIT 200")
+    suspend fun textFromOthers(me: String, pattern: String): List<MessageRow>
 
     @Query("UPDATE messages SET e2eTries = e2eTries + 1 WHERE id = :id")
     suspend fun triedToOpen(id: String)
@@ -375,15 +387,26 @@ internal interface ChatDao {
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
         com.talkora.core.data.e2e.E2eFileKeyRow::class, com.talkora.core.data.e2e.E2eOutgoingRow::class,
     ],
-    version = 10,
-    exportSchema = false,
+    version = 11,
+    exportSchema = true,
 )
 internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
     abstract fun e2e(): com.talkora.core.data.e2e.E2eDao
 
     companion object {
-        /** Adds the keys of encrypted files. */
+        /** Adds hot-path indices for reply quote backfill, waiting decrypts, stories, nicknames, restored, and outgoing. */
+        val toVersion11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversations_kind` ON `conversations` (`kind`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversations_otherUserId` ON `conversations` (`otherUserId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_replyToId` ON `messages` (`replyToId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_type_unsent_hidden_sentAt` ON `messages` (`type`, `unsent`, `hidden`, `sentAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_restored_conversationId` ON `restored` (`conversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_e2e_outgoing_conversationId` ON `e2e_outgoing` (`conversationId`)")
+            }
+        }
+
         /** Adds group chats and the names of people in them. */
         val toVersion10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {

@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -282,13 +283,6 @@ fun ActiveCallOverlay(
 
         // Center avatar & status (for audio calls, ringing, or when remote video is off)
         if (!showVideoLayout || !(call.remoteVideoOn || bigIsMine)) {
-            val pulse = rememberInfiniteTransition(label = "ringPulse")
-            val ringScale by pulse.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.16f,
-                animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-                label = "ringScale",
-            )
             val isRinging = call.phase == CallPhase.INCOMING_RINGING || call.phase == CallPhase.OUTGOING_RINGING
 
             Column(
@@ -299,6 +293,13 @@ fun ActiveCallOverlay(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (isRinging) {
+                        val pulse = rememberInfiniteTransition(label = "ringPulse")
+                        val ringScale by pulse.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 1.16f,
+                            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                            label = "ringScale",
+                        )
                         Box(
                             modifier = Modifier
                                 .size((124 * ringScale).dp)
@@ -379,6 +380,10 @@ fun ActiveCallOverlay(
             val bottomReserve = with(density) { 160.dp.toPx() }
             val minX = -(containerSize.width - pipW - margin * 2f).coerceAtLeast(0f)
             val maxY = (containerSize.height - pipH - topReserve - bottomReserve).coerceAtLeast(0f)
+            LaunchedEffect(minX, maxY) {
+                offsetX.snapTo(offsetX.value.coerceIn(minX, 0f))
+                offsetY.snapTo(offsetY.value.coerceIn(0f, maxY))
+            }
 
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -452,9 +457,9 @@ fun ActiveCallOverlay(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (call.phase == CallPhase.ACTIVE) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -683,16 +688,27 @@ private fun CallRoundAction(
     }
 }
 
-/** The call screen is dark. */
+/** The call screen is dark. Uses a ref-count and restores against the active theme so minimizing never corrupts light mode. */
+private var lightStatusHolders = 0
+
 @Composable
 internal fun LightStatusIcons() {
     val view = LocalView.current
+    val lightBackground = TalkoraTheme.colors.background.luminance() > 0.5f
+    val latestLightBg by androidx.compose.runtime.rememberUpdatedState(lightBackground)
     DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
+        val window = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>()
+            .firstOrNull()?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val before = bars?.isAppearanceLightStatusBars
+        lightStatusHolders++
         bars?.isAppearanceLightStatusBars = false
-        onDispose { if (bars != null && before != null) bars.isAppearanceLightStatusBars = before }
+        onDispose {
+            lightStatusHolders = (lightStatusHolders - 1).coerceAtLeast(0)
+            if (lightStatusHolders == 0) {
+                bars?.isAppearanceLightStatusBars = latestLightBg
+            }
+        }
     }
 }
 
@@ -756,7 +772,7 @@ private fun IncomingCallBanner(call: CallState, statusText: String, onAccept: ()
 }
 
 /** The call going on now, for screens that mention it (the chat list). */
-val LocalActiveCall = androidx.compose.runtime.staticCompositionLocalOf<CallState?> { null }
+val LocalActiveCall = androidx.compose.runtime.compositionLocalOf<CallState?> { null }
 
 /** "Calling...", the time so far, and so on; it ticks while the call is on. */
 @Composable

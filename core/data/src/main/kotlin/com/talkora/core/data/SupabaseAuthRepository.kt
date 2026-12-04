@@ -14,7 +14,6 @@ import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.functions.functions
-import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -106,10 +105,39 @@ internal class SupabaseAuthRepository(
     }
 
     override suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge> = attempt {
-        val res = client.auth.passkeys.startAuthentication()
-        val requestObj = (res.options["publicKey"] as? JsonObject) ?: res.options
-        PasskeyChallenge(challengeId = res.challengeId, optionsJson = requestObj.toString())
+        passkeyOptions("authentication", accessToken = null)
     }
+
+    /**
+     * Asks Supabase Auth for passkey options over plain HTTP.
+     *
+     * supabase-kt 3.9.0 reads `expires_at` as an ISO date, but the server sends Unix seconds,
+     * so `passkeys.startRegistration()` / `startAuthentication()` always fail to parse.
+     * Only these two calls are affected; the verify calls still go through supabase-kt.
+     */
+    private suspend fun passkeyOptions(kind: String, accessToken: String?): PasskeyChallenge =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val url = java.net.URL("${client.supabaseHttpUrl.trimEnd('/')}/auth/v1/passkeys/$kind/options")
+            val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                doOutput = true
+                setRequestProperty("apikey", client.supabaseKey)
+                setRequestProperty("Authorization", "Bearer ${accessToken ?: client.supabaseKey}")
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                connection.outputStream.use { it.write("{}".toByteArray()) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                parsePasskeyOptions(status, body)
+            } finally {
+                connection.disconnect()
+            }
+        }
 
     override suspend fun finishPasskeySignIn(challengeId: String, credentialJson: String): AppResult<Unit> {
         val result = attempt {
@@ -121,9 +149,8 @@ internal class SupabaseAuthRepository(
 
     override suspend fun startPasskeyRegistration(): AppResult<PasskeyChallenge> = attempt {
         client.awaitSession()
-        val res = client.auth.passkeys.startRegistration()
-        val requestObj = (res.options["publicKey"] as? JsonObject) ?: res.options
-        PasskeyChallenge(challengeId = res.challengeId, optionsJson = requestObj.toString())
+        val token = client.auth.currentAccessTokenOrNull() ?: throw ServerCodeException("not_signed_in")
+        passkeyOptions("registration", accessToken = token)
     }
 
     override suspend fun finishPasskeyRegistration(challengeId: String, credentialJson: String): AppResult<PasskeyInfo> = attempt {

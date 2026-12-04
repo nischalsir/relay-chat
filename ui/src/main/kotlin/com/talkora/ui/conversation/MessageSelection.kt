@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.talkora.core.contracts.Message
 import com.talkora.core.contracts.UserId
 import com.talkora.ui.icons.TalkoraIcons
@@ -79,6 +81,16 @@ internal fun MessageActionBar(
 ) {
     val colors = TalkoraTheme.colors
     var open by remember { mutableStateOf(false) }
+    // Keep at most 5 action buttons on the bar so 360dp phones never clip the count or ⋮ menu.
+    val overflowMenu = remember(menu, onEdit, onTranslate) {
+        buildList {
+            if (onEdit != null) add(MenuAction("Edit", onClick = onEdit))
+            if (onTranslate != null && menu.none { it.label.equals("Translate", ignoreCase = true) }) {
+                add(MenuAction("Translate", onClick = onTranslate))
+            }
+            addAll(menu)
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().background(colors.surfaceSubtle).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -87,34 +99,17 @@ internal fun MessageActionBar(
         Text(
             text = "$count", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
             modifier = Modifier.padding(start = 8.dp).weight(1f),
+            maxLines = 1,
         )
         onReply?.let { BarIcon(TalkoraIcons.Reply, "Reply", it) }
-        onTranslate?.let { translate ->
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = translate)
-                    .semantics { contentDescription = "Translate" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "文A",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                )
-            }
-        }
-        onEdit?.let { BarIcon(TalkoraIcons.Edit, "Edit", it) }
         onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", it) }
         BarIcon(TalkoraIcons.Trash, "Delete", onDelete)
         onForward?.let { BarIcon(TalkoraIcons.Forward, "Forward", it) }
-        if (menu.isNotEmpty()) {
+        if (overflowMenu.isNotEmpty()) {
             Box {
                 BarIcon(TalkoraIcons.MoreVertical, "More options") { open = true }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.surfaceElevated) {
-                    menu.forEach { item ->
+                    overflowMenu.forEach { item ->
                         DropdownMenuItem(
                             text = { Text(item.label, color = if (item.danger) colors.destructive else colors.textPrimary) },
                             onClick = { open = false; item.onClick() },
@@ -143,6 +138,9 @@ internal val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", 
 @Composable
 internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, onPick: (String) -> Unit, onMore: () -> Unit) {
     val colors = TalkoraTheme.colors
+    val verified = com.talkora.ui.relay.LocalVerified.current
+    val customReactions by com.talkora.ui.relay.VerifiedPrefs.quickReactions.collectAsStateWithLifecycle()
+    val shownReactions = if (verified.isVerified) customReactions else QUICK_REACTIONS
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     val top = with(LocalDensity.current) { 96.dp.roundToPx() }
     val place = remember(anchor, alignEnd) {
@@ -164,7 +162,7 @@ internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, o
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                QUICK_REACTIONS.forEach { emoji ->
+                shownReactions.forEach { emoji ->
                     Box(
                         Modifier.size(44.dp).clip(CircleShape)
                             .background(if (emoji in mine) colors.accent.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent)
@@ -197,8 +195,8 @@ private val MORE_REACTIONS = (
 internal fun MoreReactionsSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
-        LazyVerticalGrid(GridCells.Fixed(8), Modifier.fillMaxWidth().height(320.dp).padding(horizontal = 8.dp)) {
-            items(MORE_REACTIONS) { emoji ->
+        LazyVerticalGrid(GridCells.Fixed(8), Modifier.fillMaxWidth().height(320.dp).navigationBarsPadding().padding(horizontal = 8.dp)) {
+            items(MORE_REACTIONS, key = { it }) { emoji ->
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).clickable { onPick(emoji) }.semantics { contentDescription = "React $emoji" },
                     contentAlignment = Alignment.Center,
@@ -224,7 +222,7 @@ internal fun ReactionsSheet(
     val allRows = message.reactions.flatMap { (emoji, people) -> people.map { it to emoji } }
     val shownRows = if (selectedEmoji == null) allRows else allRows.filter { it.second == selectedEmoji }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp)) {
             Text(
                 if (allRows.size == 1) "1 reaction" else "${allRows.size} reactions",
                 style = MaterialTheme.typography.titleMedium,

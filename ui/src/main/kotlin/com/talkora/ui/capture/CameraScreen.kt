@@ -196,6 +196,7 @@ private fun Viewfinder(
 
     fun photo() {
         if (busy) return
+        cancelled.set(false)
         val target = newFile(MessageKind.IMAGE)
         val stream = runCatching { context.contentResolver.openOutputStream(target) }.getOrNull()
             ?: return run { problem = "The photo could not be taken." }
@@ -211,17 +212,23 @@ private fun Viewfinder(
                 override fun onImageSaved(results: ImageCapture.OutputFileResults) {
                     runCatching { stream.close() }
                     busy = false
-                    onCaptured(target, MessageKind.IMAGE)
+                    if (cancelled.get()) {
+                        runCatching { context.contentResolver.delete(target, null, null) }
+                    } else {
+                        onCaptured(target, MessageKind.IMAGE)
+                    }
                 }
 
                 override fun onError(error: ImageCaptureException) {
                     runCatching { stream.close() }
+                    runCatching { context.contentResolver.delete(target, null, null) }
                     busy = false
                     problem = "The photo could not be taken."
                 }
             },
         ) }.isFailure) {
             runCatching { stream.close() }
+            runCatching { context.contentResolver.delete(target, null, null) }
             busy = false
             problem = "The camera is still starting. Try again."
         }
@@ -248,6 +255,7 @@ private fun Viewfinder(
                     if (cancelled.get()) {
                         runCatching { context.contentResolver.delete(target, null, null) }
                     } else if (event.hasError() && event.error != VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE) {
+                        runCatching { context.contentResolver.delete(target, null, null) }
                         problem = "The video could not be recorded."
                     } else {
                         onCaptured(target, MessageKind.VIDEO)
@@ -256,6 +264,7 @@ private fun Viewfinder(
             }
         }.onFailure {
             runCatching { file.close() }
+            runCatching { context.contentResolver.delete(target, null, null) }
             controller.enableTorch(false)
             problem = "The video could not be recorded."
         }.getOrNull()
@@ -263,8 +272,12 @@ private fun Viewfinder(
     val askSound = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val start = pendingTapRecord
         pendingTapRecord = false
-        if (start && granted) record()
-        else if (!granted) problem = "Allow microphone access to record video with sound."
+        if (start) {
+            if (!granted) problem = "Recording without sound — allow microphone access for audio."
+            record()
+        } else if (!granted) {
+            problem = "Recording without sound — allow microphone access for audio."
+        }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -274,7 +287,7 @@ private fun Viewfinder(
     }
     val recent: RecentMediaViewModel = hiltViewModel()
     val strip by recent.items.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { recent.load() }
+    LaunchedEffect(story) { recent.load(limit = if (story) 1 else 40) }
 
     Box(Modifier.fillMaxSize()) {
         AndroidView(
@@ -313,7 +326,7 @@ private fun Viewfinder(
             ) { flash = if (on) ImageCapture.FLASH_MODE_OFF else ImageCapture.FLASH_MODE_ON }
         }
 
-        if (story && recording == null) WordsButton(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) { onWords?.invoke() }
+        if (onWords != null && recording == null) WordsButton(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) { onWords() }
 
         Column(
             Modifier
@@ -348,18 +361,20 @@ private fun Viewfinder(
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
                 val latest = strip.firstOrNull()
-                if (story && latest != null) {
+                if (recording != null) {
+                    Spacer(Modifier.size(50.dp))
+                } else if (story && latest != null) {
                     // The newest photo, as a way into the gallery.
                     MediaThumb(
                         latest,
-                        Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }.size(50.dp).clip(RoundedCornerShape(12.dp))
+                        Modifier.size(50.dp).clip(RoundedCornerShape(12.dp))
                             .border(2.dp, Color.White, RoundedCornerShape(12.dp))
-                            .clickable { if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+                            .clickable { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
                             .semantics { contentDescription = "Gallery" },
                     )
                 } else {
-                    RoundButton(TalkoraIcons.Image, "Gallery", Modifier.graphicsLayer { alpha = if (recording == null) 1f else 0f }) {
-                        if (recording == null) gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    RoundButton(TalkoraIcons.Image, "Gallery", Modifier) {
+                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     }
                 }
                 Shutter(
@@ -384,11 +399,13 @@ private fun Viewfinder(
                     },
                     onRelease = { if (!video && recording != null) record() },
                 )
-                RoundButton(
-                    TalkoraIcons.CameraSwitch, "Switch camera",
-                    Modifier.graphicsLayer { rotationZ = turn.value; alpha = if (recording == null) 1f else 0f },
-                ) {
-                    if (recording == null) {
+                if (recording != null) {
+                    Spacer(Modifier.size(50.dp))
+                } else {
+                    RoundButton(
+                        TalkoraIcons.CameraSwitch, "Switch camera",
+                        Modifier.graphicsLayer { rotationZ = turn.value },
+                    ) {
                         front = !front
                         scope.launch {
                             turn.snapTo(0f)

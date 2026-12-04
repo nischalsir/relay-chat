@@ -97,153 +97,6 @@ import com.talkora.ui.theme.popIn
 import com.talkora.ui.theme.popOn
 import com.talkora.ui.theme.pressScale
 
-private val quickReactions = listOf("❤️", "👍", "😂", "😮", "😢", "🔥")
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MessageContextSheet(
-    message: Message,
-    onDismiss: () -> Unit,
-    onReact: (String) -> Unit,
-    onReply: () -> Unit,
-    onKeepSticker: (() -> Unit)?,
-    onCopy: (() -> Unit)?,
-    onEdit: (() -> Unit)?,
-    onForward: (() -> Unit)?,
-    onSelect: () -> Unit,
-    onDeleteForMe: () -> Unit,
-    onDeleteForEveryone: (() -> Unit)?,
-    onReport: (() -> Unit)?,
-    starred: Boolean = false,
-    onStar: (() -> Unit)? = null,
-    pinned: Boolean = false,
-    onPin: (() -> Unit)? = null,
-    onInfo: (() -> Unit)? = null,
-) {
-    val colors = TalkoraTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceElevated,
-    ) {
-        Column(modifier = Modifier.padding(bottom = 24.dp)) {
-            if (message.content !is MessageContent.Deleted) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    quickReactions.forEach { emoji ->
-                        Surface(
-                            onClick = {
-                                onReact(emoji)
-                                onDismiss()
-                            },
-                            shape = CircleShape,
-                            color = colors.surfaceSubtle,
-                            // One after another, like beads.
-                            modifier = Modifier.size(44.dp).popIn(quickReactions.indexOf(emoji)),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(text = emoji, fontSize = 20.sp)
-                            }
-                        }
-                    }
-                }
-                SettingsRow(
-                    icon = TalkoraIcons.Reply,
-                    title = "Reply",
-                    showChevron = false,
-                    onClick = { onReply(); onDismiss() },
-                )
-                if (onKeepSticker != null) {
-                    SettingsRow(
-                        icon = TalkoraIcons.Sticker,
-                        title = "Add to my stickers",
-                        showChevron = false,
-                        onClick = { onKeepSticker(); onDismiss() },
-                    )
-                }
-                if (onCopy != null) {
-                    SettingsRow(
-                        icon = TalkoraIcons.Copy,
-                        title = "Copy text",
-                        showChevron = false,
-                        onClick = { onCopy(); onDismiss() },
-                    )
-                }
-                if (onEdit != null) {
-                    SettingsRow(
-                        icon = TalkoraIcons.Edit,
-                        title = "Edit message",
-                        showChevron = false,
-                        onClick = { onEdit(); onDismiss() },
-                    )
-                }
-                if (onForward != null) SettingsRow(
-                    icon = TalkoraIcons.Forward,
-                    title = "Forward",
-                    showChevron = false,
-                    onClick = { onForward(); onDismiss() },
-                )
-                if (onStar != null) SettingsRow(
-                    icon = TalkoraIcons.Star,
-                    title = if (starred) "Unstar" else "Star",
-                    showChevron = false,
-                    onClick = { onStar(); onDismiss() },
-                )
-                if (onPin != null) SettingsRow(
-                    icon = if (pinned) TalkoraIcons.PinFilled else TalkoraIcons.PinOutline,
-                    title = if (pinned) "Unpin" else "Pin to top",
-                    subtitle = if (pinned) null else "Both of you see it at the top",
-                    showChevron = false,
-                    onClick = { onPin(); onDismiss() },
-                )
-                if (onInfo != null) SettingsRow(
-                    icon = TalkoraIcons.Info,
-                    title = "Info",
-                    subtitle = "When it was delivered and read",
-                    showChevron = false,
-                    onClick = { onInfo(); onDismiss() },
-                )
-                SettingsRow(
-                    icon = TalkoraIcons.Check,
-                    title = "Select messages",
-                    showChevron = false,
-                    onClick = { onSelect(); onDismiss() },
-                )
-            }
-            SettingsRow(
-                icon = TalkoraIcons.Trash,
-                title = "Delete for me",
-                destructive = true,
-                showChevron = false,
-                onClick = { onDeleteForMe(); onDismiss() },
-            )
-            if (onDeleteForEveryone != null) {
-                SettingsRow(
-                    icon = TalkoraIcons.Trash,
-                    title = "Unsend",
-                    subtitle = "Removes it for both of you",
-                    destructive = true,
-                    showChevron = false,
-                    onClick = { onDeleteForEveryone(); onDismiss() },
-                )
-            }
-            if (onReport != null) {
-                SettingsRow(
-                    icon = TalkoraIcons.Flag,
-                    title = "Report message",
-                    destructive = true,
-                    showChevron = false,
-                    onClick = { onReport(); onDismiss() },
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForwardMessageSheet(
@@ -262,6 +115,7 @@ fun ForwardMessageSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
@@ -271,39 +125,53 @@ fun ForwardMessageSheet(
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(12.dp))
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(280.dp),
-            ) {
-                items(conversations, key = { it.id.value }) { chat ->
-                    val checked = chat.id in selected
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selected = if (checked) selected - chat.id else selected + chat.id
-                            }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TalkoraAvatar(name = chat.title, photo = chat.photo, size = 42.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = chat.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Checkbox(
-                            checked = checked,
-                            onCheckedChange = {
-                                selected = if (it) selected + chat.id else selected - chat.id
-                            },
-                            colors = CheckboxDefaults.colors(checkedColor = colors.accent),
-                        )
+            if (conversations.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No other chats available to forward to.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp),
+                ) {
+                    items(conversations, key = { it.id.value }) { chat ->
+                        val checked = chat.id in selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selected = if (checked) selected - chat.id else selected + chat.id
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TalkoraAvatar(name = chat.title, photo = chat.photo, size = 42.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = chat.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    selected = if (it) selected + chat.id else selected - chat.id
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = colors.accent),
+                            )
+                        }
                     }
                 }
             }
@@ -386,9 +254,10 @@ fun MediaPreSendPreviewDialog(
     onSend: (caption: String, hd: Boolean, once: Boolean) -> Unit,
     onEdited: (PendingMediaDraft, android.net.Uri) -> Unit = { _, _ -> },
 ) {
+    val verified = com.talkora.ui.relay.LocalVerified.current
     var caption by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<PendingMediaDraft?>(null) }
-    var hd by rememberSaveable { mutableStateOf(false) }
+    var hd by rememberSaveable { mutableStateOf(verified.isVerified && com.talkora.ui.relay.VerifiedPrefs.hdDefault.value) }
     var once by rememberSaveable { mutableStateOf(false) }
     val pager = rememberPagerState { drafts.size }
     val scope = rememberCoroutineScope()
@@ -457,7 +326,13 @@ fun MediaPreSendPreviewDialog(
                             .clip(RoundedCornerShape(18.dp)),
                     )
                 } else if (draft.kind == MessageKind.VIDEO) {
-                    VideoPlayer(draft.uri, play = false)
+                    if (pager.settledPage == page) {
+                        VideoPlayer(draft.uri, play = false)
+                    } else {
+                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+                            Icon(TalkoraIcons.PlayBox, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+                        }
+                    }
                 } else {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
@@ -621,13 +496,16 @@ fun FullScreenMediaViewerDialog(
     onDismiss: () -> Unit,
     onSaveToDevice: (MediaRef, String) -> Unit,
     onDownload: (MediaRef, (Uri?, String?) -> Unit) -> Unit,
+    feedback: String? = null,
+    onDismissFeedback: () -> Unit = {},
 ) {
-    val (attachment, caption, isVideo) = when (val c = message.content) {
+    val (attachment, rawCaption, isVideo) = when (val c = message.content) {
         is MessageContent.Image -> Triple(c.media, c.caption, false)
         is MessageContent.Video -> Triple(c.media, c.caption, true)
         is MessageContent.File -> Triple(c.media, "", false)
         else -> return
     }
+    val caption = StoryReplyCodec.displayBody(rawCaption)
     var scale by remember(message.id) { mutableFloatStateOf(1f) }
     var offset by remember(message.id) { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -640,7 +518,15 @@ fun FullScreenMediaViewerDialog(
     var downloadError by remember(message.id) { mutableStateOf<String?>(null) }
     var videoAttempt by remember(message.id) { mutableIntStateOf(0) }
     var imageLoaded by remember(message.id) { mutableStateOf(false) }
+    var imageFailed by remember(message.id) { mutableStateOf(false) }
+    var imageAttempt by remember(message.id) { mutableIntStateOf(0) }
     var noApp by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(feedback) {
+        if (feedback != null) {
+            kotlinx.coroutines.delay(2_600)
+            onDismissFeedback()
+        }
+    }
     LaunchedEffect(message.id, attachment.ref, videoAttempt) {
         if (isVideo && video == null && !expired) {
             val ref = attachment.ref
@@ -788,6 +674,18 @@ fun FullScreenMediaViewerDialog(
                                 }
                             }
                             isVideo -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+                            isImage && imageFailed -> {
+                                Text(
+                                    text = "Couldn't load photo.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFF8A8A),
+                                    textAlign = TextAlign.Center,
+                                )
+                                TextButton(onClick = { imageFailed = false; imageAttempt++ }) {
+                                    Text("Try again", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            isImage && !imageLoaded -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
                         }
                         if (isFile && !expired) {
                             attachment.ref?.let { ref ->
@@ -844,22 +742,49 @@ fun FullScreenMediaViewerDialog(
                         }
                     }
                 }
-                val model: Any? = attachment.localPreview ?: attachment.ref ?: attachment.thumbnail
+                val model: Any? = attachment.localPreview?.takeIf {
+                    it.scheme != "file" || java.io.File(it.path.orEmpty()).exists()
+                } ?: attachment.ref ?: attachment.thumbnail
                 if (model != null && isImage) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = attachment.fileName,
-                        contentScale = ContentScale.Fit,
-                        onSuccess = { imageLoaded = true },
+                    androidx.compose.runtime.key(imageAttempt) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = attachment.fileName,
+                            contentScale = ContentScale.Fit,
+                            onSuccess = {
+                                imageLoaded = true
+                                imageFailed = false
+                            },
+                            onError = {
+                                imageLoaded = false
+                                imageFailed = true
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y,
+                                ),
+                        )
+                    }
+                }
+                feedback?.let { note ->
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.78f),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
-                                translationY = offset.y,
-                            ),
-                    )
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 16.dp),
+                    ) {
+                        Text(
+                            text = note,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
 

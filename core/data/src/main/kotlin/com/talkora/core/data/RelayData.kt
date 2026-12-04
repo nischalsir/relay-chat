@@ -87,6 +87,7 @@ private fun JsonObject.time(key: String): Instant? = str(key)?.let {
 internal fun officialOf(text: String?, payload: String?): OfficialMessage {
     val p = payload?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: JsonObject(emptyMap())
     val kind = when (p.str("k")) {
+        "ai" -> OfficialKind.AI
         "admin" -> OfficialKind.ADMIN
         "announcement" -> OfficialKind.ANNOUNCEMENT
         "verification" -> OfficialKind.VERIFICATION
@@ -252,22 +253,68 @@ internal class SupabaseRelay(
                 pinned = o.str("pinned")?.let(::MessageId),
                 announcementPushes = o.obj("prefs")?.str("announcements")?.toBooleanStrictOrNull() ?: true,
                 updatePushes = o.obj("prefs")?.str("updates")?.toBooleanStrictOrNull() ?: true,
+                verifiedAt = o.time("verifiedAt"),
+                verifiedUntil = o.time("verifiedUntil"),
+                trialEligible = o.bool("trialEligible"),
+                trialUsed = o.bool("trialUsed"),
+                fee = o.num("fee"),
+                currency = o.str("currency") ?: "NPR",
             ).also {
                 if (account.userId == who) _info.value = it
             }
         }
     }
 
-    override suspend fun startVerification(): AppResult<Unit> = attempt { client.call("relay_verify"); refresh(); Unit }
+    override suspend fun claimTrial(): AppResult<Unit> = attempt {
+        val me = account.userId ?: throw IllegalStateException("not_signed_in")
+        client.call("relay_claim_trial")
+        refresh()
+        badges.refresh(listOf(UserId(me)))
+    }
+
+    override suspend fun startVerification(): AppResult<Unit> = attempt {
+        client.call("relay_verify")
+        refresh()
+    }
+
+    override suspend fun startVerificationPlan(months: Int): AppResult<Unit> = attempt {
+        // The server falls back to 1 month for anything else; refuse it here so the price shown is the price asked.
+        if (months !in setOf(1, 3, 12)) throw ServerCodeException("invalid_plan")
+        client.call("relay_verify_plan") { put("p_months", months) }
+        refresh()
+    }
+
+    private suspend fun readBounded(file: Uri, maxBytes: Long): AppResult<ByteArray> = withContext(Dispatchers.IO) {
+        try {
+            val stream = context.contentResolver.openInputStream(file) ?: return@withContext fail(AppError.NotFound)
+            stream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return@withContext fail(AppError.TooLarge(maxBytes))
+                    out.write(buf, 0, read)
+                }
+                AppResult.Success(out.toByteArray())
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            fail(AppError.NotFound)
+        }
+    }
 
     override suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         var mime = context.contentResolver.getType(file) ?: "image/jpeg"
-        val rawBytes = try {
-            withContext(Dispatchers.IO) { context.contentResolver.openInputStream(file)?.use { it.readBytes() } }
-        } catch (_: Exception) {
-            null
-        } ?: return fail(AppError.NotFound)
+        val readLimit = if (mime == "application/pdf") RECEIPT_MAX.toLong() else RECEIPT_READ_MAX
+        val rawBytes = when (val read = readBounded(file, readLimit)) {
+            is AppResult.Success -> read.value
+            is AppResult.Failure -> return read
+        }
 
         // Automatically compress oversized screenshots (> 4 MB) or non-standard image formats (e.g. HEIC) into JPEG so uploads never fail.
         val bytes: ByteArray = if (mime != "application/pdf" && (mime !in RECEIPT_TYPES || rawBytes.size > 4_000_000)) {
@@ -317,14 +364,12 @@ internal class SupabaseRelay(
                 putOrNull("note", note?.trim()?.ifBlank { null })
             }
             refresh()
-            Unit
         }
     }
 
     override suspend fun cancelVerification(request: String): AppResult<Unit> = attempt {
         client.call("relay_cancel_verification") { put("request_id", request) }
         refresh()
-        Unit
     }
 
     override suspend fun setPushes(announcements: Boolean?, updates: Boolean?): AppResult<Unit> = attempt {
@@ -333,7 +378,6 @@ internal class SupabaseRelay(
             if (updates != null) put("updates", updates)
         }
         refresh()
-        Unit
     }
 
     // Admin --------------------------------------------------------------------------------------------------
@@ -378,12 +422,10 @@ internal class SupabaseRelay(
 
     override suspend fun decide(request: String, decision: String, reason: String?): AppResult<Unit> = attempt {
         client.call("relay_admin_decide") { put("request_id", request); put("decision", decision); putOrNull("reason", reason?.trim()?.ifBlank { null }) }
-        Unit
     }
 
     override suspend fun note(request: String?, user: UserId?, note: String): AppResult<Unit> = attempt {
         client.call("relay_admin_note") { putOrNull("request_id", request); putOrNull("user_id", user?.value); put("note", note.trim()) }
-        Unit
     }
 
     override suspend fun setVerified(user: UserId, verified: Boolean, reason: String?): AppResult<Unit> = attempt {
@@ -414,7 +456,6 @@ internal class SupabaseRelay(
 
     override suspend fun reply(user: UserId, text: String): AppResult<Unit> = attempt {
         client.call("relay_admin_reply") { put("user_id", user.value); put("body", text.trim()) }
-        Unit
     }
 
     override suspend fun threadState(user: UserId, manual: Boolean?, resolve: Boolean, assignTo: UserId?): AppResult<Unit> = attempt {
@@ -424,7 +465,6 @@ internal class SupabaseRelay(
             put("resolve", resolve)
             putOrNull("assign_to", assignTo?.value)
         }
-        Unit
     }
 
     override suspend fun tickets(status: String?): AppResult<List<AdminTicket>> = attempt {
@@ -438,7 +478,6 @@ internal class SupabaseRelay(
 
     override suspend fun ticketStatus(ticket: String, status: String): AppResult<Unit> = attempt {
         client.call("relay_admin_ticket_status") { put("ticket_id", ticket); put("status", status) }
-        Unit
     }
 
     override suspend fun announcements(): AppResult<List<AdminAnnouncement>> = attempt {
@@ -476,12 +515,10 @@ internal class SupabaseRelay(
 
     override suspend fun sendAnnouncement(id: String, at: Instant?): AppResult<Unit> = attempt {
         client.call("relay_admin_send_announcement") { put("announcement_id", id); putOrNull("send_at", at?.toString()) }
-        Unit
     }
 
     override suspend fun removeAnnouncement(id: String, delete: Boolean): AppResult<Unit> = attempt {
         client.call("relay_admin_remove_announcement") { put("announcement_id", id); put("delete_it", delete) }
-        Unit
     }
 
     override suspend fun faq(): AppResult<Faq> = attempt {
@@ -507,13 +544,17 @@ internal class SupabaseRelay(
         }.data.trim().trim('"')
     }
 
-    override suspend fun deleteFaq(id: String): AppResult<Unit> = attempt { client.call("relay_admin_delete_faq") { put("faq_id", id) }; Unit }
+    override suspend fun deleteFaq(id: String): AppResult<Unit> = attempt {
+        client.call("relay_admin_delete_faq") { put("faq_id", id) }
+    }
 
     override suspend fun saveCategory(id: String?, name: String, position: Int): AppResult<String> = attempt {
         client.call("relay_admin_save_category") { putOrNull("category_id", id); put("name", name.trim()); put("sort_order", position) }.data.trim().trim('"')
     }
 
-    override suspend fun deleteCategory(id: String): AppResult<Unit> = attempt { client.call("relay_admin_delete_category") { put("category_id", id) }; Unit }
+    override suspend fun deleteCategory(id: String): AppResult<Unit> = attempt {
+        client.call("relay_admin_delete_category") { put("category_id", id) }
+    }
 
     override suspend fun settings(): AppResult<RelaySettings> = attempt {
         val o = client.call("relay_admin_settings").obj()
@@ -530,13 +571,11 @@ internal class SupabaseRelay(
 
     override suspend fun saveSettings(settings: RelaySettings): AppResult<Unit> = attempt {
         client.call("relay_admin_save_settings") { put("patch", relaySettingsPatch(settings)) }
-        Unit
     }
 
     override suspend fun saveRelayProfile(bio: String?, avatar: String?): AppResult<Unit> = attempt {
         client.call("relay_admin_profile") { putOrNull("bio", bio?.trim()); putOrNull("avatar_path", avatar) }
         if (avatar != null) removeOldRelayPhotos(avatar)
-        Unit
     }
 
     /** Relay's earlier photos, now unused. Best effort: the new photo is already set, so a failure here changes nothing. */
@@ -569,13 +608,11 @@ internal class SupabaseRelay(
         val mime = context.contentResolver.getType(file) ?: "image/jpeg"
         val allowed = if (kind == RelayUpload.ANNOUNCEMENT) UPLOAD_TYPES + "video/mp4" else UPLOAD_TYPES
         if (mime !in allowed) return fail(AppError.UnsupportedType(mime))
-        val bytes = try {
-            withContext(Dispatchers.IO) { context.contentResolver.openInputStream(file)?.use { it.readBytes() } }
-        } catch (e: Exception) {
-            null
-        } ?: return fail(AppError.NotFound)
         val max = if (mime == "video/mp4") 50L * 1024 * 1024 else 10L * 1024 * 1024
-        if (bytes.size > max) return fail(AppError.TooLarge(max))
+        val bytes = when (val read = readBounded(file, max)) {
+            is AppResult.Success -> read.value
+            is AppResult.Failure -> return read
+        }
         val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; "video/mp4" -> "mp4"; else -> "jpg" }
         val name = "${newMessageId()}.$ext"
         return attempt {
@@ -596,12 +633,12 @@ internal class SupabaseRelay(
 
     override suspend fun setAdmin(username: String, role: String?): AppResult<Unit> = attempt {
         client.call("relay_admin_set_admin") { put("username", username.trim().removePrefix("@").lowercase()); putOrNull("role", role) }
-        Unit
     }
 
     private companion object {
         val RECEIPT_TYPES = setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
         const val RECEIPT_MAX = 5 * 1024 * 1024
+        const val RECEIPT_READ_MAX = 25L * 1024 * 1024
         val UPLOAD_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
     }
 }

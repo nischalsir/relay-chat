@@ -105,7 +105,11 @@ internal object DataModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context, vault: AccountVault): LocalDatabase =
         Room.databaseBuilder(context, LocalDatabase::class.java, vault.scopedName("chats.db"))
-            .addMigrations(LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5, LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9, LocalDatabase.toVersion10)
+            .addMigrations(
+                LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5,
+                LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9,
+                LocalDatabase.toVersion10, LocalDatabase.toVersion11,
+            )
             .build()
 
     @Provides
@@ -203,11 +207,12 @@ internal object DataModule {
     }
 
     @Provides @Singleton
-    fun preparer(@ApplicationContext context: Context) = MediaPreparer(context)
+    fun preparer(@ApplicationContext context: Context, vault: AccountVault) =
+        MediaPreparer(context, File(vault.scopedDir(context.filesDir), "outbox"))
 
     @Provides @Singleton
-    fun outbox(client: SupabaseClient, remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e, r2: R2Files) =
-        MediaOutbox(client, remote, preparer, files, e2e, r2)
+    fun outbox(remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e, r2: R2Files) =
+        MediaOutbox(remote, preparer, files, e2e, r2)
 
     @Provides @Singleton
     fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase, r2: R2Files, vault: AccountVault) =
@@ -247,17 +252,25 @@ internal object DataModule {
         )
 
     @Provides @Singleton
-    fun stickers(@ApplicationContext context: Context, files: StoredFiles, preparer: MediaPreparer) =
-        DeviceStickers(context, files, preparer)
+    fun stickers(@ApplicationContext context: Context, files: StoredFiles, preparer: MediaPreparer, vault: AccountVault) =
+        DeviceStickers(
+            context = context,
+            files = files,
+            photos = preparer,
+            folder = File(vault.scopedDir(context.filesDir), "stickers"),
+            emojiFolder = File(vault.scopedDir(context.cacheDir), "emoji"),
+        )
 
     @Provides @Singleton
-    fun previews(@ApplicationContext context: Context): com.talkora.core.contracts.LinkPreviews = DeviceLinkPreviews(context)
+    fun previews(@ApplicationContext context: Context, vault: AccountVault): com.talkora.core.contracts.LinkPreviews =
+        DeviceLinkPreviews(context, File(vault.scopedDir(context.cacheDir), "previews"))
 
     @Provides @Singleton
     fun places(@ApplicationContext context: Context): com.talkora.core.contracts.DeviceLocation = DevicePlaces(context)
 
     @Provides @Singleton
-    fun locks(@ApplicationContext context: Context): PrivacyLocks = DeviceLocks(context)
+    fun locks(@ApplicationContext context: Context, vault: AccountVault): PrivacyLocks =
+        DeviceLocks(context, vault.scopedName("locks"))
 
     /** Photos and videos keep sending when the app is left. */
     @Provides @IntoSet
@@ -273,7 +286,8 @@ internal object DataModule {
     }
 
     @Provides @Singleton
-    fun sounds(@ApplicationContext context: Context): SoundRepository = DeviceSounds(context)
+    fun sounds(@ApplicationContext context: Context, vault: AccountVault): SoundRepository =
+        DeviceSounds(context, vault.scopedName("sounds"), vault.scopedName("chat_sounds"))
 
     @Provides
     fun stickerRepository(stickers: DeviceStickers): StickerRepository = stickers
@@ -291,20 +305,21 @@ internal object DataModule {
     fun callKeys(e2e: com.talkora.core.data.e2e.E2e) = CallKeys(e2e)
 
     @Provides @Singleton
-    fun safetyNumbers(@ApplicationContext context: Context, e2e: com.talkora.core.data.e2e.E2e, account: Account): com.talkora.core.contracts.SafetyNumbers =
-        com.talkora.core.data.e2e.SafetyNumberService(context, keys = e2e::safetyKeys, signedIn = { account.userId })
+    fun safetyNumbers(@ApplicationContext context: Context, e2e: com.talkora.core.data.e2e.E2e, account: Account, vault: AccountVault): com.talkora.core.contracts.SafetyNumbers =
+        com.talkora.core.data.e2e.SafetyNumberService(context, keys = e2e::safetyKeys, signedIn = { account.userId }, prefsName = vault.scopedName("safety_numbers"))
 
     @Provides @Singleton
     fun backupService(
-        @ApplicationContext context: Context, store: SecureStore, dao: ChatDao, client: SupabaseClient, config: BackendConfig,
+        @ApplicationContext context: Context, store: SecureStore, database: LocalDatabase, dao: ChatDao, client: SupabaseClient, config: BackendConfig,
         account: Account, engine: SyncEngine, vault: AccountVault,
     ) = com.talkora.core.data.backup.ChatBackupService(
         context, store, dao,
         backupRemote(client, config),
         user = { account.userId },
-        schedule = com.talkora.core.data.backup.WorkBackupSchedule(context),
+        schedule = com.talkora.core.data.backup.WorkBackupSchedule(context, vault.scopedName("chat-backup")),
         afterRestore = { engine.nudge() },
         prefsName = vault.scopedName("backup"),
+        e2eDao = database.e2e(),
     )
 
     @Provides
@@ -315,7 +330,13 @@ internal object DataModule {
     fun stopBackups(service: com.talkora.core.data.backup.ChatBackupService) = BeforeSignOut { service.forgetHere() }
 
     @Provides @IntoSet
-    fun backupStartup(service: com.talkora.core.data.backup.ChatBackupService) = AppStartup { scope.launch { service.refresh() } }
+    fun backupStartup(service: com.talkora.core.data.backup.ChatBackupService, account: Account) = AppStartup {
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
+                if (user != null) service.refresh()
+            }
+        }
+    }
 
     @Provides @Singleton
     fun updates(@ApplicationContext context: Context, config: UpdateConfig): com.talkora.core.contracts.AppUpdates =
@@ -341,7 +362,8 @@ internal object DataModule {
         StoredMediaRepository(context, files, dao)
 
     @Provides @Singleton
-    fun recorder(@ApplicationContext context: Context): VoiceRecorder = DeviceVoiceRecorder(context, scope)
+    fun recorder(@ApplicationContext context: Context, vault: AccountVault): VoiceRecorder =
+        DeviceVoiceRecorder(context, scope, File(vault.scopedDir(context.cacheDir), "voice"))
 
     @Provides @Singleton
     fun deviceDrafts(@ApplicationContext context: Context, vault: AccountVault) =
@@ -358,7 +380,7 @@ internal object DataModule {
 
     @Provides @Singleton
     fun profiles(client: SupabaseClient, account: Account, dao: ChatDao, @ApplicationContext context: Context): ProfileRepository =
-        SupabaseProfileRepository(client, account, dao::nickname, BitmapPhotoEncoder(context))
+        SupabaseProfileRepository(client, account, dao::nickname, BitmapPhotoEncoder(context), CoverPhotoEncoder(context))
 
     @Provides @Singleton
     fun settings(client: SupabaseClient, account: Account, store: SecureStore): SettingsRepository =

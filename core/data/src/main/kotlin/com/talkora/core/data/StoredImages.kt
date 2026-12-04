@@ -47,9 +47,10 @@ internal class StoredFiles(
 ) {
     private val home = FileHome(root, filesRoot)
     private val startedAt = System.currentTimeMillis()
-    private val shared = File(root, "shared")
+    private val slotSubdir: String? = root.name.takeIf { root != context.cacheDir && it.isNotBlank() }
+    private val shared = File(context.cacheDir, "shared").let { if (slotSubdir != null) File(it, slotSubdir) else it }
     private val once = File(root, "once")
-    private val captures = File(root, "capture")
+    internal val captureDir = File(context.cacheDir, "capture").let { if (slotSubdir != null) File(it, slotSubdir) else it }
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val _transfers = MutableStateFlow(emptyMap<String, TransferState>())
 
@@ -84,13 +85,13 @@ internal class StoredFiles(
     fun sharedFolder(path: String) = File(shared, UUID.nameUUIDFromBytes(path.toByteArray()).toString())
 
     /** Downloads once, however many ask. */
-    suspend fun get(path: String): File = withContext(Dispatchers.IO) {
+    suspend fun get(path: String, confirmReceipt: Boolean = true): File = withContext(Dispatchers.IO) {
         locks.getOrPut(path) { Mutex() }.withLock {
-            kept(path) ?: download(path)
+            kept(path) ?: download(path, confirmReceipt)
         }
     }
 
-    private suspend fun download(path: String): File {
+    private suspend fun download(path: String, confirmReceipt: Boolean): File {
         val folder = home.workFolder(path)
         val part = File.createTempFile("part", null, folder)
         _transfers.update { it + (path to TransferState.InProgress(0f)) }
@@ -125,7 +126,7 @@ internal class StoredFiles(
             } else if (!part.renameTo(file)) throw IOException("rename")
             _version.update { it + 1 }
             // Kept for good: the server may let its copy go once every phone has said so.
-            if (chat && r2 != null) r2.received(objectPath, keys?.local()?.deviceId)
+            if (confirmReceipt && chat && r2 != null) r2.received(objectPath, keys?.local()?.deviceId)
             return file
         } catch (e: Throwable) {
             part.delete()
@@ -158,13 +159,17 @@ internal class StoredFiles(
         }
     }
 
-    /** Takes a file out of the cache; nothing of it stays there. */
+    /** Copies a view-once file out of the cache without deleting the source yet; call [finishOnce] after server ack. */
     suspend fun takeOnce(path: String, extension: String): File = withContext(Dispatchers.IO) {
         val target = File(once.apply { mkdirs() }, UUID.randomUUID().toString() + extension)
-        try {
-            get(path).copyTo(target)
-        } finally {
-            remove(path)
+        get(path, confirmReceipt = false).copyTo(target)
+    }
+
+    /** Deletes local copy and confirms receipt once view-once open succeeded on the server. */
+    suspend fun finishOnce(path: String) = withContext(Dispatchers.IO) {
+        remove(path)
+        if (FileHome.isChat(path) && r2 != null) {
+            runCatching { r2.received(path.substringAfter('/'), keys?.local()?.deviceId) }
         }
     }
 
@@ -181,7 +186,7 @@ internal class StoredFiles(
 
     /** Part of signing out. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        (home.folders + listOf(shared, captures, once)).forEach { it.deleteRecursively() }
+        (home.folders + listOf(shared, captureDir, once)).forEach { it.deleteRecursively() }
         _transfers.value = emptyMap()
         _version.update { it + 1 }
     }

@@ -126,8 +126,7 @@ internal class SupabaseExtrasRepository(
                 _notes.update { it + (userId to StatusNote(userId, shown, now.plus(24, ChronoUnit.HOURS), now, aud, song)) }
             }
         }
-        runCatching { refreshNotes() }
-        Unit
+        runCatching { refreshNotes() }.getOrNull()
     }
 
     override suspend fun refreshCloseFriends(): AppResult<Unit> = attempt {

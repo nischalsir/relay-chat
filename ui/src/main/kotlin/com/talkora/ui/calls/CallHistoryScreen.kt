@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -158,7 +161,9 @@ fun CallHistoryScreen(
             )
         }
 
-        if (uiState.records.isEmpty()) {
+        if (uiState.loading && uiState.records.isEmpty()) {
+            com.talkora.ui.components.TalkoraLoadingListSkeleton()
+        } else if (uiState.records.isEmpty()) {
             TalkoraEmptyState(
                 icon = TalkoraIcons.Phone,
                 title = if (uiState.filter == CallHistoryFilter.MISSED) "No missed calls" else "No recent calls",
@@ -173,7 +178,10 @@ fun CallHistoryScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
+                contentPadding = PaddingValues(
+                    top = 4.dp,
+                    bottom = 132.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                ),
             ) {
                 items(uiState.records, key = { it.id.value }) { record ->
                     val on = record.id in selected

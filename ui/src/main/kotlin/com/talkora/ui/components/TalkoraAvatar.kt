@@ -49,6 +49,8 @@ fun TalkoraAvatar(
     size: Dp = 52.dp,
     isOnline: Boolean = false,
     modifier: Modifier = Modifier,
+    /** Drawn on the photo circle, under the online dot (e.g. the Verified glow ring). */
+    ring: Modifier = Modifier,
 ) {
     val colors = TalkoraTheme.colors
     val initials = remember(name) { extractInitials(name) }
@@ -67,7 +69,8 @@ fun TalkoraAvatar(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(palette.first, palette.second))),
+                .background(Brush.linearGradient(listOf(palette.first, palette.second)))
+                .then(ring),
             contentAlignment = Alignment.Center,
         ) {
             Text(

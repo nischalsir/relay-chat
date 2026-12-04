@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 @Suppress("DEPRECATION") // The older calls serve Android 11 and below.
 internal class AndroidCallAudio(private val context: Context, private val sounds: SoundRepository) : CallAudio {
     private val manager = context.getSystemService(AudioManager::class.java)
-    private val vibrator = context.getSystemService(Vibrator::class.java)
+    private val vibrator: Vibrator? = context.getSystemService(Vibrator::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val _routes = MutableStateFlow(CallAudio.Routes(AudioRoute.EARPIECE, listOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER)))
     override val routes: StateFlow<CallAudio.Routes> = _routes
@@ -78,6 +78,7 @@ internal class AndroidCallAudio(private val context: Context, private val sounds
     }
 
     override fun stop() = onMain {
+        stopSounds()
         if (!running) return@onMain
         running = false
         manager.unregisterAudioDeviceCallback(devices)
@@ -116,7 +117,7 @@ internal class AndroidCallAudio(private val context: Context, private val sounds
                 play()
             }
         }
-        if (mode != AudioManager.RINGER_MODE_SILENT && vibrator.hasVibrator()) {
+        if (mode != AudioManager.RINGER_MODE_SILENT && vibrator?.hasVibrator() == true) {
             vibrator.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0, 900, 1100), 0),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build(),
@@ -138,7 +139,7 @@ internal class AndroidCallAudio(private val context: Context, private val sounds
     private fun stopSounds() {
         ringtone?.stop()
         ringtone = null
-        vibrator.cancel()
+        vibrator?.cancel()
         tone?.stopTone()
         tone?.release()
         tone = null

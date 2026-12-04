@@ -9,9 +9,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,19 +24,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,13 +52,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil3.compose.AsyncImage
 import com.talkora.core.contracts.UserId
 import com.talkora.ui.components.DashedAvatarPicker
+import com.talkora.ui.components.findActivity
 import com.talkora.ui.components.formatChatListTime
 import com.talkora.ui.components.PermissionRationaleDialog
 import com.talkora.ui.components.PrimaryPillButton
@@ -64,8 +82,14 @@ import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.TalkoraEmptyState
 import com.talkora.ui.components.TalkoraErrorBanner
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.relay.LocalVerified
+import com.talkora.ui.relay.NameBadge
+import com.talkora.ui.relay.VerifiedMark
+import com.talkora.ui.relay.VerifiedPerk
+import com.talkora.ui.theme.ChatBackdropView
 import com.talkora.ui.theme.TalkoraTheme
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     uiState: ProfileUiState,
@@ -86,91 +110,231 @@ fun ProfileScreen(
     onSwitchAccountClick: (() -> Unit)? = null,
     onLoadReferrals: () -> Unit = {},
     onClaimReferral: (String) -> Unit = {},
+    onPickCoverPhoto: (android.net.Uri) -> Unit = {},
+    onRemoveCoverPhoto: () -> Unit = {},
+    onLoadPasskeys: () -> Unit = {},
     /** Shown to the Relay team only; the server checks every admin action anyway. */
     onRelayAdminClick: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
+    val verified = LocalVerified.current
     val me = uiState.me
     var confirmSignOut by remember { mutableStateOf(false) }
     var showReferralDialog by remember { mutableStateOf(false) }
     var refInput by rememberSaveable { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(Unit) { onLoadReferrals() }
+    var showCoverSheet by remember { mutableStateOf(false) }
+    var dismissPasskeyBanner by rememberSaveable(me?.id?.value) { mutableStateOf(false) }
+    val pickCover = rememberPositionedPhotoPicker(PhotoFrame.Cover, onPickCoverPhoto)
+
+    LaunchedEffect(me?.id?.value) {
+        onLoadReferrals()
+        onLoadPasskeys()
+    }
+
+    val daysLeft = remember(verified.info?.verifiedUntil) {
+        verified.info?.verifiedUntil?.let { until ->
+            java.time.Duration.between(java.time.Instant.now(), until).toDays().coerceAtLeast(0L)
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 14.dp, bottom = 116.dp),
+            .padding(bottom = 116.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineLarge,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Edit,
-                contentDescription = "Edit profile",
-                onClick = onEditProfile,
-            )
-        }
+        // WhatsApp-inspired Cover Photo header with overlapping centered avatar & floating Note pill
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(COVER_HEIGHT)
+                    .clickable { showCoverSheet = true },
+            ) {
+                val cover = me?.coverPhoto
+                if (cover != null) {
+                    AsyncImage(
+                        model = cover,
+                        contentDescription = "Cover photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    ChatBackdropView("doodles", Modifier.fillMaxSize())
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.34f),
+                                    Color.Transparent,
+                                    colors.background.copy(alpha = 0.85f),
+                                ),
+                            ),
+                        ),
+                )
+                // Top action bar over cover photo
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = { showCoverSheet = true },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.40f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = TalkoraIcons.Camera,
+                                contentDescription = "Cover photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = if (cover != null) "Cover" else "Add cover",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        onClick = onMyCodeClick,
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.40f),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = TalkoraIcons.PersonCircle,
+                                contentDescription = "My QR code",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = onEditProfile,
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.40f),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = TalkoraIcons.Edit,
+                                contentDescription = "Edit profile",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
 
-        if (uiState.error != null) {
-            Spacer(Modifier.height(12.dp))
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        val accentTint = remember(me?.accentColor) {
-            me?.accentColor?.let { hex ->
-                runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+            // Avatar overlapping the bottom edge of the cover, centred (WhatsApp style).
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = COVER_HEIGHT - AVATAR_RING / 2)
+                    .size(AVATAR_RING)
+                    .clip(CircleShape)
+                    .background(colors.background)
+                    .clickable(onClick = onEditProfile)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                TalkoraAvatar(
+                    name = me?.displayName ?: "You",
+                    photo = me?.photo,
+                    size = AVATAR_RING - 8.dp,
+                    ring = if (verified.isVerified) com.talkora.ui.relay.glowRing(3.dp) else Modifier,
+                )
             }
         }
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = accentTint?.copy(alpha = 0.14f) ?: androidx.compose.ui.graphics.Color.Transparent,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+
+        // Name + verified badge, centred as one group. Tapping the name switches account.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = if (accentTint != null) 18.dp else 0.dp, horizontal = if (accentTint != null) 14.dp else 0.dp),
+                .padding(horizontal = 24.dp)
+                .padding(top = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TalkoraAvatar(
-                name = me?.displayName ?: "You",
-                photo = me?.photo,
-                size = 86.dp,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(
+                        if (onSwitchAccountClick != null) {
+                            Modifier.clickable(onClickLabel = "Switch account", onClick = onSwitchAccountClick)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
                 Text(
                     text = me?.displayName ?: "Loading...",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 250.dp),
                 )
-                com.talkora.ui.relay.NameBadge(me?.id, 20.dp, Modifier.padding(start = 6.dp))
+                NameBadge(
+                    user = me?.id,
+                    size = 20.dp,
+                    modifier = Modifier.padding(start = 6.dp),
+                    name = me?.displayName.orEmpty(),
+                    username = me?.username,
+                    photo = me?.photo,
+                    isMe = true,
+                )
+                if (onSwitchAccountClick != null) {
+                    Icon(
+                        imageVector = TalkoraIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .size(18.dp)
+                            .graphicsLayer { rotationZ = 90f },
+                    )
+                }
+            }
+            if (savedAccountCount > 1 && onSwitchAccountClick != null) {
+                Text(
+                    text = "$savedAccountCount accounts · tap your name to switch",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary.copy(alpha = 0.8f),
+                )
             }
             if (me != null && me.username.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = "@${me.username}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.accent,
+                    color = colors.textSecondary,
                     fontWeight = FontWeight.Medium,
                 )
             }
             if (me != null && me.bio.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = me.bio,
                     style = MaterialTheme.typography.bodyMedium,
@@ -178,160 +342,255 @@ fun ProfileScreen(
                     textAlign = TextAlign.Center,
                 )
             }
-            if (onSwitchAccountClick != null) {
-                Spacer(Modifier.height(12.dp))
-                Surface(
-                    onClick = onSwitchAccountClick,
-                    shape = RoundedCornerShape(50),
-                    color = colors.surfaceSubtle,
+        }
+
+        if (uiState.error != null) {
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+            }
+        }
+        if (uiState.message != null) {
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                onClick = onDismissFeedback,
+                shape = RoundedCornerShape(16.dp),
+                color = colors.accentSoft,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Text(
+                    text = uiState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.accent,
+                    modifier = Modifier.padding(14.dp),
+                )
+            }
+        }
+
+        // WhatsApp-style dismissible "Protect your account" passkey promo card
+        if (!dismissPasskeyBanner && uiState.passkeys.isEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Surface(
+                onClick = onAccountSecurityClick,
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF10B981).copy(alpha = if (colors.isDark) 0.16f else 0.11f),
+                border = BorderStroke(0.75.dp, Color(0xFF10B981).copy(alpha = 0.28f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = if (savedAccountCount > 1) "Switch account ($savedAccountCount)" else "Switch or add account",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Icon(
+                        imageVector = TalkoraIcons.Shield,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(22.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Protect your account",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Log in faster with your face, fingerprint or screen lock. Create passkey",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Icon(
+                        imageVector = TalkoraIcons.Close,
+                        contentDescription = "Dismiss",
+                        tint = colors.textSecondary,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { dismissPasskeyBanner = true },
                     )
                 }
             }
         }
-        }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
-        SettingsSectionCard(title = "Preferences") {
-            SettingsRow(
-                icon = TalkoraIcons.Edit,
-                title = "Edit profile",
-                subtitle = "Name, photo, and bio",
-                onClick = onEditProfile,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Image,
-                title = "Chat theme",
-                subtitle = "Bubble colours and backgrounds",
-                onClick = onAppearanceClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Star,
-                title = "Starred messages",
-                subtitle = "Messages you keep",
-                onClick = onStarredClick,
-                showDivider = true,
-            )
-            SettingsRow(
+        // WhatsApp-style clean flat list rows
+        WhatsAppSettingRow(
+            title = if (verified.isVerified) "Relay Verified" else "Get Relay Verified",
+            subtitle = when {
+                verified.isVerified && daysLeft != null -> "Active · $daysLeft day${if (daysLeft == 1L) "" else "s"} left · Manage perks"
+                verified.isVerified -> "You're Verified · Manage perks"
+                verified.info?.trialEligible == true -> "Try free for 1 month · Badge, themes, icons & more"
+                else -> "Explore monthly Verified perks"
+            },
+            leading = { VerifiedMark(size = 22.dp) },
+            onClick = verified.onOpenVerifiedPage,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Lock,
+            title = "Account & security",
+            subtitle = "Passkeys, linked devices, password, delete account",
+            onClick = onAccountSecurityClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Shield,
+            title = "Privacy",
+            subtitle = "Last seen, read receipts, app lock",
+            onClick = onPrivacyClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Block,
+            title = "Blocked users",
+            subtitle = "${uiState.blockedUsers.size} blocked",
+            onClick = onBlockedUsersClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Image,
+            title = "Appearance",
+            subtitle = "Chat themes, wallpapers, app icon, quick reactions",
+            onClick = onAppearanceClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Star,
+            title = "Starred messages",
+            subtitle = "Messages you keep",
+            onClick = onStarredClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Download,
+            title = "Chat backup",
+            subtitle = backupSubtitle,
+            onClick = onBackupClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Bell,
+            title = "Notifications",
+            subtitle = if (uiState.settings.messageNotifications || uiState.settings.callNotifications) {
+                "Messages, groups & call tones"
+            } else {
+                "Muted"
+            },
+            onClick = onNotificationsClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Settings,
+            title = "App permissions",
+            subtitle = "Notifications, camera, microphone",
+            onClick = onPermissionsClick,
+        )
+
+        val myHandle = me?.username.orEmpty()
+        val invited = uiState.referrals.invitedCount
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Plus,
+            title = "Invite a friend",
+            subtitle = when (invited) {
+                0 -> "Share your invite link and track who joins"
+                1 -> "1 friend joined through your invite"
+                else -> "$invited friends joined through your invite"
+            },
+            onClick = if (myHandle.isBlank()) null else ({
+                val link = Invite.inviteLink(myHandle)
+                val text = "Join me on Relay — private, end-to-end encrypted messaging!\n$link"
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+                        "Invite friends to Relay",
+                    ),
+                )
+            }),
+        )
+        val referredBy = uiState.referrals.referredBy
+        if (referredBy == null) {
+            WhatsAppSettingRow(
                 icon = TalkoraIcons.PersonCircle,
-                title = "My QR code",
-                subtitle = "Add friends without typing names",
-                onClick = onMyCodeClick,
-                showDivider = true,
+                title = "Have a friend's invite?",
+                subtitle = "Enter the @username who invited you",
+                onClick = { showReferralDialog = true },
             )
-            SettingsRow(
-                icon = TalkoraIcons.Bell,
-                title = "Notifications",
-                subtitle = if (uiState.settings.messageNotifications || uiState.settings.callNotifications) {
-                    "Messages & calls enabled"
-                } else {
-                    "Muted"
-                },
-                onClick = onNotificationsClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Shield,
-                title = "Privacy",
-                subtitle = "Last seen, read receipts",
-                onClick = onPrivacyClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Block,
-                title = "Blocked users",
-                subtitle = "${uiState.blockedUsers.size} blocked",
-                onClick = onBlockedUsersClick,
-            )
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        SettingsSectionCard(title = "Invite friends") {
-            val myHandle = me?.username.orEmpty()
-            val invited = uiState.referrals.invitedCount
-            SettingsRow(
-                icon = TalkoraIcons.Plus,
-                title = "Share your invite link",
-                subtitle = when (invited) {
-                    0 -> "Invite friends to Relay and track who joins"
-                    1 -> "1 friend joined through your invite"
-                    else -> "$invited friends joined through your invite"
-                },
-                onClick = if (myHandle.isBlank()) null else ({
-                    val link = Invite.inviteLink(myHandle)
-                    val text = "Join me on Relay — private, end-to-end encrypted messaging!\n$link"
-                    context.startActivity(
-                        Intent.createChooser(
-                            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-                            "Invite friends to Relay",
-                        ),
-                    )
-                }),
-                showDivider = true,
-            )
-            val referredBy = uiState.referrals.referredBy
-            SettingsRow(
+        } else {
+            WhatsAppSettingRow(
                 icon = TalkoraIcons.PersonCircle,
-                title = if (referredBy != null) "Invited by @$referredBy" else "Have a friend's invite?",
-                subtitle = if (referredBy != null) "Thanks for joining Relay" else "Enter the @username who invited you",
-                showChevron = referredBy == null,
-                onClick = if (referredBy == null) ({ showReferralDialog = true }) else null,
+                title = "Invited by @$referredBy",
+                subtitle = "Thanks for joining Relay",
+                onClick = null,
             )
         }
-
-        Spacer(Modifier.height(18.dp))
 
         if (onRelayAdminClick != null) {
-            SettingsSectionCard(title = "Relay team") {
-                SettingsRow(
-                    icon = TalkoraIcons.Settings,
-                    title = "Relay admin",
-                    subtitle = "Verification, inbox, announcements, FAQ and settings",
-                    onClick = onRelayAdminClick,
-                )
-            }
-            Spacer(Modifier.height(18.dp))
+            HorizontalDivider(
+                color = colors.divider.copy(alpha = 0.6f),
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
+            WhatsAppSettingRow(
+                icon = TalkoraIcons.Shield,
+                title = "Relay admin",
+                subtitle = "Verification, inbox, announcements, FAQ and settings",
+                onClick = onRelayAdminClick,
+            )
         }
 
-        SettingsSectionCard(title = "Account & device") {
-            SettingsRow(
-                icon = TalkoraIcons.Download,
-                title = "Chat backup",
-                subtitle = backupSubtitle,
-                onClick = onBackupClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Shield,
-                title = "App permissions",
-                subtitle = "Notifications, camera, microphone",
-                onClick = onPermissionsClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Lock,
-                title = "Account & security",
-                subtitle = "Password, sessions, delete account",
-                onClick = onAccountSecurityClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.SignOut,
-                title = "Sign out",
-                destructive = true,
-                showChevron = false,
-                onClick = { confirmSignOut = true },
-            )
+        HorizontalDivider(
+            color = colors.divider.copy(alpha = 0.6f),
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.SignOut,
+            title = "Sign out",
+            subtitle = null,
+            destructive = true,
+            onClick = { confirmSignOut = true },
+        )
+    }
+
+    if (showCoverSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showCoverSheet = false },
+            containerColor = colors.surfaceElevated,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 22.dp),
+            ) {
+                Text(
+                    text = "Cover photo",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+                WhatsAppSettingRow(
+                    icon = TalkoraIcons.Image,
+                    title = if (me?.coverPhoto != null) "Change cover photo" else "Choose cover photo",
+                    subtitle = "Pick a photo from your gallery",
+                    onClick = {
+                        showCoverSheet = false
+                        pickCover()
+                    },
+                )
+                if (me?.coverPhoto != null) {
+                    WhatsAppSettingRow(
+                        icon = TalkoraIcons.Trash,
+                        title = "Remove cover photo",
+                        subtitle = "Restore the default Relay pattern",
+                        destructive = true,
+                        onClick = {
+                            showCoverSheet = false
+                            onRemoveCoverPhoto()
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -385,23 +644,82 @@ fun ProfileScreen(
     }
 }
 
+private val COVER_HEIGHT = 176.dp
+private val AVATAR_RING = 104.dp
+
+@Composable
+private fun WhatsAppSettingRow(
+    title: String,
+    subtitle: String?,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+    destructive: Boolean = false,
+    onClick: (() -> Unit)?,
+) {
+    val colors = TalkoraTheme.colors
+    val iconTint = if (destructive) colors.destructive else colors.textSecondary
+    val titleColor = if (destructive) colors.destructive else colors.textPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(26.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                leading != null -> leading()
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = titleColor,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun EditProfileScreen(
     uiState: ProfileUiState,
     onBack: () -> Unit,
     onPickPhoto: (android.net.Uri) -> Unit,
     onRemovePhoto: () -> Unit,
+    onPickCoverPhoto: (android.net.Uri) -> Unit = {},
+    onRemoveCoverPhoto: () -> Unit = {},
     onSave: (username: String, displayName: String, bio: String) -> Unit,
-    onSelectAccent: (String?) -> Unit = {},
     onDismissFeedback: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
+    val verified = LocalVerified.current
     val me = uiState.me
+    val maxBio = if (verified.isVerified) 300 else 160
+    val cooldownDays = if (verified.isVerified) 3L else 15L
     var username by rememberSaveable(me?.username) { mutableStateOf(me?.username.orEmpty()) }
     var displayName by rememberSaveable(me?.displayName) { mutableStateOf(me?.displayName.orEmpty()) }
     var bio by rememberSaveable(me?.bio) { mutableStateOf(me?.bio.orEmpty()) }
-    val nextUsernameAt = remember(me?.usernameChangedAt) {
-        me?.usernameChangedAt?.plus(15, java.time.temporal.ChronoUnit.DAYS)
+    val nextUsernameAt = remember(me?.usernameChangedAt, cooldownDays) {
+        me?.usernameChangedAt?.plus(cooldownDays, java.time.temporal.ChronoUnit.DAYS)
     }
     val remainingCooldown = remember(nextUsernameAt) {
         nextUsernameAt?.let { java.time.Duration.between(java.time.Instant.now(), it) }?.takeIf { !it.isNegative && !it.isZero }
@@ -414,12 +732,11 @@ fun EditProfileScreen(
         }
         username.isNotEmpty() && !Regex("^[a-z0-9_]{3,20}$").matches(username) ->
             "3–20 lowercase letters, numbers, or underscores."
-        else -> "You can change your username once every 15 days."
+        else -> "You can change your username once every $cooldownDays days."
     }
 
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) onPickPhoto(uri) }
+    val pickPhoto = rememberPositionedPhotoPicker(PhotoFrame.Avatar, onPickPhoto)
+    val pickCover = rememberPositionedPhotoPicker(PhotoFrame.Cover, onPickCoverPhoto)
 
     Column(
         modifier = Modifier
@@ -432,7 +749,82 @@ fun EditProfileScreen(
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
         SubScreenTopBar(title = "Edit profile", onBack = onBack)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
+
+        // Free Cover Photo preview + picker
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(132.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .clickable {
+                    pickCover()
+                },
+        ) {
+            if (me?.coverPhoto != null) {
+                AsyncImage(
+                    model = me.coverPhoto,
+                    contentDescription = "Cover photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                ChatBackdropView("doodles", Modifier.fillMaxSize())
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = { pickCover() },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                TalkoraIcons.Camera,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = if (me?.coverPhoto != null) "Change cover" else "Add cover photo",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (me?.coverPhoto != null) {
+                        Surface(
+                            onClick = onRemoveCoverPhoto,
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.55f),
+                        ) {
+                            Text(
+                                text = "Remove",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFFF8A80),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -443,14 +835,14 @@ fun EditProfileScreen(
                 photo = me?.photo,
                 localUri = null,
                 onClick = {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    pickPhoto()
                 },
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
                     onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        pickPhoto()
                     },
                 ) {
                     Text("Change photo", color = colors.accent)
@@ -482,6 +874,28 @@ fun EditProfileScreen(
             isError = !usernameLocked && username.isNotEmpty() && !Regex("^[a-z0-9_]{3,20}$").matches(username),
             supportingText = usernameHint,
         )
+        if (usernameLocked && !verified.isVerified) {
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                onClick = { verified.onRequirePerk(VerifiedPerk.FASTER_USERNAME) },
+                shape = CircleShape,
+                color = Color(0xFF0095F6).copy(alpha = 0.12f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    VerifiedMark(size = 13.dp)
+                    Text(
+                        text = "Change every 3 days with Verified",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF0095F6),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         SoftPillTextField(
             value = displayName,
@@ -492,49 +906,33 @@ fun EditProfileScreen(
         Spacer(Modifier.height(14.dp))
         SoftPillTextField(
             value = bio,
-            onValueChange = { bio = it.take(160) },
+            onValueChange = { bio = it.take(maxBio) },
             label = "Bio",
             placeholder = "About you",
             singleLine = false,
-            maxLines = 3,
+            maxLines = 5,
             cornerRadius = 20.dp,
-            supportingText = "${bio.length}/160",
+            supportingText = "${bio.length}/$maxBio",
         )
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "Profile accent (Verified perk)",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(8.dp))
-        val accentOptions = listOf(
-            null to "Default",
-            "#8B5CF6" to "Violet",
-            "#2F6BFF" to "Cobalt",
-            "#10B981" to "Emerald",
-            "#F59E0B" to "Gold",
-            "#EC4899" to "Rose",
-            "#EF4444" to "Crimson",
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            accentOptions.forEach { (hex, label) ->
-                val active = me?.accentColor.equals(hex, ignoreCase = true) || (hex == null && me?.accentColor.isNullOrBlank())
-                val swatch = hex?.let { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(it)) } ?: colors.surfaceSubtle
-                Surface(
-                    onClick = { onSelectAccent(hex) },
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = swatch,
-                    border = if (active) androidx.compose.foundation.BorderStroke(2.5.dp, colors.textPrimary) else null,
-                    modifier = Modifier.weight(1f).height(34.dp),
+        if (!verified.isVerified && bio.length >= 130) {
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                onClick = { verified.onRequirePerk(VerifiedPerk.LONGER_BIO) },
+                shape = CircleShape,
+                color = Color(0xFF0095F6).copy(alpha = 0.12f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    if (hex == null) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("×", color = colors.textSecondary, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    VerifiedMark(size = 13.dp)
+                    Text(
+                        text = "Unlock 300-character bio with Verified",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF0095F6),
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -558,14 +956,19 @@ fun NotificationSettingsScreen(
     val context = LocalContext.current
     var showNotifRationale by remember { mutableStateOf(false) }
 
-    val hasPostNotifPermission = remember(context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        } else true
-    }
-    var notifGranted by remember { mutableStateOf(hasPostNotifPermission) }
+    fun checkNotifEnabled(): Boolean =
+        androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+    var notifGranted by remember { mutableStateOf(checkNotifEnabled()) }
     var notifDeniedOnce by remember { mutableStateOf(false) }
+    fun openNotifSettings() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        runCatching { context.startActivity(intent) }
+    }
     fun checkFullScreenIntent(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.canUseFullScreenIntent() ?: true
@@ -573,9 +976,7 @@ fun NotificationSettingsScreen(
     var canUseFullScreenIntent by remember { mutableStateOf(checkFullScreenIntent()) }
     // The user may have changed permissions in system settings.
     LifecycleResumeEffect(Unit) {
-        notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
+        notifGranted = checkNotifEnabled()
         canUseFullScreenIntent = checkFullScreenIntent()
         onPauseOrDispose { }
     }
@@ -583,8 +984,15 @@ fun NotificationSettingsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        notifGranted = granted
-        if (!granted) notifDeniedOnce = true
+        notifGranted = checkNotifEnabled()
+        if (!granted) {
+            val permanentlyDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                context.findActivity()?.let { act ->
+                    !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.POST_NOTIFICATIONS)
+                } == true
+            notifDeniedOnce = true
+            if (permanentlyDenied) openNotifSettings()
+        }
     }
 
     Column(
@@ -604,7 +1012,7 @@ fun NotificationSettingsScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (!notifGranted) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = colors.accentSoft,
@@ -623,17 +1031,11 @@ fun NotificationSettingsScreen(
                         color = colors.textPrimary,
                     )
                     Spacer(Modifier.height(10.dp))
+                    val mustOpenSettings = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notifDeniedOnce
                     PrimaryPillButton(
-                        text = if (notifDeniedOnce) "Open notification settings" else "Allow notifications",
+                        text = if (mustOpenSettings) "Open notification settings" else "Allow notifications",
                         onClick = {
-                            if (notifDeniedOnce) {
-                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                }
-                                runCatching { context.startActivity(intent) }
-                            } else {
-                                showNotifRationale = true
-                            }
+                            if (mustOpenSettings) openNotifSettings() else showNotifRationale = true
                         },
                     )
                 }
@@ -962,12 +1364,12 @@ fun AccountSecurityScreen(
     var revokeDeviceTarget by remember { mutableStateOf<com.talkora.core.contracts.ActiveDevice?>(null) }
     var showChangePassword by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var currentPw by rememberSaveable { mutableStateOf("") }
-    var newPw by rememberSaveable { mutableStateOf("") }
-    var confirmPw by rememberSaveable { mutableStateOf("") }
-    var otpCode by rememberSaveable { mutableStateOf("") }
+    var currentPw by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var confirmPw by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
     var resendCooldown by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var deletePw by rememberSaveable { mutableStateOf("") }
+    var deletePw by remember { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         onLoadPasskeys()
         onLoadDevices()

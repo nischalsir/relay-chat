@@ -31,4 +31,11 @@ class ChatThemesTest {
         assertEquals(ChatThemes.all.size, ChatThemes.all.map { it.id }.toSet().size)
         assertEquals(ChatBackdrops.all.size, ChatBackdrops.all.map { it.id }.toSet().size)
     }
+
+    @Test
+    fun freeAndVerifiedThemesSplitCleanly() {
+        assertTrue(!ChatThemes.default.verifiedOnly)
+        assertTrue(ChatThemes.all.count { !it.verifiedOnly } >= 6)
+        assertTrue(ChatThemes.all.count { it.verifiedOnly } >= 10)
+    }
 }

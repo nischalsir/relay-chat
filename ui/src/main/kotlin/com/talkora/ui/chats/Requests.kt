@@ -67,19 +67,26 @@ class RequestsViewModel @Inject constructor(private val conversations: Conversat
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    fun accept(id: ConversationId, then: () -> Unit) = run({ conversations.accept(id) }, then)
+    private val busyIds = mutableSetOf<ConversationId>()
 
-    fun decline(id: ConversationId) = run({ conversations.decline(id) }, {})
+    fun accept(id: ConversationId, then: () -> Unit) = run(id, { conversations.accept(id) }, then)
+
+    fun decline(id: ConversationId) = run(id, { conversations.decline(id) }, {})
 
     fun dismissError() {
         _error.value = null
     }
 
-    private fun run(block: suspend () -> AppResult<Unit>, then: () -> Unit) {
+    private fun run(id: ConversationId, block: suspend () -> AppResult<Unit>, then: () -> Unit) {
+        if (!busyIds.add(id)) return
         viewModelScope.launch {
-            when (val result = block()) {
-                is AppResult.Success -> then()
-                is AppResult.Failure -> _error.value = result.error.toUserMessage()
+            try {
+                when (val result = block()) {
+                    is AppResult.Success -> then()
+                    is AppResult.Failure -> _error.value = result.error.toUserMessage()
+                }
+            } finally {
+                busyIds.remove(id)
             }
         }
     }

@@ -83,7 +83,6 @@ fun HumanCheckDialog(onPassed: (String) -> Unit, onFailed: () -> Unit, onCancel:
                     style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                 )
-                var view by remember { mutableStateOf<WebView?>(null) }
                 var loading by remember { mutableStateOf(true) }
                 Box(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 340.dp).padding(horizontal = 8.dp),
@@ -126,15 +125,18 @@ fun HumanCheckDialog(onPassed: (String) -> Unit, onFailed: () -> Unit, onCancel:
                                     }
                                 }
                                 loadUrl(HUMAN_CHECK_URL)
-                                view = this
                             }
+                        },
+                        onRelease = { webView ->
+                            webView.stopLoading()
+                            webView.webViewClient = WebViewClient()
+                            webView.destroy()
                         },
                     )
                     if (loading) {
                         CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                     }
                 }
-                DisposableEffect(Unit) { onDispose { view?.destroy() } }
                 TextButton(onClick = onCancel) { Text("Cancel", color = colors.textSecondary) }
             }
         }

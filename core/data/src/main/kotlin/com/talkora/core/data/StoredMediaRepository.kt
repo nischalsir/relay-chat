@@ -32,7 +32,7 @@ internal class StoredMediaRepository(
     private val authority = context.packageName + ".files"
 
     override fun createCaptureUri(kind: MessageKind): Uri {
-        val folder = File(context.cacheDir, "capture").apply { mkdirs() }
+        val folder = files.captureDir.apply { mkdirs() }
         val extension = if (kind == MessageKind.VIDEO) "mp4" else "jpg"
         return FileProvider.getUriForFile(context, authority, File(folder, "${UUID.randomUUID()}.$extension"))
     }
@@ -51,7 +51,17 @@ internal class StoredMediaRepository(
         withContext(Dispatchers.IO) {
             val folder = files.sharedFolder(ref.path).apply { mkdirs() }
             val named = File(folder, safeName(nameOf(ref)))
-            if (!named.exists()) file.copyTo(named)
+            if (!named.exists() || named.length() != file.length()) {
+                val tmp = File.createTempFile("share", null, folder)
+                try {
+                    file.copyTo(tmp, overwrite = true)
+                    if (!tmp.renameTo(named)) {
+                        tmp.copyTo(named, overwrite = true)
+                    }
+                } finally {
+                    tmp.delete()
+                }
+            }
             FileProvider.getUriForFile(context, authority, named)
         }
     }

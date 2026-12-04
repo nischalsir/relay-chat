@@ -84,22 +84,21 @@ internal class SupabaseFriendRepository(
         result == "friends"
     }
 
-    override suspend fun answer(user: UserId, accept: Boolean): AppResult<Unit> = change(user) {
+    override suspend fun answer(user: UserId, accept: Boolean): AppResult<Unit> = change {
         rpc("answer_friend") {
             put("user_id", user.value)
             put("accept", accept)
         }
     }
 
-    override suspend fun cancel(user: UserId): AppResult<Unit> = change(user) { rpc("cancel_friend_request") { put("user_id", user.value) } }
+    override suspend fun cancel(user: UserId): AppResult<Unit> = change { rpc("cancel_friend_request") { put("user_id", user.value) } }
 
-    override suspend fun remove(user: UserId): AppResult<Unit> = change(user) { rpc("remove_friend") { put("user_id", user.value) } }
+    override suspend fun remove(user: UserId): AppResult<Unit> = change { rpc("remove_friend") { put("user_id", user.value) } }
 
     /** Then the list as the server now has it. */
-    private suspend fun change(user: UserId, call: suspend () -> Unit): AppResult<Unit> = attempt {
+    private suspend fun change(call: suspend () -> Unit): AppResult<Unit> = attempt {
         call()
         refresh()
-        Unit
     }
 
     private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {

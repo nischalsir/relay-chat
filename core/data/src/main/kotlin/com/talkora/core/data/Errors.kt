@@ -24,6 +24,7 @@ suspend fun <T> attempt(block: suspend () -> T): AppResult<T> = try {
 }
 
 internal fun Throwable.toAppError(): AppError = when (this) {
+    is ServerCodeException -> serverCode(code)
     is AuthWeakPasswordException -> AppError.WeakPassword
     // The sign-up check (signup-check function) refused or could not ask Cloudflare.
     is AuthRestException if listOfNotNull(message, error, description).any { "human_check" in it } -> AppError.InvalidInput("humanCheck")
@@ -93,6 +94,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "duplicate_transaction", "invalid_file", "invalid_transaction", "invalid_amount", "already_decided", "reason_needed",
     "no_receipt", "invalid_fee", "invalid_faq", "name_taken", "last_owner", "invalid_role", "invalid_audience",
     "invalid_time", "invalid_status", "invalid_mode", "invalid_decision", "too_many",
+    "already_verified", "trial_already_used",
     -> AppError.InvalidInput(code.split('_').mapIndexed { i, w -> if (i == 0) w else w.replaceFirstChar { it.uppercase() } }.joinToString(""))
     else -> AppError.Unknown
 }

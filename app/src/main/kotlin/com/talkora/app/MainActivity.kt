@@ -45,8 +45,7 @@ class MainActivity : FragmentActivity() {
             if (locks.app.value.enabled) AppLockState.locked.value = true
         }
         showOverLock(hasCall(calls.current.value?.phase))
-        val privacyPrefs = getSharedPreferences("privacy_flags", MODE_PRIVATE)
-        AppWindow.blockScreenshots.value = privacyPrefs.getBoolean("blockScreenshots", false)
+        AppWindow.blockScreenshots.value = com.talkora.ui.profile.PrivacyFlags.blockScreenshots(this)
         lifecycleScope.launch {
             AppWindow.blockScreenshots.collect { block ->
                 if (block) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -61,7 +60,11 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             calls.current.map { videoCall(it) }.distinctUntilChanged().collect { on ->
                 if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams(on)) }
-                if (!on && isInPictureInPictureMode && calls.current.value == null) moveTaskToBack(false)
+            }
+        }
+        lifecycleScope.launch {
+            calls.current.map { it == null }.distinctUntilChanged().collect { gone ->
+                if (gone && isInPictureInPictureMode) moveTaskToBack(false)
             }
         }
         setContent { ChatApp(startTarget = target, onTargetConsumed = { target = null }) }
@@ -93,6 +96,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        LockPrompt.showing = false
         // Coming back from a photo, file or contact picker is not leaving the app.
         val away = if (leftAt == 0L || pickedSomething) -1L else SystemClock.elapsedRealtime() - leftAt
         leftAt = 0L
@@ -101,6 +105,11 @@ class MainActivity : FragmentActivity() {
         AppLockState.chatsOpen.value = false
         val lock = locks.app.value
         if (lock.enabled && away >= lock.afterMs) AppLockState.locked.value = true
+    }
+
+    override fun onDestroy() {
+        LockPrompt.showing = false
+        super.onDestroy()
     }
 
     private fun hasCall(phase: CallPhase?) = phase != null && phase != CallPhase.ENDED

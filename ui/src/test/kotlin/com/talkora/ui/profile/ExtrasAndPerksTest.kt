@@ -66,12 +66,12 @@ class ExtrasAndPerksTest {
         // Referrals load & claim
         vm.loadReferrals()
         advanceUntilIdle()
-        assertEquals(2, vm.uiState.value.referrals?.invitedCount)
-        assertNull(vm.uiState.value.referrals?.referredBy)
+        assertEquals(2, vm.uiState.value.referrals.invitedCount)
+        assertNull(vm.uiState.value.referrals.referredBy)
 
         vm.claimReferral("@maya")
         advanceUntilIdle()
-        assertEquals("maya", vm.uiState.value.referrals?.referredBy)
+        assertEquals("maya", vm.uiState.value.referrals.referredBy)
 
         // 24h status notes (friends & close friends audience) + close friends
         extras.setStatusNote("Shipping Relay v20!", closeFriendsOnly = true)
@@ -103,5 +103,49 @@ class ExtrasAndPerksTest {
         assertEquals("nischal", Invite.username("relay://add/nischal"))
 
         collector.cancel()
+    }
+
+    @Test
+    fun `verified free trial lasts 1 month and story trim enforces free vs verified caps`() = runTest(dispatcher) {
+        val backend = InMemoryBackend(backgroundScope)
+        val badges = com.talkora.core.testing.InMemoryBadges()
+        val relay = com.talkora.core.testing.InMemoryRelay(backend, badges)
+        relay.refresh()
+        val before = relay.info.value!!
+        assertFalse(before.verified)
+        assertTrue(before.trialEligible)
+        assertFalse(before.trialUsed)
+
+        // First-time claim activates 1-month verified pass immediately
+        val firstClaim = relay.claimTrial()
+        assertTrue(firstClaim is com.talkora.core.contracts.AppResult.Success)
+        val after = relay.info.value!!
+        assertTrue(after.verified)
+        assertFalse(after.trialEligible)
+        assertTrue(after.trialUsed)
+        assertTrue(after.verifiedUntil != null && after.verifiedUntil!!.isAfter(java.time.Instant.now()))
+
+        // Second trial claim is rejected
+        val secondClaim = relay.claimTrial()
+        assertTrue(secondClaim is com.talkora.core.contracts.AppResult.Failure)
+
+        // Video story trim cap: 30s free vs 60s verified
+        val freeTrim = com.talkora.ui.stories.StoryArt.trim(
+            old = 0L..com.talkora.ui.stories.StoryArt.FREE_MAX_VIDEO_MS,
+            start = 0L,
+            end = 50_000L,
+            duration = 60_000L,
+            maxMs = com.talkora.ui.stories.StoryArt.FREE_MAX_VIDEO_MS,
+        )
+        assertEquals(30_000L, freeTrim.last - freeTrim.first)
+
+        val verifiedTrim = com.talkora.ui.stories.StoryArt.trim(
+            old = 0L..com.talkora.ui.stories.StoryArt.MAX_VIDEO_MS,
+            start = 0L,
+            end = 50_000L,
+            duration = 60_000L,
+            maxMs = com.talkora.ui.stories.StoryArt.MAX_VIDEO_MS,
+        )
+        assertEquals(50_000L, verifiedTrim.last - verifiedTrim.first)
     }
 }

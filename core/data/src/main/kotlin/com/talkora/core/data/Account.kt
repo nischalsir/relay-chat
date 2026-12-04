@@ -31,6 +31,8 @@ internal data class ProfileRow(
     @SerialName("avatar_path") val avatarPath: String? = null,
     @SerialName("username_changed_at") val usernameChangedAt: String? = null,
     @SerialName("accent_color") val accentColor: String? = null,
+    @SerialName("cover_path") val coverPath: String? = null,
+    @SerialName("verified_at") val verifiedAt: String? = null,
 ) {
     fun toProfile() = Profile(
         id = UserId(id),
@@ -40,6 +42,8 @@ internal data class ProfileRow(
         photo = avatarPath?.let { MediaRef("avatars/$it") },
         usernameChangedAt = usernameChangedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() },
         accentColor = accentColor,
+        coverPhoto = coverPath?.let { MediaRef("covers/$it") },
+        verifiedAt = verifiedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() },
     )
 }
 

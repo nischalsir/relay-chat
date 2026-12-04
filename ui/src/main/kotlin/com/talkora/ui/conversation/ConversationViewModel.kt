@@ -34,13 +34,20 @@ import com.talkora.core.contracts.VoicePlayer
 import com.talkora.core.contracts.VoiceRecorder
 import com.talkora.ui.components.toUserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -108,6 +115,10 @@ data class ConversationUiState(
     val linkPreview: com.talkora.core.contracts.LinkPreview? = null,
     val locating: Boolean = false,
     val pendingPlace: com.talkora.core.contracts.Place? = null,
+    val translations: Map<MessageId, TranslationResult> = emptyMap(),
+    val translatingIds: Set<MessageId> = emptySet(),
+    val transcripts: Map<MessageId, String> = emptyMap(),
+    val transcribingIds: Set<MessageId> = emptySet(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -153,30 +164,50 @@ class ConversationViewModel @Inject constructor(
         val showAttachmentBar: Boolean = true,
         val snackbar: String? = null,
         val error: String? = null,
+        val optimisticReactions: Map<MessageId, Map<String, List<UserId>>> = emptyMap(),
+        val translations: Map<MessageId, TranslationResult> = emptyMap(),
+        val translatingIds: Set<MessageId> = emptySet(),
+        val transcripts: Map<MessageId, String> = emptyMap(),
+        val transcribingIds: Set<MessageId> = emptySet(),
     )
 
     private val summaryFlow = conversationRepository.observe(conversationId)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    private val peerProfileFlow = summaryFlow.flatMapLatest { summary ->
-        val peerId = summary?.otherUser
-        if (peerId != null) profileRepository.observe(peerId) else flowOf(null)
-    }
+    private val peerProfileFlow = summaryFlow
+        .map { it?.otherUser }
+        .distinctUntilChanged()
+        .flatMapLatest { peerId ->
+            if (peerId != null) profileRepository.observe(peerId) else flowOf(null)
+        }
 
-    private val peerPresenceFlow = summaryFlow.flatMapLatest { summary ->
-        val peerId = summary?.otherUser
-        if (peerId != null) presenceRepository.observe(peerId) else flowOf(Presence.Hidden)
-    }
+    private val peerPresenceFlow = summaryFlow
+        .map { it?.otherUser }
+        .distinctUntilChanged()
+        .flatMapLatest { peerId ->
+            if (peerId != null) presenceRepository.observe(peerId) else flowOf(Presence.Hidden)
+        }
 
-    private val groupMembersFlow = summaryFlow.flatMapLatest { summary ->
-        val ids = summary?.group?.members.orEmpty().distinct()
-        if (ids.isEmpty()) {
-            flowOf(emptyList())
-        } else {
-            combine(ids.map { uid -> profileRepository.observe(uid) }) { arr ->
-                arr.filterNotNull()
+    private val groupMembersFlow = summaryFlow
+        .map { it?.group?.members.orEmpty().distinct().sortedBy { u -> u.value } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                combine(ids.map { uid -> profileRepository.observe(uid) }) { arr ->
+                    arr.filterNotNull()
+                }
             }
         }
-    }
+
+    // Lazily observe inbox only while the Forward sheet is open so messages in other chats never recompose this screen.
+    private val forwardInboxFlow = localState
+        .map { it.forwardingMessage != null }
+        .distinctUntilChanged()
+        .flatMapLatest { open ->
+            if (open) conversationRepository.observeInbox(archived = false) else flowOf(emptyList())
+        }
 
     init {
         activeConversation.set(conversationId)
@@ -206,13 +237,25 @@ class ConversationViewModel @Inject constructor(
         presenceRepository.setTyping(conversationId, false)
         voicePlayer.stop()
         drafts.setText(conversationId, localState.value.draftText)
-        // A voice message being recorded is kept as a draft, as WhatsApp does.
+        // A voice message being recorded is kept as a draft without blocking the main thread onCleared().
         if (voiceRecorder.state.value is RecorderState.Recording) {
-            kotlinx.coroutines.runBlocking { voiceRecorder.stop() }
-        }
-        (voiceRecorder.state.value as? RecorderState.Recorded)?.let {
-            drafts.setVoice(conversationId, it.recording)
-            voiceRecorder.handOff()
+            val convId = conversationId
+            val rec = voiceRecorder
+            val draftStore = drafts
+            cleanupScope.launch {
+                val stopped = rec.stop()
+                val recorded = (stopped as? AppResult.Success)?.value
+                    ?: (rec.state.value as? RecorderState.Recorded)?.recording
+                if (recorded != null) {
+                    draftStore.setVoice(convId, recorded)
+                    rec.handOff()
+                }
+            }
+        } else {
+            (voiceRecorder.state.value as? RecorderState.Recorded)?.let {
+                drafts.setVoice(conversationId, it.recording)
+                voiceRecorder.handOff()
+            }
         }
     }
 
@@ -244,7 +287,7 @@ class ConversationViewModel @Inject constructor(
     private val threadDataFlow = combine(
         messageRepository.observe(conversationId),
         presenceRepository.observeTyping(conversationId),
-        conversationRepository.observeInbox(archived = false),
+        forwardInboxFlow,
         messageRepository.observeGallery(conversationId),
         profileRepository.observeBlocked(),
     ) { page, typing, inbox, gallery, blocked ->
@@ -259,6 +302,16 @@ class ConversationViewModel @Inject constructor(
         localState,
     ) { core, thread, recorder, playback, local ->
         val peerId = core.summary?.otherUser
+        val mergedPage = if (local.optimisticReactions.isEmpty()) {
+            thread.page
+        } else {
+            thread.page.copy(
+                messages = thread.page.messages.map { m ->
+                    val override = local.optimisticReactions[m.id]
+                    if (override != null) m.copy(reactions = override) else m
+                },
+            )
+        }
         ConversationUiState(
             conversationId = conversationId,
             loaded = true,
@@ -269,7 +322,7 @@ class ConversationViewModel @Inject constructor(
             groupMembers = core.groupMembers.filterNot { it.id == core.myUserId },
             peerPresence = core.peerPresence,
             typingUsers = thread.typing,
-            page = thread.page,
+            page = mergedPage,
             allConversations = thread.inbox,
             gallery = thread.gallery,
             isBlocked = peerId != null && peerId in thread.blockedIds,
@@ -291,6 +344,10 @@ class ConversationViewModel @Inject constructor(
             showAttachmentBar = local.showAttachmentBar,
             snackbarMessage = local.snackbar,
             error = local.error ?: thread.page.error?.toUserMessage(),
+            translations = local.translations,
+            translatingIds = local.translatingIds,
+            transcripts = local.transcripts,
+            transcribingIds = local.transcribingIds,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -430,6 +487,14 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
+    /** Verified: sends the draft with a full-screen effect (never for an edit). */
+    fun sendWithEffect(effect: MessageEffect) {
+        val state = localState.value
+        if (state.editingMessage != null || state.draftText.isBlank()) return
+        localState.update { it.copy(draftText = MessageEffect.encode(MessageEffect.strip(it.draftText), effect)) }
+        sendCurrentDraft()
+    }
+
     fun sendCurrentDraft() {
         val state = localState.value
         val trimmed = state.draftText.trim()
@@ -447,7 +512,14 @@ class ConversationViewModel @Inject constructor(
                 messageRepository.sendText(conversationId, trimmed, replyId, preview)
             }
             if (res is AppResult.Failure) {
-                localState.update { it.copy(error = res.error.toUserMessage()) }
+                localState.update { cur ->
+                    // Restore draft if edit failed and user hasn't started typing something else.
+                    if (editing != null && cur.draftText.isEmpty() && cur.editingMessage == null) {
+                        cur.copy(draftText = trimmed, editingMessage = editing, error = res.error.toUserMessage())
+                    } else {
+                        cur.copy(error = res.error.toUserMessage())
+                    }
+                }
             }
         }
     }
@@ -468,6 +540,7 @@ class ConversationViewModel @Inject constructor(
 
     fun startEdit(message: Message) {
         val text = (message.content as? com.talkora.core.contracts.MessageContent.Text)?.text ?: return
+        if (StoryReplyCodec.parse(text) != null || RelayPoll.parse(text) != null) return
         localState.update {
             it.copy(
                 editingMessage = message,
@@ -507,12 +580,25 @@ class ConversationViewModel @Inject constructor(
     fun react(message: Message, emoji: String) {
         val myId = uiState.value.myUserId
         val alreadyReacted = myId != null && message.reactions[emoji]?.contains(myId) == true
+        if (myId != null) {
+            val updated = buildMap<String, List<UserId>> {
+                message.reactions.forEach { (k, users) ->
+                    val cleaned = users.filterNot { it == myId }
+                    if (cleaned.isNotEmpty()) put(k, cleaned)
+                }
+                if (!alreadyReacted) {
+                    put(emoji, get(emoji).orEmpty() + myId)
+                }
+            }
+            localState.update { it.copy(optimisticReactions = it.optimisticReactions + (message.id to updated)) }
+        }
         viewModelScope.launch {
             val res = messageRepository.react(
                 conversationId,
                 message.id,
                 if (alreadyReacted) null else emoji,
             )
+            localState.update { it.copy(optimisticReactions = it.optimisticReactions - message.id) }
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
         }
     }
@@ -534,11 +620,11 @@ class ConversationViewModel @Inject constructor(
     fun deleteForMe(messageIds: Collection<MessageId>) {
         clearSelection()
         viewModelScope.launch {
-            messageIds.forEach { id ->
-                val res = messageRepository.deleteForMe(conversationId, id)
-                if (res is AppResult.Failure) {
-                    localState.update { it.copy(error = res.error.toUserMessage()) }
-                }
+            val failures = coroutineScope {
+                messageIds.map { id -> async { messageRepository.deleteForMe(conversationId, id) } }.awaitAll()
+            }.filterIsInstance<AppResult.Failure>()
+            failures.firstOrNull()?.let { f ->
+                localState.update { it.copy(error = f.error.toUserMessage()) }
             }
         }
     }
@@ -871,6 +957,64 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
+    private val translateJobs = mutableMapOf<MessageId, kotlinx.coroutines.Job>()
+    private val transcribeJobs = mutableMapOf<MessageId, kotlinx.coroutines.Job>()
+
+    fun translateMessage(messageId: MessageId, text: String, targetLang: String) {
+        translateJobs[messageId]?.cancel()
+        localState.update { it.copy(translatingIds = it.translatingIds + messageId) }
+        translateJobs[messageId] = viewModelScope.launch {
+            val res = MessageTranslator.translate(text, targetLang)
+            localState.update { state ->
+                val nextBusy = state.translatingIds - messageId
+                if (res != null) {
+                    state.copy(translatingIds = nextBusy, translations = state.translations + (messageId to res))
+                } else {
+                    state.copy(translatingIds = nextBusy, error = "Couldn't translate right now.")
+                }
+            }
+            translateJobs.remove(messageId)
+        }
+    }
+
+    fun dismissTranslation(messageId: MessageId) {
+        translateJobs.remove(messageId)?.cancel()
+        localState.update { it.copy(translations = it.translations - messageId, translatingIds = it.translatingIds - messageId) }
+    }
+
+    fun transcribeVoice(context: android.content.Context, messageId: MessageId, ref: MediaRef) {
+        if (messageId in localState.value.transcribingIds) return
+        val appContext = context.applicationContext
+        localState.update { it.copy(transcribingIds = it.transcribingIds + messageId) }
+        transcribeJobs[messageId] = viewModelScope.launch {
+            val downloaded = mediaRepository.download(ref)
+            val uri = when (downloaded) {
+                is AppResult.Success -> downloaded.value
+                is AppResult.Failure -> {
+                    localState.update {
+                        it.copy(transcribingIds = it.transcribingIds - messageId, error = downloaded.error.toUserMessage())
+                    }
+                    transcribeJobs.remove(messageId)
+                    return@launch
+                }
+            }
+            val res = VoiceTranscriber.transcribe(appContext, uri)
+            localState.update { state ->
+                val nextBusy = state.transcribingIds - messageId
+                res.fold(
+                    onSuccess = { state.copy(transcribingIds = nextBusy, transcripts = state.transcripts + (messageId to it)) },
+                    onFailure = { state.copy(transcribingIds = nextBusy, error = it.message ?: "Couldn't transcribe voice note.") },
+                )
+            }
+            transcribeJobs.remove(messageId)
+        }
+    }
+
+    fun dismissTranscript(messageId: MessageId) {
+        transcribeJobs.remove(messageId)?.cancel()
+        localState.update { it.copy(transcripts = it.transcripts - messageId, transcribingIds = it.transcribingIds - messageId) }
+    }
+
     fun reportUser(messageId: MessageId?, reason: String, targetUserId: UserId? = null) {
         val peerId = targetUserId ?: uiState.value.summary?.otherUser ?: return
         if (reason.isBlank()) return
@@ -880,5 +1024,9 @@ class ConversationViewModel @Inject constructor(
                 is AppResult.Failure -> localState.update { it.copy(error = res.error.toUserMessage()) }
             }
         }
+    }
+
+    private companion object {
+        val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 }

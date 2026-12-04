@@ -291,8 +291,8 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(AdminTab.OVERVIEW) }
     val visible = AdminTab.entries.filter { it != AdminTab.ADMINS || state.overview?.owner == true }
-    LaunchedEffect(visible, tab) {
-        if (tab !in visible) tab = AdminTab.OVERVIEW
+    LaunchedEffect(state.overview, visible, tab) {
+        if (state.overview != null && tab !in visible) tab = AdminTab.OVERVIEW
     }
     LaunchedEffect(tab) { vm.refresh(tab) }
     val context = LocalContext.current
@@ -598,8 +598,19 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                         TalkoraAvatar(name = t.person.name, photo = t.person.photo, size = 40.dp)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(t.person.name, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                if (t.person.verified) {
+                                    Surface(shape = RoundedCornerShape(50), color = androidx.compose.ui.graphics.Color(0xFF0095F6).copy(alpha = 0.14f)) {
+                                        Text(
+                                            text = "Priority",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = androidx.compose.ui.graphics.Color(0xFF0095F6),
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
                                 if (t.waiting) Text("  •", color = colors.accent, fontWeight = FontWeight.Bold)
                             }
                             Text(t.last.orEmpty(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -639,7 +650,7 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                             Surface(color = if (mine) colors.accentSoft else colors.surfaceSubtle, shape = RoundedCornerShape(14.dp), modifier = Modifier.widthMax()) {
                                 Column(Modifier.padding(10.dp)) {
-                                    if (mine) Text(when (m.kind) { OfficialKind.ADMIN -> "Relay team"; OfficialKind.ANNOUNCEMENT -> "Announcement"; OfficialKind.VERIFICATION -> "Verification"; OfficialKind.SYSTEM -> "Relay"; else -> "Automatic" }, style = MaterialTheme.typography.labelSmall, color = colors.accent)
+                                    if (mine) Text(when (m.kind) { OfficialKind.AI -> "Relay AI"; OfficialKind.ADMIN -> "Relay team"; OfficialKind.ANNOUNCEMENT -> "Announcement"; OfficialKind.VERIFICATION -> "Verification"; OfficialKind.SYSTEM -> "Relay"; else -> "Automatic" }, style = MaterialTheme.typography.labelSmall, color = colors.accent)
                                     Text(if (m.deleted) "Message unsent" else m.text.orEmpty(), color = colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
                                     Text(m.at.short(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                                 }
@@ -990,15 +1001,15 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     var reqs by remember(loaded) { mutableStateOf(loaded.requirements.joinToString("\n")) }
     val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.QR, it) { path -> s = s.copy(qr = path) } } }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.AVATAR, it) {} } }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp).imePadding()) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Verification payment", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         Text("Verification opens only once the fee and the QR code are set and it's switched on below.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(fee, { fee = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, label = { Text("Fee") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-            OutlinedTextField(s.currency, { s = s.copy(currency = it.uppercase().take(3)) }, label = { Text("Currency") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(fee, { fee = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, label = { Text("Fee") }, singleLine = true, enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            OutlinedTextField(s.currency, { s = s.copy(currency = it.uppercase().take(3)) }, label = { Text("Currency") }, singleLine = true, enabled = !state.busy, modifier = Modifier.weight(1f))
         }
-        OutlinedTextField(s.method, { s = s.copy(method = it.take(40)) }, label = { Text("Payment method") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(s.note, { s = s.copy(note = it.take(500)) }, label = { Text("Payment note shown to people") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(s.method, { s = s.copy(method = it.take(40)) }, label = { Text("Payment method") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(s.note, { s = s.copy(note = it.take(500)) }, label = { Text("Payment note shown to people") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             if (s.qr != null) AsyncImage(model = MediaRef("relay-files/${s.qr}"), contentDescription = "Payment QR code", modifier = Modifier.size(96.dp))
             Spacer(Modifier.width(8.dp))
@@ -1017,30 +1028,30 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
         if (s.qr != loaded.qr) {
             Text("Tap Save settings below to apply the QR code change.", style = MaterialTheme.typography.labelSmall, color = colors.accent, modifier = Modifier.padding(top = 4.dp))
         }
-        OutlinedTextField(reqs, { reqs = it.take(2000) }, label = { Text("Requirements, one per line") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(wait, { wait = it.filter(Char::isDigit).take(5) }, label = { Text("Usual waiting time (minutes)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(reqs, { reqs = it.take(2000) }, label = { Text("Requirements, one per line") }, minLines = 2, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(wait, { wait = it.filter(Char::isDigit).take(5) }, label = { Text("Usual waiting time (minutes)") }, singleLine = true, enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Allow sending another receipt", color = colors.textPrimary, modifier = Modifier.weight(1f))
-            Switch(s.allowResubmit, { s = s.copy(allowResubmit = it) })
+            Switch(s.allowResubmit, { s = s.copy(allowResubmit = it) }, enabled = !state.busy)
         }
         Spacer(Modifier.height(14.dp))
         Text("Features", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         RelaySettings.FEATURES.forEach { key ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(featureNames[key] ?: key, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(s.features[key] ?: false, { s = s.copy(features = s.features + (key to it)) })
+                Switch(s.features[key] ?: false, { s = s.copy(features = s.features + (key to it)) }, enabled = !state.busy)
             }
         }
-        OutlinedTextField(s.githubRepo, { s = s.copy(githubRepo = it.trim().take(100)) }, label = { Text("GitHub repository (owner/name)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(s.githubRepo, { s = s.copy(githubRepo = it.trim().take(100)) }, label = { Text("GitHub repository (owner/name)") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(14.dp))
         Text("Relay's words", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         Text("Leave one empty to use the built-in words (up to 1000 characters each).", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         RelaySettings.TEXTS.forEach { key ->
-            OutlinedTextField(s.texts[key].orEmpty(), { s = s.copy(texts = s.texts + (key to it.take(1000))) }, label = { Text(textNames[key] ?: key) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(s.texts[key].orEmpty(), { s = s.copy(texts = s.texts + (key to it.take(1000))) }, label = { Text(textNames[key] ?: key) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(14.dp))
         Text("Relay's profile", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-        OutlinedTextField(s.relayBio, { s = s.copy(relayBio = it.take(160)) }, label = { Text("Bio") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(s.relayBio, { s = s.copy(relayBio = it.take(160)) }, label = { Text("Bio") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             OutlinedButton(onClick = { pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !state.busy) { Text("Change Relay's photo") }
             Text("Saves right away", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)

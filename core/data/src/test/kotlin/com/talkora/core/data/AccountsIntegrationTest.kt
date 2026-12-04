@@ -79,7 +79,7 @@ class AccountsIntegrationTest {
         }
         val account = Account(client, store, sessions, scope)
         val auth = SupabaseAuthRepository(client, account, store, { createThrowawayClient(BackendConfig(address, key)) }, {}, scope)
-        val profiles = SupabaseProfileRepository(client, account) { fail(AppError.Unknown) }
+        val profiles = SupabaseProfileRepository(client, account, photos = { fail(AppError.Unknown) })
         val settings = SupabaseSettingsRepository(client, account, store)
 
         init {

@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -114,6 +118,7 @@ class FriendsViewModel @Inject constructor(
                     return@collect
                 }
                 searching.value = true
+                error.value = null
                 when (val res = profiles.search(clean)) {
                     is AppResult.Success -> results.value = res.value
                     is AppResult.Failure -> { results.value = emptyList(); error.value = res.error.toUserMessage() }
@@ -130,7 +135,16 @@ class FriendsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FriendsUiState())
 
     fun onQuery(value: String) {
-        query.value = value.take(30)
+        val next = value.take(30)
+        query.value = next
+        val clean = next.trim().removePrefix("@")
+        if (clean.length >= 3) {
+            searching.value = true
+            error.value = null
+        } else {
+            searching.value = false
+            results.value = emptyList()
+        }
     }
 
     fun add(profile: Profile) = act(profile.id) {
@@ -238,7 +252,12 @@ fun FriendsScreen(
                 actionLabel = "Add friend",
                 onAction = onAddFriend,
             )
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 112.dp)) {
+            else -> LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    bottom = 112.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                ),
+            ) {
                 if (state.incoming.isNotEmpty()) {
                     item(key = "h-in") { Header("Friend requests (${state.incoming.size})") }
                     items(state.incoming, key = { "in-" + it.user.value }) { f ->
@@ -291,7 +310,7 @@ fun FriendsScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.surfaceElevated,
         ) {
-            Column(Modifier.padding(bottom = 24.dp)) {
+            Column(Modifier.navigationBarsPadding().padding(bottom = 24.dp)) {
                 Text(f.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 SettingsRow(icon = TalkoraIcons.ChatBubble, title = "Message", showChevron = false, onClick = { picked = null; onOpen(f) })
                 // Relay is the app's own account: it takes no calls and always stays.
@@ -329,7 +348,7 @@ fun AddFriendScreen(
     onScan: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
             Spacer(Modifier.width(12.dp))
@@ -342,6 +361,7 @@ fun AddFriendScreen(
         )
         val clean = state.query.trim().removePrefix("@")
         when {
+            state.error != null -> Text(state.error, color = colors.destructive, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
             clean.length < 3 -> Text(
                 "Type at least 3 letters of their username.", color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(20.dp),
@@ -394,12 +414,18 @@ private fun PersonRow(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TalkoraAvatar(name = name, photo = photo, size = 48.dp, isOnline = online)
+        TalkoraAvatar(name = name, photo = photo, size = 48.dp, isOnline = online, ring = com.talkora.ui.relay.verifiedRing(user))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                com.talkora.ui.relay.NameBadge(user, 15.dp, Modifier.padding(start = 5.dp))
+                com.talkora.ui.relay.NameBadge(
+                    user = user,
+                    size = 15.dp,
+                    modifier = Modifier.padding(start = 5.dp),
+                    name = name,
+                    photo = photo,
+                )
             }
             Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -410,13 +436,27 @@ private fun PersonRow(
 @Composable
 private fun SmallButton(label: String, primary: Boolean = false, busy: Boolean, enabled: Boolean = !busy, onClick: () -> Unit) {
     val colors = TalkoraTheme.colors
+    val active = enabled && !busy
     Surface(
-        onClick = { if (enabled && !busy) onClick() }, shape = CircleShape,
-        color = if (primary) colors.accent else colors.surfaceSubtle,
+        onClick = onClick,
+        enabled = active,
+        shape = CircleShape,
+        color = when {
+            primary && active -> colors.accent
+            primary -> colors.accent.copy(alpha = 0.45f)
+            active -> colors.surfaceSubtle
+            else -> colors.surfaceSubtle.copy(alpha = 0.55f)
+        },
     ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             if (busy) CircularProgressIndicator(color = if (primary) colors.onAccent else colors.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            else Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (primary) colors.onAccent else colors.textPrimary, maxLines = 1)
+            else Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (primary) colors.onAccent else colors.textPrimary.copy(alpha = if (active) 1f else 0.5f),
+                maxLines = 1,
+            )
         }
     }
 }

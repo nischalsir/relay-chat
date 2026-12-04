@@ -1,0 +1,451 @@
+package com.talkora.ui.stories
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.NoteSong
+import com.talkora.ui.components.TalkoraAvatar
+import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.theme.TalkoraTheme
+
+/** Instagram-style thought-bubble pill with its two signature trailing dots resting on the avatar. */
+@Composable
+internal fun InstagramThoughtPill(
+    text: String,
+    hasNote: Boolean,
+    closeFriends: Boolean,
+    verifiedGlow: Boolean = false,
+    songTitle: String? = null,
+    maxLines: Int = 2,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val green = Color(0xFF22C55E)
+    val verifiedBlue = Color(0xFF0095F6)
+    val bg = when {
+        hasNote -> colors.surfaceElevated
+        else -> colors.surfaceSubtle
+    }
+    val stroke = when {
+        closeFriends -> green.copy(alpha = 0.75f)
+        verifiedGlow && hasNote -> verifiedBlue.copy(alpha = 0.75f)
+        hasNote -> colors.divider
+        else -> colors.divider.copy(alpha = 0.7f)
+    }
+    Column(horizontalAlignment = Alignment.Start) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
+            color = bg,
+            shadowElevation = if (hasNote) 3.dp else 1.dp,
+            border = BorderStroke(if (closeFriends || (verifiedGlow && hasNote)) 1.1.dp else 0.75.dp, stroke),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                val showText = songTitle.isNullOrBlank() || !text.startsWith("🎵 ")
+                if (!songTitle.isNullOrBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (closeFriends && !showText) {
+                            Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.size(10.dp))
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = "🎵 $songTitle",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            color = colors.accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (showText) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (closeFriends) {
+                            Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.size(10.dp))
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                            color = if (hasNote) colors.textPrimary else colors.textSecondary,
+                            maxLines = maxLines,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+        // Signature two thought-bubble dots connecting pill to the top of the avatar.
+        Box(
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .border(0.75.dp, stroke, CircleShape),
+        )
+        Box(
+            modifier = Modifier
+                .padding(start = 18.dp, top = 1.dp)
+                .size(4.5.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .border(0.5.dp, stroke, CircleShape),
+        )
+    }
+}
+
+/** Instagram-style full-screen visual Note composer: type directly inside the thought bubble floating over your avatar. */
+@Composable
+internal fun InstagramNoteComposerDialog(
+    myName: String,
+    myPhoto: MediaRef?,
+    initialText: String,
+    initialSong: NoteSong? = null,
+    hasExistingNote: Boolean = false,
+    initialCloseFriends: Boolean,
+    closeFriendsCount: Int,
+    onEditCloseFriends: () -> Unit,
+    onDismiss: () -> Unit,
+    onClear: () -> Unit,
+    onShare: (text: String, closeFriendsOnly: Boolean, song: NoteSong?) -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val verified = com.talkora.ui.relay.LocalVerified.current
+    val maxNoteChars = if (verified.isVerified) 120 else 60
+    var draft by remember(initialText) { mutableStateOf(initialText) }
+    var closeFriendsOnly by remember(initialCloseFriends) { mutableStateOf(initialCloseFriends) }
+    var selectedSong by remember(initialSong) { mutableStateOf(initialSong) }
+    var pickingMusic by remember { mutableStateOf(false) }
+    val green = Color(0xFF22C55E)
+    val canShare = draft.trim().isNotEmpty() || selectedSong != null
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            // Top bar: Close · "New note" · Share
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Close, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Text(
+                    text = "New note",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    onClick = {
+                        if (closeFriendsOnly && closeFriendsCount == 0) {
+                            onEditCloseFriends()
+                        } else if (canShare) {
+                            onShare(draft.trim(), closeFriendsOnly, selectedSong)
+                        }
+                    },
+                    enabled = canShare,
+                    shape = CircleShape,
+                    color = if (canShare) (if (closeFriendsOnly) green else colors.accent) else colors.surfaceSubtle,
+                ) {
+                    Text(
+                        text = "Share",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (canShare) Color.White else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Center visual stage: live thought-bubble right on top of your large circular avatar
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.padding(top = 62.dp)) {
+                            TalkoraAvatar(name = myName, photo = myPhoto, size = 108.dp)
+                        }
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = colors.surfaceElevated,
+                                shadowElevation = 6.dp,
+                                border = BorderStroke(
+                                    width = if (closeFriendsOnly) 1.5.dp else 1.dp,
+                                    color = if (closeFriendsOnly) green else colors.divider,
+                                ),
+                                modifier = Modifier.width(240.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        selectedSong?.let { song ->
+                                            Text(
+                                                text = "🎵 ${song.title}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(bottom = 4.dp),
+                                            )
+                                        }
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (draft.isEmpty()) {
+                                                Text(
+                                                    text = if (selectedSong != null) "Add a thought (optional)…" else "Share a thought…",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = colors.textSecondary,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = draft,
+                                                onValueChange = { draft = it.replace('\n', ' ').take(maxNoteChars) },
+                                                textStyle = TextStyle(
+                                                    color = colors.textPrimary,
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    textAlign = TextAlign.Center,
+                                                ),
+                                                cursorBrush = SolidColor(if (closeFriendsOnly) green else colors.accent),
+                                                maxLines = 4,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 42.dp)
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, if (closeFriendsOnly) green else colors.divider, CircleShape),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 54.dp, top = 2.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, if (closeFriendsOnly) green else colors.divider, CircleShape),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "${draft.length}/$maxNoteChars · Disappears in 24h",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary,
+                    )
+                    if (!verified.isVerified && draft.length >= 48) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            onClick = { verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.EXTENDED_NOTES) },
+                            shape = CircleShape,
+                            color = Color(0xFF0095F6).copy(alpha = 0.14f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                com.talkora.ui.relay.VerifiedMark(size = 13.dp)
+                                Text(
+                                    text = "Unlock 120-char notes with Verified",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF0095F6),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    val chosen = selectedSong
+                    if (chosen != null) {
+                        NoteMusicCard(
+                            song = chosen,
+                            autoPlay = true,
+                            paused = pickingMusic,
+                            onRemove = { selectedSong = null },
+                            onClick = { pickingMusic = true },
+                        )
+                    } else {
+                        Surface(
+                            onClick = { pickingMusic = true },
+                            shape = CircleShape,
+                            color = colors.surfaceSubtle,
+                            border = BorderStroke(0.75.dp, colors.divider),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("🎵", fontSize = 15.sp)
+                                Text("Add music", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            }
+                        }
+                    }
+                    if (hasExistingNote || initialText.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = onClear) {
+                            Text("Leave empty / Delete note", color = colors.destructive, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            if (pickingMusic) {
+                MusicPickerSheet(
+                    initialSong = selectedSong,
+                    onDismiss = { pickingMusic = false },
+                    onPick = { picked ->
+                        selectedSong = picked
+                        pickingMusic = false
+                    },
+                )
+            }
+
+            // Bottom Instagram-style audience bar: Friends vs Close Friends (+ Edit list)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    onClick = { closeFriendsOnly = false },
+                    shape = CircleShape,
+                    color = if (!closeFriendsOnly) colors.accentSoft else colors.surfaceSubtle,
+                    border = if (!closeFriendsOnly) BorderStroke(1.dp, colors.accent) else null,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(TalkoraIcons.Friends, null, tint = if (!closeFriendsOnly) colors.accent else colors.textSecondary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Friends",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (!closeFriendsOnly) colors.accent else colors.textSecondary,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        closeFriendsOnly = true
+                        if (closeFriendsCount == 0) onEditCloseFriends()
+                    },
+                    shape = CircleShape,
+                    color = if (closeFriendsOnly) green.copy(alpha = 0.16f) else colors.surfaceSubtle,
+                    border = if (closeFriendsOnly) BorderStroke(1.dp, green) else null,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(TalkoraIcons.Star, null, tint = if (closeFriendsOnly) green else colors.textSecondary, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (closeFriendsCount > 0) "Close Friends ($closeFriendsCount)" else "Close Friends",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (closeFriendsOnly) green else colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onEditCloseFriends,
+                    shape = CircleShape,
+                    color = colors.surfaceSubtle,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Edit, contentDescription = "Edit Close Friends", tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}

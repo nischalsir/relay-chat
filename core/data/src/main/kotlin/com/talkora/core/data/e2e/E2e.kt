@@ -65,6 +65,12 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
 
     @Volatile private var levelSent: Int? = null
 
+    private fun storeFor(local: E2eLocalRow): SignalStore? {
+        store?.let { return it }
+        if (runCatching { Sealer.open(local.identity) }.isFailure) return null
+        return SignalStore(dao, local).also { store = it }
+    }
+
     private suspend fun register(me: String) {
         wipeKeys()
         val identity = IdentityKeyPair.generate()
@@ -106,6 +112,9 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             // Old ones stay a month: messages started with them may still be on the way.
             dao.records(SignalStore.SIGNED).map { SignedPreKeyRecord(Sealer.open(it.record)) }
                 .filter { now - it.timestamp > MONTH }.forEach { dao.removeRecord(SignalStore.SIGNED, it.id) }
+            dao.records(SignalStore.KYBER_LAST).mapNotNull { runCatching { KyberPreKeyRecord(Sealer.open(it.record)) }.getOrNull() }
+                .filter { it.id != last.id && now - it.timestamp > MONTH }
+                .forEach { dao.removeRecord(SignalStore.KYBER_LAST, it.id) }
             dao.putLocal(local.copy(signedRotatedAt = now))
             store = SignalStore(dao, dao.local()!!)
         }
@@ -135,7 +144,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
      * Sends a waiting text message encrypted. Null means the other person has no keys yet (an older app), and it
      * should go the old way.
      */
-    suspend fun sendText(row: MessageRow, members: List<String>): MessageRow? {
+    suspend fun sendText(row: MessageRow): MessageRow? {
         if (!willEncrypt(row.conversationId)) return null
         // A link preview's picture is encrypted like any file.
         val previewJson = row.preview?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
@@ -147,23 +156,35 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             previewKey = upload(path, picture)
             previewPath = path
         }
-        val content = buildJsonObject {
-            put("v", 1)
-            put("t", row.type)
-            row.text?.let { put("text", it) }
-            if (previewJson != null) put("preview", buildJsonObject {
+        val wirePreview = previewJson?.let {
+            buildJsonObject {
                 for (k in listOf("url", "title", "description", "site")) previewJson[k]?.let { put(k, it) }
                 if (previewPath != null) {
                     put("image_path", previewPath)
                     put("image_key", previewKey!!.text)
                     put("image_digest", previewKey.digestText)
                 }
-            })
+            }
+        }
+        val content = buildJsonObject {
+            put("v", 1)
+            put("t", row.type)
+            row.text?.let { put("text", it) }
+            if (wirePreview != null) put("preview", wirePreview)
         }
         val files = previewPath?.let { buildJsonObject { put("preview_path", it) } }
         val card = send(row, content, files) ?: return null
-        // This phone shows its own picture, not a download of it.
-        return card.toRow().copy(type = row.type, text = row.text, preview = row.preview, encrypted = true)
+        if (wirePreview != null) remember(fileKeysOf(null, wirePreview))
+        val savedPreview = if (wirePreview != null && previewJson["local_image"] != null) {
+            buildJsonObject {
+                wirePreview.forEach { (k, v) -> put(k, v) }
+                previewJson["local_image"]?.let { put("local_image", it) }
+            }.toString()
+        } else {
+            wirePreview?.toString() ?: row.preview
+        }
+        // Keep encrypted preview metadata so cache eviction, restore, and resends keep working.
+        return card.toRow().copy(type = row.type, text = row.text, preview = savedPreview, encrypted = true)
     }
 
     /** Keys of files this phone sent, so it can open them again later. */
@@ -218,7 +239,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun send(row: MessageRow, content: JsonObject, files: JsonObject?): com.talkora.core.data.MessageCard? = lock.withLock {
         if (!sending) return@withLock null
         val local = io { dao.local() } ?: return@withLock null
-        val store = store ?: return@withLock null
+        val store = io { storeFor(local) } ?: return@withLock null
         val members = peopleOf(row.conversationId, local.userId) ?: return@withLock null
         val plain = content.toString().toByteArray()
         repeat(2) { attempt ->
@@ -264,7 +285,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun safetyKeys(me: String, other: String): Pair<List<ByteArray>, List<ByteArray>>? = lock.withLock {
         io {
             val local = dao.local()?.takeIf { it.userId == me } ?: return@io null
-            val store = store ?: return@io null
+            val store = storeFor(local) ?: return@io null
             val devices = remote.devicesOf(listOf(me, other)).filterNot { it.userId == me && it.deviceId == local.deviceId }
             if (devices.none { it.userId == other }) return@io null
             devices.groupBy { it.userId }.forEach { (user, list) ->
@@ -283,7 +304,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun wrapCallKey(peer: String, key: ByteArray): String? = lock.withLock {
         io {
             val local = dao.local() ?: return@io null
-            val store = store ?: return@io null
+            val store = storeFor(local) ?: return@io null
             val devices = remote.devicesOf(listOf(peer)).filter { it.userId == peer }
             if (devices.isEmpty() || devices.any { it.level < CALL_LEVEL }) return@io null
             val missing = devices.map { it.deviceId }.filter { !store.containsSession(SignalProtocolAddress(peer, it)) }
@@ -304,7 +325,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun openCallKey(sender: String, wrap: String): ByteArray? = lock.withLock {
         io {
             val local = dao.local() ?: return@io null
-            val store = store ?: return@io null
+            val store = storeFor(local) ?: return@io null
             runCatching {
                 val o = Json.parseToJsonElement(wrap).jsonObject
                 val from = o["d"]!!.jsonPrimitive.content.toInt()
@@ -342,7 +363,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
      */
     suspend fun openWaiting(me: String) = lock.withLock {
         val local = io { dao.local() } ?: return@withLock
-        val store = store ?: return@withLock
+        val store = io { storeFor(local) } ?: return@withLock
         val waiting = chats.waitingToOpen(200)
         // Envelopes for messages already opened here are edits (or answers to an earlier "send it again").
         val pending = runCatching { remote.pending(local.deviceId) }.getOrDefault(emptyList())
@@ -354,13 +375,16 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         for (row in edits) {
             val e = envelopes[row.id] ?: continue
             val sender = e.senderId ?: row.senderId ?: continue
-            val plain = io { runCatching { decrypt(store, sender, e) }.getOrNull() }
+            val plain = io {
+                runCatching { decrypt(store, sender, e) }.onFailure {
+                    if (e.senderDevice != null) store.deleteSession(SignalProtocolAddress(sender, e.senderDevice))
+                }.getOrNull()
+            }
             val content = plain?.let { runCatching { Json.parseToJsonElement(it.decodeToString()).jsonObject }.getOrNull() }
             if (content?.get("edit")?.jsonPrimitive?.contentOrNull == "true" || content?.get("edit")?.toString() == "true") {
                 content["text"]?.jsonPrimitive?.contentOrNull?.let { chats.editedHere(row.id, it) }
             }
-            // Read, or unreadable twice over: either way the envelope is done with.
-            opened += row.id
+            if (plain != null) opened += row.id
         }
         for (row in waiting) {
             // Scheduled from this phone: the server has no envelope for it here, but this phone kept what it said.
@@ -406,7 +430,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     /** An edit of an encrypted message: the new words, encrypted again for every phone. */
     suspend fun edit(row: MessageRow, text: String): MessageRow = lock.withLock {
         val local = io { dao.local() } ?: error("no keys")
-        val store = store ?: error("no keys")
+        val store = io { storeFor(local) } ?: error("no keys")
         val people = peopleOf(row.conversationId, local.userId) ?: error("no chat")
         val content = buildJsonObject {
             put("v", 1)
@@ -432,7 +456,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     suspend fun schedule(messageId: String, conversation: String, text: String, at: String, replyTo: String?): Boolean = lock.withLock {
         if (!sending) return@withLock false
         val local = io { dao.local() } ?: return@withLock false
-        val store = store ?: return@withLock false
+        val store = io { storeFor(local) } ?: return@withLock false
         val people = peopleOf(conversation, local.userId) ?: return@withLock false
         val content = buildJsonObject {
             put("v", 1)
@@ -467,10 +491,11 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         val need = rows.filter { it.type == "encrypted" && !it.unsent && !it.hidden }
         if (need.isEmpty()) return@withLock rows
         val local = io { dao.local() } ?: return@withLock rows
-        val store = store ?: return@withLock rows
+        val store = io { storeFor(local) } ?: return@withLock rows
         val envelopes = runCatching { remote.envelopes(local.deviceId, need.map { it.id }) }.getOrDefault(emptyList()).associateBy { it.messageId }
         val opened = mutableListOf<String>()
-        val result = rows.map { row ->
+        val decrypted = mutableMapOf<String, MessageRow>()
+        val firstPass = rows.map { row ->
             if (row !in need) return@map row
             val kept = if (row.senderId == me) io { dao.outgoing(row.id) } else null
             val content = if (kept != null) {
@@ -482,10 +507,21 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
                 opened += row.id
                 runCatching { Json.parseToJsonElement(plain.decodeToString()).jsonObject }.getOrNull()
             }
+            val type = typeOf(content)
+            val text = textOf(content)
             val media = content?.get("media") as? JsonObject
             val keys = fileKeysOf(media, content?.get("preview") as? JsonObject)
             if (keys.isNotEmpty()) io { dao.putFileKeys(keys) }
-            row.copy(type = typeOf(content), text = textOf(content), preview = previewOf(content), media = media?.toString() ?: row.media, encrypted = true)
+            chats.quoteOpened(row.id, type, (text ?: media?.get("file_name")?.jsonPrimitive?.contentOrNull)?.take(200))
+            row.copy(type = type, text = text, preview = previewOf(content), media = media?.toString() ?: row.media, encrypted = true)
+                .also { decrypted[it.id] = it }
+        }
+        val result = if (decrypted.isEmpty()) firstPass else firstPass.map { row ->
+            val q = if (row.replyToId != null && row.replyText == null && row.replyType == "encrypted") decrypted[row.replyToId] else null
+            if (q == null || q.unsent) row else {
+                val quote = q.text ?: q.media?.let { runCatching { com.talkora.core.data.mediaJson.decodeFromString(com.talkora.core.data.MediaInfo.serializer(), it).fileName }.getOrNull() }
+                row.copy(replyText = quote?.take(200), replyType = q.type)
+            }
         }
         if (opened.isNotEmpty()) runCatching { remote.ack(local.deviceId, opened) }
         result
@@ -494,9 +530,11 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     /** Other phones that could not open a message from this phone get a fresh envelope. */
     suspend fun answerRequests() = lock.withLock {
         val local = io { dao.local() } ?: return@withLock
-        val store = store ?: return@withLock
+        val store = io { storeFor(local) } ?: return@withLock
         for (ask in remote.asked(local.deviceId)) {
-            val row = chats.message(ask.messageId)?.takeIf { it.encrypted && it.text != null && !it.unsent } ?: continue
+            val row = chats.message(ask.messageId)?.takeIf {
+                it.encrypted && it.state == MessageRow.STORED && it.type != "encrypted" && !it.unsent && !it.hidden && (it.text != null || it.media != null)
+            } ?: continue
             runCatching {
                 val address = SignalProtocolAddress(ask.userId, ask.deviceId)
                 io { store.deleteSession(address) }
@@ -561,7 +599,9 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             row.media?.let { m -> runCatching { Json.parseToJsonElement(m).jsonObject }.getOrNull()?.let { put("media", it) } }
             row.preview?.let { p ->
                 runCatching { Json.parseToJsonElement(p).jsonObject }.getOrNull()?.let { o ->
-                    put("preview", buildJsonObject { for (k in listOf("url", "title", "description", "site")) o[k]?.let { put(k, it) } })
+                    put("preview", buildJsonObject {
+                        for (k in listOf("url", "title", "description", "site", "image_path", "image_key", "image_digest")) o[k]?.let { put(k, it) }
+                    })
                 }
             }
         }

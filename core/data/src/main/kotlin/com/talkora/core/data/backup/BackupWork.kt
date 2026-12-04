@@ -34,16 +34,19 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
-internal class WorkBackupSchedule(private val context: Context) : BackupSchedule {
+internal class WorkBackupSchedule(
+    private val context: Context,
+    private val workName: String = NAME,
+) : BackupSchedule {
     override fun start() {
         val request = PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(true).build())
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(workName, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     override fun stop() {
-        WorkManager.getInstance(context).cancelUniqueWork(NAME)
+        WorkManager.getInstance(context).cancelUniqueWork(workName)
     }
 
     private companion object {

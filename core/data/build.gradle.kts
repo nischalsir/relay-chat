@@ -21,6 +21,10 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // Integration tests need the local stack's address and publishable key, or they are skipped.
 tasks.withType<Test>().configureEach {
     listOf("TALKORA_TEST_URL", "TALKORA_TEST_KEY", "TALKORA_TEST_MAIL").forEach { name ->
@@ -49,7 +53,6 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.media3.common)
     implementation(libs.media3.effect)
     implementation(libs.media3.transformer)
     implementation(libs.media3.exoplayer)

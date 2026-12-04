@@ -4,7 +4,6 @@ import kotlinx.coroutines.async
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.MessageKind
-import io.github.jan.supabase.SupabaseClient
 import com.talkora.core.contracts.TransferState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -47,7 +46,6 @@ internal val mediaJson = Json {
 
 /** Compresses, uploads and sends one waiting photo, video or document. */
 internal class MediaOutbox(
-    private val client: SupabaseClient,
     private val remote: ChatRemote,
     private val preparer: MediaPreparer,
     private val files: StoredFiles,
@@ -141,11 +139,13 @@ internal class MediaOutbox(
     }
 
     suspend fun fetchAhead(row: MessageRow) {
-        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return
-        if (info.path.isNotEmpty() && info.sizeBytes <= AHEAD_BYTES) files.get("$BUCKET/${info.path}")
+        val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return
+        if (info.path.isNotEmpty() && info.sizeBytes <= AHEAD_BYTES) files.get("$BUCKET/${info.path}", confirmReceipt = !info.once)
     }
 
     suspend fun takeOnce(path: String, extension: String): File = files.takeOnce(path, extension)
+
+    suspend fun finishOnce(path: String) = files.finishOnce(path)
 
     /** Whether the file is already on this device, or on its way. */
     fun transfer(path: String): TransferState = when {

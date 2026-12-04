@@ -83,7 +83,7 @@ import javax.inject.Inject
 class SafetyViewModel @Inject constructor(private val safety: SafetyNumbers) : ViewModel() {
     private val user = MutableStateFlow<UserId?>(null)
     val state: StateFlow<SafetyState> = user.filterNotNull().flatMapLatest { safety.state(it) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SafetyState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SafetyState())
 
     var number by mutableStateOf<SafetyNumber?>(null)
         private set
@@ -106,6 +106,12 @@ class SafetyViewModel @Inject constructor(private val safety: SafetyNumbers) : V
     }
 
     fun load(other: UserId) {
+        if (user.value != other) {
+            number = null
+            unavailable = false
+            problem = null
+            matched = null
+        }
         user.value = other
         viewModelScope.launch { refresh(other) }
     }
@@ -178,6 +184,10 @@ fun SafetyScreen(name: String, other: UserId?, vm: SafetyViewModel, onBack: () -
         Spacer(Modifier.height(20.dp))
         val number = vm.number
         when {
+            other == null -> Text(
+                "Safety numbers are only available for one-to-one chats.",
+                style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, textAlign = TextAlign.Center,
+            )
             vm.loading && number == null -> CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
             vm.unavailable -> Text(
                 "Not available yet. It shows once you and $name both have the latest Relay open and signed in.",
@@ -252,11 +262,13 @@ private fun SafetyCode(number: SafetyNumber) {
     Spacer(Modifier.height(18.dp))
     val groups = SafetyNumbers.groups(number.digits)
     Column(
-        Modifier.semantics { contentDescription = "Safety number " + groups.joinToString(" ") },
+        Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Safety number " + groups.joinToString(" ") },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         groups.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach {
                     Text(it, fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 1.sp, color = colors.textPrimary, maxLines = 1)
                 }

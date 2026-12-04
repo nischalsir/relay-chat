@@ -67,23 +67,27 @@ internal class MessageNotifications(private val context: Context, private val so
         val request: Boolean = false,
         /** Set for a group chat: its name, shown over the messages. */
         val group: String? = null,
+        /** Account that owns this notification, verified in [MessageActionReceiver]. */
+        val accountId: String? = null,
     )
 
     @Synchronized
     fun add(message: Incoming) {
-        val old = styleOf(message.conversationId)
+        val tag = message.conversationId.ifBlank { "story_react" }
+        val old = styleOf(tag)
         // Pushes may be repeated.
         if (old?.messages?.any { it.extras.getString(MESSAGE) == message.messageId } == true) return
         val icon = message.picture?.let(IconCompat::createWithBitmap)
         val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Relay" }).setIcon(icon).build()
-        if (!message.request) remember(message.conversationId, sender)
+        val actionable = !message.request && message.conversationId.isNotBlank()
+        if (actionable) remember(message.conversationId, sender)
         val style = copyOf(old)
         if (message.group != null) style.setConversationTitle(message.group).setGroupConversation(true)
         style.addMessage(
             NotificationCompat.MessagingStyle.Message(message.text, message.sentAt, sender)
                 .apply { extras.putString(MESSAGE, message.messageId) },
         )
-        show(message.conversationId, style, message.messageId, quiet = false, message.picture, message.request)
+        show(message.conversationId, style, message.messageId, quiet = false, message.picture, !actionable, message.accountId)
     }
 
     /** An answer typed in the notification. */
@@ -134,11 +138,12 @@ internal class MessageNotifications(private val context: Context, private val so
     }
 
     /** [request]: they want to be friends; otherwise they said yes. Opens the Friends tab. */
+    @SuppressLint("MissingPermission")
     fun friend(senderId: String, name: String, request: Boolean, picture: Bitmap?) {
-        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
             .putExtra(LaunchExtras.FRIENDS, true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val notification = NotificationCompat.Builder(context, NotificationChannels.MESSAGES)
+        val notification = NotificationCompat.Builder(context, channel())
             .setSmallIcon(R.drawable.ic_message)
             .setContentTitle(name.ifBlank { "Relay" })
             .setContentText(if (request) "Wants to be your friend" else "Accepted your friend request. Say hi!")
@@ -165,10 +170,11 @@ internal class MessageNotifications(private val context: Context, private val so
     @SuppressLint("MissingPermission") // Without it nothing is shown, which is what was chosen.
     private fun show(
         conversationId: String, style: NotificationCompat.MessagingStyle, lastMessage: String, quiet: Boolean,
-        picture: Bitmap? = null, request: Boolean = false,
+        picture: Bitmap? = null, request: Boolean = false, accountId: String? = null,
     ) {
+        val tag = conversationId.ifBlank { "story_react" }
         val reply = NotificationCompat.Action.Builder(
-            R.drawable.ic_message, "Reply", action(MessageActionReceiver.REPLY, conversationId, lastMessage, mutable = true),
+            R.drawable.ic_message, "Reply", action(MessageActionReceiver.REPLY, conversationId, lastMessage, mutable = true, accountId = accountId),
         )
             .addRemoteInput(RemoteInput.Builder(MessageActionReceiver.TEXT).setLabel("Reply").build())
             .setAllowGeneratedReplies(true)
@@ -177,7 +183,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .build()
         // Tapping React shows the quick reactions as buttons; the one picked goes to the newest message.
         val react = NotificationCompat.Action.Builder(
-            R.drawable.ic_message, "React", action(MessageActionReceiver.REACT, conversationId, lastMessage, mutable = true),
+            R.drawable.ic_message, "React", action(MessageActionReceiver.REACT, conversationId, lastMessage, mutable = true, accountId = accountId),
         )
             .addRemoteInput(
                 RemoteInput.Builder(MessageActionReceiver.EMOJI).setLabel("React")
@@ -189,12 +195,12 @@ internal class MessageNotifications(private val context: Context, private val so
             .setShowsUserInterface(false)
             .build()
         val read = NotificationCompat.Action.Builder(
-            R.drawable.ic_message, "Mark as read", action(MessageActionReceiver.READ, conversationId, lastMessage, mutable = false),
+            R.drawable.ic_message, "Mark as read", action(MessageActionReceiver.READ, conversationId, lastMessage, mutable = false, accountId = accountId),
         )
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
-        val channel = channel(conversationId)
+        val channel = channel(conversationId.ifBlank { null })
         val hidden = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_message).setContentTitle("Relay").setContentText("New message").build()
         val notification: Notification = NotificationCompat.Builder(context, channel)
@@ -211,7 +217,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .setSilent(quiet)
             .apply {
                 picture?.let(::setLargeIcon)
-                if (!request) {
+                if (!request && conversationId.isNotBlank()) {
                     setShortcutId(conversationId)
                     setLocusId(LocusIdCompat(conversationId))
                     addAction(reply)
@@ -220,7 +226,7 @@ internal class MessageNotifications(private val context: Context, private val so
                 }
             }
             .build()
-        manager.notify(conversationId, ID, notification)
+        manager.notify(tag, ID, notification)
     }
 
     /** Android shows a chat with its picture, and groups it with other conversations, only if it knows it as one. */
@@ -239,7 +245,7 @@ internal class MessageNotifications(private val context: Context, private val so
     private fun openIntent(conversationId: String): Intent =
         // A missing launcher entry must not stop the notification from showing.
         (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
-            .putExtra(LaunchExtras.CONVERSATION_ID, conversationId)
+            .apply { if (conversationId.isNotBlank()) putExtra(LaunchExtras.CONVERSATION_ID, conversationId) }
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     private fun open(conversationId: String): PendingIntent {
@@ -247,10 +253,11 @@ internal class MessageNotifications(private val context: Context, private val so
         return PendingIntent.getActivity(context, conversationId.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun action(name: String, conversationId: String, message: String, mutable: Boolean): PendingIntent {
+    private fun action(name: String, conversationId: String, message: String, mutable: Boolean, accountId: String? = null): PendingIntent {
         val intent = Intent(context, MessageActionReceiver::class.java).setAction(name)
             .putExtra(MessageActionReceiver.CONVERSATION, conversationId)
             .putExtra(MessageActionReceiver.MESSAGE, message)
+            .apply { if (accountId != null) putExtra(MessageActionReceiver.ACCOUNT, accountId) }
         // The typed answer is put into the intent by the system, so this one must be changeable.
         val kind = if (mutable && android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE
         else if (mutable) 0 else PendingIntent.FLAG_IMMUTABLE

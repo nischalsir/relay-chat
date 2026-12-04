@@ -50,8 +50,10 @@ internal data class PreparedMedia(
 internal class MediaFailure(val error: AppError) : Exception()
 
 /** Photos and videos are made smaller. Documents are never changed. */
-internal class MediaPreparer(private val context: Context) {
-    private val outbox = File(context.filesDir, "outbox")
+internal class MediaPreparer(
+    private val context: Context,
+    private val outbox: File = File(context.filesDir, "outbox"),
+) {
 
     /** Access to a picked file can end at any time, so it is copied first. */
     suspend fun copy(source: Uri, id: String, kind: MessageKind): AppResult<PickedFile> = withContext(Dispatchers.IO) {
@@ -156,16 +158,29 @@ internal class MediaPreparer(private val context: Context) {
         }
         val decoded = BitmapFactory.decodeFile(picked.file.path, options)
             ?: throw MediaFailure(AppError.UnsupportedType(picked.mimeType))
-        val photo = decoded.upright(picked.file).fitInside(side)
-        val thumb = File(folder, "thumb.jpg").also { photo.fitInside(THUMB_SIDE).writeJpeg(it, 70) }
+        val upright = decoded.upright(picked.file)
+        if (upright !== decoded) decoded.recycle()
+        val photo = upright.fitInside(side)
+        if (photo !== upright) upright.recycle()
+        return try {
+            val thumbBmp = photo.fitInside(THUMB_SIDE)
+            val thumb = try {
+                File(folder, "thumb.jpg").also { thumbBmp.writeJpeg(it, 70) }
+            } finally {
+                if (thumbBmp !== photo) thumbBmp.recycle()
+            }
 
-        // An animation would stop moving, so a small one is sent as it is.
-        if (picked.mimeType == "image/gif" && picked.file.length() <= MAX_GIF) {
-            return PreparedMedia(picked.file, "image/gif", picked.name, thumb, bounds.outWidth, bounds.outHeight, null)
+            // An animation would stop moving, so a small one is sent as it is.
+            if (picked.mimeType == "image/gif" && picked.file.length() <= MAX_GIF) {
+                PreparedMedia(picked.file, "image/gif", picked.name, thumb, bounds.outWidth, bounds.outHeight, null)
+            } else {
+                // Writing it again also removes metadata such as where it was taken.
+                val out = File(folder, "photo.jpg").also { photo.writeJpeg(it, quality) }
+                PreparedMedia(out, "image/jpeg", picked.name.withExtension("jpg"), thumb, photo.width, photo.height, null)
+            }
+        } finally {
+            photo.recycle()
         }
-        // Writing it again also removes metadata such as where it was taken.
-        val out = File(folder, "photo.jpg").also { photo.writeJpeg(it, quality) }
-        return PreparedMedia(out, "image/jpeg", picked.name.withExtension("jpg"), thumb, photo.width, photo.height, null)
     }
 
     private fun Bitmap.upright(file: File): Bitmap {
@@ -202,22 +217,41 @@ internal class MediaPreparer(private val context: Context) {
                 drawBitmap(this@writeJpeg, 0f, 0f, null)
             }
         }
-        file.outputStream().use { flat.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        try {
+            file.outputStream().use { flat.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        } finally {
+            if (flat !== this) flat.recycle()
+        }
     }
 
     // Videos ---------------------------------------------------------------------------------------
 
     private suspend fun video(picked: PickedFile, folder: File, hd: Boolean): PreparedMedia {
+        // Avoid double-transcoding already compact MP4 exports (e.g. StoryEditor outputs).
+        val maxShortSide = if (hd) HD_VIDEO_SHORT_SIDE else VIDEO_SHORT_SIDE
+        val skipCompress = picked.mimeType == "video/mp4" && picked.file.length() in 1..(12L * MB) && runCatching {
+            val probe = MediaMetadataRetriever()
+            try {
+                probe.setDataSource(picked.file.path)
+                val w = probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val h = probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                minOf(w, h) in 1..maxShortSide
+            } finally {
+                probe.release()
+            }
+        }.getOrDefault(false)
         val out = File(folder, "video.mp4")
-        val converted = compress(picked.file, out, hd)
+        val converted = if (skipCompress) false else compress(picked.file, out, hd)
         val original = picked.file.length()
         val file = when {
+            skipCompress -> picked.file
             // Already small: compressing made it bigger.
             converted && out.length() in 1 until original -> out
             picked.mimeType == "video/mp4" -> picked.file
             converted -> out
             else -> throw MediaFailure(AppError.UnsupportedType(picked.mimeType))
         }
+        if (file !== out) out.delete()
         if (file.length() > MAX_FILE) throw MediaFailure(AppError.TooLarge(MAX_FILE))
 
         var width: Int? = null
@@ -235,7 +269,16 @@ internal class MediaPreparer(private val context: Context) {
             height = if (turned) w else h
             duration = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
             thumb = reader.getFrameAtTime(0)?.let { frame ->
-                File(folder, "thumb.jpg").also { frame.fitInside(THUMB_SIDE).writeJpeg(it, 70) }
+                try {
+                    val scaled = frame.fitInside(THUMB_SIDE)
+                    try {
+                        File(folder, "thumb.jpg").also { scaled.writeJpeg(it, 70) }
+                    } finally {
+                        if (scaled !== frame) scaled.recycle()
+                    }
+                } finally {
+                    frame.recycle()
+                }
             }
         } catch (_: RuntimeException) {
             // A thumbnail is nice to have.
@@ -262,6 +305,7 @@ internal class MediaPreparer(private val context: Context) {
                     }
 
                     override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+                        target.delete()
                         if (waiting.isActive) waiting.resume(false)
                     }
                 })
@@ -272,7 +316,10 @@ internal class MediaPreparer(private val context: Context) {
                 target.path,
             )
             waiting.invokeOnCancellation {
-                android.os.Handler(android.os.Looper.getMainLooper()).post { transformer.cancel() }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    transformer.cancel()
+                    target.delete()
+                }
             }
         }
     }

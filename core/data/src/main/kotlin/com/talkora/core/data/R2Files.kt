@@ -92,7 +92,7 @@ internal class R2Files(
     suspend fun fetch(url: String, target: File, progress: (Float) -> Unit = {}) {
         call(Request.Builder().url(url).get().build()).use { response ->
             if (!response.isSuccessful) throw IOException("download ${response.code}")
-            val body = response.body ?: throw IOException("empty")
+            val body = response.body
             val total = body.contentLength()
             withContext(Dispatchers.IO) {
                 body.byteStream().use { input ->
@@ -144,7 +144,7 @@ internal class R2Files(
             .post(body.toString().toRequestBody(JSON))
             .build()
         return call(request).use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = response.body.string()
             response.code to (runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: JsonObject(emptyMap()))
         }
     }

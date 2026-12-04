@@ -118,7 +118,7 @@ internal fun PollBubbleCard(
     val myChoice = myUserId?.let { me ->
         poll.options.indices.firstOrNull { i -> me in reactions[RelayPoll.OPTION_KEYS[i]].orEmpty() }
     }
-    val barTrack = if (darkBubble) Color.White.copy(alpha = 0.14f) else colors.surfaceSubtle
+    val barTrack = if (darkBubble) Color.White.copy(alpha = 0.14f) else colors.textPrimary.copy(alpha = 0.08f)
     val barFill = if (darkBubble) Color.White.copy(alpha = 0.34f) else colors.accent.copy(alpha = 0.24f)
     val selectedBorder = if (darkBubble) Color.White.copy(alpha = 0.7f) else colors.accent
 

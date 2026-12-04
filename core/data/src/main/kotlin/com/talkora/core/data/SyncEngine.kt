@@ -95,7 +95,12 @@ internal class SyncEngine(
             val row = dao.message(messageId)
             if (row != null && row.type != "encrypted") {
                 val raw = row.text.orEmpty()
+                val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() }
+                val gif = if (row.type == "gif") row.media?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject }.getOrNull() } else null
+                val gifKind = (gif?.get("kind") as? kotlinx.serialization.json.JsonPrimitive)?.content
                 return@withTimeoutOrNull when {
+                    info?.once == true -> "View-once photo"
+                    info?.sticker == true || gifKind == "sticker" -> "Sticker"
                     raw.startsWith("[relay-story-reply:") -> {
                         val body = raw.substringAfter(']', "").trim()
                         if (body.isNotEmpty()) "Replied to your story: $body" else "Replied to your story"
@@ -108,6 +113,9 @@ internal class SyncEngine(
                     row.type == "image" -> "📷 Photo"
                     row.type == "video" -> "🎥 Video"
                     row.type == "voice" -> "🎤 Voice message"
+                    row.type == "gif" -> if (gifKind == "meme") "Meme" else "GIF"
+                    row.type == "location" -> "📍 Location"
+                    row.type == "file" -> info?.fileName?.takeIf { it.isNotBlank() }?.let { "📎 $it" } ?: "📎 File"
                     else -> row.text
                 }
             }
@@ -179,37 +187,39 @@ internal class SyncEngine(
 
     private suspend fun refreshLocked(me: String) {
         flushReads()
+        // Ensure local E2E keys are ready before opening any encrypted incoming messages.
+        checkKeys(me)
+        val existingAll = dao.allConversations()
         // Stories come with the chats; if they can't be fetched now, the ones here stay.
         val stories = attempt { remote.stories().map { it.toRow() } }
         val incoming = remote.inbox().map { it.toRow() } +
-            ((stories as? AppResult.Success)?.value ?: dao.allConversations().filter { it.story })
+            ((stories as? AppResult.Success)?.value ?: existingAll.filter { it.story })
         val fetched = mutableListOf<Triple<ConversationRow, List<MessageRow>, Boolean>>()
+        val before = existingAll.associateBy { it.id }
         // Chats already here whose newest message is encrypted are caught up (and opened) first, so the list shows
         // the words straight away.
         for (row in incoming) {
             if (row.lastType != "encrypted") continue
-            val here = dao.conversation(row.id)
+            val here = before[row.id]
             if (here == null) {
                 // A chat new to this phone (a request, say): its first messages are fetched and opened before it is listed.
                 val page = remote.page(row.id, null, PAGE)
                 fetched += Triple(row, keepOpened(page.map { it.toRow() }), page.size == PAGE)
             } else if (here.syncedChange < row.changeCounter) catchUp(here.copy(changeCounter = row.changeCounter))
         }
-        val before = dao.allConversations().associateBy { it.id }
         dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second.orEmpty()) })
         attempt { learnPeople(before, incoming) }
         // Now that those chats are listed, they also know how far their history goes.
         for ((row, opened, more) in fetched) dao.storeFirstPage(row.id, opened, row.changeCounter, more)
-        for (row in dao.allConversations()) {
+        val currentAll = dao.allConversations()
+        for (row in currentAll) {
             if (row.syncedChange < row.changeCounter) catchUp(row)
             confirmDelivery(row.id, me)
         }
-        // After the chats, so they show first. Encrypted messages are opened here, and other phones that could not
-        // open ours are answered.
-        checkKeys(me)
+        // Encrypted messages that couldn't open inline are retried here, and resend requests are answered.
         attempt { e2e.openWaiting(me) }
         attempt { e2e.answerRequests() }
-        for (row in dao.allConversations()) {
+        for (row in currentAll) {
             if (row.lastType == "encrypted") withOpenedLast(row).takeIf { it != row }?.let { dao.put(it) }
         }
     }
@@ -254,8 +264,11 @@ internal class SyncEngine(
     /** Encrypted when the other person's phones have keys; otherwise the old way, for older versions of the app. */
     private suspend fun sendText(row: MessageRow, me: String): MessageRow {
         val chat = dao.conversation(row.conversationId)
-        val people = if (chat?.group == true) chat.memberIds() + me else listOfNotNull(me, chat?.otherUserId).takeIf { it.size == 2 }
-        if (people != null) e2e.sendText(row, people)?.let { return it }
+        val hasMembers = if (chat?.group == true) true else chat?.otherUserId != null
+        if (hasMembers) {
+            e2e.sendText(row)?.let { return it }
+            if (chat?.group == true || chat?.story == true) error("encrypted_only")
+        }
         return remote.send(row).toRow()
     }
 
@@ -287,6 +300,9 @@ internal class SyncEngine(
         // A restored backup stands in for this phone's own copy until it has one.
         val known = dao.message(row.id)?.takeIf { it.type != "encrypted" }
             ?: dao.restored(row.id)?.takeIf { !row.unsent }?.let { r ->
+                val mObj = r.media?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+                val pObj = r.preview?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+                e2e.remember(com.talkora.core.data.e2e.E2e.fileKeysOf(mObj, pObj))
                 row.copy(type = r.type, text = r.text, preview = r.preview, media = r.media, localPath = null, e2eTries = 0)
             }
             ?: dao.message(row.id)
@@ -445,8 +461,13 @@ internal class SyncEngine(
     private suspend fun send(next: Flow<MessageRow?>, deliver: suspend (MessageRow) -> AppResult<MessageRow>) {
         var wait = 1_000L
         var refusals = 0
+        var lastRowId: String? = null
         while (true) {
             val row = next.first { it != null } ?: continue
+            if (row.id != lastRowId) {
+                lastRowId = row.id
+                refusals = 0
+            }
             when (val result = deliver(row)) {
                 is AppResult.Success -> {
                     dao.storeAnswer(result.value)

@@ -8,6 +8,7 @@ import com.talkora.core.contracts.CallManager
 import com.talkora.core.contracts.CallPhase
 import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.SettingsRepository
 import com.talkora.core.data.Avatars
 import com.talkora.core.data.CallWaker
 import com.talkora.core.data.OpenChat
@@ -41,6 +42,7 @@ internal class PushHandler @Inject constructor(
     private val calls: CallManager,
     private val avatars: Avatars,
     private val locks: PrivacyLocks,
+    private val settings: SettingsRepository,
 ) {
     suspend fun handle(data: Map<String, String>) {
         // Someone else may have signed in on this phone since.
@@ -53,21 +55,24 @@ internal class PushHandler @Inject constructor(
                 sync.nudge()
                 // At once, and whatever else happens: the sender should see that it arrived.
                 val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(15_000) { sync.delivered(conversation, seq) } } }
-                if (AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
+                if (conversation.isNotBlank() && AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
                 val request = data["request"] == "true"
-                val hidden = conversation in locks.chats.value
-                // Encrypted: the push carries nothing readable, so the phone opens the message first.
-                val opened = if (data["type"] == "encrypted" && !request && !hidden) sync.opened(data["messageId"].orEmpty()) else null
+                val hidden = conversation.isNotBlank() && conversation in locks.chats.value
+                val showPreview = runCatching { withTimeoutOrNull(1_500) { settings.observe().first().showPreview } }.getOrNull() ?: true
+                // Encrypted: the push carries nothing readable, so the phone opens the message first (only if previews are allowed).
+                val opened = if (data["type"] == "encrypted" && !request && !hidden && showPreview) sync.opened(data["messageId"].orEmpty()) else null
                 notifications.add(
                     MessageNotifications.Incoming(
                         conversation, data["messageId"] ?: return@coroutineScope, data["senderId"].orEmpty(),
                         if (hidden) "Locked chat" else data["senderName"].orEmpty(),
                         if (hidden) "New message" else if (request) "Wants to send you a message"
+                        else if (!showPreview) "New message"
                         else if (data["type"] == "encrypted") opened ?: "New message"
                         else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
                         if (hidden) null else avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request || hidden,
                         group = data["groupName"]?.takeIf { !hidden && it.isNotBlank() },
+                        accountId = me.userId.value,
                     ),
                 )
                 confirming?.await()

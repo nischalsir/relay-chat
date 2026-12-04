@@ -6,8 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,8 +67,17 @@ internal fun VideoPlayer(
             player.release()
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player.pause() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (latestPlay) player.play() }
+    var wasPlayingBeforePause by remember(player) { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        wasPlayingBeforePause = player.isPlaying || (player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+        player.pause()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (latestPlay && wasPlayingBeforePause && player.playbackState != Player.STATE_ENDED) {
+            player.play()
+        }
+        wasPlayingBeforePause = false
+    }
     AndroidView(
         factory = {
             PlayerView(it).apply {

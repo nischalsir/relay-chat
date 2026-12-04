@@ -15,11 +15,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +38,7 @@ import coil3.compose.AsyncImage
 import com.talkora.core.contracts.Attachment
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
+import java.io.File
 
 data class StoryReplyPayload(
     val kind: String, // "photo" | "video" | "text"
@@ -71,6 +78,18 @@ object StoryReplyCodec {
         val parsed = parse(raw) ?: return null
         return "Replied to story: ${parsed.replyText}"
     }
+
+    /** Strips the internal `[relay-story-reply:...]` header for copying, captions, and reply previews. */
+    fun displayBody(raw: String): String = parse(raw)?.replyText ?: MessageEffect.strip(raw)
+}
+
+private fun Attachment.existingLocalPreview(): android.net.Uri? {
+    val local = localPreview ?: return null
+    if (local.scheme == "file") {
+        val path = local.path ?: return null
+        if (!File(path).exists()) return null
+    }
+    return local
 }
 
 /** Instagram-style compact portrait story thumbnail card attached above a story reply bubble. */
@@ -85,16 +104,29 @@ fun StoryReplyThumbnailHeader(
     modifier: Modifier = Modifier,
 ) {
     val colors = TalkoraTheme.colors
+    var loading by remember(attachment) { mutableStateOf(true) }
+    var failed by remember(attachment) { mutableStateOf(false) }
+    var fallbackStep by remember(attachment) { mutableIntStateOf(0) }
+    val candidates = remember(attachment) {
+        listOfNotNull(attachment.existingLocalPreview(), attachment.thumbnail, attachment.ref).distinct()
+    }
+    val model = candidates.getOrNull(fallbackStep)
     Column(
         horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start,
         modifier = modifier.padding(bottom = 4.dp),
     ) {
-        Text(
-            text = if (fromMe) "You replied to their story" else "Replied to your story",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-        )
+        Surface(
+            shape = CircleShape,
+            color = colors.surfaceElevated.copy(alpha = 0.72f),
+            modifier = Modifier.padding(bottom = 3.dp),
+        ) {
+            Text(
+                text = if (fromMe) "You replied to their story" else "Replied to your story",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -113,20 +145,67 @@ fun StoryReplyThumbnailHeader(
                     .size(width = 86.dp, height = 128.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(colors.surfaceSubtle)
-                    .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                    .combinedClickable(
+                        onClick = {
+                            if (failed) {
+                                failed = false
+                                loading = true
+                                fallbackStep = 0
+                            } else {
+                                onClick()
+                            }
+                        },
+                        onLongClick = onLongClick,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                val model: Any? = attachment.localPreview ?: attachment.thumbnail ?: attachment.ref
-                if (model != null) {
+                if (model != null && !failed) {
                     AsyncImage(
                         model = model,
                         contentDescription = if (payload.kind == "video") "Video story thumbnail" else "Photo story thumbnail",
                         contentScale = ContentScale.Crop,
+                        onLoading = { loading = true },
+                        onSuccess = {
+                            loading = false
+                            failed = false
+                        },
+                        onError = {
+                            if (fallbackStep + 1 < candidates.size) {
+                                fallbackStep++
+                            } else {
+                                loading = false
+                                failed = true
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (payload.kind == "video") {
-                    Box(
+                when {
+                    failed || model == null -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (payload.kind == "video") TalkoraIcons.PlayBox else TalkoraIcons.Image,
+                            contentDescription = "Story unavailable",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = if (failed) "Tap to retry" else "Story expired",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    loading -> CircularProgressIndicator(
+                        color = colors.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    payload.kind == "video" -> Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
@@ -167,12 +246,18 @@ fun StoryReplyTextQuoteHeader(
         horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start,
         modifier = modifier.padding(bottom = 4.dp),
     ) {
-        Text(
-            text = if (fromMe) "You replied to their story" else "Replied to your story",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-        )
+        Surface(
+            shape = CircleShape,
+            color = colors.surfaceElevated.copy(alpha = 0.72f),
+            modifier = Modifier.padding(bottom = 3.dp),
+        ) {
+            Text(
+                text = if (fromMe) "You replied to their story" else "Replied to your story",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = colors.surfaceElevated,

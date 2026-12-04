@@ -36,7 +36,11 @@ import java.util.UUID
 import kotlin.math.sqrt
 
 /** Records small AAC files, and the loudness for the bars. */
-internal class DeviceVoiceRecorder(private val context: Context, private val scope: CoroutineScope) : VoiceRecorder {
+internal class DeviceVoiceRecorder(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val folder: File = File(context.cacheDir, "voice"),
+) : VoiceRecorder {
     private val _state = MutableStateFlow<RecorderState>(RecorderState.Idle)
     override val state: StateFlow<RecorderState> = _state
     private var recorder: MediaRecorder? = null
@@ -52,10 +56,10 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
             return fail(AppError.PermissionMissing(Manifest.permission.RECORD_AUDIO))
         }
         reset(delete = true)
-        val folder = File(context.cacheDir, "voice").apply { mkdirs() }
+        val dir = folder.apply { mkdirs() }
         // Sent ones were copied for sending long ago.
-        folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
-        val target = File(folder, UUID.randomUUID().toString() + ".m4a")
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
+        val target = File(dir, UUID.randomUUID().toString() + ".m4a")
         val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         return try {
             made.apply {
@@ -66,6 +70,11 @@ internal class DeviceVoiceRecorder(private val context: Context, private val sco
                 setAudioSamplingRate(44_100)
                 setAudioEncodingBitRate(48_000)
                 setMaxDuration(MAX_MS)
+                setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                        scope.launch { stop() }
+                    }
+                }
                 setOutputFile(target.path)
                 prepare()
                 start()

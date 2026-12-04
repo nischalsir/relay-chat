@@ -160,8 +160,12 @@ fun AppearanceScreen(
     onDismissError: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val verified = com.talkora.ui.relay.LocalVerified.current
     val vm: AppearanceViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val textScale by vm.textScale.collectAsStateWithLifecycle()
+    val currentIcon by com.talkora.ui.relay.VerifiedPrefs.appIcon.collectAsStateWithLifecycle()
+    val hdDefault by com.talkora.ui.relay.VerifiedPrefs.hdDefault.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPhoto) }
     BoxWithConstraints(
         modifier = Modifier
@@ -201,8 +205,12 @@ fun AppearanceScreen(
                 Heading("Bubble colour")
                 Rows(ChatThemes.all, 4) { theme, modifier ->
                     val chosen = theme.id == uiState.look.theme
+                    val locked = theme.verifiedOnly && !verified.isVerified
                     val resolved = theme.resolve(colors.isDark)
-                    Tile(theme.name, chosen, { onTheme(theme.id) }, modifier) {
+                    Tile(theme.name, chosen, {
+                        if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.EXCLUSIVE_THEMES)
+                        else onTheme(theme.id)
+                    }, modifier) {
                         Box(
                             Modifier
                                 .fillMaxSize()
@@ -213,16 +221,30 @@ fun AppearanceScreen(
                                 TalkoraIcons.Check, contentDescription = null, tint = resolved.text,
                                 modifier = Modifier.align(Alignment.Center).size(22.dp).popOn(theme.id),
                             )
+                        } else if (locked) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(5.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                com.talkora.ui.relay.VerifiedMark(size = 13.dp)
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
                 Heading("Background")
                 val photo = uiState.look.background.startsWith(ChatBackdrops.PHOTO)
+                val photoLocked = !verified.isVerified
                 Rows(ChatBackdrops.all.map { it.id } + "photo", 3) { id, modifier ->
                     if (id == "photo") {
                         Tile("Your photo", photo, {
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            if (photoLocked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_WALLPAPERS)
+                            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }, modifier) {
                             if (photo) ChatBackdropView(uiState.look.background, Modifier.fillMaxSize())
                             else Box(Modifier.fillMaxSize().background(colors.surfaceSubtle))
@@ -230,12 +252,135 @@ fun AppearanceScreen(
                                 TalkoraIcons.Image, contentDescription = null, tint = if (photo) Color.White else colors.textPrimary,
                                 modifier = Modifier.align(Alignment.Center).size(24.dp),
                             )
+                            if (photoLocked) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    com.talkora.ui.relay.VerifiedMark(size = 13.dp)
+                                }
+                            }
                         }
                     } else {
                         val backdrop = ChatBackdrops.of(id)
                         Tile(backdrop.name, id == uiState.look.background, { onBackground(id) }, modifier) {
                             Box(Modifier.fillMaxSize().background(colors.background))
                             ChatBackdropView(id, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+                if (vm.general) {
+                    Spacer(Modifier.height(22.dp))
+                    Heading("App icon")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        com.talkora.ui.relay.RelayAppIcon.entries.forEach { icon ->
+                            val selected = currentIcon == icon
+                            val locked = icon.verifiedOnly && !verified.isVerified
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_APP_ICON)
+                                        else com.talkora.ui.relay.VerifiedPrefs.setAppIcon(context, icon)
+                                    }
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(icon.previewColor)
+                                        .then(if (selected) Modifier.border(2.5.dp, colors.accent, RoundedCornerShape(14.dp)) else Modifier),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("R", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    if (locked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(3.dp)
+                                                .size(15.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.5f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            com.talkora.ui.relay.VerifiedMark(size = 11.dp)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = icon.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) colors.accent else colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.surfaceElevated,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (!verified.isVerified) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.HD_MEDIA_DEFAULT)
+                                        else com.talkora.ui.relay.VerifiedPrefs.setHdDefault(context, verified.myUserId, !hdDefault)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("HD media by default", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                                        if (!verified.isVerified) com.talkora.ui.relay.VerifiedMark(size = 14.dp)
+                                    }
+                                    Text("Always send photos & videos in HD", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                }
+                                androidx.compose.material3.Switch(
+                                    checked = verified.isVerified && hdDefault,
+                                    onCheckedChange = {
+                                        if (!verified.isVerified) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.HD_MEDIA_DEFAULT)
+                                        else com.talkora.ui.relay.VerifiedPrefs.setHdDefault(context, verified.myUserId, it)
+                                    },
+                                )
+                            }
+                            androidx.compose.material3.HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (!verified.isVerified) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_REACTIONS)
+                                        else verified.onOpenVerifiedPage()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Custom quick reactions", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                                        if (!verified.isVerified) com.talkora.ui.relay.VerifiedMark(size = 14.dp)
+                                    }
+                                    Text("Choose your 6 quick-reaction emojis", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                }
+                                Icon(TalkoraIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }

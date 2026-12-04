@@ -112,28 +112,53 @@ import javax.inject.Inject
 // Badges ------------------------------------------------------------------------------------------------------
 
 /** Who has a badge, and a way to ask about the people on screen. */
-class BadgeSource(val all: Map<UserId, Badge>, val want: (Collection<UserId>) -> Unit)
+@androidx.compose.runtime.Immutable
+data class BadgeSource(val all: Map<UserId, Badge>, val want: (Collection<UserId>) -> Unit)
 
-val LocalBadges = staticCompositionLocalOf { BadgeSource(emptyMap()) {} }
-
-@Composable
-fun ProvideBadges(source: BadgeSource, content: @Composable () -> Unit) = CompositionLocalProvider(LocalBadges provides source, content = content)
+val LocalBadges = androidx.compose.runtime.compositionLocalOf { BadgeSource(emptyMap()) {} }
 
 private val VerifiedBlue = Color(0xFF0095F6)
 private val OfficialGoldLight = Color(0xFFFFDF6B)
 private val OfficialGoldMid = Color(0xFFF59E0B)
 private val OfficialGoldDeep = Color(0xFFB45309)
 
-/** Relay's own mark, or the verified tick. Nothing for everyone else. */
+/** Relay's own mark, or the verified tick. Nothing for everyone else. Tapping shows about/verified info. */
 @Composable
-fun NameBadge(user: UserId?, size: Dp = 16.dp, modifier: Modifier = Modifier) {
+fun NameBadge(
+    user: UserId?,
+    size: Dp = 16.dp,
+    modifier: Modifier = Modifier,
+    name: String = "",
+    username: String? = null,
+    photo: MediaRef? = null,
+    isMe: Boolean = false,
+    clickable: Boolean = true,
+) {
     if (user == null) return
     val source = LocalBadges.current
+    val verifiedCtx = LocalVerified.current
     LaunchedEffect(user) { source.want(listOf(user)) }
     val badge = source.all[user] ?: return
+    if (!badge.official && !badge.verified) return
+    val tapModifier = if (clickable) {
+        modifier
+            .clip(CircleShape)
+            .clickable {
+                verifiedCtx.onTapBadge(
+                    BadgeTap(
+                        userId = user,
+                        name = name,
+                        username = username,
+                        photo = photo,
+                        official = badge.official,
+                        isMe = isMe || (verifiedCtx.myUserId != null && verifiedCtx.myUserId == user.value),
+                    ),
+                )
+            }
+    } else modifier
     when {
-        badge.official -> OfficialMark(size, modifier)
-        badge.verified -> VerifiedMark(size, modifier)
+        badge.official -> OfficialMark(size, tapModifier)
+        badge.verified -> VerifiedMark(size, tapModifier)
     }
 }
 
@@ -211,7 +236,9 @@ class RelayViewModel @Inject constructor(private val relay: RelayService, privat
         }
     }
 
+    fun claimTrial(done: () -> Unit = {}) = run("Your 1-month free Verified pass is active!", done) { relay.claimTrial() }
     fun startVerification(done: () -> Unit = {}) = run(done = done) { relay.startVerification() }
+    fun startVerificationPlan(months: Int, done: () -> Unit = {}) = run(done = done) { relay.startVerificationPlan(months) }
     fun submitReceipt(request: String, file: Uri, transactionId: String, amount: String, note: String, done: () -> Unit) {
         val paid = amount.trim().takeIf { it.isNotEmpty() }?.let { raw ->
             raw.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return _state.update { s -> s.copy(error = "Check the amount.") }
@@ -225,6 +252,8 @@ class RelayViewModel @Inject constructor(private val relay: RelayService, privat
 
 fun AppError.relayMessage(upload: com.talkora.core.contracts.RelayUpload? = null): String = when (this) {
     is AppError.InvalidInput if field == "notAdmin" -> "Only the Relay team can do that."
+    is AppError.InvalidInput if field == "alreadyVerified" -> "Your account is already verified."
+    is AppError.InvalidInput if field == "trialAlreadyUsed" -> "You've already used your 1-month free trial. Renew via Relay chat."
     is AppError.InvalidInput if field == "settings" -> "Relay didn't accept these settings. Check each field and try again."
     is AppError.UnsupportedType, is AppError.TooLarge -> when (upload) {
         null -> "Send a photo (JPG, PNG or WebP) or a PDF, up to 5 MB."
@@ -248,7 +277,8 @@ sealed interface RelayAction {
 }
 
 /** What the conversation screen needs to know when the chat is with Relay. */
-class RelayChatHooks(
+@androidx.compose.runtime.Immutable
+data class RelayChatHooks(
     val info: RelayInfo?,
     val loadingVideo: MediaRef? = null,
     val onAction: (RelayAction) -> Unit,
@@ -271,7 +301,7 @@ fun RelayIntroDialog(onDismiss: () -> Unit) {
         },
         text = {
             Text(
-                "This is Relay's official account. Unlike your other chats, messages here aren't end-to-end encrypted so the Relay team can read what you send and help you. Your chats with friends and groups stay end-to-end encrypted.",
+                "This is Relay's official account with built-in Relay AI and direct access to the Relay team. Unlike your other chats, messages here aren't end-to-end encrypted so Relay AI and the team can read and help you. Your chats with friends and groups stay end-to-end encrypted.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )
@@ -293,7 +323,7 @@ fun RelayBanner(modifier: Modifier = Modifier) {
             Icon(TalkoraIcons.Info, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(10.dp))
             Text(
-                "Official Relay chat. It isn't end-to-end encrypted: the Relay team can read what you send here so they can help you. Your other chats stay private.",
+                "Official Relay chat with Relay AI. Not end-to-end encrypted so Relay AI and the team can assist you. Your other chats stay private.",
                 style = MaterialTheme.typography.labelSmall, color = colors.textSecondary,
             )
         }
@@ -302,6 +332,7 @@ fun RelayBanner(modifier: Modifier = Modifier) {
 
 private fun labelOf(m: OfficialMessage): String = when (m.kind) {
     OfficialKind.AUTO -> "Automatic reply"
+    OfficialKind.AI -> "Relay AI"
     OfficialKind.ADMIN -> "Relay team"
     OfficialKind.ANNOUNCEMENT -> when (m.announcement?.category) {
         "release" -> "App update"
@@ -356,7 +387,12 @@ fun OfficialBubble(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OfficialMark(14.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text(labelOf(official), style = MaterialTheme.typography.labelSmall, color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        labelOf(official),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (official.kind == OfficialKind.AI) Color(0xFF7C3AED) else colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     if (official.announcement?.pinned == true) {
                         Spacer(Modifier.width(6.dp))
                         Icon(TalkoraIcons.PinFilled, contentDescription = "Pinned", tint = colors.accent, modifier = Modifier.size(12.dp))
@@ -504,7 +540,7 @@ private fun VerificationPart(
     var confirmCancel by remember { mutableStateOf<String?>(null) }
     val req = card.request
     val current = req != null && info?.request?.id == req
-    val open = current && info?.request?.status in setOf("awaiting_payment", "needs_more")
+    val open = current && info.request?.status in setOf("awaiting_payment", "needs_more")
     when (card.stage) {
         VerificationStage.PAYMENT, VerificationStage.MORE -> {
             if (card.fee != null) {
@@ -534,7 +570,7 @@ private fun VerificationPart(
                 }
                 Text("Tap the code to make it bigger.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
             }
-            if (open && req != null) {
+            if (open) {
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { onAction(RelayAction.UploadReceipt(req)) },
@@ -624,11 +660,11 @@ fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit:
         Column(
             Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
-                .navigationBarsPadding()
-                .imePadding(),
+                .padding(bottom = 20.dp),
         ) {
             Text("Send your receipt", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Spacer(Modifier.height(4.dp))

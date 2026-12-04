@@ -226,6 +226,8 @@ internal class RtcSession(
     fun setCamera(on: Boolean) {
         cameraOn = on
         if (closed) return
+        // While screen sharing is active, keep the shared screen video track enabled.
+        if (screenCapturer != null) return
         val capturer = if (on) openCamera() else capturer
         if (capturer == null) {
             cameraOn = false
@@ -319,26 +321,44 @@ internal class RtcSession(
 
     /** Current ICE candidate-pair round-trip time in milliseconds, or null if unavailable. */
     suspend fun roundTripMs(): Int? = suspendCancellableCoroutine { waiting ->
-        if (closed) {
-            waiting.resume(null)
-            return@suspendCancellableCoroutine
-        }
-        connection.getStats { report ->
-            val rttSec = report.statsMap.values
-                .firstOrNull { it.type == "candidate-pair" && it.members["state"] == "succeeded" && it.members["nominated"] == true }
-                ?.members?.get("currentRoundTripTime") as? Number
-            waiting.resume(rttSec?.let { (it.toDouble() * 1000.0).toInt() })
+        synchronized(this) {
+            if (closed) {
+                if (waiting.isActive) waiting.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            try {
+                connection.getStats { report ->
+                    val rttSec = report.statsMap.values
+                        .firstOrNull { it.type == "candidate-pair" && it.members["state"] == "succeeded" && it.members["nominated"] == true }
+                        ?.members?.get("currentRoundTripTime") as? Number
+                    if (waiting.isActive) waiting.resume(rttSec?.let { (it.toDouble() * 1000.0).toInt() })
+                }
+            } catch (_: RuntimeException) {
+                if (waiting.isActive) waiting.resume(null)
+            }
         }
     }
 
     /** Total bytes of sound and picture received. */
     suspend fun received(): Map<String, Long> = suspendCancellableCoroutine { waiting ->
-        connection.getStats { report ->
-            waiting.resume(
-                report.statsMap.values.filter { it.type == "inbound-rtp" }.associate {
-                    it.members["kind"].toString() to (it.members["bytesReceived"] as? Number)?.toLong().let { n -> n ?: 0L }
-                },
-            )
+        synchronized(this) {
+            if (closed) {
+                if (waiting.isActive) waiting.resume(emptyMap())
+                return@suspendCancellableCoroutine
+            }
+            try {
+                connection.getStats { report ->
+                    if (waiting.isActive) {
+                        waiting.resume(
+                            report.statsMap.values.filter { it.type == "inbound-rtp" }.associate {
+                                it.members["kind"].toString() to ((it.members["bytesReceived"] as? Number)?.toLong() ?: 0L)
+                            },
+                        )
+                    }
+                }
+            } catch (_: RuntimeException) {
+                if (waiting.isActive) waiting.resume(emptyMap())
+            }
         }
     }
 

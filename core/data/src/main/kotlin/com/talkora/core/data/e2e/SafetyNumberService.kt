@@ -23,8 +23,9 @@ internal class SafetyNumberService(
     context: Context,
     private val keys: suspend (me: String, other: String) -> Pair<List<ByteArray>, List<ByteArray>>?,
     private val signedIn: () -> String?,
+    prefsName: String = "safety",
 ) : SafetyNumbers {
-    private val prefs = context.getSharedPreferences("safety", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val states = MutableStateFlow<Map<String, SafetyState>>(emptyMap())
 
     private fun key(kind: String, me: String, other: String) = "$kind:$me:$other"

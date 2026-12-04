@@ -29,6 +29,7 @@ enum class CallHistoryFilter(val label: String) {
 data class CallHistoryUiState(
     val filter: CallHistoryFilter = CallHistoryFilter.ALL,
     val records: List<CallRecord> = emptyList(),
+    val loading: Boolean = true,
     val missedCount: Int = 0,
     /** When the newest missed call came, or 0. */
     val lastMissedAt: Long = 0,
@@ -57,6 +58,7 @@ class CallHistoryViewModel @Inject constructor(
         CallHistoryUiState(
             filter = selectedFilter,
             records = filtered,
+            loading = false,
             missedCount = all.count { it.outcome == CallOutcome.MISSED && !it.outgoing },
             lastMissedAt = all.filter { it.outcome == CallOutcome.MISSED && !it.outgoing }.maxOfOrNull { it.startedAt.toEpochMilli() } ?: 0,
             missedTimes = all.filter { it.outcome == CallOutcome.MISSED && !it.outgoing }.map { it.startedAt.toEpochMilli() },
@@ -148,8 +150,6 @@ class ActiveCallViewModel @Inject constructor(
     }
 
     fun switchCamera() = callManager.switchCamera()
-
-    fun setAudioRoute(route: AudioRoute) = callManager.setAudioRoute(route)
 
     fun cycleAudioRoute() {
         val state = currentCall.value ?: return

@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -113,13 +115,18 @@ fun ChatsScreen(
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
-    var menuExpanded by remember { mutableStateOf(false) }
-    var actionTarget by remember { mutableStateOf<ConversationSummary?>(null) }
-    var confirmDelete by remember { mutableStateOf<ConversationSummary?>(null) }
+    var menuExpanded by remember(userScope) { mutableStateOf(false) }
+    var actionTarget by remember(userScope) { mutableStateOf<ConversationSummary?>(null) }
+    var confirmDelete by remember(userScope) { mutableStateOf<ConversationSummary?>(null) }
     var folders by remember(userScope) { mutableStateOf(ChatFoldersStore.load(context, userScope)) }
     var activeFolderId by remember(userScope) { mutableStateOf<String?>(null) }
-    var editingFolder by remember { mutableStateOf<ChatFolder?>(null) }
-    var creatingFolder by remember { mutableStateOf(false) }
+    var editingFolder by remember(userScope) { mutableStateOf<ChatFolder?>(null) }
+    var creatingFolder by remember(userScope) { mutableStateOf(false) }
+    var hideLocked by remember(userScope) { mutableStateOf(com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)) }
+    LifecycleResumeEffect(userScope) {
+        hideLocked = com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)
+        onPauseOrDispose { }
+    }
     val activeFolder = folders.firstOrNull { it.id == activeFolderId }
     val visibleConversations = remember(uiState.conversations, uiState.allActiveConversations, activeFolder) {
         if (activeFolder != null) uiState.allActiveConversations.filter { it.id.value in activeFolder.chatIds }
@@ -259,10 +266,12 @@ fun ChatsScreen(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (selected) colors.accent else colors.surfaceSubtle,
-                            modifier = Modifier.combinedClickable(
-                                onClick = { activeFolderId = folder.id },
-                                onLongClick = { editingFolder = folder },
-                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .combinedClickable(
+                                    onClick = { activeFolderId = folder.id },
+                                    onLongClick = { editingFolder = folder },
+                                ),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -316,7 +325,6 @@ fun ChatsScreen(
                 }
             }
             item(key = "locked") {
-                val hideLocked = com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)
                 AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL && activeFolder == null && !hideLocked, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     LockedBanner(uiState.lockedCount, onLockedChats, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
@@ -421,7 +429,7 @@ fun ChatsScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.surfaceElevated,
         ) {
-            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+            Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 24.dp)) {
                 Text(
                     text = target.title,
                     style = MaterialTheme.typography.titleMedium,
@@ -430,13 +438,23 @@ fun ChatsScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
+                val verifiedCtx = com.talkora.ui.relay.LocalVerified.current
+                val pinnedCount = remember(uiState.allActiveConversations) { uiState.allActiveConversations.count { it.pinned } }
+                val pinLimit = if (verifiedCtx.isVerified) 10 else 3
                 SettingsRow(
                     icon = if (target.pinned) TalkoraIcons.PinOutline else TalkoraIcons.PinFilled,
                     title = if (target.pinned) "Unpin from Favorites" else "Pin to Favorites",
                     showChevron = false,
                     onClick = {
-                        onTogglePin(target)
-                        actionTarget = null
+                        if (!target.pinned && pinnedCount >= pinLimit) {
+                            actionTarget = null
+                            if (!verifiedCtx.isVerified) {
+                                verifiedCtx.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.PIN_MORE_CHATS)
+                            }
+                        } else {
+                            onTogglePin(target)
+                            actionTarget = null
+                        }
                     },
                 )
                 SettingsRow(
@@ -570,6 +588,7 @@ private fun ChatRow(
             photo = summary.photo,
             size = 54.dp,
             isOnline = isOnline,
+            ring = if (summary.group == null) com.talkora.ui.relay.verifiedRing(summary.otherUser) else Modifier,
         )
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -587,7 +606,13 @@ private fun ChatRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (summary.group == null) com.talkora.ui.relay.NameBadge(summary.otherUser, 15.dp, Modifier.padding(start = 4.dp))
+                    if (summary.group == null) com.talkora.ui.relay.NameBadge(
+                        user = summary.otherUser,
+                        size = 15.dp,
+                        modifier = Modifier.padding(start = 4.dp),
+                        name = summary.title,
+                        photo = summary.photo,
+                    )
                 }
                 if (last != null) {
                     Spacer(Modifier.width(8.dp))

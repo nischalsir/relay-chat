@@ -1,0 +1,363 @@
+package com.talkora.ui.stories
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.Attachment
+import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.ConversationRepository
+import com.talkora.core.contracts.ExtrasRepository
+import com.talkora.core.contracts.Friend
+import com.talkora.core.contracts.FriendRepository
+import com.talkora.core.contracts.FriendState
+import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MediaRepository
+import com.talkora.core.contracts.MessageContent
+import com.talkora.core.contracts.MessageId
+import com.talkora.core.contracts.MessageKind
+import com.talkora.core.contracts.MessageRepository
+import com.talkora.core.contracts.NoteSong
+import com.talkora.core.contracts.OutgoingMedia
+import com.talkora.core.contracts.Receipt
+import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.StatusNote
+import com.talkora.core.contracts.Story
+import com.talkora.core.contracts.StoryRepository
+import com.talkora.core.contracts.StoryRing
+import com.talkora.core.contracts.UserId
+import com.talkora.ui.components.toUserMessage
+import com.talkora.ui.conversation.StoryReplyCodec
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import javax.inject.Inject
+
+@HiltViewModel
+class StoriesViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val stories: StoryRepository,
+    private val media: MediaRepository,
+    private val messages: MessageRepository,
+    private val conversations: ConversationRepository,
+    private val extras: ExtrasRepository,
+    private val friendsRepo: FriendRepository,
+    auth: AuthRepository,
+) : ViewModel() {
+    val rings: StateFlow<List<StoryRing>> = stories.observe()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val me: StateFlow<UserId?> = auth.session.map { (it as? SessionState.Ready)?.userId }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val notes: StateFlow<Map<UserId, StatusNote>> = extras.notes
+    private val pendingCloseFriends = MutableStateFlow<Map<UserId, Boolean>>(emptyMap())
+    val closeFriends: StateFlow<Set<UserId>> = combine(extras.closeFriends, pendingCloseFriends) { server, pending ->
+        buildSet {
+            addAll(server)
+            pending.forEach { (id, on) -> if (on) add(id) else remove(id) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val friendsLoaded: StateFlow<Boolean> = friendsRepo.observe()
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val allFriends: StateFlow<List<Friend>> = friendsRepo.observe()
+        .map { list -> list.orEmpty().filter { it.state == FriendState.FRIEND } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var posting by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+
+    /** Optimistic local heart state so tapping Like on a story fills solid red on frame 1 without waiting on network. */
+    val optimisticLikes = mutableStateMapOf<MessageId, Boolean>()
+
+    init {
+        viewModelScope.launch {
+            auth.session.map { (it as? SessionState.Ready)?.userId }.distinctUntilChanged().collect {
+                optimisticLikes.clear()
+                pendingCloseFriends.value = emptyMap()
+                message = null
+            }
+        }
+    }
+
+    fun refreshExtras() {
+        viewModelScope.launch { extras.refreshNotes() }
+        viewModelScope.launch { extras.refreshCloseFriends() }
+        viewModelScope.launch { friendsRepo.refresh() }
+    }
+
+    fun refreshCloseFriendsList() {
+        viewModelScope.launch { friendsRepo.refresh() }
+        viewModelScope.launch { extras.refreshCloseFriends() }
+    }
+
+    fun saveNote(text: String?, closeFriendsOnly: Boolean = false, song: NoteSong? = null) {
+        viewModelScope.launch {
+            when (val res = extras.setStatusNote(text, closeFriendsOnly, song)) {
+                is AppResult.Success -> message = when {
+                    text.isNullOrBlank() && song == null -> "Note cleared."
+                    closeFriendsOnly -> "Note shared with Close Friends for 24h."
+                    else -> "Note shared for 24 hours."
+                }
+                is AppResult.Failure -> message = res.error.toUserMessage()
+            }
+        }
+    }
+
+    fun toggleCloseFriend(friendId: UserId, close: Boolean) {
+        pendingCloseFriends.value = pendingCloseFriends.value + (friendId to close)
+        viewModelScope.launch {
+            val res = extras.setCloseFriend(friendId, close)
+            pendingCloseFriends.value = pendingCloseFriends.value - friendId
+            if (res is AppResult.Failure) {
+                message = res.error.toUserMessage()
+            }
+        }
+    }
+
+    fun replyToNote(owner: UserId, noteText: String, reply: String, onDone: (String?) -> Unit) {
+        val clean = reply.trim()
+        if (clean.isEmpty()) return onDone(null)
+        viewModelScope.launch {
+            val dm = when (val opened = conversations.openDirect(owner)) {
+                is AppResult.Success -> opened.value
+                is AppResult.Failure -> {
+                    val err = opened.error.toUserMessage()
+                    message = err
+                    return@launch onDone(err)
+                }
+            }
+            val body = "↩ Replied to your note: \"$noteText\"\n$clean"
+            when (val sent = messages.sendText(dm, body)) {
+                is AppResult.Success -> {
+                    message = "Reply sent."
+                    onDone(null)
+                }
+                is AppResult.Failure -> {
+                    val err = sent.error.toUserMessage()
+                    message = err
+                    onDone(err)
+                }
+            }
+        }
+    }
+
+    private suspend fun posted(r: AppResult<Unit>, closeFriends: Boolean = false) {
+        message = when (r) {
+            is AppResult.Success -> {
+                val missing = (stories.notShownTo(closeFriends) as? AppResult.Success)?.value.orEmpty()
+                val who = if (closeFriends) "Close Friends can see it for 24 hours." else "Friends can see it for 24 hours."
+                "Added to your story. $who" + if (missing.isEmpty()) "" else " " + notShownText(missing)
+            }
+            is AppResult.Failure -> r.error.toUserMessage()
+        }
+        posting = false
+    }
+
+    fun newFile(kind: MessageKind): Uri = media.createCaptureUri(kind)
+
+    fun post(
+        uri: Uri,
+        video: Boolean,
+        closeFriends: Boolean = false,
+        song: com.talkora.core.contracts.NoteSong? = null,
+        mentions: List<Friend> = emptyList(),
+    ) {
+        posting = true
+        // The song's name rides in the caption so friends see it under my name (the audio is in the video).
+        val caption = song?.let { StorySongTag.encode("", it.title, it.artist) }.orEmpty()
+        viewModelScope.launch {
+            val result = stories.post(OutgoingMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE, caption = caption), closeFriends)
+            posted(result, closeFriends)
+            if (result is AppResult.Success) tellMentioned(mentions, closeFriends)
+        }
+    }
+
+    /** Each friend @mentioned on the story gets a message, like Instagram. Only people who can see the story. */
+    private suspend fun tellMentioned(mentions: List<Friend>, closeFriends: Boolean) {
+        val audience = if (closeFriends) this.closeFriends.value else null
+        for (friend in mentions) {
+            if (audience != null && friend.user !in audience) continue
+            val chat = (conversations.openDirect(friend.user) as? AppResult.Success)?.value ?: continue
+            messages.sendText(chat, storyMentionMessage(friend.username))
+        }
+    }
+
+    fun seen(ring: StoryRing, story: Story) {
+        if (ring.mine) return
+        viewModelScope.launch {
+            if (!story.seen) stories.markSeen(ring, story.message.id) else stories.markReplay(story.message.id)
+        }
+    }
+
+    fun react(ring: StoryRing, story: Story, emoji: String?, onResult: (String?) -> Unit = {}) {
+        val conv = story.conversation ?: ring.conversation
+        optimisticLikes[story.message.id] = emoji != null
+        viewModelScope.launch {
+            when (val res = messages.react(conv, story.message.id, emoji)) {
+                is AppResult.Success -> onResult(null)
+                is AppResult.Failure -> {
+                    optimisticLikes.remove(story.message.id)
+                    val err = res.error.toUserMessage()
+                    message = err
+                    onResult(err)
+                }
+            }
+        }
+    }
+
+    private suspend fun prepareStoryReplyThumb(att: Attachment, isVideo: Boolean): File? {
+        val candidates = buildList {
+            if (!isVideo && att.localPreview != null) add(att.localPreview!!)
+            att.thumbnail?.let { (media.download(it) as? AppResult.Success)?.value?.let(::add) }
+            // For videos, avoid downloading up to 50 MB of video if a thumbnail or local preview already exists.
+            if (!isVideo || isEmpty()) {
+                att.ref?.let { (media.download(it) as? AppResult.Success)?.value?.let(::add) }
+            }
+            if (isVideo && att.localPreview != null) add(att.localPreview!!)
+        }
+        if (candidates.isEmpty()) return null
+        return withContext(Dispatchers.IO) {
+            for (src in candidates) {
+                val bmp = runCatching {
+                    appContext.contentResolver.openInputStream(src)?.use {
+                        BitmapFactory.decodeStream(it)
+                    }
+                }.getOrNull() ?: if (isVideo) {
+                    runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(appContext, src)
+                            retriever.getFrameAtTime(0)
+                        } finally {
+                            retriever.release()
+                        }
+                    }.getOrNull()
+                } else null
+                if (bmp != null) {
+                    val maxSide = 480
+                    val scaled = if (bmp.width > maxSide || bmp.height > maxSide) {
+                        val s = maxSide.toFloat() / maxOf(bmp.width, bmp.height).toFloat()
+                        Bitmap.createScaledBitmap(
+                            bmp,
+                            (bmp.width * s).toInt().coerceAtLeast(1),
+                            (bmp.height * s).toInt().coerceAtLeast(1),
+                            true,
+                        ).also { if (it !== bmp) bmp.recycle() }
+                    } else bmp
+                    val dir = File(appContext.cacheDir, "story_reply_tmp").apply { mkdirs() }
+                    val outFile = File(dir, "story_reply_${UUID.randomUUID()}.jpg")
+                    val ok = runCatching {
+                        outFile.outputStream().use { out ->
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        }
+                    }.getOrDefault(false)
+                    scaled.recycle()
+                    if (ok && outFile.length() > 0L) return@withContext outFile
+                    outFile.delete()
+                }
+            }
+            null
+        }
+    }
+
+    fun reply(ring: StoryRing, story: Story, text: String, onResult: (String?) -> Unit) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return onResult(null)
+        viewModelScope.launch {
+            val dm = when (val opened = conversations.openDirect(ring.owner)) {
+                is AppResult.Success -> opened.value
+                is AppResult.Failure -> {
+                    val err = opened.error.toUserMessage()
+                    message = err
+                    return@launch onResult(err)
+                }
+            }
+            val content = story.message.content
+            val mediaAttach = when (content) {
+                is MessageContent.Image -> content.media to false
+                is MessageContent.Video -> content.media to true
+                else -> null
+            }
+            if (mediaAttach != null) {
+                val (att, isVideo) = mediaAttach
+                val thumbFile = prepareStoryReplyThumb(att, isVideo)
+                if (thumbFile != null) {
+                    val caption = StoryReplyCodec.encodeMediaReply(isVideo, clean)
+                    val sent = try {
+                        messages.sendMedia(dm, listOf(OutgoingMedia(Uri.fromFile(thumbFile), MessageKind.IMAGE, caption = caption)))
+                    } finally {
+                        thumbFile.delete()
+                    }
+                    return@launch when (sent) {
+                        is AppResult.Success -> onResult(null)
+                        is AppResult.Failure -> {
+                            val err = sent.error.toUserMessage()
+                            message = err
+                            onResult(err)
+                        }
+                    }
+                }
+            }
+            val snippet = (content as? MessageContent.Text)?.text?.takeIf { it.isNotBlank() }
+                ?: if (content is MessageContent.Video) "Video story" else "Photo story"
+            val body = StoryReplyCodec.encodeTextReply(snippet, clean)
+            when (val sent = messages.sendText(dm, body)) {
+                is AppResult.Success -> onResult(null)
+                is AppResult.Failure -> {
+                    val err = sent.error.toUserMessage()
+                    message = err
+                    onResult(err)
+                }
+            }
+        }
+    }
+
+    fun delete(story: Story, onResult: (String?) -> Unit = {}) = viewModelScope.launch {
+        when (val res = stories.delete(story.message.id)) {
+            is AppResult.Success -> onResult(null)
+            is AppResult.Failure -> {
+                val err = res.error.toUserMessage()
+                message = err
+                onResult(err)
+            }
+        }
+    }
+
+    suspend fun viewers(story: Story): List<Receipt>? = (stories.viewers(story.message.id) as? AppResult.Success)?.value
+
+    /** Verified only: friends who rewatched this story of mine, and how many extra times. */
+    suspend fun replays(story: Story): Map<UserId, Int> =
+        (stories.replays(story.message.id) as? AppResult.Success)?.value.orEmpty()
+
+    suspend fun video(ref: MediaRef): Uri? = (media.download(ref) as? AppResult.Success)?.value
+}
+
+/** Who won't see a story, and what they need to do. */
+internal fun notShownText(names: List<String>): String {
+    val who = when (names.size) {
+        1 -> names[0]
+        2 -> "${names[0]} and ${names[1]}"
+        else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
+    }
+    return "$who can't see it until they update Relay and sign in."
+}

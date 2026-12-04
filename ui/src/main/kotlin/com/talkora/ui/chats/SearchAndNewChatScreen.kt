@@ -220,14 +220,17 @@ fun SearchAndNewChatScreen(
                                 )
                                 if (summary.group == null) com.talkora.ui.relay.NameBadge(summary.otherUser, 15.dp, Modifier.padding(start = 4.dp))
                             }
-                            summary.lastMessage?.text?.takeIf { it.isNotBlank() && onCall == null }?.let { preview ->
-                                Text(
-                                    text = preview,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            summary.lastMessage?.takeIf { onCall == null }?.let { last ->
+                                val preview = com.talkora.ui.components.formatLastMessagePreview(last.kind, last.text)
+                                if (preview.isNotBlank()) {
+                                    Text(
+                                        text = preview,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                         val person = summary.otherUser

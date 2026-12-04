@@ -153,7 +153,8 @@ import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.pressScale
 
 /** Grouped optional hooks for [ConversationScreen] to stay well below Compose's 64-parameter default bitmask limit. */
-class ConversationExtras(
+@androidx.compose.runtime.Immutable
+data class ConversationExtras(
     val friendKnown: Boolean = false,
     val friendState: com.talkora.core.contracts.FriendState? = null,
     val onAddFriend: () -> Unit = {},
@@ -173,7 +174,13 @@ class ConversationExtras(
     val onVerifyCode: () -> Unit = {},
     val onCodeSeen: () -> Unit = {},
     val relay: com.talkora.ui.relay.RelayChatHooks? = null,
+    val onTranslateMessage: (MessageId, String, String) -> Unit = { _, _, _ -> },
+    val onDismissTranslation: (MessageId) -> Unit = {},
+    val onTranscribeVoice: (MessageId, com.talkora.core.contracts.MediaRef) -> Unit = { _, _ -> },
+    val onDismissTranscript: (MessageId) -> Unit = {},
 )
+
+private val IDLE_PLAYBACK = com.talkora.core.contracts.PlaybackState(null, false, false, 0L, 0L, 1f, null)
 
 /**
  * One-to-one Conversation screen matching the right screen of d7ee638f3450a9afe694e41c333ec3cc.webp:
@@ -238,6 +245,7 @@ fun ConversationScreen(
     onOpenTheme: () -> Unit,
     onDismissFeedback: () -> Unit,
     extras: ConversationExtras = ConversationExtras(),
+    onSendWithEffect: (MessageEffect) -> Unit = {},
 ) {
     val friendKnown = extras.friendKnown
     val friendState = extras.friendState
@@ -266,13 +274,13 @@ fun ConversationScreen(
     val density = LocalDensity.current
     var composerHeight by remember { mutableStateOf(0) }
 
-    var contextMenuMessage by remember { mutableStateOf<Message?>(null) }
-    var snapped by remember { mutableStateOf<android.net.Uri?>(null) }
+    val chatKey = uiState.conversationId
+    var snapped by remember(chatKey) { mutableStateOf<android.net.Uri?>(null) }
     // Long-press: the message is picked, and quick reactions float above it.
-    var reactingTo by remember { mutableStateOf<MessageId?>(null) }
-    var reactAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var moreReactions by remember { mutableStateOf<Message?>(null) }
-    var reactionsOf by remember { mutableStateOf<Message?>(null) }
+    var reactingTo by remember(chatKey) { mutableStateOf<MessageId?>(null) }
+    var reactAnchor by remember(chatKey) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var moreReactions by remember(chatKey) { mutableStateOf<Message?>(null) }
+    var reactionsOf by remember(chatKey) { mutableStateOf<Message?>(null) }
     LaunchedEffect(uiState.selectedMessageIds) {
         if (uiState.selectedMessageIds.size != 1 || reactingTo !in uiState.selectedMessageIds) {
             reactingTo = null
@@ -282,12 +290,13 @@ fun ConversationScreen(
     LaunchedEffect(reactingTo) {
         if (reactingTo == null) reactAnchor = null
     }
-    var reportMessageId by remember { mutableStateOf<MessageId?>(null) }
-    var reportUserId by remember { mutableStateOf<com.talkora.core.contracts.UserId?>(null) }
-    var showReportDialog by remember { mutableStateOf(false) }
-    var headerMenuExpanded by remember { mutableStateOf(false) }
-    var touchedId by remember { mutableStateOf<MessageId?>(null) }
-    var permissionRationale by remember { mutableStateOf<PendingPermission?>(null) }
+    var reportMessageId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
+    var reportUserId by remember(chatKey) { mutableStateOf<com.talkora.core.contracts.UserId?>(null) }
+    var showReportDialog by remember(chatKey) { mutableStateOf(false) }
+    var headerMenuExpanded by remember(chatKey) { mutableStateOf(false) }
+    var touchedId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
+    var permissionRationale by remember(chatKey) { mutableStateOf<PendingPermission?>(null) }
+    var pendingCallVideo by remember(chatKey) { mutableStateOf(false) }
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
@@ -298,7 +307,7 @@ fun ConversationScreen(
     val myPhoto = uiState.myProfile?.photo
 
     // Activity result launchers for Android Photo Picker, Document Picker, and Camera Capture
-    var panel by remember { mutableStateOf(ComposerPanel.NONE) }
+    var panel by remember(chatKey) { mutableStateOf(ComposerPanel.NONE) }
     BackHandler(enabled = panel != ComposerPanel.NONE) { panel = ComposerPanel.NONE }
     val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val tools: ChatToolsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
@@ -320,8 +329,8 @@ fun ConversationScreen(
         return
     }
     // Going to a message: older pages are fetched until it is there.
-    var jumpTo by remember { mutableStateOf<MessageId?>(null) }
-    var flashId by remember { mutableStateOf<MessageId?>(null) }
+    var jumpTo by remember(chatKey) { mutableStateOf<MessageId?>(null) }
+    var flashId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
     val latest by rememberUpdatedState(uiState)
     LaunchedEffect(jumpTo) {
         val target = jumpTo ?: return@LaunchedEffect
@@ -393,7 +402,7 @@ fun ConversationScreen(
     val callPermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        val wantVideo = (permissionRationale as? PendingPermission.Call)?.video == true
+        val wantVideo = pendingCallVideo
         permissionRationale = null
         if (grants[Manifest.permission.RECORD_AUDIO] == true &&
             (!wantVideo || grants[Manifest.permission.CAMERA] == true)
@@ -412,7 +421,7 @@ fun ConversationScreen(
 
     // Keep the newest message in view, unless the user is reading further up.
     val newest = uiState.page.messages.firstOrNull()
-    var lastNewestId by remember { mutableStateOf<MessageId?>(null) }
+    var lastNewestId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
     LaunchedEffect(newest?.id, uiState.typingUsers.isNotEmpty()) {
         val isNew = newest?.id != lastNewestId
         val mine = isNew && newest?.fromMe == true
@@ -492,59 +501,40 @@ fun ConversationScreen(
     var shownInfo by remember { mutableStateOf<com.talkora.core.contracts.MessageInfo?>(null) }
     var confirmClear by remember { mutableStateOf<Boolean?>(null) }
 
-    // 1-tap message translation & on-device voice-note transcription state (local to this open chat).
-    val smartScope = rememberCoroutineScope()
-    val translations = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, TranslationResult>() }
-    val translating = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, Boolean>() }
-    val transcripts = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, String>() }
-    val transcribing = remember { androidx.compose.runtime.mutableStateMapOf<MessageId, Boolean>() }
+    // 1-tap message translation (with one-time E2E disclosure) & on-device voice-note transcription.
+    val canTranscribeOnDevice = remember { VoiceTranscriber.isSupportedOnDevice(context) }
+    var pendingTranslate by remember(chatKey) { mutableStateOf<Pair<Message, String?>?>(null) }
 
     fun translatableText(m: Message): String? = when (val c = m.content) {
-        is MessageContent.Text -> if (RelayPoll.parse(c.text) != null) null else (StoryReplyCodec.parse(c.text)?.replyText ?: c.text).trim().takeIf { it.isNotEmpty() }
-        is MessageContent.Image -> (StoryReplyCodec.parse(c.caption)?.replyText ?: c.caption).trim().takeIf { it.isNotEmpty() }
+        is MessageContent.Text -> if (RelayPoll.parse(c.text) != null) null else StoryReplyCodec.displayBody(c.text).trim().takeIf { it.isNotEmpty() }
+        is MessageContent.Image -> StoryReplyCodec.displayBody(c.caption).trim().takeIf { it.isNotEmpty() }
         is MessageContent.Video -> c.caption.trim().takeIf { it.isNotEmpty() }
         else -> null
     }
 
-    fun translateMessage(m: Message, targetLang: String? = null) {
+    fun runTranslate(m: Message, targetLang: String? = null) {
         val text = translatableText(m) ?: return
         val lang = targetLang ?: MessageTranslator.defaultTargetFor(text)
-        translating[m.id] = true
-        smartScope.launch {
-            val res = MessageTranslator.translate(text, lang)
-            translating.remove(m.id)
-            if (res != null) {
-                translations[m.id] = res
-            } else {
-                android.widget.Toast.makeText(context, "Couldn't translate right now.", android.widget.Toast.LENGTH_SHORT).show()
-            }
+        extras.onTranslateMessage(m.id, text, lang)
+    }
+
+    fun translateMessage(m: Message, targetLang: String? = null) {
+        if (translatableText(m) == null) return
+        if (!hints.getBoolean("translateExplained", false)) {
+            pendingTranslate = m to targetLang
+            return
         }
+        runTranslate(m, targetLang)
     }
 
     fun transcribeVoice(m: Message) {
         val ref = (m.content as? MessageContent.Voice)?.media?.ref ?: return
-        if (transcribing[m.id] == true) return
-        transcribing[m.id] = true
-        onDownloadMedia(ref) { uri, err ->
-            if (uri == null) {
-                transcribing.remove(m.id)
-                android.widget.Toast.makeText(context, err ?: "Couldn't load voice note.", android.widget.Toast.LENGTH_SHORT).show()
-                return@onDownloadMedia
-            }
-            smartScope.launch {
-                val res = VoiceTranscriber.transcribe(context, uri)
-                transcribing.remove(m.id)
-                res.onSuccess { transcripts[m.id] = it }
-                    .onFailure {
-                        android.widget.Toast.makeText(context, it.message ?: "Couldn't transcribe voice note.", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-            }
-        }
+        extras.onTranscribeVoice(m.id, ref)
     }
 
     // Messages that were here when the chat opened do not bounce in.
-    val seen = remember { mutableSetOf<MessageId>() }
-    var settled by remember { mutableStateOf(false) }
+    val seen = remember(chatKey) { mutableSetOf<MessageId>() }
+    var settled by remember(chatKey) { mutableStateOf(false) }
     LaunchedEffect(uiState.loaded) {
         if (uiState.loaded) {
             delay(400)
@@ -574,7 +564,10 @@ fun ConversationScreen(
                     onClose = onClearSelection,
                     onReply = one?.takeIf { canCompose && usable(it) && uiState.summary?.accepted != false }?.let { m -> { onClearSelection(); onStartReply(m) } },
                     onTranslate = one?.takeIf { usable(it) && translatableText(it) != null }?.let { m -> { translateMessage(m); onClearSelection() } },
-                    onEdit = one?.takeIf { canCompose && it.canEdit }?.let { m -> { onClearSelection(); onStartEdit(m) } },
+                    onEdit = one?.takeIf {
+                        canCompose && it.canEdit &&
+                            (it.content as? MessageContent.Text)?.let { t -> StoryReplyCodec.parse(t.text) == null && RelayPoll.parse(t.text) == null } != false
+                    }?.let { m -> { onClearSelection(); onStartEdit(m) } },
                     onStar = one?.takeIf(passable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
                     onDelete = { askDelete = uiState.selectedMessageIds },
@@ -582,9 +575,6 @@ fun ConversationScreen(
                         ?.let { m -> { onOpenForward(m) } },
                     menu = buildList {
                         if (one != null) {
-                            if (usable(one) && translatableText(one) != null) {
-                                add(MenuAction("Translate") { translateMessage(one); onClearSelection() })
-                            }
                             if (one.fromMe && one.status != null && usable(one)) add(MenuAction("Info") { tools.info(one) { shownInfo = it }; onClearSelection() })
                             if (relay == null && usable(one) && uiState.summary?.let { it.accepted && it.otherAccepted } != false) {
                                 val pinnedNow = uiState.summary?.pinnedMessage == one.id
@@ -630,6 +620,8 @@ fun ConversationScreen(
                     onClear = { confirmClear = false },
                     onDelete = { confirmClear = true },
                     chatLocked = chatLocked,
+                    pinned = uiState.summary?.pinned == true,
+                    muted = uiState.summary?.mutedUntil?.isAfter(java.time.Instant.now()) == true,
                     onToggleLock = {
                         unlockWithPhone(context, if (chatLocked) "Unlock this chat" else "Lock this chat") { why ->
                             if (why == null) {
@@ -749,6 +741,7 @@ fun ConversationScreen(
                         itemsIndexed(
                             items = msgs,
                             key = { _, m -> m.id.value },
+                            contentType = { _, m -> m.content::class.simpleName },
                         ) { index, message ->
                             // Because reverseLayout = true, index 0 is the NEWEST message (bottom),
                             // and index + 1 is OLDER (above).
@@ -798,7 +791,7 @@ fun ConversationScreen(
                                     showStatus = message.id == newestMineId,
                                     selected = message.id in uiState.selectedMessageIds,
                                     selectionMode = selectionMode,
-                                    playbackState = uiState.playbackState,
+                                    playbackState = if (uiState.playbackState.messageId == message.id) uiState.playbackState else IDLE_PLAYBACK,
                                     onClick = {
                                         if (selectionMode) onToggleSelect(message.id)
                                         else touchedId = if (touchedId == message.id) null else message.id
@@ -855,21 +848,21 @@ fun ConversationScreen(
                                     relay = relay,
                                     latest = index == 0,
                                     smart = run {
-                                        val tr = translations[message.id]
-                                        val trBusy = translating[message.id] == true
-                                        val tc = transcripts[message.id]
-                                        val tcBusy = transcribing[message.id] == true
-                                        val isVoice = message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.ref != null
+                                        val tr = uiState.translations[message.id]
+                                        val trBusy = message.id in uiState.translatingIds
+                                        val tc = uiState.transcripts[message.id]
+                                        val tcBusy = message.id in uiState.transcribingIds
+                                        val isVoice = canTranscribeOnDevice && message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.ref != null
                                         if (tr != null || trBusy || tc != null || tcBusy || isVoice) {
                                             MessageSmartState(
                                                 translation = tr,
                                                 translating = trBusy,
                                                 onChangeTranslationLang = { lang -> translateMessage(message, lang) },
-                                                onDismissTranslation = { translations.remove(message.id) },
+                                                onDismissTranslation = { extras.onDismissTranslation(message.id) },
                                                 transcript = tc,
                                                 transcribing = tcBusy,
                                                 onTranscribeVoice = if (isVoice) { { transcribeVoice(message) } } else null,
-                                                onDismissTranscript = { transcripts.remove(message.id) },
+                                                onDismissTranscript = { extras.onDismissTranscript(message.id) },
                                             )
                                         } else null
                                     },
@@ -1022,9 +1015,6 @@ fun ConversationScreen(
                             )
                         }
                     } else {
-                        val isRecorderIdle = uiState.recorderState is RecorderState.Idle ||
-                            uiState.recorderState is RecorderState.Failed
-
                         val openReceiptReq = relay?.info?.request?.takeIf {
                             it.status in setOf("awaiting_payment", "needs_more")
                         }
@@ -1117,16 +1107,27 @@ fun ConversationScreen(
                                     )
                                 }
                                 else -> {
+                                    val verifiedCtx = com.talkora.ui.relay.LocalVerified.current
                                     TextComposerRow(
                                         draftText = uiState.draftText,
                                         onDraftChange = onDraftChange,
                                         onSend = onSend,
+                                        onSendWithEffect = if (uiState.editingMessage == null && relay == null) ({ effect ->
+                                            if (verifiedCtx.isVerified) onSendWithEffect(effect)
+                                            else verifiedCtx.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.MESSAGE_EFFECTS)
+                                        }) else null,
                                         panel = panel,
                                         canAttach = canAttach,
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
                                         onMic = if (relay == null && features.voice && canAttach) ({ requestVoiceRecord() }) else null,
-                                        onSchedule = if (relay == null && canAttach && uiState.editingMessage == null) ({ showSchedule = true }) else null,
+                                        onSchedule = if (relay == null && canAttach) ({
+                                            if (!verifiedCtx.isVerified && scheduledItems.size >= 2) {
+                                                verifiedCtx.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.UNLIMITED_SCHEDULED)
+                                            } else {
+                                                showSchedule = true
+                                            }
+                                        }) else null,
                                     )
                                 }
                             }
@@ -1156,6 +1157,7 @@ fun ConversationScreen(
                 }
             }
         }
+        MessageEffectPlayer(uiState.page.messages.firstOrNull())
     }
 
     // Quick reactions above the one picked message.
@@ -1189,56 +1191,6 @@ fun ConversationScreen(
             },
             onRemove = { emoji -> onReact(fresh, emoji) },
             onDismiss = { reactionsOf = null },
-        )
-    }
-
-    // Context action sheet on message long-press (kept for reference; long-press now picks the message instead)
-    contextMenuMessage?.let { msg ->
-        val textContent = msg.content.copyableText()
-        MessageContextSheet(
-            message = msg,
-            onDismiss = { contextMenuMessage = null },
-            onReact = { emoji -> onReact(msg, emoji) },
-            onReply = { onStartReply(msg) },
-            onCopy = if (textContent != null) {
-                { copyToClipboard(context, textContent) }
-            } else null,
-            onEdit = if (msg.canEdit) {
-                { onStartEdit(msg) }
-            } else null,
-            onForward = if (msg.content is MessageContent.Official || msg.content.attachment()?.once == true || !canPassOn(msg.content.attachment()?.transfer)) null else ({ onOpenForward(msg) }),
-            onKeepSticker = msg.content.attachment()?.takeIf { it.sticker }?.ref?.let { ref ->
-                {
-                    stickersVm.keep(ref) { ok ->
-                        android.widget.Toast.makeText(context, if (ok) "Added to your stickers" else "Could not add it", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            },
-            onSelect = { onToggleSelect(msg.id) },
-            starred = msg.starred,
-            onInfo = if (msg.fromMe && msg.status != null && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED && msg.content !is MessageContent.Deleted) {
-                { tools.info(msg) { shownInfo = it } }
-            } else null,
-            onStar = if (msg.content !is MessageContent.Deleted && msg.content !is MessageContent.Official && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED) {
-                { tools.star(msg) }
-            } else null,
-            pinned = uiState.summary?.pinnedMessage == msg.id,
-            onPin = if (relay == null && msg.content !is MessageContent.Deleted && msg.status != MessageStatus.SENDING && msg.status != MessageStatus.FAILED &&
-                uiState.summary?.let { it.accepted && it.otherAccepted } != false
-            ) {
-                { tools.pin(if (uiState.summary?.pinnedMessage == msg.id) null else msg.id) }
-            } else null,
-            onDeleteForMe = { onDeleteForMe(listOf(msg.id)) },
-            onDeleteForEveryone = if (msg.canDeleteForEveryone) {
-                { onDeleteForEveryone(msg.id) }
-            } else null,
-            onReport = if (!msg.fromMe && msg.content !is MessageContent.Official) {
-                {
-                    reportMessageId = msg.id
-                    reportUserId = msg.senderId
-                    showReportDialog = true
-                }
-            } else null,
         )
     }
 
@@ -1392,7 +1344,7 @@ fun ConversationScreen(
     }
     uiState.openedOnce?.takeIf { !it.voice }?.let { OnceViewer(it, onCloseOnce) }
 
-    LaunchedEffect(uiState.page.messages.firstOrNull()?.id) { tools.refreshScheduled() }
+    LaunchedEffect(uiState.conversationId) { tools.refreshScheduled() }
     if (showSchedule) {
         ScheduleDialog(onDismiss = { showSchedule = false }) { at ->
             tools.schedule(uiState.draftText.trim(), at) {
@@ -1497,6 +1449,32 @@ fun ConversationScreen(
             onDismiss = onCloseMediaViewer,
             onSaveToDevice = onSaveMedia,
             onDownload = onDownloadMedia,
+            feedback = uiState.snackbarMessage ?: uiState.error,
+            onDismissFeedback = onDismissFeedback,
+        )
+    }
+
+    pendingTranslate?.let { (msg, lang) ->
+        AlertDialog(
+            onDismissRequest = { pendingTranslate = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Translate message?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    "To translate this end-to-end encrypted message, only the selected message text will be sent to Google Translate over HTTPS.",
+                    color = colors.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    hints.edit().putBoolean("translateExplained", true).apply()
+                    pendingTranslate = null
+                    runTranslate(msg, lang)
+                }) { Text("Translate", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTranslate = null }) { Text("Cancel", color = colors.textSecondary) }
+            },
         )
     }
 
@@ -1529,6 +1507,8 @@ fun ConversationScreen(
                     "Relay needs microphone permission to place an audio call."
                 },
                 onConfirm = {
+                    pendingCallVideo = pending.video
+                    permissionRationale = null
                     val perms = if (pending.video) {
                         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
                     } else {
@@ -1547,265 +1527,10 @@ private sealed interface PendingPermission {
     data class Call(val video: Boolean) : PendingPermission
 }
 
-@Composable
-private fun ConversationHeader(
-    title: String,
-    presence: Presence,
-    isTyping: Boolean,
-    photo: com.talkora.core.contracts.MediaRef?,
-    onBack: () -> Unit,
-    onTitleClick: () -> Unit,
-    /** Set for a group: how many are in it. */
-    members: Int? = null,
-    onAudioCall: () -> Unit,
-    onVideoCall: () -> Unit,
-    menuExpanded: Boolean,
-    onMenuToggle: (Boolean) -> Unit,
-    canCall: Boolean,
-    canTakePhoto: Boolean,
-    onOpenTheme: () -> Unit,
-    onOpenDetails: () -> Unit,
-    onCameraCapture: () -> Unit,
-    onSearch: () -> Unit,
-    onDisappearing: () -> Unit,
-    onClear: () -> Unit,
-    onDelete: () -> Unit,
-    chatLocked: Boolean,
-    onToggleLock: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleMute: () -> Unit,
-    onReport: () -> Unit,
-    /** The chat with Relay: no calls, timer, reporting or deleting. */
-    official: Boolean = false,
-    peer: com.talkora.core.contracts.UserId? = null,
-) {
-    val colors = TalkoraTheme.colors
-    val subtitle = when {
-        official -> "Official account"
-        isTyping -> "Typing..."
-        members != null -> "$members members"
-        else -> presence.formatLabel()
-    }
-    val isOnline = !official && (isTyping || presence is Presence.Online)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HeaderIcon(TalkoraIcons.Back, "Back", onBack)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onTitleClick)
-                .padding(vertical = 2.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-        TalkoraAvatar(name = title, photo = photo, size = 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.Start,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (members == null) com.talkora.ui.relay.NameBadge(peer, 15.dp, Modifier.padding(start = 5.dp))
-            }
-            if (subtitle != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (isOnline) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isTyping) colors.accent else colors.online),
-                        )
-                    }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when {
-                            official -> colors.textSecondary
-                            isTyping -> colors.accent
-                            presence is Presence.Online -> colors.online
-                            else -> colors.textSecondary
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        }
-        Row {
-            if (LocalFeatures.current.calls && canCall) {
-                HeaderIcon(TalkoraIcons.Video, "Video call", onVideoCall)
-                HeaderIcon(TalkoraIcons.Phone, "Audio call", onAudioCall)
-            }
-            Box {
-                HeaderIcon(TalkoraIcons.MoreVertical, "Conversation options") { onMenuToggle(true) }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { onMenuToggle(false) },
-                    containerColor = colors.surfaceElevated,
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (!official && LocalFeatures.current.media) "Details & shared media" else "Details", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.PersonCircle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onOpenDetails() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Search", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Search, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onSearch() },
-                    )
-                    if (!official) DropdownMenuItem(
-                        text = { Text("Disappearing messages", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Clock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onDisappearing() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Theme & background", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onOpenTheme() },
-                    )
-                    if (LocalFeatures.current.media && canTakePhoto) DropdownMenuItem(
-                        text = { Text("Take photo", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Camera, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onCameraCapture() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Pin / Unpin", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.PinOutline, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onTogglePin() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Mute / Unmute", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.BellOff, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onToggleMute() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (chatLocked) "Unlock chat" else "Lock chat", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Lock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onToggleLock() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Clear chat", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onClear() },
-                    )
-                    if (!official) DropdownMenuItem(
-                        text = { Text("Delete chat", color = colors.destructive) },
-                        leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onDelete() },
-                    )
-                    if (members == null && !official) DropdownMenuItem(
-                        text = { Text("Report user", color = colors.destructive) },
-                        leadingIcon = { Icon(TalkoraIcons.Flag, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onReport() },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SelectionTopBar(
-    count: Int,
-    onClear: () -> Unit,
-    onCopy: () -> Unit,
-    onForward: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceSubtle)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Close,
-            contentDescription = "Cancel selection",
-            containerColor = colors.background,
-            onClick = onClear,
-            size = 38.dp,
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = "$count selected",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.textPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Copy,
-                contentDescription = "Copy",
-                containerColor = colors.background,
-                onClick = onCopy,
-                size = 38.dp,
-                iconSize = 18.dp,
-            )
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Forward,
-                contentDescription = "Forward",
-                containerColor = colors.background,
-                onClick = onForward,
-                size = 38.dp,
-                iconSize = 18.dp,
-            )
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Trash,
-                contentDescription = "Delete",
-                containerColor = colors.destructiveSoft,
-                iconTint = colors.destructive,
-                onClick = onDelete,
-                size = 38.dp,
-                iconSize = 18.dp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DateSeparator(label: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = TalkoraTheme.colors.textSecondary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(TalkoraTheme.colors.surfaceElevated.copy(alpha = 0.92f))
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-        )
-    }
-}
-
 private fun MessageContent.copyableText(): String? = when (this) {
-    is MessageContent.Text -> text
+    is MessageContent.Text -> StoryReplyCodec.displayBody(text).takeIf { it.isNotBlank() }
+    is MessageContent.Image -> StoryReplyCodec.displayBody(caption).takeIf { it.isNotBlank() }
+    is MessageContent.Video -> caption.takeIf { it.isNotBlank() }
     is MessageContent.Official -> listOfNotNull(
         message.title?.takeIf { it.isNotBlank() },
         message.text.takeIf { it.isNotBlank() },
@@ -1834,417 +1559,7 @@ private fun documentName(context: Context, uri: Uri): String = runCatching {
     }
 }.getOrNull() ?: "Document"
 
-/** Instead of the composer, until a new person is answered. */
-/** Only friends can write; this says where the two stand and offers the next step. */
-@Composable
-private fun NotFriendsBar(name: String, state: com.talkora.core.contracts.FriendState?, onAdd: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = colors.surfaceElevated,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-    ) {
-        Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when (state) {
-                    com.talkora.core.contracts.FriendState.OUTGOING -> "Friend request sent. You can write once $name accepts."
-                    com.talkora.core.contracts.FriendState.INCOMING -> "$name wants to be your friend."
-                    else -> "You and $name are not friends. Add them to chat and call."
-                },
-                style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f),
-            )
-            if (state != com.talkora.core.contracts.FriendState.OUTGOING) {
-                Spacer(Modifier.width(10.dp))
-                ChoiceButton(
-                    if (state == com.talkora.core.contracts.FriendState.INCOMING) "Accept" else "Add friend",
-                    colors.accent, colors.onAccent, Modifier, onAdd,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RequestBar(name: String, onAccept: () -> Unit, onDecline: () -> Unit, onBlock: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = colors.surfaceElevated,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).bounceIn(animate = true, fromEnd = false),
-    ) {
-        Column(Modifier.padding(18.dp)) {
-            Text("$name wants to talk to you", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "They don't know you have seen this. They can call and see when you're online only if you accept.",
-                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceButton("Block", colors.destructiveSoft, colors.destructive, Modifier.weight(1f), onBlock)
-                ChoiceButton("Delete", colors.surfaceSubtle, colors.textPrimary, Modifier.weight(1f), onDecline)
-                ChoiceButton("Accept", colors.accent, colors.onAccent, Modifier.weight(1.2f), onAccept)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TextComposerRow(
-    draftText: String,
-    onDraftChange: (String) -> Unit,
-    onSend: () -> Unit,
-    panel: ComposerPanel,
-    canAttach: Boolean,
-    onPanel: (ComposerPanel) -> Unit,
-    onCamera: () -> Unit,
-    onMic: (() -> Unit)? = null,
-    onSchedule: (() -> Unit)? = null,
-) {
-    val colors = TalkoraTheme.colors
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    fun toggle(wanted: ComposerPanel) {
-        if (panel == wanted) {
-            onPanel(ComposerPanel.NONE)
-            focus.requestFocus()
-        } else {
-            // The panel takes the keyboard's place.
-            focusManager.clearFocus()
-            keyboard?.hide()
-            onPanel(wanted)
-        }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = colors.surfaceSubtle,
-            modifier = Modifier.weight(1f),
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                if (canAttach) ComposerIcon(
-                    TalkoraIcons.Sticker, "Stickers", panel == ComposerPanel.STICKERS, Modifier.padding(start = 4.dp),
-                ) { toggle(ComposerPanel.STICKERS) } else Spacer(Modifier.width(18.dp))
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 15.dp, horizontal = 2.dp),
-                ) {
-                    if (draftText.isEmpty()) {
-                        Text(
-                            text = "Message",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.textMuted,
-                        )
-                    }
-                    BasicTextField(
-                        value = draftText,
-                        onValueChange = { onDraftChange(it.take(4000)) },
-                        maxLines = 5,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focus)
-                            .onFocusChanged { if (it.isFocused) onPanel(ComposerPanel.NONE) },
-                    )
-                }
-                if (canAttach) {
-                    ComposerIcon(TalkoraIcons.Paperclip, "Attach", panel == ComposerPanel.ATTACH) { toggle(ComposerPanel.ATTACH) }
-                    AnimatedVisibility(
-                        draftText.isEmpty(),
-                        enter = expandHorizontally(Bounce.soft()) + fadeIn(), exit = shrinkHorizontally() + fadeOut(tween(90)),
-                    ) {
-                        ComposerIcon(TalkoraIcons.Camera, "Camera", false, Modifier.padding(end = 4.dp), onCamera)
-                    }
-                }
-            }
-        }
-
-        val sendInteraction = remember { MutableInteractionSource() }
-        val fly = remember { Animatable(0f) }
-        val scope = rememberCoroutineScope()
-        val reduced = rememberReducedMotion()
-        val mic = draftText.isBlank() && onMic != null
-        val ready by animateFloatAsState(if (draftText.isNotBlank() || mic) 1f else 0.94f, tween(140), label = "sendReady")
-        val sendColor by animateColorAsState(
-            targetValue = if (draftText.isNotBlank() || mic) colors.accent else colors.accent.copy(alpha = 0.45f),
-            animationSpec = tween(160),
-            label = "sendColor",
-        )
-        Surface(
-            shape = CircleShape,
-            color = sendColor,
-            modifier = Modifier
-                .pressScale(sendInteraction, pressedScale = 0.86f)
-                .graphicsLayer { scaleX = ready; scaleY = ready }
-                .size(52.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                    interactionSource = sendInteraction,
-                    indication = null,
-                    enabled = draftText.isNotBlank() || mic,
-                    onLongClick = if (!mic && onSchedule != null) onSchedule else null,
-                    onLongClickLabel = "Schedule",
-                ) {
-                if (mic) {
-                    onMic?.invoke()
-                    return@combinedClickable
-                }
-                onSend()
-                },
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (mic) TalkoraIcons.Mic else TalkoraIcons.Send,
-                    contentDescription = if (mic) "Record voice message" else "Send message",
-                    tint = colors.onAccent,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            translationX = fly.value * 22.dp.toPx()
-                            translationY = -fly.value * 14.dp.toPx()
-                            alpha = 1f - kotlin.math.abs(fly.value)
-                        },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ComposerIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .size(width = 44.dp, height = 52.dp)
-            .pressScale(interaction, 0.82f)
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, contentDescription = label, tint = if (active) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(24.dp).popOn(active, from = 0.7f, onFirst = false),
-        )
-    }
-}
-
-/**
- * While recording, as WhatsApp lays it out: the time and the moving bars with view once on top; delete, a wide
- * pause (or resume) button and send below.
- */
-@Composable
-private fun VoiceRecorderPanel(
-    state: RecorderState.Recording,
-    once: Boolean,
-    onOnce: () -> Unit,
-    onCancel: () -> Unit,
-    onPauseResume: () -> Unit,
-    onSend: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = colors.surfaceElevated,
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    formatDurationMs(state.elapsedMs),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (state.paused) colors.textSecondary else colors.textPrimary,
-                )
-                Spacer(Modifier.weight(0.25f))
-                LiveVoiceBars(
-                    state.levels, if (state.paused) colors.textSecondary else colors.textPrimary.copy(alpha = 0.7f),
-                    colors.textSecondary.copy(alpha = 0.45f), Modifier.weight(0.75f).height(40.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                Surface(
-                    onClick = onOnce,
-                    shape = CircleShape,
-                    color = if (once) colors.accent else Color.Transparent,
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            TalkoraIcons.Once, contentDescription = if (once) "Play once: on" else "Play once: off",
-                            tint = if (once) colors.onAccent else colors.textPrimary, modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(onClick = onCancel, shape = CircleShape, color = colors.destructiveSoft, modifier = Modifier.size(58.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Trash, contentDescription = "Delete recording", tint = colors.destructive, modifier = Modifier.size(26.dp))
-                    }
-                }
-                Surface(
-                    onClick = onPauseResume,
-                    shape = CircleShape,
-                    color = colors.surfaceSubtle,
-                    modifier = Modifier.weight(1f).height(58.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (state.paused) TalkoraIcons.Mic else TalkoraIcons.Pause, contentDescription = null,
-                            tint = if (state.paused) colors.destructive else colors.textPrimary, modifier = Modifier.size(24.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            if (state.paused) "Resume" else "Pause", style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-                        )
-                    }
-                }
-                Surface(onClick = onSend, shape = CircleShape, color = colors.accent, modifier = Modifier.size(58.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = colors.onAccent, modifier = Modifier.size(24.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The newest loudness on the right; dots where nothing has been said yet. */
-@Composable
-private fun LiveVoiceBars(levels: List<Float>, color: Color, empty: Color, modifier: Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val slot = 5.dp.toPx()
-        val barW = 2.5.dp.toPx()
-        val count = (size.width / slot).toInt().coerceAtLeast(1)
-        val shown = levels.takeLast(count)
-        val start = count - shown.size
-        for (i in 0 until count) {
-            val x = i * slot + (slot - barW) / 2f
-            val level = if (i >= start) shown[i - start] else null
-            if (level == null) {
-                drawCircle(empty, barW / 2f, androidx.compose.ui.geometry.Offset(x + barW / 2f, size.height / 2f))
-            } else {
-                val h = (size.height * level).coerceAtLeast(3.dp.toPx())
-                drawRoundRect(
-                    color, androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2f), androidx.compose.ui.geometry.Size(barW, h),
-                    androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecordedVoicePreviewBar(
-    recording: com.talkora.core.contracts.VoiceRecording,
-    playbackState: com.talkora.core.contracts.PlaybackState,
-    onDiscard: () -> Unit,
-    onTogglePreview: () -> Unit,
-    onSend: () -> Unit,
-) {
-    val colors = TalkoraTheme.colors
-    val playing = playbackState.messageId == null && playbackState.playing
-    val progress = if (playbackState.messageId == null && playbackState.durationMs > 0) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Trash,
-            contentDescription = "Discard voice note",
-            containerColor = colors.destructiveSoft,
-            iconTint = colors.destructive,
-            onClick = onDiscard,
-            size = 46.dp,
-        )
-        Surface(
-            shape = CircleShape,
-            color = colors.surfaceSubtle,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(horizontal = 10.dp),
-            ) {
-                SoftCircleIconButton(
-                    icon = if (playing) TalkoraIcons.Pause else TalkoraIcons.Play,
-                    contentDescription = if (playing) "Pause preview" else "Play preview",
-                    containerColor = colors.accent,
-                    iconTint = colors.onAccent,
-                    onClick = onTogglePreview,
-                    size = 40.dp,
-                    iconSize = 18.dp,
-                )
-                WaveformBars(
-                    bars = recording.waveform,
-                    progress = progress,
-                    activeColor = colors.accent,
-                    inactiveColor = colors.dashedBorder,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(24.dp),
-                )
-                Text(
-                    text = formatDurationMs(recording.durationMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-            }
-        }
-        Surface(
-            onClick = onSend,
-            shape = CircleShape,
-            color = colors.accent,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = TalkoraIcons.Send,
-                    contentDescription = "Send voice message",
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
-
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("Message", text))
-}
-
-@Composable
-private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp))
-    }
 }

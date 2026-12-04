@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.room.Dao
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Query
 import androidx.room.Upsert
 import java.security.KeyStore
@@ -40,7 +41,7 @@ internal data class E2eIdentityRow(val name: String, val device: Int, val key: B
 internal data class E2eFileKeyRow(val path: String, val key: ByteArray, val digest: ByteArray)
 
 /** A scheduled encrypted message, kept here because the server has only its envelopes. */
-@Entity(tableName = "e2e_outgoing", primaryKeys = ["id"])
+@Entity(tableName = "e2e_outgoing", primaryKeys = ["id"], indices = [Index("conversationId")])
 internal data class E2eOutgoingRow(val id: String, val conversationId: String, val content: String)
 
 /** Blocking on purpose: libsignal calls its stores from inside its own functions. Never on the main thread. */

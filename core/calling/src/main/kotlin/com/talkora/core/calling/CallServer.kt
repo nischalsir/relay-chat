@@ -54,7 +54,8 @@ internal data class Signal(val id: Long, val kind: String, val payload: String)
 @Serializable
 private data class IceAnswer(val relay: Boolean = false, val iceServers: List<IceServerInfo> = emptyList())
 
-internal fun instant(text: String): Instant = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant()
+internal fun instant(text: String): Instant =
+    OffsetDateTime.parse(text.replace(' ', 'T').replace(Regex("([+-]\\d\\d)$"), "$1:00")).toInstant()
 
 /** The call functions on the server. Failures are thrown. */
 internal class CallServer(private val client: SupabaseClient) {
@@ -98,9 +99,6 @@ internal class CallServer(private val client: SupabaseClient) {
             put("payload", payload)
         }
     }
-
-    suspend fun send(id: String, candidates: List<CandidateInfo>) =
-        send(id, "candidate", callJson.encodeToString(ListSerializer(CandidateInfo.serializer()), candidates))
 
     suspend fun signals(id: String, after: Long): List<Signal> = rpc("get_signals") {
         put("call_id", id)

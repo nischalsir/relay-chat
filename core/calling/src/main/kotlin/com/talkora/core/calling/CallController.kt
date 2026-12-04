@@ -65,6 +65,7 @@ internal interface CallPlatform {
     fun showIncoming(call: CallState)
     fun showMissed(call: CallState)
     fun clear()
+    suspend fun awaitScreenShareReady() { delay(120) }
 }
 
 /**
@@ -117,6 +118,7 @@ internal class CallController(
         var cameraOn = video
         var recovery: Job? = null
         var connecting: Job? = null
+        var quality: Job? = null
         var over = false
     }
 
@@ -179,8 +181,10 @@ internal class CallController(
             active = null
             call.job.cancel()
             incoming(card, my)
-            accept(CallId(card.id))
-            return@withContext AppResult.Success(CallId(card.id))
+            return@withContext when (val accepted = accept(CallId(card.id))) {
+                is AppResult.Success -> AppResult.Success(CallId(card.id))
+                is AppResult.Failure -> accepted
+            }
         }
         put(call, card, my, CallPhase.OUTGOING_RINGING)
         if (card.ended) {
@@ -260,7 +264,7 @@ internal class CallController(
         val session = call.session ?: return@onCall
         // Android 14+ requires the foreground service to declare mediaProjection BEFORE getMediaProjection().
         _current.value?.let { platform.show(it.copy(video = true, screenSharing = true)) }
-        delay(120)
+        platform.awaitScreenShareReady()
         val started = withContext(Dispatchers.IO) {
             session.startScreenShare(permissionData) { stopScreenShare() }
         }
@@ -536,7 +540,8 @@ internal class CallController(
                     audio.quiet()
                     change(call) { it.copy(phase = CallPhase.ACTIVE, connectedAt = it.connectedAt ?: Instant.now(), canAddVideo = session.canSendVideo) }
                     _current.value?.let(platform::show)
-                    call.scope.launch { monitorQuality(call, session) }
+                    call.quality?.cancel()
+                    call.quality = call.scope.launch { monitorQuality(call, session) }
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> {
                     change(call) { it.copy(quality = com.talkora.core.contracts.CallQuality.POOR) }
@@ -653,9 +658,10 @@ internal class CallController(
         call.session?.setMic(!call.micMuted && !audio.interrupted.value)
     }
 
-    /** A phone in a pocket should not film. */
+    /** A phone in a pocket should not film (unless actively sharing screen). */
     private suspend fun applyCamera(call: Active, visible: Boolean) {
         val session = call.session ?: return
+        if (_current.value?.screenSharing == true) return
         if (call.video) withContext(Dispatchers.IO) { session.setCamera(visible && call.cameraOn) }
     }
 

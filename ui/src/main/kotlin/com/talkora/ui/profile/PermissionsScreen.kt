@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.talkora.ui.capture.MediaAccess
 import com.talkora.ui.components.DeviceChecks
 import com.talkora.ui.components.SettingsSectionCard
+import com.talkora.ui.components.findActivity
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
 
@@ -66,14 +67,16 @@ private data class AppPermission(
     val icon: ImageVector,
     val title: String,
     val reason: String,
-    /** Null for settings that Android grants only on its own screen. */
-    val permission: String?,
+    /** Empty for settings that Android grants only on its own screen. */
+    val permissions: Array<String> = emptyArray(),
     val granted: (Context) -> Boolean,
     /** The system screen for it; the app's own page when null. */
     val settings: ((Context) -> Intent)? = null,
     /** The phone does not say whether it is on. */
     val unknown: (Context) -> Boolean = { false },
-)
+) {
+    val permission: String? get() = permissions.firstOrNull()
+}
 
 private fun holds(permission: String): (Context) -> Boolean = {
     ContextCompat.checkSelfPermission(it, permission) == PackageManager.PERMISSION_GRANTED
@@ -89,66 +92,56 @@ private fun permissions(): List<AppPermission> = buildList {
     add(
         AppPermission(
             TalkoraIcons.Bell, "Notifications", "Tell you about new messages and calls",
-            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
+            if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray(),
             { NotificationManagerCompat.from(it).areNotificationsEnabled() }, ::notificationPage,
         ),
     )
-    add(AppPermission(TalkoraIcons.Camera, "Camera", "Take photos and make video calls", Manifest.permission.CAMERA, holds(Manifest.permission.CAMERA)))
+    add(AppPermission(TalkoraIcons.Camera, "Camera", "Take photos and make video calls", arrayOf(Manifest.permission.CAMERA), holds(Manifest.permission.CAMERA)))
     add(
         AppPermission(
             TalkoraIcons.Image, "Photos and videos", "Show your newest ones when you attach",
-            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE,
+            MediaAccess.wanted(),
             { MediaAccess.any(it) },
         ),
     )
-    add(AppPermission(TalkoraIcons.Mic, "Microphone", "Record voice messages and make calls", Manifest.permission.RECORD_AUDIO, holds(Manifest.permission.RECORD_AUDIO)))
-    if (Build.VERSION.SDK_INT >= 31) {
-        add(
-            AppPermission(
-                TalkoraIcons.Phone, "Nearby devices", "Use Bluetooth headphones on calls",
-                Manifest.permission.BLUETOOTH_CONNECT, holds(Manifest.permission.BLUETOOTH_CONNECT),
-            ),
-        )
-    }
+    add(AppPermission(TalkoraIcons.Mic, "Microphone", "Record voice messages and make calls", arrayOf(Manifest.permission.RECORD_AUDIO), holds(Manifest.permission.RECORD_AUDIO)))
+    add(
+        AppPermission(
+            TalkoraIcons.PinOutline, "Location", "Share your location in chats when you tap Send location",
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            { holds(Manifest.permission.ACCESS_FINE_LOCATION)(it) || holds(Manifest.permission.ACCESS_COARSE_LOCATION)(it) },
+        ),
+    )
     if (Build.VERSION.SDK_INT >= 34) {
         add(
             AppPermission(
-                TalkoraIcons.Video, "Full-screen calls", "Show incoming calls on the lock screen", null,
-                { it.getSystemService(NotificationManager::class.java).canUseFullScreenIntent() },
+                TalkoraIcons.Video, "Full-screen calls", "Show incoming calls on the lock screen", emptyArray(),
+                { it.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true },
                 { appPage(it, Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT) },
             ),
         )
     }
     add(
         AppPermission(
-            TalkoraIcons.Shield, "Run in background", "Set battery use to Unrestricted so messages arrive on time", null,
-            { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
+            TalkoraIcons.Shield, "Run in background", "Set battery use to Unrestricted so messages arrive on time", emptyArray(),
+            { it.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(it.packageName) == true },
             { Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) },
         ),
     )
     if (DeviceChecks.isXiaomi) {
         add(
             AppPermission(
-                TalkoraIcons.Shield, "Autostart", "Without it, closed means no messages and no calls", null,
+                TalkoraIcons.Shield, "Autostart", "Without it, closed means no messages and no calls", emptyArray(),
                 { DeviceChecks.autostart(it) == true }, { DeviceChecks.autostartSettings() }, { DeviceChecks.autostart(it) == null },
             ),
         )
         add(
             AppPermission(
-                TalkoraIcons.Video, "Lock screen and pop-ups", "Turn on \"Show on Lock screen\" and \"pop-up windows\" for calls", null,
+                TalkoraIcons.Video, "Lock screen and pop-ups", "Turn on \"Show on Lock screen\" and \"pop-up windows\" for calls", emptyArray(),
                 { DeviceChecks.lockScreenCalls(it) == true }, DeviceChecks::lockScreenSettings, { DeviceChecks.lockScreenCalls(it) == null },
             ),
         )
     }
-}
-
-private fun Context.activity(): Activity? {
-    var context = this
-    while (context is ContextWrapper) {
-        if (context is Activity) return context
-        context = context.baseContext
-    }
-    return null
 }
 
 /** Every permission Talkora can use, its real state, and a way to change it. */
@@ -171,12 +164,13 @@ fun PermissionsScreen(onBack: () -> Unit) {
             .onFailure { runCatching { context.startActivity(appPage(context)) } }
     }
 
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         val item = asking
         asking = null
         reads++
+        val allowed = item != null && (item.granted(context) || results.values.any { it })
         val name = item?.permission
-        val activity = context.activity()
+        val activity = context.findActivity()
         // Android no longer shows the question once it has been refused twice.
         if (!allowed && item != null && name != null && activity != null &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, name)
@@ -206,9 +200,9 @@ fun PermissionsScreen(onBack: () -> Unit) {
         SettingsSectionCard(title = "Permissions") {
             all.forEachIndexed { index, item ->
                 PermissionRow(item, granted[index]) {
-                    if (!granted[index] && item.permission != null) {
+                    if (!granted[index] && item.permissions.isNotEmpty()) {
                         asking = item
-                        request.launch(item.permission)
+                        request.launch(item.permissions)
                     } else {
                         openSettings(item)
                     }

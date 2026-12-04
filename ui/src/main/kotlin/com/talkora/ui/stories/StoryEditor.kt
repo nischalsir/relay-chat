@@ -1,17 +1,8 @@
 package com.talkora.ui.stories
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.view.TextureView
-import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,8 +61,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -80,29 +71,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.BitmapOverlay
-import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.Effects
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.VideoEncoderSettings
 import com.talkora.ui.capture.CropText
 import com.talkora.ui.capture.EditorButton
 import com.talkora.ui.capture.Label
@@ -117,298 +96,9 @@ import com.talkora.ui.icons.TalkoraIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
-import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.min
-
-/** How a story starts: a photo or video from the phone or the camera, or just words on a colour. */
-sealed interface StoryStart {
-    data class Media(val uri: Uri, val video: Boolean) : StoryStart
-    data object Words : StoryStart
-}
-
-internal class StoryVideo(val uri: Uri, val width: Int, val height: Int, val durationMs: Long, val frames: List<Bitmap>)
-
-/** Everything placed on a story. Positions and sizes are fractions of the story's width and height. */
-internal data class StoryDraft(
-    /** Index into [StoryArt.backgrounds]; -1 uses the photo's own colours. */
-    val background: Int = 0,
-    val photoX: Float = 0.5f,
-    val photoY: Float = 0.5f,
-    /** 1 fits the whole photo in the story. */
-    val photoScale: Float = 1f,
-    val strokes: List<Stroke> = emptyList(),
-    val labels: List<Label> = emptyList(),
-)
-
-/** Draws a story the same way on screen and in the file that is shared. Stories are 9:16. */
-internal object StoryArt {
-    const val WIDTH = 1080
-    const val HEIGHT = 1920
-    const val VIDEO_WIDTH = 720
-    const val VIDEO_HEIGHT = 1280
-    const val MAX_VIDEO_MS = 60_000L
-    private const val MIN_VIDEO_MS = 1_000L
-
-    val backgrounds: List<Pair<Int, Int>> = listOf(
-        0xFF6A5AF9 to 0xFFE84393, 0xFFF08C1C to 0xFFF2554A, 0xFF0EA5A4 to 0xFF1FA855, 0xFF2F7BEA to 0xFF22D3EE,
-        0xFF8B5CF6 to 0xFF2F7BEA, 0xFFFFD23F to 0xFFF08C1C, 0xFFE84393 to 0xFFFFB199, 0xFF1B1D22 to 0xFF3A3F4A,
-    ).map { (a, b) -> a.toInt() to b.toInt() }
-
-    /** A darker blend of the top and bottom of a photo, to fill around it. */
-    fun colorsOf(picture: Bitmap): Pair<Int, Int> {
-        val tiny = Bitmap.createScaledBitmap(picture, 1, 2, true)
-        fun dim(c: Int) = ColorUtils.blendARGB(c or 0xFF000000.toInt(), android.graphics.Color.BLACK, 0.3f)
-        return dim(tiny.getPixel(0, 0)) to dim(tiny.getPixel(0, 1))
-    }
-
-    fun colors(draft: StoryDraft, photoColors: Pair<Int, Int>?): Pair<Int, Int> =
-        if (draft.background < 0 && photoColors != null) photoColors else backgrounds[draft.background.coerceAtLeast(0) % backgrounds.size]
-
-    fun photoArea(picture: Bitmap, draft: StoryDraft, w: Float, h: Float): RectF {
-        val s = min(w / picture.width, h / picture.height) * draft.photoScale
-        val pw = picture.width * s
-        val ph = picture.height * s
-        val cx = draft.photoX * w
-        val cy = draft.photoY * h
-        return RectF(cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f)
-    }
-
-    /** Whether the photo or video was moved or sized from where it starts: fitted, in the middle. */
-    fun moved(draft: StoryDraft) = draft.photoX != 0.5f || draft.photoY != 0.5f || draft.photoScale != 1f
-
-    /**
-     * Where a fitted video goes in the finished story, as the scale and shift of a frame whose sides run from -1 to 1
-     * (up is positive): the same place and size as on screen.
-     */
-    fun videoPlace(draft: StoryDraft): Triple<Float, Float, Float> =
-        Triple(draft.photoScale, (draft.photoX - 0.5f) * 2f, -(draft.photoY - 0.5f) * 2f)
-
-    /** The colour (or photo) underneath, then the drawing and words. With no [colors] only the drawing and words. */
-    fun draw(
-        canvas: android.graphics.Canvas, draft: StoryDraft, picture: Bitmap?, colors: Pair<Int, Int>?,
-        live: List<Stroke>, w: Float, h: Float,
-    ) {
-        if (colors != null) {
-            val fill = Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, colors.first, colors.second, Shader.TileMode.CLAMP) }
-            canvas.drawRect(0f, 0f, w, h, fill)
-        }
-        picture?.let { canvas.drawBitmap(it, null, photoArea(it, draft, w, h), Paint(Paint.FILTER_BITMAP_FLAG)) }
-        SceneArt.draw(canvas, draft.strokes + live, draft.labels, w, h)
-    }
-
-    fun picture(draft: StoryDraft, picture: Bitmap?, colors: Pair<Int, Int>): Bitmap {
-        val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-        draw(android.graphics.Canvas(out), draft, picture, colors, emptyList(), WIDTH.toFloat(), HEIGHT.toFloat())
-        return out
-    }
-
-    /** What goes on top of a video, or null when nothing does. */
-    fun overlay(draft: StoryDraft): Bitmap? {
-        if (draft.strokes.isEmpty() && draft.labels.isEmpty()) return null
-        val out = Bitmap.createBitmap(VIDEO_WIDTH, VIDEO_HEIGHT, Bitmap.Config.ARGB_8888)
-        draw(android.graphics.Canvas(out), draft, null, null, emptyList(), VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat())
-        return out
-    }
-
-    /** Keeps a trimmed part between 1 second and [MAX_VIDEO_MS], moving the end that wasn't dragged. */
-    fun trim(old: LongRange, start: Long, end: Long, duration: Long): LongRange {
-        var s = start.coerceIn(0, duration)
-        var e = end.coerceIn(0, duration)
-        val startMoved = s != old.first
-        if (e - s > MAX_VIDEO_MS) if (startMoved) e = s + MAX_VIDEO_MS else s = e - MAX_VIDEO_MS
-        if (e - s < MIN_VIDEO_MS) return old
-        return s..e
-    }
-
-    fun loadVideo(context: Context, uri: Uri): StoryVideo? {
-        val reader = MediaMetadataRetriever()
-        return try {
-            reader.setDataSource(context, uri)
-            fun number(key: Int) = reader.extractMetadata(key)?.toLongOrNull()
-            val turned = (number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) ?: 0) % 180 != 0L
-            val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt()?.takeIf { it > 0 } ?: return null
-            val h = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt()?.takeIf { it > 0 } ?: return null
-            val duration = number(MediaMetadataRetriever.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: return null
-            val frames = (0 until 8).mapNotNull { i ->
-                reader.getFrameAtTime(duration * 1000 * i / 8, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { f ->
-                    val side = 120f / maxOf(f.width, f.height)
-                    Bitmap.createScaledBitmap(f, (f.width * side).toInt().coerceAtLeast(1), (f.height * side).toInt().coerceAtLeast(1), true)
-                }
-            }
-            StoryVideo(uri, if (turned) h else w, if (turned) w else h, duration, frames)
-        } catch (_: RuntimeException) {
-            null
-        } finally {
-            reader.release()
-        }
-    }
-
-    fun newFile(context: Context, extension: String): File {
-        val folder = File(context.cacheDir, "edits").apply { mkdirs() }
-        folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 6 * 3_600_000L }?.forEach { it.delete() }
-        return File(folder, UUID.randomUUID().toString() + "." + extension)
-    }
-
-    /** Trims, mutes, draws, and optionally mixes a song onto a video. Media3 must be driven from the main thread. */
-    @OptIn(UnstableApi::class)
-    suspend fun exportVideo(
-        context: Context,
-        video: StoryVideo,
-        draft: StoryDraft,
-        part: LongRange,
-        muted: Boolean,
-        musicFile: File? = null,
-        musicStartMs: Int = 0,
-        onProgress: (Float) -> Unit,
-    ): Uri? {
-        val overlay = withContext(Dispatchers.Default) { overlay(draft) }
-        // Nothing changed: the video goes as it is.
-        if (musicFile == null && overlay == null && !muted && !moved(draft) && part.first == 0L && part.last >= video.durationMs) return video.uri
-        val target = withContext(Dispatchers.IO) { newFile(context, "mp4") }
-        return withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { waiting ->
-                val clip = MediaItem.Builder().setUri(video.uri).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(part.first).setEndPositionMs(part.last).build(),
-                ).build()
-                val effects = buildList {
-                    add(Presentation.createForWidthAndHeight(VIDEO_WIDTH, VIDEO_HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT))
-                    if (moved(draft)) {
-                        val (scale, dx, dy) = videoPlace(draft)
-                        val matrix = android.graphics.Matrix().apply { postScale(scale, scale); postTranslate(dx, dy) }
-                        add(androidx.media3.effect.MatrixTransformation { matrix })
-                    }
-                    if (overlay != null) add(OverlayEffect(listOf<androidx.media3.effect.TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(overlay))))
-                }
-                val item = EditedMediaItem.Builder(clip).setRemoveAudio(muted).setEffects(Effects(emptyList(), effects)).build()
-                val handler = Handler(Looper.getMainLooper())
-                val transformer = Transformer.Builder(context)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .setEncoderFactory(
-                        DefaultEncoderFactory.Builder(context)
-                            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(4_000_000).build())
-                            .build(),
-                    )
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (waiting.isActive) waiting.resume(Uri.fromFile(target))
-                        }
-
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            target.delete()
-                            if (waiting.isActive) waiting.resume(null)
-                        }
-                    })
-                    .build()
-                if (musicFile != null) {
-                    val clipDur = (part.last - part.first).coerceIn(1_500L, 15_000L)
-                    val audioStart = musicStartMs.toLong().coerceIn(0L, 25_000L)
-                    val audioItem = EditedMediaItem.Builder(
-                        MediaItem.Builder()
-                            .setUri(Uri.fromFile(musicFile))
-                            .setClippingConfiguration(
-                                MediaItem.ClippingConfiguration.Builder()
-                                    .setStartPositionMs(audioStart)
-                                    .setEndPositionMs((audioStart + clipDur).coerceAtMost(29_500L))
-                                    .build(),
-                            )
-                            .build(),
-                    ).setRemoveVideo(true).build()
-                    val vSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(item).build()
-                    val aSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(audioItem).build()
-                    transformer.start(Composition.Builder(listOf(vSeq, aSeq)).build(), target.path)
-                } else {
-                    transformer.start(item, target.path)
-                }
-                val holder = ProgressHolder()
-                val tick = object : Runnable {
-                    override fun run() {
-                        if (!waiting.isActive) return
-                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress / 100f)
-                        handler.postDelayed(this, 200)
-                    }
-                }
-                handler.post(tick)
-                waiting.invokeOnCancellation { handler.post { transformer.cancel(); target.delete() } }
-            }
-        }
-    }
-
-    /** Muxes a 9:16 still story picture + 15-second song clip into an E2E-encryptable MP4 video story. */
-    @OptIn(UnstableApi::class)
-    suspend fun exportPhotoWithMusic(
-        context: Context,
-        stillJpg: File,
-        musicFile: File,
-        musicStartMs: Int,
-        onProgress: (Float) -> Unit,
-    ): Uri? {
-        val target = withContext(Dispatchers.IO) { newFile(context, "mp4") }
-        return withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { waiting ->
-                val imageItem = EditedMediaItem.Builder(
-                    MediaItem.Builder()
-                        .setUri(Uri.fromFile(stillJpg))
-                        .setImageDurationMs(15_000L)
-                        .build(),
-                )
-                    .setFrameRate(24)
-                    .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(VIDEO_WIDTH, VIDEO_HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT))))
-                    .build()
-                val audioStart = musicStartMs.toLong().coerceIn(0L, 15_000L)
-                val audioItem = EditedMediaItem.Builder(
-                    MediaItem.Builder()
-                        .setUri(Uri.fromFile(musicFile))
-                        .setClippingConfiguration(
-                            MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(audioStart)
-                                .setEndPositionMs((audioStart + 15_000L).coerceAtMost(29_500L))
-                                .build(),
-                        )
-                        .build(),
-                ).setRemoveVideo(true).build()
-                val vSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(imageItem).build()
-                val aSeq = androidx.media3.transformer.EditedMediaItemSequence.Builder(audioItem).build()
-                val handler = Handler(Looper.getMainLooper())
-                val transformer = Transformer.Builder(context)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .setEncoderFactory(
-                        DefaultEncoderFactory.Builder(context)
-                            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(2_500_000).build())
-                            .build(),
-                    )
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (waiting.isActive) waiting.resume(Uri.fromFile(target))
-                        }
-
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            target.delete()
-                            if (waiting.isActive) waiting.resume(null)
-                        }
-                    })
-                    .build()
-                transformer.start(Composition.Builder(listOf(vSeq, aSeq)).build(), target.path)
-                val holder = ProgressHolder()
-                val tick = object : Runnable {
-                    override fun run() {
-                        if (!waiting.isActive) return
-                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress / 100f)
-                        handler.postDelayed(this, 200)
-                    }
-                }
-                handler.post(tick)
-                waiting.invokeOnCancellation { handler.post { transformer.cancel(); target.delete() } }
-            }
-        }
-    }
-}
 
 /**
  * Making a story before it is shared: a 9:16 picture with the photo or video on it (pinch the photo to move and size
@@ -422,9 +112,19 @@ fun StoryEditor(
     closeFriendsCount: Int = 0,
     onEditCloseFriends: () -> Unit = {},
     onCancel: () -> Unit,
-    onShare: (uri: Uri, video: Boolean, closeFriends: Boolean) -> Unit,
+    /** Friends who can be @mentioned. */
+    friends: List<com.talkora.core.contracts.Friend> = emptyList(),
+    onShare: (
+        uri: Uri,
+        video: Boolean,
+        closeFriends: Boolean,
+        song: com.talkora.core.contracts.NoteSong?,
+        mentions: List<com.talkora.core.contracts.Friend>,
+    ) -> Unit,
 ) {
     val context = LocalContext.current
+    val verified = com.talkora.ui.relay.LocalVerified.current
+    val maxVideoMs = if (verified.isVerified) StoryArt.MAX_VIDEO_MS else StoryArt.FREE_MAX_VIDEO_MS
     val scope = rememberCoroutineScope()
     val isVideo = start is StoryStart.Media && start.video
     var photo by remember { mutableStateOf<Bitmap?>(null) }
@@ -441,6 +141,7 @@ fun StoryEditor(
     fun newLabel() = Label(-1, "", false, color, x = 0.5f, y = 0.42f, scale = 1.25f, font = lastFont, boxed = lastBoxed)
     var writing by remember { mutableStateOf(if (start is StoryStart.Words) newLabel() else null) }
     var choosingEmoji by remember { mutableStateOf(false) }
+    var pickingMention by remember { mutableStateOf(false) }
     var part by remember { mutableStateOf(0L..0L) }
     var muted by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf<Float?>(null) }
@@ -459,7 +160,7 @@ fun StoryEditor(
             val v = withContext(Dispatchers.IO) { StoryArt.loadVideo(context, start.uri) }
             if (v == null) return@LaunchedEffect onCancel()
             video = v
-            part = 0L..min(v.durationMs, StoryArt.MAX_VIDEO_MS)
+            part = 0L..min(v.durationMs, maxVideoMs)
         } else {
             val p = withContext(Dispatchers.IO) { SceneArt.load(context, start.uri) } ?: return@LaunchedEffect onCancel()
             photoColors = withContext(Dispatchers.Default) { StoryArt.colorsOf(p) }
@@ -479,20 +180,20 @@ fun StoryEditor(
     var pickingMusic by remember { mutableStateOf(false) }
 
     // Live audio preview while editing when a song is attached to the story.
-    val previewPlayer = remember {
-        ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE }
-    }
+    val previewPlayer = remember { buildMusicExoPlayer(context) }
     DisposableEffect(Unit) {
         onDispose { previewPlayer.release() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        previewPlayer.pause()
     }
     LaunchedEffect(selectedSong?.previewUrl, selectedSong?.startMs, pickingMusic, sharing) {
         val song = selectedSong
         if (song == null || pickingMusic || sharing != null) {
             previewPlayer.pause()
         } else {
-            previewPlayer.setMediaItem(MediaItem.fromUri(song.previewUrl))
+            previewPlayer.setMediaItem(musicClipMediaItem(song.previewUrl, song.startMs))
             previewPlayer.prepare()
-            previewPlayer.seekTo(song.startMs.toLong())
             previewPlayer.playWhenReady = true
         }
     }
@@ -504,38 +205,63 @@ fun StoryEditor(
             onEditCloseFriends()
             return
         }
+        problem = null
         sharingCloseFriends = closeFriends
         sharing = 0f
         exportJob = scope.launch {
             val v = video
             val song = selectedSong
-            val musicFile = song?.let { MusicSearchApi.downloadPreview(context, it.previewUrl) }
-            val resultIsVideo = v != null || musicFile != null
+            val musicFile = if (song != null) {
+                MusicSearchApi.downloadPreview(context, song.previewUrl) ?: run {
+                    sharing = null
+                    exportJob = null
+                    problem = "Couldn't download the selected song. Check your connection and try again."
+                    return@launch
+                }
+            } else null
+            var resultIsVideo = v != null
             val made: Uri? = if (v != null) {
                 StoryArt.exportVideo(context, v, draft, part, muted, musicFile, song?.startMs ?: 0) { sharing = it }
             } else {
                 val stillFile = withContext(Dispatchers.IO) {
                     runCatching {
                         val out = StoryArt.picture(draft, photo, StoryArt.colors(draft, photoColors))
-                        StoryArt.newFile(context, "jpg").also { f -> f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+                        try {
+                            StoryArt.newFile(context, "jpg").also { f ->
+                                f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                            }
+                        } finally {
+                            out.recycle()
+                        }
                     }.getOrNull()
                 }
-                if (stillFile == null) null
-                else if (musicFile != null && song != null) {
-                    StoryArt.exportPhotoWithMusic(context, stillFile, musicFile, song.startMs) { sharing = it }
-                        ?: Uri.fromFile(stillFile)
+                if (stillFile == null) {
+                    null
+                } else if (musicFile != null && song != null) {
+                    val muxed = StoryArt.exportPhotoWithMusic(context, stillFile, musicFile, song.startMs) { sharing = it }
+                    stillFile.delete()
+                    if (muxed != null) {
+                        resultIsVideo = true
+                        muxed
+                    } else {
+                        null
+                    }
                 } else {
                     Uri.fromFile(stillFile)
                 }
             }
             sharing = null
             exportJob = null
-            if (made == null) problem = "Couldn't make your story. Try again." else onShare(made, resultIsVideo, closeFriends)
+            if (made == null) {
+                problem = if (song != null) "Couldn't attach music to your story. Try again." else "Couldn't make your story. Try again."
+            } else {
+                onShare(made, resultIsVideo, closeFriends, song, storyMentions(draft.labels.map { it.text }, friends))
+            }
         }
     }
 
     Dialog(
-        onDismissRequest = { if (writing == null && !choosingEmoji) cancelAndClose() },
+        onDismissRequest = { if (writing == null && !choosingEmoji && !pickingMusic) cancelAndClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
@@ -569,7 +295,13 @@ fun StoryEditor(
                         draft = draft, photo = photo, colors = StoryArt.colors(draft, photoColors), video = video,
                         part = part, muted = muted, drawing = drawing, color = color, pen = pen,
                         hint = start is StoryStart.Words && empty,
-                        onChange = ::change, onLive = { draft = it }, onEditLabel = { writing = it },
+                        onChange = { next ->
+                            if (selectedSong != null && draft.labels.any { it.text.startsWith("🎵 ") } && next.labels.none { it.text.startsWith("🎵 ") }) {
+                                selectedSong = null
+                            }
+                            change(next)
+                        },
+                        onLive = { draft = it }, onEditLabel = { writing = it },
                         onTapEmpty = { if (!drawing) writing = newLabel() },
                     )
                 }
@@ -584,7 +316,7 @@ fun StoryEditor(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items(palette.size) { i ->
+                        items(palette.size, key = { palette[it] }) { i ->
                             val c = palette[i]
                             Swatch(c, c == color) { color = c }
                         }
@@ -623,18 +355,41 @@ fun StoryEditor(
                                 Text("🎵", fontSize = 16.sp)
                                 Column(Modifier.weight(1f)) {
                                     Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
-                                    Text("${song.artist} · 15s from ${song.startMs / 1000}s", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
+                                    Text("${song.artist} · %d:%02d–%d:%02d · tap to change".format(song.startMs / 60_000, song.startMs / 1000 % 60, (song.startMs + 15_000) / 60_000, (song.startMs + 15_000) / 1000 % 60),color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
                                 }
                                 Icon(
                                     TalkoraIcons.Close,
                                     contentDescription = "Remove music",
                                     tint = Color.White,
-                                    modifier = Modifier.size(18.dp).clickable { selectedSong = null },
+                                    modifier = Modifier.size(18.dp).clickable {
+                                        selectedSong = null
+                                        val cleaned = draft.labels.filterNot { it.text.startsWith("🎵 ") }
+                                        if (cleaned.size != draft.labels.size) change(draft.copy(labels = cleaned))
+                                    },
                                 )
                             }
                         }
                     }
-                    video?.let { v -> TrimBar(v, part) { s, e -> part = StoryArt.trim(part, s, e, v.durationMs) } }
+                    video?.let { v ->
+                        if (!verified.isVerified && v.durationMs > StoryArt.FREE_MAX_VIDEO_MS) {
+                            Surface(
+                                onClick = { verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.LONGER_STORIES) },
+                                shape = CircleShape,
+                                color = Color(0xFF0095F6).copy(alpha = 0.24f),
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    com.talkora.ui.relay.VerifiedMark(size = 14.dp)
+                                    Text("30s max · Unlock 60s with Verified", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        TrimBar(v, part) { s, e -> part = StoryArt.trim(part, s, e, v.durationMs, maxVideoMs) }
+                    }
                     problem?.let {
                         Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                     }
@@ -660,7 +415,7 @@ fun StoryEditor(
                                 if (progress != null && !sharingCloseFriends) {
                                     CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (isVideo && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(if ((isVideo || selectedSong != null) && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 } else {
                                     Text("Your story", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     Spacer(Modifier.width(6.dp))
@@ -683,7 +438,7 @@ fun StoryEditor(
                                 if (progress != null && sharingCloseFriends) {
                                     CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (isVideo && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(if ((isVideo || selectedSong != null) && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 } else {
                                     Icon(TalkoraIcons.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(5.dp))
@@ -693,6 +448,7 @@ fun StoryEditor(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -723,6 +479,28 @@ fun StoryEditor(
                 writing = null
             }
         }
+        if (pickingMention) {
+            MentionFriendSheet(
+                friends = friends,
+                onDismiss = { pickingMention = false },
+                onPick = { friend ->
+                    pickingMention = false
+                    change(
+                        draft.copy(
+                            labels = draft.labels + Label(
+                                id = System.nanoTime(),
+                                text = "@${friend.username}",
+                                emoji = false,
+                                color = MENTION_COLOR,
+                                y = 0.35f,
+                                scale = 1.1f,
+                                boxed = 2,
+                            ),
+                        ),
+                    )
+                },
+            )
+        }
         if (choosingEmoji) {
             val timeTag = remember {
                 "🕒 " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
@@ -730,7 +508,7 @@ fun StoryEditor(
             val quickTags = listOf(
                 timeTag to android.graphics.Color.WHITE,
                 "📍 Location" to 0xFF60A5FA.toInt(),
-                "@mention" to 0xFFA78BFA.toInt(),
+                "@mention" to MENTION_COLOR,
                 "🎵 Music" to 0xFFF472B6.toInt(),
             )
             ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22)) {
@@ -745,6 +523,8 @@ fun StoryEditor(
                                     choosingEmoji = false
                                     if (tagText == "🎵 Music") {
                                         pickingMusic = true
+                                    } else if (tagText == "@mention") {
+                                        pickingMention = true
                                     } else {
                                         change(
                                             draft.copy(
@@ -770,13 +550,14 @@ fun StoryEditor(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                 )
                             }
                         }
                     }
                     LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(300.dp)) {
-                        items(editorEmoji) { e ->
+                        items(editorEmoji, key = { it }) { e ->
                             Box(
                                 Modifier.size(48.dp).clip(CircleShape).clickable {
                                     choosingEmoji = false

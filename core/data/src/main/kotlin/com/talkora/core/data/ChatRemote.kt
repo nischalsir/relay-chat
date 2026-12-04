@@ -148,10 +148,14 @@ internal data class InfoCard(
 )
 
 @Serializable
+internal data class ReplayCard(@SerialName("user_id") val userId: String, val replays: Int)
+
+@Serializable
 internal data class ScheduledCard(val id: String, val body: String? = null, @SerialName("send_at") val sendAt: String, val failed: String? = null)
 
 /** Postgres timestamps, with or without a zone offset. */
-internal fun millis(text: String): Long = OffsetDateTime.parse(text.replace(' ', 'T')).toInstant().toEpochMilli()
+internal fun millis(text: String): Long =
+    OffsetDateTime.parse(text.replace(' ', 'T').replace(Regex("([+-]\\d\\d)$"), "$1:00")).toInstant().toEpochMilli()
 
 /** The messaging functions on the server. */
 internal class ChatRemote(private val client: SupabaseClient, private val r2: R2Files) {
@@ -195,6 +199,13 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
 
     suspend fun myStory(): String = rpc("my_story").decodeAs()
     suspend fun myCloseStory(): String = rpc("my_close_story").decodeAs()
+
+    suspend fun storyReplay(message: String) {
+        rpc("relay_story_replay") { put("p_message", message) }
+    }
+
+    suspend fun storyReplays(message: String): List<ReplayCard> =
+        rpc("relay_story_replays") { put("p_message", message) }.decodeList()
 
     suspend fun groupReceipts(message: String): List<ReceiptCard> =
         rpc("group_message_info") { put("message_id", message) }.decodeList()

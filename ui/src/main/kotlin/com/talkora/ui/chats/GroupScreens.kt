@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -147,7 +148,7 @@ fun NewGroupScreen(
     val all by vm.friends.collectAsStateWithLifecycle()
     val friends = all?.filterNot { it.user in already }
     Column(
-        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             SubScreenTopBar(if (adding != null) "Add people" else "New group", onBack)
@@ -223,27 +224,37 @@ class GroupInfoViewModel @Inject constructor(
 ) : ViewModel() {
     private val id = MutableStateFlow<ConversationId?>(null)
     val summary: StateFlow<ConversationSummary?> = id.filterNotNull().flatMapLatest { conversations.observe(it) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val me: StateFlow<UserId?> = auth.session.map { (it as? SessionState.Ready)?.userId }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     var members by mutableStateOf<List<GroupMember>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
         private set
+    private var lastLoadedKey: Pair<ConversationId, List<UserId>>? = null
 
     fun load(group: ConversationId) {
-        id.value = group
-        viewModelScope.launch { reload() }
+        if (id.value != group) {
+            id.value = group
+            lastLoadedKey = null
+            viewModelScope.launch { reload() }
+        }
     }
 
     private suspend fun reload() {
         val group = id.value ?: return
         if (summary.value?.group?.left == true) return
+        val key = group to summary.value?.group?.members.orEmpty()
+        if (lastLoadedKey == key && members != null) return
+        lastLoadedKey = key
         when (val r = groups.members(group)) {
             is AppResult.Success -> members = r.value
-            is AppResult.Failure -> error = r.error.toUserMessage()
+            is AppResult.Failure -> {
+                lastLoadedKey = null
+                error = r.error.toUserMessage()
+            }
         }
     }
 
@@ -261,8 +272,8 @@ class GroupInfoViewModel @Inject constructor(
     }
 
     fun rename(name: String) = run { groups.rename(it, name) }
-    fun remove(user: UserId) = run { groups.remove(it, user) }
-    fun setAdmin(user: UserId, admin: Boolean) = run { groups.setAdmin(it, user, admin) }
+    fun remove(user: UserId) = run { lastLoadedKey = null; groups.remove(it, user) }
+    fun setAdmin(user: UserId, admin: Boolean) = run { lastLoadedKey = null; groups.setAdmin(it, user, admin) }
     fun leave(onDone: () -> Unit) = run(after = onDone, reloadAfter = false) { groups.leave(it) }
     fun refresh() = viewModelScope.launch { reload() }
 
@@ -303,7 +314,7 @@ fun GroupInfoScreen(
         item { SubScreenTopBar("Group info", onBack) }
         item {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                TalkoraAvatar(name = summary?.title.orEmpty(), size = 88.dp)
+                TalkoraAvatar(name = summary?.title.orEmpty(), photo = summary?.photo, size = 88.dp)
                 Spacer(Modifier.height(10.dp))
                 Text(summary?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
                 Text(
@@ -320,7 +331,7 @@ fun GroupInfoScreen(
                         SettingsRow(TalkoraIcons.Edit, "Change group name", onClick = { renaming = summary?.title.orEmpty() }, showDivider = true)
                         SettingsRow(
                             TalkoraIcons.PersonAdd, "Add people", subtitle = "Up to ${GroupRepository.MAX} in a group",
-                            onClick = { onAddPeople(group?.members.orEmpty().toSet()) }, showDivider = true,
+                            onClick = { onAddPeople(group.members.toSet()) }, showDivider = true,
                         )
                     }
                     SettingsRow(TalkoraIcons.Lock, "Encrypted", subtitle = "Messages in this group are end-to-end encrypted.", onClick = null, showChevron = false)

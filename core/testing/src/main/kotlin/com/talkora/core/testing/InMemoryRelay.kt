@@ -24,7 +24,20 @@ class InMemoryBadges : Badges {
 class InMemoryRelay(private val b: InMemoryBackend, private val badges: InMemoryBadges) : RelayService, RelayAdmin {
     private val chat = b.conversationIdFor(UserId(RELAY_USER_ID))
     private val _info = MutableStateFlow<RelayInfo?>(
-        RelayInfo(chat, verified = false, admin = true, verificationOpen = true, request = null, pinned = null, announcementPushes = true, updatePushes = true),
+        RelayInfo(
+            conversation = chat,
+            verified = false,
+            admin = true,
+            verificationOpen = true,
+            request = null,
+            pinned = null,
+            announcementPushes = true,
+            updatePushes = true,
+            trialEligible = true,
+            trialUsed = false,
+            fee = 500.0,
+            currency = "NPR",
+        ),
     )
     override val info: StateFlow<RelayInfo?> = _info.asStateFlow()
 
@@ -66,6 +79,18 @@ class InMemoryRelay(private val b: InMemoryBackend, private val badges: InMemory
     )
 
     override suspend fun refresh(): AppResult<RelayInfo> = AppResult.Success(_info.value!!)
+
+    override suspend fun claimTrial(): AppResult<Unit> {
+        val current = _info.value
+        if (current?.verified == true) return AppResult.Failure(AppError.InvalidInput("alreadyVerified"))
+        if (current?.trialUsed == true) return AppResult.Failure(AppError.InvalidInput("trialAlreadyUsed"))
+        val now = Instant.now()
+        val until = now.plusSeconds(30L * 86_400L)
+        _info.update { it?.copy(verified = true, verifiedAt = now, verifiedUntil = until, trialEligible = false, trialUsed = true) }
+        badges.set(b.me.id, true)
+        say(OfficialMessage(OfficialKind.VERIFICATION, "Welcome to Relay Verified! Your 1-month free trial is active.", verification = VerificationCard(VerificationStage.APPROVED, null)))
+        return ok
+    }
 
     override suspend fun startVerification(): AppResult<Unit> {
         val id = UUID.randomUUID().toString()

@@ -108,7 +108,6 @@ private object Routes {
 
     const val HOME = "home"
     const val SEARCH = "search"
-    const val NEW_CHAT = "new_chat"
     const val ADD_FRIEND = "add_friend"
     const val CONVERSATION = "conversation/{conversationId}"
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
@@ -151,7 +150,14 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
 
         AnimatedContent(
             targetState = session,
-            contentKey = { it::class.simpleName },
+            contentKey = {
+                when (it) {
+                    is SessionState.Ready -> "Ready:${it.userId.value}"
+                    is SessionState.NeedsEmailVerification -> "Verify:${it.email}"
+                    is SessionState.NeedsProfile -> "Profile:${it.userId.value}"
+                    else -> it::class.simpleName
+                }
+            },
             transitionSpec = {
                 if (reducedMotion) {
                     fadeIn(tween(TalkoraMotion.FAST_MS)).togetherWith(fadeOut(tween(TalkoraMotion.FAST_MS)))
@@ -193,6 +199,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
 
                 is SessionState.Ready -> {
                     AuthenticatedAppShell(
+                        myUserId = state.userId.value,
                         startTarget = startTarget,
                         onTargetConsumed = onTargetConsumed,
                     )
@@ -243,7 +250,7 @@ private fun SignedOutNavGraph(
             val activityContext = LocalContext.current
             LoginScreen(
                 uiState = authUiState,
-                onBack = { navController.popBackStack() },
+                onBack = { authViewModel.clearMessages(); navController.popBackStack() },
                 onSignIn = authViewModel::signIn,
                 onSignInWithPasskey = {
                     authViewModel.signInWithPasskey { optionsJson ->
@@ -280,7 +287,7 @@ private fun SignedOutNavGraph(
             }
             RegisterScreen(
                 uiState = authUiState,
-                onBack = { navController.popBackStack() },
+                onBack = { authViewModel.clearMessages(); navController.popBackStack() },
                 onRegister = { email, password, confirm ->
                     if (!humanCheck) authViewModel.register(email, password, confirm)
                     else if (authViewModel.canRegister(email, password, confirm)) checking = Triple(email, password, confirm)
@@ -297,7 +304,7 @@ private fun SignedOutNavGraph(
         composable(Routes.RESET_PASSWORD) {
             ResetPasswordScreen(
                 uiState = authUiState,
-                onBack = { navController.popBackStack() },
+                onBack = { authViewModel.clearMessages(); navController.popBackStack() },
                 onSendCode = authViewModel::sendPasswordReset,
                 onResetPassword = authViewModel::resetPassword,
                 onBackToSignIn = {
@@ -312,6 +319,7 @@ private fun SignedOutNavGraph(
 
 @Composable
 private fun AuthenticatedAppShell(
+    myUserId: String,
     startTarget: StartTarget?,
     onTargetConsumed: () -> Unit,
 ) {
@@ -391,8 +399,70 @@ private fun AuthenticatedAppShell(
     val badgeMap by relayVm.badgeMap.collectAsStateWithLifecycle()
     val badgeSource = remember(badgeMap) { com.talkora.ui.relay.BadgeSource(badgeMap, relayVm::want) }
     val relayInfo by relayVm.info.collectAsStateWithLifecycle()
+    val relayUiState by relayVm.state.collectAsStateWithLifecycle()
+
+    var verifiedDialogBadge by remember { mutableStateOf<com.talkora.ui.relay.BadgeTap?>(null) }
+    var showVerifiedDialog by remember { mutableStateOf(false) }
+    var officialSheetOpen by remember { mutableStateOf(false) }
+    var upsellPerk by remember { mutableStateOf<com.talkora.ui.relay.VerifiedPerk?>(null) }
+
+    LaunchedEffect(myUserId) {
+        com.talkora.ui.relay.VerifiedPrefs.load(context, myUserId)
+        relayVm.refresh()
+    }
+    LaunchedEffect(relayInfo?.verified, myUserId) {
+        if (myUserId.isNotBlank()) {
+            relayVm.want(listOf(com.talkora.core.contracts.UserId(myUserId)))
+        }
+    }
+    LaunchedEffect(relayUiState.notice) {
+        relayUiState.notice?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            relayVm.dismiss()
+        }
+    }
+
+    fun openRelayChat() {
+        val cid = relayInfo?.conversation?.value
+        if (cid != null) {
+            navController.navigate(Routes.conversation(cid)) { launchSingleTop = true }
+        } else {
+            relayVm.refresh()
+        }
+    }
+
+    val verifiedContext = remember(relayInfo, myUserId) {
+        com.talkora.ui.relay.VerifiedContext(
+            isVerified = relayInfo?.verified == true,
+            info = relayInfo,
+            myUserId = myUserId,
+            onTapBadge = { tap ->
+                if (tap.official) {
+                    officialSheetOpen = true
+                } else {
+                    verifiedDialogBadge = tap
+                    showVerifiedDialog = true
+                    relayVm.refresh()
+                }
+            },
+            onRequirePerk = { perk ->
+                upsellPerk = perk
+                relayVm.refresh()
+            },
+            onOpenVerifiedPage = {
+                verifiedDialogBadge = null
+                showVerifiedDialog = true
+                relayVm.refresh()
+            },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-      androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.calls.LocalActiveCall provides activeCall, com.talkora.ui.relay.LocalBadges provides badgeSource) {
+      androidx.compose.runtime.CompositionLocalProvider(
+          com.talkora.ui.calls.LocalActiveCall provides activeCall,
+          com.talkora.ui.relay.LocalBadges provides badgeSource,
+          com.talkora.ui.relay.LocalVerified provides verifiedContext,
+      ) {
       androidx.compose.foundation.layout.Column(
           Modifier.fillMaxSize().then(if (behindCall || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
       ) {
@@ -455,15 +525,17 @@ private fun AuthenticatedAppShell(
                 val takePhoto = rememberPhotoToSend(chatsState.allActiveConversations) { id ->
                     navController.navigate(Routes.conversation(id.value))
                 }
+                val userScopeKey = profileState.me?.id?.value.orEmpty()
                 val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
-                var missedSeen by remember { mutableLongStateOf(seen.getLong("missedCalls", 0)) }
+                val missedKey = if (userScopeKey.isBlank()) "missedCalls" else "missedCalls_$userScopeKey"
+                var missedSeen by remember(missedKey) { mutableLongStateOf(seen.getLong(missedKey, 0)) }
                 // Missed calls new when the Calls tab was opened stay counted while it is open, and not the next time.
-                var missedCountedAfter by remember { mutableLongStateOf(missedSeen) }
+                var missedCountedAfter by remember(missedKey) { mutableLongStateOf(missedSeen) }
                 LaunchedEffect(selectedTab) { if (selectedTab != MainNavTab.CALLS) missedCountedAfter = missedSeen }
-                LaunchedEffect(selectedTab, callsState.lastMissedAt) {
+                LaunchedEffect(selectedTab, callsState.lastMissedAt, missedKey) {
                     if (selectedTab == MainNavTab.CALLS && callsState.lastMissedAt > missedSeen) {
                         missedSeen = callsState.lastMissedAt
-                        seen.edit().putLong("missedCalls", missedSeen).apply()
+                        seen.edit().putLong(missedKey, missedSeen).apply()
                     }
                 }
 
@@ -589,6 +661,9 @@ private fun AuthenticatedAppShell(
                                     onSwitchAccountClick = { showSwitcher = true },
                                     onLoadReferrals = profileVm::loadReferrals,
                                     onClaimReferral = profileVm::claimReferral,
+                                    onPickCoverPhoto = profileVm::setCoverPhoto,
+                                    onRemoveCoverPhoto = profileVm::removeCoverPhoto,
+                                    onLoadPasskeys = profileVm::loadPasskeys,
                                     onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
                                 )
                                 if (showSwitcher) {
@@ -657,31 +732,6 @@ private fun AuthenticatedAppShell(
                         AppLockState.chatsOpen.value = true
                         navController.navigate(Routes.LOCKED)
                     },
-                    onConversationClick = { cid ->
-                        navController.navigate(Routes.conversation(cid.value)) {
-                            popUpTo(Routes.HOME)
-                        }
-                    },
-                    onUserClick = { uid ->
-                        vm.openChatWith(uid) { cid ->
-                            navController.navigate(Routes.conversation(cid.value)) {
-                                popUpTo(Routes.HOME)
-                            }
-                        }
-                    },
-                    onDismissError = vm::dismissError,
-                )
-            }
-
-            composable(Routes.NEW_CHAT) {
-                val vm: SearchAndNewChatViewModel = hiltViewModel()
-                val state by vm.uiState.collectAsStateWithLifecycle()
-                SearchAndNewChatScreen(
-                    title = "New chat",
-                    onNewGroup = { navController.navigate(Routes.NEW_GROUP) },
-                    uiState = state,
-                    onBack = { navController.popBackStack() },
-                    onQueryChange = vm::onQueryChange,
                     onConversationClick = { cid ->
                         navController.navigate(Routes.conversation(cid.value)) {
                             popUpTo(Routes.HOME)
@@ -913,6 +963,7 @@ private fun AuthenticatedAppShell(
                     },
                     onDraftChange = vm::onDraftChange,
                     onSend = vm::sendCurrentDraft,
+                    onSendWithEffect = vm::sendWithEffect,
                     onLoadOlder = vm::loadOlder,
                     onMarkRead = vm::markLatestRead,
                     onStartReply = vm::startReply,
@@ -988,6 +1039,10 @@ private fun AuthenticatedAppShell(
                         onVerifyCode = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
                         onCodeSeen = safetyVm::dismissChange,
                         relay = relayHooks,
+                        onTranslateMessage = vm::translateMessage,
+                        onDismissTranslation = vm::dismissTranslation,
+                        onTranscribeVoice = { id, ref -> vm.transcribeVoice(context, id, ref) },
+                        onDismissTranscript = vm::dismissTranscript,
                     ),
                 ) }
             }
@@ -1127,10 +1182,11 @@ private fun AuthenticatedAppShell(
                     onBack = { navController.popBackStack() },
                     onPickPhoto = vm::setPhoto,
                     onRemovePhoto = vm::removePhoto,
+                    onPickCoverPhoto = vm::setCoverPhoto,
+                    onRemoveCoverPhoto = vm::removeCoverPhoto,
                     onSave = { username, name, bio ->
                         vm.updateProfile(name, bio, username) { navController.popBackStack() }
                     },
-                    onSelectAccent = vm::setProfileAccent,
                     onDismissFeedback = vm::clearFeedback,
                 )
             }
@@ -1228,6 +1284,61 @@ private fun AuthenticatedAppShell(
             }
         }
 
+      }
+      if (showVerifiedDialog) {
+          com.talkora.ui.relay.RelayVerifiedDialog(
+              info = relayInfo,
+              aboutBadge = verifiedDialogBadge,
+              busy = relayUiState.busy,
+              error = relayUiState.error,
+              myUserId = myUserId,
+              onDismiss = {
+                  showVerifiedDialog = false
+                  verifiedDialogBadge = null
+                  relayVm.dismiss()
+              },
+              onClaimTrial = { relayVm.claimTrial() },
+              onStartPaidVerification = { months ->
+                  relayVm.startVerificationPlan(months) {
+                      showVerifiedDialog = false
+                      verifiedDialogBadge = null
+                      openRelayChat()
+                  }
+              },
+              onOpenAppearance = { navController.navigate(Routes.APPEARANCE) },
+              onOpenEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
+              onOpenRelayChat = { openRelayChat() },
+          )
+      }
+      upsellPerk?.let { perk ->
+          com.talkora.ui.relay.VerifiedPerkUpsellSheet(
+              perk = perk,
+              info = relayInfo,
+              busy = relayUiState.busy,
+              onDismiss = { upsellPerk = null },
+              onGetVerified = {
+                  upsellPerk = null
+                  if (relayInfo?.trialEligible == true) {
+                      relayVm.claimTrial {
+                          verifiedDialogBadge = null
+                          showVerifiedDialog = true
+                      }
+                  } else {
+                      relayVm.startVerification { openRelayChat() }
+                  }
+              },
+              onSeeAllPerks = {
+                  upsellPerk = null
+                  verifiedDialogBadge = null
+                  showVerifiedDialog = true
+              },
+          )
+      }
+      if (officialSheetOpen) {
+          com.talkora.ui.relay.OfficialAccountSheet(
+              onDismiss = { officialSheetOpen = false },
+              onOpenRelayChat = { openRelayChat() },
+          )
       }
       }
 

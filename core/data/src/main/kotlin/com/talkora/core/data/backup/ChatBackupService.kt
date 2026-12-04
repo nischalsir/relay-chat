@@ -40,6 +40,7 @@ internal class ChatBackupService(
     private val afterRestore: () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
     prefsName: String = "backup",
+    private val e2eDao: com.talkora.core.data.e2e.E2eDao? = null,
 ) : ChatBackups {
     private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val lock = Mutex()
@@ -169,6 +170,12 @@ internal class ChatBackupService(
                     val contents = withContext(Dispatchers.Default) { Backups.decode(BackupCrypto.openFile(d, remote.download(), me)) }
                     if (contents.user != me) throw BackupRefused(AppError.PermissionDenied)
                     dao.putRestored(contents.messages.map(Backups::rowOf))
+                    val restoredKeys = contents.messages.flatMap { msg ->
+                        val mObj = msg.media?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+                        val pObj = msg.preview?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+                        com.talkora.core.data.e2e.E2e.fileKeysOf(mObj, pObj)
+                    }
+                    if (restoredKeys.isNotEmpty()) e2eDao?.putFileKeys(restoredKeys)
                     dao.applyRestored()
                     dao.pruneRestored()
                     contents.nicknames.forEach { (chat, name) ->

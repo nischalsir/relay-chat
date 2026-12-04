@@ -140,7 +140,7 @@ class GifViewModel @Inject constructor(private val gifs: GifSearch) : ViewModel(
         val page = if (reset) 1 else shelf(kind).page + 1
         edit(kind) { if (reset) it.copy(loading = true, error = null, items = emptyList(), page = 0, hasNext = true) else it.copy(loading = true, error = null) }
         val key = "${kind.name}|${query.lowercase()}|$page"
-        val result = recent[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second?.let { AppResult.Success(it) }
+        val result = cached(key)?.let { AppResult.Success(it) }
             ?: (if (query.isEmpty()) gifs.trending(kind, page) else gifs.search(kind, query, page)).also {
                 if (it is AppResult.Success) remember(key, it.value)
             }
@@ -169,6 +169,10 @@ class GifViewModel @Inject constructor(private val gifs: GifSearch) : ViewModel(
         val recent = object : LinkedHashMap<String, Pair<Long, GifPage>>(32, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, GifPage>>?) = size > 40
         }
+
+        @Synchronized
+        fun cached(key: String): GifPage? =
+            recent[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second
 
         @Synchronized
         fun remember(key: String, page: GifPage) {
@@ -240,7 +244,7 @@ internal fun GifShelfView(kind: GifKind, vm: GifViewModel, onPick: (Gif) -> Unit
                     }
                 }
                 if (shelf.loading && shelf.items.isNotEmpty()) {
-                    item(span = StaggeredGridItemSpan.FullLine) {
+                    item(key = "loading_footer", span = StaggeredGridItemSpan.FullLine) {
                         Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                         }

@@ -102,7 +102,7 @@ class ChatToolsViewModel @Inject constructor(
     private val _search = MutableStateFlow(ChatSearch())
     val search: StateFlow<ChatSearch> = _search
     val locked: StateFlow<Boolean> = locks.chats.map { conversationId.value in it }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, conversationId.value in locks.chats.value)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), conversationId.value in locks.chats.value)
     private val _note = MutableStateFlow<String?>(null)
     val note: StateFlow<String?> = _note
     private var searching: Job? = null
@@ -333,8 +333,9 @@ class StarredViewModel @Inject constructor(private val messages: MessageReposito
     }
 
     fun unstar(item: StarredMessage) = viewModelScope.launch {
-        if (messages.star(item.conversationId, item.message.id, false) is AppResult.Success) {
-            _items.update { list -> list?.filterNot { it.message.id == item.message.id } }
+        when (val res = messages.star(item.conversationId, item.message.id, false)) {
+            is AppResult.Success -> _items.update { list -> list?.filterNot { it.message.id == item.message.id } }
+            is AppResult.Failure -> _error.value = res.error.toUserMessage()
         }
     }
 }
@@ -546,7 +547,7 @@ fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Uni
 fun ScheduledSheet(items: List<com.talkora.core.contracts.ScheduledMessage>, onCancel: (MessageId) -> Unit, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 28.dp)) {
             Text("Scheduled messages", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (items.isEmpty()) {
                 Text("Nothing waiting.", color = colors.textSecondary, modifier = Modifier.padding(24.dp))

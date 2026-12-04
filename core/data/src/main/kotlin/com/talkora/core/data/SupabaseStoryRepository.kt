@@ -45,30 +45,33 @@ internal class SupabaseStoryRepository(
     /** Ticks each minute, so stories that run out leave. */
     private val minutes = flow { while (true) { emit(Unit); delay(60_000) } }
 
-    override fun observe(): Flow<List<StoryRing>> = combine(dao.stories(), dao.storyMessages(), minutes) { chats, rows, _ -> chats to rows }
-        .flatMapLatest { (chats, rows) ->
-            val me = account.userId
-            val now = System.currentTimeMillis()
-            val live = rows.filter { it.expiresAt == null || it.expiresAt > now }.groupBy { it.conversationId }
-            val shown = chats.filter { it.otherUserId == me || live[it.id].orEmpty().isNotEmpty() }
-            // Before my first post my story isn't made yet; it is still listed, empty.
-            val profile = (account.state.value as? AccountState.SignedIn)?.profile?.toProfile()
-            val empty = if (me != null && shown.none { it.otherUserId == me }) {
-                listOf(StoryRing(UserId(me), profile?.displayName?.ifBlank { null } ?: "You", profile?.photo, ConversationId(""), true, emptyList()))
-            } else emptyList()
-            if (shown.isEmpty()) return@flatMapLatest flowOf(empty)
-            // Opened (and described) by the message repository, as in a chat.
-            val pages = shown.map { chat -> messages.observe(ConversationId(chat.id)).map { page -> chat to page.messages } }
-            combine(pages) { all ->
-                // Merge a person's regular story & Close Friends story into one unified Instagram-style ring.
-                val byOwner = all.groupBy { (chat, _) -> UserId(chat.otherUserId.orEmpty()) }
-                byOwner.map { (owner, pairs) ->
-                    val primary = pairs.firstOrNull { !it.first.closeFriendsStory }?.first ?: pairs.first().first
+    override fun observe(): Flow<List<StoryRing>> = dao.stories()
+        .map { chats -> chats.map { it.id }.sorted() }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            val pagesFlow: Flow<Map<String, List<com.talkora.core.contracts.Message>>> =
+                if (ids.isEmpty()) flowOf(emptyMap())
+                else combine(ids.map { id -> messages.observe(ConversationId(id)).map { id to it.messages } }) { it.toMap() }
+            combine(dao.stories(), dao.storyMessages(), pagesFlow, minutes) { chats, rows, pages, _ ->
+                val me = account.userId
+                val now = System.currentTimeMillis()
+                val live = rows.filter { it.expiresAt == null || it.expiresAt > now }.groupBy { it.conversationId }
+                val shown = chats.filter { it.otherUserId == me || live[it.id].orEmpty().isNotEmpty() }
+                // Before my first post my story isn't made yet; it is still listed, empty.
+                val profile = (account.state.value as? AccountState.SignedIn)?.profile?.toProfile()
+                val empty = if (me != null && shown.none { it.otherUserId == me }) {
+                    listOf(StoryRing(UserId(me), profile?.displayName?.ifBlank { null } ?: "You", profile?.photo, ConversationId(""), true, emptyList()))
+                } else emptyList()
+                if (shown.isEmpty()) return@combine empty
+                val byOwner = shown.groupBy { chat -> UserId(chat.otherUserId.orEmpty()) }
+                byOwner.map { (owner, ownerChats) ->
+                    val primary = ownerChats.firstOrNull { !it.closeFriendsStory } ?: ownerChats.first()
                     val mine = owner.value == me
-                    val mergedStories = pairs.flatMap { (chat, list) ->
-                        val ids = live[chat.id].orEmpty().map { it.id }.toSet()
+                    val mergedStories = ownerChats.flatMap { chat ->
+                        val list = pages[chat.id].orEmpty()
+                        val liveIds = live[chat.id].orEmpty().map { it.id }.toSet()
                         val seq = live[chat.id].orEmpty().associate { it.id to (it.seq ?: Long.MAX_VALUE) }
-                        list.filter { it.id.value in ids && it.content !is MessageContent.Deleted }.map { msg ->
+                        list.filter { it.id.value in liveIds && it.content !is MessageContent.Deleted }.map { msg ->
                             Story(
                                 message = msg,
                                 seen = mine || (seq[msg.id.value] ?: Long.MAX_VALUE) <= chat.readWanted,
@@ -140,6 +143,15 @@ internal class SupabaseStoryRepository(
         if (ids.isEmpty()) return AppResult.Success(emptyList())
         val names = dao.allPeople().associate { it.id to it.name }
         return AppResult.Success(ids.map { names[it]?.ifBlank { null } ?: "A friend" }.sorted())
+    }
+
+    override suspend fun markReplay(story: MessageId) {
+        // Best effort: an old server without replays, or no signal, just means no count.
+        runCatching { remote.storyReplay(story.value) }
+    }
+
+    override suspend fun replays(story: MessageId): AppResult<Map<UserId, Int>> = attempt {
+        remote.storyReplays(story.value).associate { UserId(it.userId) to it.replays }
     }
 
     override suspend fun delete(story: MessageId): AppResult<Unit> {

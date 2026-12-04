@@ -79,7 +79,7 @@ internal class BackupRemote(
         val url = answer.text("url") ?: throw IOException("no link")
         return call(Request.Builder().url(url).get().build()).use { response ->
             if (!response.isSuccessful) throw IOException("download ${response.code}")
-            withContext(Dispatchers.IO) { response.body?.bytes() ?: throw IOException("empty") }
+            withContext(Dispatchers.IO) { response.body.bytes() }
         }
     }
 
@@ -100,7 +100,7 @@ internal class BackupRemote(
             .post(body.toString().toRequestBody(JSON))
             .build()
         return call(request).use { response ->
-            val text = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
+            val text = withContext(Dispatchers.IO) { response.body.string() }
             if (!response.isSuccessful) {
                 throw BackupRefused(
                     when {
@@ -122,7 +122,7 @@ internal class BackupRemote(
             .post(body.toString().toRequestBody(JSON))
             .build()
         return call(request).use { response ->
-            val text = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
+            val text = withContext(Dispatchers.IO) { response.body.string() }
             response.code to (runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: JsonObject(emptyMap()))
         }
     }

@@ -120,12 +120,22 @@ internal class AndroidCallPlatform(
         if (!CallService.show(context, notification, call.video, ringing = true)) post(INCOMING, notification)
     }
 
+    override suspend fun awaitScreenShareReady() {
+        CallService.awaitScreenShareReady()
+    }
+
     override fun showMissed(call: CallState) {
         showing = null
-        val notification = base(call, NotificationChannels.CALLS_MISSED)
+        val launch = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val openApp = PendingIntent.getActivity(context, ("missed:" + call.id.value).hashCode(), launch, FLAGS)
+        val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
+            .setSmallIcon(R.drawable.ic_call)
             .setContentTitle(call.peer.displayName)
             .setContentText(if (call.video) "Missed video call" else "Missed call")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(openApp)
             .setAutoCancel(true)
             .apply { picture?.takeIf { it.first == call.id }?.second?.let(::setLargeIcon) }
             .build()
@@ -154,7 +164,7 @@ internal class AndroidCallPlatform(
         .setIcon(picture?.takeIf { it.first == call.id }?.second?.let(IconCompat::createWithBitmap)).build()
 
     private fun open(id: CallId, answer: Boolean): PendingIntent {
-        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
             .putExtra(LaunchExtras.CALL_ID, id.value)
             .putExtra(LaunchExtras.ANSWER, answer)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -208,7 +218,9 @@ internal class CallService : Service() {
             if (Build.VERSION.SDK_INT >= 29 && ringing) {
                 types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
             } else if (Build.VERSION.SDK_INT >= 30) {
-                types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                if (mic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 if (video && camera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
                 if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -216,13 +228,17 @@ internal class CallService : Service() {
                 types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
                 if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             }
+            var foregroundOk = false
             try {
                 ServiceCompat.startForeground(this, ID, shown, types)
+                started = true
+                foregroundOk = true
             } catch (_: RuntimeException) {
+                started = false
                 stopSelf() // Started while not on screen. The call goes on for as long as Android lets it.
             }
-            started = true
-            if (next == null) end()
+            if (screenSharing) screenShareReady.complete(foregroundOk)
+            if (next == null && foregroundOk) end()
         }
         return START_NOT_STICKY
     }
@@ -246,6 +262,10 @@ internal class CallService : Service() {
         private var ringing = false
         private var screenSharing = false
         private var started = false
+        @Volatile private var screenShareReady = kotlinx.coroutines.CompletableDeferred(false)
+
+        suspend fun awaitScreenShareReady(timeoutMs: Long = 1_500L): Boolean =
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { screenShareReady.await() } ?: false
 
         /** False if Android does not allow it now. */
         fun show(
@@ -258,11 +278,16 @@ internal class CallService : Service() {
             notification = next
             video = withVideo
             this.ringing = ringing
-            screenSharing = withScreenShare && !ringing
+            val wantShare = withScreenShare && !ringing
+            if (wantShare && !screenSharing) {
+                screenShareReady = kotlinx.coroutines.CompletableDeferred()
+            }
+            screenSharing = wantShare
             try {
                 ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
                 true
             } catch (_: RuntimeException) {
+                if (wantShare) screenShareReady.complete(false)
                 false
             }
         }

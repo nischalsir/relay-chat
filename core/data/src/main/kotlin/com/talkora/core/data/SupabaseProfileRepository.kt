@@ -12,11 +12,13 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.result.PostgrestResult
 import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -38,6 +40,7 @@ internal class SupabaseProfileRepository(
     /** What I call someone, by their ID. */
     private val nicknames: (String) -> Flow<String?> = { flowOf(null) },
     private val photos: PhotoEncoder,
+    private val covers: PhotoEncoder = photos,
 ) : ProfileRepository {
     /** People seen by the current account, keyed by viewer so accounts never share them. */
     private val known = MutableStateFlow(emptyMap<Pair<String?, String>, Profile?>())
@@ -46,17 +49,19 @@ internal class SupabaseProfileRepository(
     override fun observeMe(): Flow<Profile?> =
         account.state.map { (it as? AccountState.SignedIn)?.profile?.toProfile() }.distinctUntilChanged()
 
-    override fun observe(userId: UserId): Flow<Profile?> {
-        if (userId.value == account.userId) return observeMe()
-        // What is known now, then whatever the server says. Never waits for the network.
-        return channelFlow {
-            launch { load(userId.value) }
-            val key = account.userId to userId.value
-            combine(known.map { it[key] }, nicknames(userId.value)) { profile, name ->
-                if (name == null) profile else profile?.copy(displayName = name)
-            }.distinctUntilChanged().collect { send(it) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observe(userId: UserId): Flow<Profile?> =
+        account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().flatMapLatest { me ->
+            if (me != null && userId.value == me) return@flatMapLatest observeMe()
+            // What is known now, then whatever the server says. Never waits for the network.
+            channelFlow {
+                if (me != null) launch { load(me, userId.value) }
+                val key = me to userId.value
+                combine(known.map { it[key] }, nicknames(userId.value)) { profile, name ->
+                    if (name == null) profile else profile?.copy(displayName = name)
+                }.distinctUntilChanged().collect { send(it) }
+            }
         }
-    }
 
     override suspend fun claimUsername(username: String): AppResult<Unit> = attempt {
         rpc("claim_username") { put("username", username) }
@@ -92,6 +97,25 @@ internal class SupabaseProfileRepository(
         account.refresh()
     }
 
+    override suspend fun setCoverPhoto(source: Uri): AppResult<Unit> {
+        val me = account.userId ?: return fail(AppError.NotSignedIn)
+        val bytes = when (val encoded = covers.encode(source)) {
+            is AppResult.Success -> encoded.value
+            is AppResult.Failure -> return encoded
+        }
+        return attempt {
+            val path = "$me/${UUID.randomUUID()}.webp"
+            client.storage.from("covers").upload(path, bytes) { contentType = ContentType("image", "webp") }
+            rpc("set_cover") { put("path", path) }
+            account.refresh()
+        }
+    }
+
+    override suspend fun removeCoverPhoto(): AppResult<Unit> = attempt {
+        rpc("set_cover") { put("path", JsonNull) }
+        account.refresh()
+    }
+
     override suspend fun search(usernamePrefix: String): AppResult<List<Profile>> = attempt {
         rpc("search_users") { put("prefix", usernamePrefix) }.decodeList<ProfileRow>().map { it.toProfile() }
     }
@@ -124,9 +148,17 @@ internal class SupabaseProfileRepository(
     }
 
     private suspend fun load(id: String) {
-        val key = account.userId to id
+        load(account.userId, id)
+    }
+
+    private suspend fun load(me: String?, id: String) {
+        val key = me to id
         val result = attempt {
-            rpc("get_profile") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
+            runCatching {
+                rpc("get_profile_v2") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
+            }.getOrElse {
+                rpc("get_profile") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
+            }
         }
         if (result is AppResult.Success) known.update { it + (key to result.value) }
     }
