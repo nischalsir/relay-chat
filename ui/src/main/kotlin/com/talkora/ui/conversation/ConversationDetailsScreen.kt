@@ -232,6 +232,7 @@ fun ConversationDetailsScreen(
                         name = name,
                         username = peer?.username,
                         photo = photo,
+                        clickable = true,
                     )
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

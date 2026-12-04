@@ -122,7 +122,7 @@ private val OfficialGoldLight = Color(0xFFFFDF6B)
 private val OfficialGoldMid = Color(0xFFF59E0B)
 private val OfficialGoldDeep = Color(0xFFB45309)
 
-/** Relay's own mark, or the verified tick. Nothing for everyone else. Tapping shows about/verified info. */
+/** Relay's own mark, or the verified tick. Nothing for everyone else. Tappable (about/verified info) only where clickable is set. */
 @Composable
 fun NameBadge(
     user: UserId?,
@@ -132,7 +132,8 @@ fun NameBadge(
     username: String? = null,
     photo: MediaRef? = null,
     isMe: Boolean = false,
-    clickable: Boolean = true,
+    // Only the friend details page lets you tap the badge for its info page.
+    clickable: Boolean = false,
 ) {
     if (user == null) return
     val source = LocalBadges.current
