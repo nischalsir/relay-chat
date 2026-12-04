@@ -1,4 +1,5 @@
 <resources>
     <color name="window">#FFFFFFFF</color>
     <color name="brand">#FF5B63F8</color>
+    <color name="splash_logo">#FF5B63F8</color>
 </resources>
