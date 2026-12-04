@@ -221,11 +221,21 @@ class StoriesViewModel @Inject constructor(
         if (!story.seen) viewModelScope.launch { stories.markSeen(ring, story.message.id) }
     }
 
-    fun react(ring: StoryRing, story: Story, emoji: String?) {
+    /** Optimistic local heart state so tapping Like on a story fills solid red on frame 1 without waiting on network. */
+    val optimisticLikes = androidx.compose.runtime.mutableStateMapOf<com.talkora.core.contracts.MessageId, Boolean>()
+
+    fun react(ring: StoryRing, story: Story, emoji: String?, onResult: (String?) -> Unit = {}) {
         val conv = story.conversation ?: ring.conversation
+        optimisticLikes[story.message.id] = emoji != null
         viewModelScope.launch {
-            (messages.react(conv, story.message.id, emoji) as? AppResult.Failure)?.let {
-                message = it.error.toUserMessage()
+            when (val res = messages.react(conv, story.message.id, emoji)) {
+                is AppResult.Success -> onResult(null)
+                is AppResult.Failure -> {
+                    optimisticLikes.remove(story.message.id)
+                    val err = res.error.toUserMessage()
+                    message = err
+                    onResult(err)
+                }
             }
         }
     }
@@ -1458,7 +1468,6 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                     )
                 }
             } else {
-                val myReaction = meId?.let { reactionsByUser[it] }
                 var burst by remember(story.message.id) { mutableStateOf<Pair<String, Int>?>(null) }
                 val burstProgress = remember(burst) { Animatable(0f) }
                 LaunchedEffect(burst) {
@@ -1546,13 +1555,22 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                             onSend = ::submitReply,
                             modifier = Modifier.weight(1f),
                         )
-                        val liked = myReaction == "❤️"
+                        val effectiveMe = meId ?: rings.firstOrNull { it.mine }?.owner
+                        val serverLiked = effectiveMe != null && story.message.reactions.any { (emoji, users) ->
+                            emoji.isNotBlank() && users.any { it.value.equals(effectiveMe.value, ignoreCase = true) }
+                        }
+                        val liked = vm.optimisticLikes[story.message.id] ?: serverLiked
+                        val fillAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (liked) 1f else 0f,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "storyHeartFill",
+                        )
                         val heartScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (liked) 1.15f else 1f,
-                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
+                            targetValue = if (liked) 1.16f else 1f,
+                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 520f),
                             label = "storyHeart",
                         )
-                        // Clean Instagram-style single Love heart icon (no circle ring, tap once to like/unlike).
+                        // Clean Instagram-style single Love heart icon (no circle ring, fills solid red instantly on like).
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
@@ -1560,9 +1578,11 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                     indication = null,
                                 ) {
-                                    val next = if (liked) null else "❤️"
-                                    vm.react(ring, story, next)
-                                    if (next != null) burst = next to ((burst?.second ?: 0) + 1)
+                                    val nextLiked = !liked
+                                    vm.react(ring, story, if (nextLiked) "❤️" else null) { err ->
+                                        if (err != null) replyFeedback = err
+                                    }
+                                    if (nextLiked) burst = "❤️" to ((burst?.second ?: 0) + 1)
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1584,12 +1604,17 @@ private fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: Int
                                     cubicTo(w * 0.96f, h * 0.34f, w * 0.86f, h * 0.62f, w * 0.5f, h * 0.86f)
                                     close()
                                 }
-                                if (liked) {
-                                    drawPath(heart, color = Color(0xFFFF3040))
-                                } else {
+                                if (fillAlpha > 0.01f) {
                                     drawPath(
                                         path = heart,
-                                        color = Color.White,
+                                        color = Color(0xFFFF3040).copy(alpha = fillAlpha),
+                                        style = androidx.compose.ui.graphics.drawscope.Fill,
+                                    )
+                                }
+                                if (fillAlpha < 0.99f) {
+                                    drawPath(
+                                        path = heart,
+                                        color = Color.White.copy(alpha = 1f - fillAlpha),
                                         style = androidx.compose.ui.graphics.drawscope.Stroke(
                                             width = 2.2.dp.toPx(),
                                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
