@@ -94,7 +94,7 @@ fun MentionsSheet(onDismiss: () -> Unit) {
                                 )
                                 Text(m.sentAt.formatChatListTime(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                             }
-                            Text(m.text, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(com.talkora.ui.conversation.StoryReplyCodec.displayBody(m.text), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

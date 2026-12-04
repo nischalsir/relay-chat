@@ -3,6 +3,7 @@ package com.talkora.core.data
 import android.content.Context
 import android.net.Uri
 import com.talkora.core.contracts.AdminActivity
+import com.talkora.core.contracts.AiSettings
 import com.talkora.core.contracts.AdminAnnouncement
 import com.talkora.core.contracts.AdminHistoryEntry
 import com.talkora.core.contracts.AdminMember
@@ -151,6 +152,7 @@ private fun personOf(o: JsonObject) = AdminPerson(
 internal class SupabaseBadges internal constructor(
     private val scope: CoroutineScope,
     private val debounceMs: Long,
+    private val saveRing: (suspend (String) -> AppResult<Unit>)? = null,
     private val fetchBatch: suspend (List<UserId>) -> AppResult<Map<UserId, Badge>>,
 ) : Badges {
     constructor(client: SupabaseClient, scope: CoroutineScope) : this(
@@ -162,10 +164,21 @@ internal class SupabaseBadges internal constructor(
                     for (part in users.chunked(400)) {
                         val rows = client.call("get_badges") { putJsonArray("ids") { part.forEach { add(JsonPrimitive(it.value)) } } }.objects()
                         rows.forEach { put(UserId(it.str("user_id").orEmpty()), Badge(it.bool("official"), it.bool("verified"))) }
+                        // Ring colours are extra: a server without them still gives badges.
+                        val verified = rows.filter { it.bool("verified") }.mapNotNull { it.str("user_id") }
+                        if (verified.isNotEmpty()) {
+                            runCatching {
+                                client.call("get_rings") { putJsonArray("ids") { verified.forEach { add(JsonPrimitive(it)) } } }.objects()
+                            }.getOrNull()?.forEach { row ->
+                                val id = UserId(row.str("user_id").orEmpty())
+                                get(id)?.let { put(id, it.copy(ring = row.str("ring"))) }
+                            }
+                        }
                     }
                 }
             }
         },
+        saveRing = { ring -> attempt { client.call("relay_set_ring") { put("p_ring", ring) }; Unit } },
     )
 
     private val known = MutableStateFlow(mapOf(UserId(RELAY_USER_ID) to Badge(official = true, verified = false)))
@@ -209,6 +222,13 @@ internal class SupabaseBadges internal constructor(
 
     override suspend fun refresh(users: Collection<UserId>) {
         fetch(users.toList())
+    }
+
+    override suspend fun setMyRing(me: UserId, ring: String): AppResult<Unit> {
+        val save = saveRing ?: return AppResult.Failure(com.talkora.core.contracts.AppError.Unknown)
+        val done = save(ring)
+        if (done is AppResult.Success) known.update { all -> all[me]?.let { all + (me to it.copy(ring = ring)) } ?: all }
+        return done
     }
 
     private suspend fun fetch(users: List<UserId>): AppResult<Unit> = when (val res = fetchBatch(users)) {
@@ -630,6 +650,23 @@ internal class SupabaseRelay(
             AdminMember(UserId(o.str("user").orEmpty()), o.str("username").orEmpty(), o.str("name").orEmpty(), o.str("role") == "owner")
         }
     }
+
+    override suspend fun aiSettings(): AppResult<AiSettings> = attempt { client.call("relay_admin_ai_status").obj().toAiSettings() }
+
+    override suspend fun saveAiSettings(key: String?, model: String?, baseUrl: String?): AppResult<AiSettings> = attempt {
+        client.call("relay_admin_set_ai") {
+            putOrNull("p_key", key?.trim()?.takeIf { it.isNotEmpty() })
+            putOrNull("p_model", model?.trim()?.takeIf { it.isNotEmpty() })
+            putOrNull("p_base_url", baseUrl?.trim()?.takeIf { it.isNotEmpty() })
+        }.obj().toAiSettings()
+    }
+
+    private fun JsonObject.toAiSettings() = AiSettings(
+        keySet = str("key_set")?.toBooleanStrictOrNull() ?: false,
+        keyHint = str("key_hint"),
+        model = str("model").orEmpty(),
+        baseUrl = str("base_url").orEmpty(),
+    )
 
     override suspend fun setAdmin(username: String, role: String?): AppResult<Unit> = attempt {
         client.call("relay_admin_set_admin") { put("username", username.trim().removePrefix("@").lowercase()); putOrNull("role", role) }

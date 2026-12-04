@@ -251,7 +251,7 @@ internal interface ChatDao {
     suspend fun searchHere(conversation: String, pattern: String): List<MessageRow>
 
     /** Text from other people containing [pattern] (LIKE, wildcards escaped by '\'), newest first. */
-    @Query("SELECT * FROM messages WHERE (senderId IS NULL OR senderId != :me) AND unsent = 0 AND hidden = 0 AND type = 'text' AND text LIKE :pattern ESCAPE '\\' ORDER BY sentAt DESC LIMIT 200")
+    @Query("SELECT * FROM messages WHERE (senderId IS NULL OR senderId != :me) AND unsent = 0 AND hidden = 0 AND type IN ('text', 'image') AND text LIKE :pattern ESCAPE '\\' ORDER BY sentAt DESC LIMIT 200")
     suspend fun textFromOthers(me: String, pattern: String): List<MessageRow>
 
     @Query("UPDATE messages SET e2eTries = e2eTries + 1 WHERE id = :id")

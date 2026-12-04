@@ -134,7 +134,7 @@ class StoriesViewModel @Inject constructor(
         }
     }
 
-    fun replyToNote(owner: UserId, noteText: String, reply: String, onDone: (String?) -> Unit) {
+    fun replyToNote(owner: UserId, note: StatusNote, reply: String, onDone: (String?) -> Unit) {
         val clean = reply.trim()
         if (clean.isEmpty()) return onDone(null)
         viewModelScope.launch {
@@ -146,7 +146,9 @@ class StoriesViewModel @Inject constructor(
                     return@launch onDone(err)
                 }
             }
-            val body = "↩ Replied to your note: \"$noteText\"\n$clean"
+            // The note itself (its words and song) shows above the reply, like a story reply.
+            val noteText = NoteStyle.text(note.text).takeUnless { note.song != null && it.startsWith("🎵 ") }.orEmpty()
+            val body = StoryReplyCodec.encodeNoteReply(noteText, note.song?.let { "${it.title} · ${it.artist}" }, clean)
             when (val sent = messages.sendText(dm, body)) {
                 is AppResult.Success -> {
                     message = "Reply sent."
@@ -188,17 +190,30 @@ class StoriesViewModel @Inject constructor(
         viewModelScope.launch {
             val result = stories.post(OutgoingMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE, caption = caption), closeFriends)
             posted(result, closeFriends)
-            if (result is AppResult.Success) tellMentioned(mentions, closeFriends)
+            if (result is AppResult.Success) tellMentioned(mentions, closeFriends, uri, video)
         }
     }
 
     /** Each friend @mentioned on the story gets a message, like Instagram. Only people who can see the story. */
-    private suspend fun tellMentioned(mentions: List<Friend>, closeFriends: Boolean) {
+    private suspend fun tellMentioned(mentions: List<Friend>, closeFriends: Boolean, story: Uri, video: Boolean) {
         val audience = if (closeFriends) this.closeFriends.value else null
-        for (friend in mentions) {
-            if (audience != null && friend.user !in audience) continue
-            val chat = (conversations.openDirect(friend.user) as? AppResult.Success)?.value ?: continue
-            messages.sendText(chat, storyMentionMessage(friend.username))
+        val told = mentions.filter { audience == null || it.user in audience }
+        if (told.isEmpty()) return
+        // The story's own picture goes with the message, so they see what they were tagged in.
+        val thumb = thumbFrom(listOf(story), video)
+        try {
+            for (friend in told) {
+                val chat = (conversations.openDirect(friend.user) as? AppResult.Success)?.value ?: continue
+                val sent = thumb?.let {
+                    messages.sendMedia(
+                        chat,
+                        listOf(OutgoingMedia(Uri.fromFile(it), MessageKind.IMAGE, caption = StoryReplyCodec.encodeMention(video, friend.username))),
+                    )
+                }
+                if (sent !is AppResult.Success) messages.sendText(chat, storyMentionMessage(friend.username))
+            }
+        } finally {
+            thumb?.delete()
         }
     }
 
@@ -235,6 +250,11 @@ class StoriesViewModel @Inject constructor(
             }
             if (isVideo && att.localPreview != null) add(att.localPreview!!)
         }
+        return thumbFrom(candidates, isVideo)
+    }
+
+    /** A small JPEG of the first picture (or video frame) that opens, for a story reply or mention. */
+    private suspend fun thumbFrom(candidates: List<Uri>, isVideo: Boolean): File? {
         if (candidates.isEmpty()) return null
         return withContext(Dispatchers.IO) {
             for (src in candidates) {

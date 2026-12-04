@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,6 +169,7 @@ fun AppearanceScreen(
     val currentIcon by com.talkora.ui.relay.VerifiedPrefs.appIcon.collectAsStateWithLifecycle()
     val hdDefault by com.talkora.ui.relay.VerifiedPrefs.hdDefault.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPhoto) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -201,81 +204,74 @@ fun AppearanceScreen(
                     TalkoraErrorBanner(message = it, onDismiss = onDismissError)
                     Spacer(Modifier.height(12.dp))
                 }
-                TextSizeChooser(vm = vm, scale = textScale)
-                Heading("Bubble colour")
-                Rows(ChatThemes.all, 4) { theme, modifier ->
-                    val chosen = theme.id == uiState.look.theme
-                    val locked = theme.verifiedOnly && !verified.isVerified
-                    val resolved = theme.resolve(colors.isDark)
-                    Tile(theme.name, chosen, {
-                        if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.EXCLUSIVE_THEMES)
-                        else onTheme(theme.id)
-                    }, modifier) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(Brush.verticalGradient(listOf(resolved.to, resolved.from))),
-                        )
-                        if (chosen) {
-                            Icon(
-                                TalkoraIcons.Check, contentDescription = null, tint = resolved.text,
-                                modifier = Modifier.align(Alignment.Center).size(22.dp).popOn(theme.id),
-                            )
-                        } else if (locked) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(5.dp)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                com.talkora.ui.relay.VerifiedMark(size = 13.dp)
-                            }
+                ThemeTabs(tab) { tab = it }
+                Spacer(Modifier.height(16.dp))
+                if (tab == 0) {
+                    // Bubble colours: round swatches, four to a row.
+                    Rows(ChatThemes.all, 4) { theme, modifier ->
+                        val chosen = theme.id == uiState.look.theme
+                        val locked = theme.verifiedOnly && !verified.isVerified
+                        val resolved = theme.resolve(colors.isDark)
+                        Swatch(theme.name, chosen, locked, resolved.text, Brush.verticalGradient(listOf(resolved.to, resolved.from)), theme.id, modifier) {
+                            if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.EXCLUSIVE_THEMES)
+                            else onTheme(theme.id)
                         }
                     }
-                }
-                Spacer(Modifier.height(20.dp))
-                Heading("Background")
-                val photo = uiState.look.background.startsWith(ChatBackdrops.PHOTO)
-                val photoLocked = !verified.isVerified
-                Rows(ChatBackdrops.all.map { it.id } + "photo", 3) { id, modifier ->
-                    if (id == "photo") {
-                        Tile("Your photo", photo, {
-                            if (photoLocked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_WALLPAPERS)
-                            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }, modifier) {
-                            if (photo) ChatBackdropView(uiState.look.background, Modifier.fillMaxSize())
-                            else Box(Modifier.fillMaxSize().background(colors.surfaceSubtle))
-                            Icon(
-                                TalkoraIcons.Image, contentDescription = null, tint = if (photo) Color.White else colors.textPrimary,
-                                modifier = Modifier.align(Alignment.Center).size(24.dp),
-                            )
-                            if (photoLocked) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(6.dp)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.45f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    com.talkora.ui.relay.VerifiedMark(size = 13.dp)
+                } else {
+                    // Wallpapers by category, each sliding sideways.
+                    val photo = uiState.look.background.startsWith(ChatBackdrops.PHOTO)
+                    val photoLocked = !verified.isVerified
+                    Heading("Basic")
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item(key = "none") {
+                            Tile("Plain", uiState.look.background == ChatBackdrops.NONE, { onBackground(ChatBackdrops.NONE) }, Modifier.width(WALL_TILE)) {
+                                Box(Modifier.fillMaxSize().background(colors.background))
+                            }
+                        }
+                        item(key = "photo") {
+                            Tile("Your photo", photo, {
+                                if (photoLocked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_WALLPAPERS)
+                                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }, Modifier.width(WALL_TILE)) {
+                                if (photo) ChatBackdropView(uiState.look.background, Modifier.fillMaxSize())
+                                else Box(Modifier.fillMaxSize().background(colors.surfaceSubtle))
+                                Icon(
+                                    TalkoraIcons.Image, contentDescription = null, tint = if (photo) Color.White else colors.textPrimary,
+                                    modifier = Modifier.align(Alignment.Center).size(24.dp),
+                                )
+                                if (photoLocked) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.45f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        com.talkora.ui.relay.VerifiedMark(size = 13.dp)
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        val backdrop = ChatBackdrops.of(id)
-                        Tile(backdrop.name, id == uiState.look.background, { onBackground(id) }, modifier) {
-                            Box(Modifier.fillMaxSize().background(colors.background))
-                            ChatBackdropView(id, Modifier.fillMaxSize())
+                    }
+                    ChatBackdrops.categories().forEach { (title, backdrops) ->
+                        Spacer(Modifier.height(18.dp))
+                        Heading(title)
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(backdrops.size, key = { backdrops[it].id }) { i ->
+                                val backdrop = backdrops[i]
+                                Tile(backdrop.name, backdrop.id == uiState.look.background, { onBackground(backdrop.id) }, Modifier.width(WALL_TILE)) {
+                                    Box(Modifier.fillMaxSize().background(colors.background))
+                                    ChatBackdropView(backdrop.id, Modifier.fillMaxSize())
+                                }
+                            }
                         }
                     }
                 }
                 if (vm.general) {
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(Modifier.height(24.dp))
+                    TextSizeChooser(vm = vm, scale = textScale)
                     Heading("App icon")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -412,6 +408,93 @@ fun AppearanceScreen(
                 )
             }
         }
+    }
+}
+
+private val WALL_TILE = 92.dp
+
+/** Chat bubble | Wallpaper. */
+@Composable
+private fun ThemeTabs(selected: Int, onSelect: (Int) -> Unit) {
+    val colors = TalkoraTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(colors.surfaceSubtle)
+            .padding(4.dp),
+    ) {
+        listOf("Chat bubble", "Wallpaper").forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(if (on) colors.surfaceElevated else Color.Transparent)
+                    .clickable { onSelect(i) }
+                    .padding(vertical = 10.dp)
+                    .semantics { this.selected = on },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (on) colors.textPrimary else colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** A round colour swatch for bubble colours. */
+@Composable
+private fun Swatch(
+    name: String, chosen: Boolean, locked: Boolean, checkTint: Color, fill: Brush, id: String,
+    modifier: Modifier, onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val ring by animateDpAsState(if (chosen) 3.dp else 0.dp, Bounce.soft(), label = "swatchRing")
+    Column(
+        modifier = modifier
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics(mergeDescendants = true) { selected = chosen },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(0.82f)
+                .pressScale(interaction, pressedScale = 0.9f)
+                .aspectRatio(1f)
+                .border(BorderStroke(ring, colors.textPrimary), CircleShape)
+                .padding(if (chosen) 5.dp else 0.dp)
+                .clip(CircleShape)
+                .background(fill),
+        ) {
+            if (chosen) {
+                Icon(TalkoraIcons.Check, contentDescription = null, tint = checkTint, modifier = Modifier.align(Alignment.Center).size(20.dp).popOn(id))
+            } else if (locked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.talkora.ui.relay.VerifiedMark(size = 14.dp)
+                }
+            }
+        }
+        Text(
+            text = name,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (chosen) colors.textPrimary else colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
 

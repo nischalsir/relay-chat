@@ -339,7 +339,8 @@ fun StoriesRow(vm: StoriesViewModel) {
         InstagramNoteComposerDialog(
             myName = myRing?.name ?: "You",
             myPhoto = myRing?.photo,
-            initialText = existingNote?.text?.takeUnless { existingNote.song != null && it.startsWith("🎵 ") }.orEmpty(),
+            initialText = existingNote?.text?.let(NoteStyle::text)?.takeUnless { existingNote.song != null && it.startsWith("🎵 ") }.orEmpty(),
+            initialColor = existingNote?.text?.let(NoteStyle::color) ?: NoteColor.PLAIN,
             initialSong = existingNote?.song,
             hasExistingNote = existingNote != null,
             initialCloseFriends = existingNote?.isCloseFriends == true,
@@ -413,7 +414,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                         Surface(
                             onClick = {
                                 viewingNote = null
-                                vm.replyToNote(ownerId, note.text, emoji) {}
+                                vm.replyToNote(ownerId, note, emoji) {}
                             },
                             shape = CircleShape,
                             color = colors.surfaceSubtle,
@@ -449,7 +450,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                                     if (reply.isNotBlank()) {
                                         val txt = reply
                                         viewingNote = null
-                                        vm.replyToNote(ownerId, note.text, txt) {}
+                                        vm.replyToNote(ownerId, note, txt) {}
                                     }
                                 }),
                                 modifier = Modifier.fillMaxWidth(),
@@ -461,7 +462,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                             if (reply.isNotBlank()) {
                                 val txt = reply
                                 viewingNote = null
-                                vm.replyToNote(ownerId, note.text, txt) {}
+                                vm.replyToNote(ownerId, note, txt) {}
                             }
                         },
                         enabled = reply.isNotBlank(),
@@ -576,4 +577,16 @@ fun StoriesRow(vm: StoriesViewModel) {
     open?.let { start ->
         StoryViewer(vm, rings, start, onClose = { open = null }, onAdd = { open = null; camera = true })
     }
+}
+
+/** One friend's story, opened from their photo in the chat list. */
+@Composable
+fun FriendStoryViewer(vm: StoriesViewModel, owner: UserId, onClose: () -> Unit) {
+    val rings by vm.rings.collectAsStateWithLifecycle()
+    val theirs = remember(owner) { rings.filter { it.owner == owner && it.stories.isNotEmpty() } }
+    if (theirs.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    StoryViewer(vm, theirs, 0, onClose = onClose, onAdd = onClose)
 }

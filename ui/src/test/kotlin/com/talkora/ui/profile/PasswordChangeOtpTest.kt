@@ -48,14 +48,14 @@ class PasswordChangeOtpTest {
         advanceUntilIdle()
 
         // Wrong current password blocks sending code.
-        vm.requestPasswordChangeCode("wrong", "new-strong-pass", "new-strong-pass")
+        vm.requestPasswordChangeCode("wrong", "Quiet-river-42", "Quiet-river-42")
         advanceUntilIdle()
         assertFalse(vm.uiState.value.passwordCodeSent)
         assertNotNull(vm.uiState.value.error)
 
         // Valid current + matching new password sends email OTP.
         var sentCallback = false
-        vm.requestPasswordChangeCode("old-pass-123", "new-strong-pass", "new-strong-pass") { sentCallback = true }
+        vm.requestPasswordChangeCode("old-pass-123", "Quiet-river-42", "Quiet-river-42") { sentCallback = true }
         advanceUntilIdle()
         assertTrue(sentCallback)
         assertTrue(vm.uiState.value.passwordCodeSent)
@@ -64,14 +64,14 @@ class PasswordChangeOtpTest {
         // Wrong 6-digit OTP keeps user on OTP step with error.
         val wrongCode = if (InMemoryBackend.CODE == "000000") "999999" else "000000"
         var completed = false
-        vm.confirmPasswordChange("new-strong-pass", wrongCode) { completed = true }
+        vm.confirmPasswordChange("Quiet-river-42", wrongCode) { completed = true }
         advanceUntilIdle()
         assertFalse(completed)
         assertTrue(vm.uiState.value.passwordCodeSent)
         assertNotNull(vm.uiState.value.error)
 
         // Valid 6-digit OTP succeeds and exits OTP step.
-        vm.confirmPasswordChange("new-strong-pass", InMemoryBackend.CODE) { completed = true }
+        vm.confirmPasswordChange("Quiet-river-42", InMemoryBackend.CODE) { completed = true }
         advanceUntilIdle()
         assertTrue(completed)
         assertFalse(vm.uiState.value.passwordCodeSent)

@@ -24,6 +24,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +68,9 @@ fun SearchAndNewChatScreen(
             onOpenVault()
         }
     }
+    val searchMode = onOpenVault != null
+    var recents by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (searchMode) RecentSearches.load(context) else emptyList()) }
+    fun keepRecent(item: RecentSearch) { if (searchMode) RecentSearches.add(context, item) }
     // Relay takes no calls and calls are one-to-one, so picking someone to call leaves Relay and groups out.
     val people = if (onCall == null) uiState.userResults else uiState.userResults.filterNot { it.id.isRelay }
     val chats = if (onCall == null) uiState.matchingConversations else uiState.matchingConversations.filter { it.group == null && it.otherUser?.isRelay != true }
@@ -97,23 +102,10 @@ fun SearchAndNewChatScreen(
             )
         }
 
-        SoftPillTextField(
+        CompactSearchField(
             value = uiState.query,
             onValueChange = onQueryChange,
-            placeholder = "Search chats or @username (min 3 chars)",
-            leadingIcon = TalkoraIcons.Search,
-            trailingContent = if (uiState.query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(22.dp)) {
-                        Icon(
-                            TalkoraIcons.Close,
-                            contentDescription = "Clear",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            } else null,
+            placeholder = "Search chats or @username",
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
@@ -133,6 +125,50 @@ fun SearchAndNewChatScreen(
         ) {
             if (onNewGroup != null && uiState.query.isBlank()) {
                 item(key = "new_group") { NewGroupRow(onNewGroup) }
+            }
+            if (searchMode && uiState.query.isBlank()) {
+                if (recents.isEmpty()) {
+                    item(key = "recent_empty") {
+                        Text(
+                            "No recent searches",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                } else {
+                    item(key = "recent_header") {
+                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Recent", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                            androidx.compose.material3.TextButton(onClick = { RecentSearches.clear(context); recents = emptyList() }) {
+                                Text("Clear all", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                            }
+                        }
+                    }
+                    items(recents, key = { "r_${it.key}" }) { r ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    keepRecent(r)
+                                    r.conversationId?.let { onConversationClick(ConversationId(it)) } ?: r.userId?.let { onUserClick(UserId(it)) }
+                                }
+                                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TalkoraAvatar(name = r.name, photo = r.photoPath?.let { com.talkora.core.contracts.MediaRef(it) }, size = 44.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                r.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
+                            IconButton(onClick = { RecentSearches.remove(context, r.key); recents = recents.filterNot { it.key == r.key } }) {
+                                Icon(TalkoraIcons.Close, contentDescription = "Remove ${r.name}", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
             }
             // Section 1: People directory search
             if (cleanQuery.length >= 3) {
@@ -174,7 +210,10 @@ fun SearchAndNewChatScreen(
                         UserSearchRow(
                             profile = profile,
                             opening = uiState.openingUserId == profile.id,
-                            onClick = { onCall?.invoke(profile.id, false) ?: onUserClick(profile.id) },
+                            onClick = {
+                                keepRecent(RecentSearch("u_${profile.id.value}", profile.displayName.ifBlank { profile.username }, "@${profile.username}", profile.photo?.path, null, profile.id.value))
+                                onCall?.invoke(profile.id, false) ?: onUserClick(profile.id)
+                            },
                             onCall = onCall?.let { call -> { video -> call(profile.id, video) } },
                         )
                     }
@@ -191,7 +230,7 @@ fun SearchAndNewChatScreen(
             }
 
             // Section 2: Matching existing conversations / contacts
-            if (chats.isNotEmpty()) {
+            if (chats.isNotEmpty() && !(searchMode && uiState.query.isBlank())) {
                 item(key = "chats_header") {
                     SectionLabel(if (uiState.query.isBlank()) "Contacts & recent chats" else "Conversations")
                 }
@@ -201,6 +240,7 @@ fun SearchAndNewChatScreen(
                             .fillMaxWidth()
                             .clickable {
                                 val person = summary.otherUser
+                                keepRecent(RecentSearch("c_${summary.id.value}", summary.title, if (summary.group != null) "Group" else null, summary.photo?.path, summary.id.value, null))
                                 if (onCall != null && person != null) onCall(person, false) else onConversationClick(summary.id)
                             }
                             .padding(horizontal = 16.dp, vertical = 10.dp),

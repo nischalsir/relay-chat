@@ -2,7 +2,10 @@ package com.talkora.ui.stories
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +66,11 @@ internal fun InstagramThoughtPill(
     val colors = TalkoraTheme.colors
     val green = Color(0xFF22C55E)
     val verifiedBlue = Color(0xFF0095F6)
+    val noteColor = if (hasNote) NoteStyle.color(text) else NoteColor.PLAIN
+    val shown = NoteStyle.text(text)
+    val tinted = noteColor != NoteColor.PLAIN
     val bg = when {
+        tinted -> noteColor.bg
         hasNote -> colors.surfaceElevated
         else -> colors.surfaceSubtle
     }
@@ -85,20 +92,21 @@ internal fun InstagramThoughtPill(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
-                val showText = songTitle.isNullOrBlank() || !text.startsWith("🎵 ")
+                val showText = shown.isNotBlank() && (songTitle.isNullOrBlank() || !shown.startsWith("🎵 "))
                 if (!songTitle.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (closeFriends && !showText) {
                             Icon(TalkoraIcons.Star, contentDescription = "Close Friends note", tint = green, modifier = Modifier.size(10.dp))
                             Spacer(Modifier.width(3.dp))
                         }
+                        // The song name scrolls when it doesn't fit, like Instagram.
                         Text(
                             text = "🎵 $songTitle",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                            color = colors.accent,
+                            color = if (tinted) noteColor.text else colors.accent,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 66.dp).basicMarquee(iterations = Int.MAX_VALUE),
                         )
                     }
                 }
@@ -109,9 +117,13 @@ internal fun InstagramThoughtPill(
                             Spacer(Modifier.width(3.dp))
                         }
                         Text(
-                            text = text,
+                            text = shown,
                             style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
-                            color = if (hasNote) colors.textPrimary else colors.textSecondary,
+                            color = when {
+                                tinted -> noteColor.text
+                                hasNote -> colors.textPrimary
+                                else -> colors.textSecondary
+                            },
                             maxLines = maxLines,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
@@ -140,6 +152,29 @@ internal fun InstagramThoughtPill(
     }
 }
 
+/** A row of round colour choices for the note bubble. */
+@Composable
+private fun NoteColorRow(selected: NoteColor, onPick: (NoteColor) -> Unit) {
+    val colors = TalkoraTheme.colors
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(NoteColor.entries.size) { i ->
+            val c = NoteColor.entries[i]
+            val on = c == selected
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (c == NoteColor.PLAIN) colors.surfaceElevated else c.bg)
+                    .border(if (on) 2.5.dp else 1.dp, if (on) colors.textPrimary else colors.divider, CircleShape)
+                    .clickable(onClickLabel = c.label) { onPick(c) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) Icon(TalkoraIcons.Check, contentDescription = null, tint = if (c == NoteColor.PLAIN) colors.textPrimary else c.text, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
 /** Instagram-style full-screen visual Note composer: type directly inside the thought bubble floating over your avatar. */
 @Composable
 internal fun InstagramNoteComposerDialog(
@@ -149,6 +184,7 @@ internal fun InstagramNoteComposerDialog(
     initialSong: NoteSong? = null,
     hasExistingNote: Boolean = false,
     initialCloseFriends: Boolean,
+    initialColor: NoteColor = NoteColor.PLAIN,
     closeFriendsCount: Int,
     onEditCloseFriends: () -> Unit,
     onDismiss: () -> Unit,
@@ -157,7 +193,9 @@ internal fun InstagramNoteComposerDialog(
 ) {
     val colors = TalkoraTheme.colors
     val verified = com.talkora.ui.relay.LocalVerified.current
-    val maxNoteChars = if (verified.isVerified) 120 else 60
+    var noteColor by remember(initialColor) { mutableStateOf(initialColor) }
+    // The colour takes two characters of the server's limit.
+    val maxNoteChars = (if (verified.isVerified) 120 else 60) - if (noteColor == NoteColor.PLAIN) 0 else NoteStyle.TAG_LENGTH
     var draft by remember(initialText) { mutableStateOf(initialText) }
     var closeFriendsOnly by remember(initialCloseFriends) { mutableStateOf(initialCloseFriends) }
     var selectedSong by remember(initialSong) { mutableStateOf(initialSong) }
@@ -205,7 +243,7 @@ internal fun InstagramNoteComposerDialog(
                         if (closeFriendsOnly && closeFriendsCount == 0) {
                             onEditCloseFriends()
                         } else if (canShare) {
-                            onShare(draft.trim(), closeFriendsOnly, selectedSong)
+                            onShare(NoteStyle.encode(draft.trim().take(maxNoteChars), noteColor), closeFriendsOnly, selectedSong)
                         }
                     },
                     enabled = canShare,
@@ -233,9 +271,10 @@ internal fun InstagramNoteComposerDialog(
                             TalkoraAvatar(name = myName, photo = myPhoto, size = 108.dp)
                         }
                         Column(horizontalAlignment = Alignment.Start) {
+                            val tinted = noteColor != NoteColor.PLAIN
                             Surface(
                                 shape = RoundedCornerShape(22.dp),
-                                color = colors.surfaceElevated,
+                                color = if (tinted) noteColor.bg else colors.surfaceElevated,
                                 shadowElevation = 6.dp,
                                 border = BorderStroke(
                                     width = if (closeFriendsOnly) 1.5.dp else 1.dp,
@@ -250,13 +289,12 @@ internal fun InstagramNoteComposerDialog(
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         selectedSong?.let { song ->
                                             Text(
-                                                text = "🎵 ${song.title}",
+                                                text = "🎵 ${song.title} · ${song.artist}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = colors.accent,
+                                                color = if (tinted) noteColor.text else colors.accent,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(bottom = 4.dp),
+                                                modifier = Modifier.padding(bottom = 4.dp).basicMarquee(iterations = Int.MAX_VALUE),
                                             )
                                         }
                                         Box(contentAlignment = Alignment.Center) {
@@ -264,7 +302,7 @@ internal fun InstagramNoteComposerDialog(
                                                 Text(
                                                     text = if (selectedSong != null) "Add a thought (optional)…" else "Share a thought…",
                                                     style = MaterialTheme.typography.bodyLarge,
-                                                    color = colors.textSecondary,
+                                                    color = if (tinted) noteColor.text.copy(alpha = 0.7f) else colors.textSecondary,
                                                     textAlign = TextAlign.Center,
                                                 )
                                             }
@@ -272,12 +310,12 @@ internal fun InstagramNoteComposerDialog(
                                                 value = draft,
                                                 onValueChange = { draft = it.replace('\n', ' ').take(maxNoteChars) },
                                                 textStyle = TextStyle(
-                                                    color = colors.textPrimary,
+                                                    color = if (tinted) noteColor.text else colors.textPrimary,
                                                     fontSize = 16.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     textAlign = TextAlign.Center,
                                                 ),
-                                                cursorBrush = SolidColor(if (closeFriendsOnly) green else colors.accent),
+                                                cursorBrush = SolidColor(if (tinted) noteColor.text else if (closeFriendsOnly) green else colors.accent),
                                                 maxLines = 4,
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
@@ -290,7 +328,7 @@ internal fun InstagramNoteComposerDialog(
                                     .padding(start = 42.dp)
                                     .size(14.dp)
                                     .clip(CircleShape)
-                                    .background(colors.surfaceElevated)
+                                    .background(if (tinted) noteColor.bg else colors.surfaceElevated)
                                     .border(1.dp, if (closeFriendsOnly) green else colors.divider, CircleShape),
                             )
                             Box(
@@ -298,13 +336,15 @@ internal fun InstagramNoteComposerDialog(
                                     .padding(start = 54.dp, top = 2.dp)
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(colors.surfaceElevated)
+                                    .background(if (tinted) noteColor.bg else colors.surfaceElevated)
                                     .border(1.dp, if (closeFriendsOnly) green else colors.divider, CircleShape),
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
+                    NoteColorRow(noteColor) { noteColor = it; draft = draft.take((if (verified.isVerified) 120 else 60) - if (it == NoteColor.PLAIN) 0 else NoteStyle.TAG_LENGTH) }
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         text = "${draft.length}/$maxNoteChars · Disappears in 24h",
                         style = MaterialTheme.typography.labelSmall,

@@ -330,10 +330,19 @@ fun RelayBanner(modifier: Modifier = Modifier) {
     }
 }
 
+/** Replies in the support chat all come from "Relay Support"; who actually answered is shown under the message. */
+private fun isSupportReply(m: OfficialMessage) = m.kind == OfficialKind.AUTO || m.kind == OfficialKind.AI || m.kind == OfficialKind.ADMIN
+
+/** Who answered a support reply, shown small under it. */
+internal fun answeredBy(kind: OfficialKind): String? = when (kind) {
+    OfficialKind.AI -> "AI"
+    OfficialKind.ADMIN -> "Support team"
+    OfficialKind.AUTO -> "Automated reply"
+    else -> null
+}
+
 private fun labelOf(m: OfficialMessage): String = when (m.kind) {
-    OfficialKind.AUTO -> "Automatic reply"
-    OfficialKind.AI -> "Relay AI"
-    OfficialKind.ADMIN -> "Relay team"
+    OfficialKind.AUTO, OfficialKind.AI, OfficialKind.ADMIN -> "Relay Support"
     OfficialKind.ANNOUNCEMENT -> when (m.announcement?.category) {
         "release" -> "App update"
         "maintenance" -> "Maintenance"
@@ -390,7 +399,7 @@ fun OfficialBubble(
                     Text(
                         labelOf(official),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (official.kind == OfficialKind.AI) Color(0xFF7C3AED) else colors.accent,
+                        color = colors.accent,
                         fontWeight = FontWeight.SemiBold,
                     )
                     if (official.announcement?.pinned == true) {
@@ -452,7 +461,25 @@ fun OfficialBubble(
                     Text("Ticket #$it", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(message.sentAt.formatMessageClock(), style = MaterialTheme.typography.labelSmall, color = colors.bubbleIncomingTime, modifier = Modifier.align(Alignment.End))
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val by = if (isSupportReply(official)) answeredBy(official.kind) else null
+                    if (by != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = (if (official.kind == OfficialKind.AI) Color(0xFF7C3AED) else colors.accent).copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                by,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (official.kind == OfficialKind.AI) Color(0xFF7C3AED) else colors.accent,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(message.sentAt.formatMessageClock(), style = MaterialTheme.typography.labelSmall, color = colors.bubbleIncomingTime)
+                }
             }
         }
         if (message.reactions.isNotEmpty()) {

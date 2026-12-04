@@ -293,7 +293,6 @@ private fun UnverifiedShowcasePage(
     var expandedPerk by remember { mutableStateOf<VerifiedPerk?>(null) }
     var plan by remember { mutableStateOf(VerifiedPlan.MONTH) }
     val currency = info?.currency?.ifBlank { null } ?: "NPR"
-    val planPrice = info?.fee?.let { money(currency, plan.price(it)) }
 
     Box(
         modifier = Modifier
@@ -553,8 +552,7 @@ private fun UnverifiedShowcasePage(
                             Text(
                                 text = when {
                                     trialEligible -> "Try free for 1 month"
-                                    planPrice != null -> "Get Verified · $planPrice"
-                                    else -> "Get Verified · ${plan.label}"
+                                    else -> "Get Verified"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -594,6 +592,7 @@ private fun YouAreVerifiedPage(
     val currentIcon by VerifiedPrefs.appIcon.collectAsStateWithLifecycle()
     var editingReactions by remember { mutableStateOf(false) }
     var showingMentions by remember { mutableStateOf(false) }
+    var choosingRing by remember { mutableStateOf(false) }
     var choosingPlan by remember { mutableStateOf(false) }
     var renewPlan by remember { mutableStateOf(VerifiedPlan.MONTH) }
 
@@ -762,9 +761,8 @@ private fun YouAreVerifiedPage(
                                         colors = ButtonDefaults.buttonColors(containerColor = VerifiedAccent, contentColor = Color.White),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        val price = info.fee?.let { money(info.currency.ifBlank { "NPR" }, renewPlan.price(it)) }
                                         Text(
-                                            if (price != null) "Renew ${renewPlan.label} · $price" else "Renew ${renewPlan.label}",
+                                            "Renew",
                                             fontWeight = FontWeight.SemiBold,
                                             style = MaterialTheme.typography.labelLarge,
                                         )
@@ -895,6 +893,9 @@ private fun YouAreVerifiedPage(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
+                        PerkActionRow("Profile ring colour", "Choose the glow around your photo", TalkoraIcons.Edit, onClick = {
+                            choosingRing = true
+                        })
                         PerkActionRow("Your mentions", "Friends who @mentioned you in chats and stories", TalkoraIcons.Refresh, onClick = {
                             showingMentions = true
                         })
@@ -959,6 +960,9 @@ private fun YouAreVerifiedPage(
 
     if (showingMentions) {
         MentionsSheet(onDismiss = { showingMentions = false })
+    }
+    if (choosingRing) {
+        RingColorSheet(onDismiss = { choosingRing = false })
     }
     if (editingReactions) {
         QuickReactionEditorDialog(

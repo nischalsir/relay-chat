@@ -144,7 +144,7 @@ fun AppError.toUserMessage(): String = when (this) {
     AppError.InvalidCode -> "That verification code is incorrect or expired."
     AppError.EmailInUse -> "An account with this email already exists."
     AppError.UsernameTaken -> "That username is already taken. Try another one."
-    AppError.WeakPassword -> "Password must be at least 10 characters."
+    AppError.WeakPassword -> "That password is too weak. Use 8+ characters with upper and lower case letters and a number."
     AppError.RequiresRecentLogin -> "Please confirm your current password before continuing."
     is AppError.RateLimited -> if (retryAfterSeconds != null) {
         "Too many attempts. Try again in ${retryAfterSeconds}s."

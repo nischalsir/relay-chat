@@ -280,7 +280,7 @@ internal class SupabaseAuthRepository(
     }
 
     private companion object {
-        const val MIN_PASSWORD = 10
+        const val MIN_PASSWORD = com.talkora.core.contracts.PasswordRules.MIN_LENGTH
         const val PENDING_EMAIL = "pending_verification_email"
     }
 }

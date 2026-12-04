@@ -44,6 +44,8 @@ data class StoryReplyPayload(
     val kind: String, // "photo" | "video" | "text"
     val snippet: String?,
     val replyText: String,
+    /** Not a reply: the sender @mentioned this person in their story (the picture is the story). */
+    val mention: Boolean = false,
 )
 
 object StoryReplyCodec {
@@ -53,6 +55,22 @@ object StoryReplyCodec {
         val kind = if (isVideo) "video" else "photo"
         return "${PREFIX}$kind]\n${reply.trim()}"
     }
+
+    /** Sent to each friend @mentioned on a new story, with the story's picture attached. */
+    fun encodeMention(isVideo: Boolean, username: String): String {
+        val kind = if (isVideo) "video" else "photo"
+        return "${PREFIX}mention-$kind]\n📸 Mentioned you in a story @$username"
+    }
+
+    /** A reply to a note: [song] is "title · artist". Both show above the reply. */
+    fun encodeNoteReply(noteText: String, song: String?, reply: String): String {
+        fun clean(s: String) = s.replace('\n', ' ').replace(']', ' ').replace(NOTE_SONG, ' ').trim()
+        val text = clean(noteText).take(90)
+        val music = song?.let(::clean)?.take(70)?.takeIf { it.isNotBlank() }
+        return "${PREFIX}note:$text${music?.let { "$NOTE_SONG$it" }.orEmpty()}]\n${reply.trim()}"
+    }
+
+    private const val NOTE_SONG = '\u001F'
 
     fun encodeTextReply(snippet: String, reply: String): String {
         val cleanSnippet = snippet.replace('\n', ' ').replace(']', ' ').trim().take(80)
@@ -67,15 +85,24 @@ object StoryReplyCodec {
         val body = raw.substring(close + 1).trimStart('\n', '\r')
         if (body.isBlank()) return null
         return when {
+            meta == "mention-photo" -> StoryReplyPayload("photo", null, body, mention = true)
+            meta == "mention-video" -> StoryReplyPayload("video", null, body, mention = true)
             meta == "photo" -> StoryReplyPayload("photo", null, body)
             meta == "video" -> StoryReplyPayload("video", null, body)
             meta.startsWith("text:") -> StoryReplyPayload("text", meta.removePrefix("text:").trim().ifBlank { null }, body)
+            meta.startsWith("note:") -> {
+                val (words, song) = meta.removePrefix("note:").split(NOTE_SONG, limit = 2).let { it[0].trim() to it.getOrNull(1)?.trim() }
+                val snippet = listOfNotNull(words.ifBlank { null }, song?.ifBlank { null }?.let { "🎵 $it" }).joinToString("\n").ifBlank { null }
+                StoryReplyPayload("note", snippet, body)
+            }
             else -> null
         }
     }
 
     fun previewSummary(raw: String): String? {
         val parsed = parse(raw) ?: return null
+        if (parsed.mention) return "📸 Mentioned you in a story"
+        if (parsed.kind == "note") return "Replied to note: ${parsed.replyText}"
         return "Replied to story: ${parsed.replyText}"
     }
 
@@ -121,7 +148,14 @@ fun StoryReplyThumbnailHeader(
             modifier = Modifier.padding(bottom = 3.dp),
         ) {
             Text(
-                text = if (fromMe) "You replied to their story" else "Replied to your story",
+                text = when {
+                    payload.mention && fromMe -> "You mentioned them in your story"
+                    payload.mention -> "Mentioned you in their story"
+                    payload.kind == "note" && fromMe -> "You replied to their note"
+                    payload.kind == "note" -> "Replied to your note"
+                    fromMe -> "You replied to their story"
+                    else -> "Replied to your story"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -252,7 +286,14 @@ fun StoryReplyTextQuoteHeader(
             modifier = Modifier.padding(bottom = 3.dp),
         ) {
             Text(
-                text = if (fromMe) "You replied to their story" else "Replied to your story",
+                text = when {
+                    payload.mention && fromMe -> "You mentioned them in your story"
+                    payload.mention -> "Mentioned you in their story"
+                    payload.kind == "note" && fromMe -> "You replied to their note"
+                    payload.kind == "note" -> "Replied to your note"
+                    fromMe -> "You replied to their story"
+                    else -> "Replied to your story"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

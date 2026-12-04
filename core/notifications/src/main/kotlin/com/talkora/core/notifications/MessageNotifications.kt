@@ -273,9 +273,11 @@ internal class MessageNotifications(private val context: Context, private val so
         /** What to say about a message. An empty [type] means previews are switched off. */
         fun describe(type: String?, preview: String): String {
             if (type == "story_react") return preview.ifBlank { "Reacted to your story" }
+            if (preview.startsWith("[relay-story-reply:mention-")) return "📸 Mentioned you in their story"
             if (preview.startsWith("[relay-story-reply:")) {
                 val body = preview.substringAfter(']', "").trim()
-                return if (body.isNotEmpty()) "Replied to your story: $body" else "Replied to your story"
+                val what = if (preview.startsWith("[relay-story-reply:note:")) "note" else "story"
+                return if (body.isNotEmpty()) "Replied to your $what: $body" else "Replied to your $what"
             }
             val label = when (type) {
                 "image" -> "\uD83D\uDCF7 Photo"

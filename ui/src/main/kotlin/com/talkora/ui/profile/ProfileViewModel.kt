@@ -269,8 +269,8 @@ class ProfileViewModel @Inject constructor(
             error.value = "Enter your current password."
             return
         }
-        if (newPassword.length < 10) {
-            error.value = "New password must be at least 10 characters."
+        passwordProblem(newPassword)?.let { problem ->
+            error.value = problem
             return
         }
         if (newPassword != confirmPassword) {
@@ -330,8 +330,8 @@ class ProfileViewModel @Inject constructor(
             error.value = "Enter the 6-digit verification code."
             return
         }
-        if (newPassword.length < 10) {
-            error.value = "New password must be at least 10 characters."
+        passwordProblem(newPassword)?.let { problem ->
+            error.value = problem
             return
         }
         viewModelScope.launch {
@@ -357,9 +357,17 @@ class ProfileViewModel @Inject constructor(
         clearFeedback()
     }
 
+    /** Words from my own name, username and email that a new password must not contain. */
+    fun passwordPersonalWords(): List<String> = uiState.value.let { s ->
+        com.talkora.core.contracts.PasswordRules.personalWords(s.me?.displayName, s.me?.username, s.email)
+    }
+
+    private fun passwordProblem(password: String): String? =
+        com.talkora.core.contracts.PasswordRules.problem(password, passwordPersonalWords())
+
     fun changePassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit) {
-        if (newPassword.length < 10) {
-            error.value = "New password must be at least 10 characters."
+        passwordProblem(newPassword)?.let { problem ->
+            error.value = problem
             return
         }
         viewModelScope.launch {

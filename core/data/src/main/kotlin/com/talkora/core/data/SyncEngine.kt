@@ -101,9 +101,11 @@ internal class SyncEngine(
                 return@withTimeoutOrNull when {
                     info?.once == true -> "View-once photo"
                     info?.sticker == true || gifKind == "sticker" -> "Sticker"
+                    raw.startsWith("[relay-story-reply:mention-") -> "📸 Mentioned you in their story"
                     raw.startsWith("[relay-story-reply:") -> {
                         val body = raw.substringAfter(']', "").trim()
-                        if (body.isNotEmpty()) "Replied to your story: $body" else "Replied to your story"
+                        val what = if (raw.startsWith("[relay-story-reply:note:")) "note" else "story"
+                        if (body.isNotEmpty()) "Replied to your $what: $body" else "Replied to your $what"
                     }
                     raw.startsWith("[relay-poll:") -> {
                         val q = raw.lineSequence().drop(1).firstOrNull()?.trim().orEmpty()

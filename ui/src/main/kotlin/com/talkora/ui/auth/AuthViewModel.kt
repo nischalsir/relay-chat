@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.PasswordRules
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.SessionState
 import com.talkora.ui.components.toUserMessage
@@ -66,7 +67,8 @@ class AuthViewModel @Inject constructor(
     fun canRegister(email: String, password: String, confirmPassword: String): Boolean {
         val problem = when {
             "@" !in email.trim() -> "Please enter a valid email address."
-            password.length < 10 -> "Password must be at least 10 characters."
+            !PasswordRules.isStrong(password, PasswordRules.personalWords(email)) ->
+                PasswordRules.problem(password, PasswordRules.personalWords(email))
             password != confirmPassword -> "Passwords do not match."
             else -> null
         }
@@ -182,8 +184,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(error = "Enter the 6-digit reset code.") }
             return
         }
-        if (newPassword.length < 10) {
-            _uiState.update { it.copy(error = "Password must be at least 10 characters.") }
+        PasswordRules.problem(newPassword, PasswordRules.personalWords(email))?.let { problem ->
+            _uiState.update { it.copy(error = problem) }
             return
         }
         viewModelScope.launch {

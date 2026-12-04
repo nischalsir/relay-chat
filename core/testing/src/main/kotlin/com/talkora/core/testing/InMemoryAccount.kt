@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
-private const val MIN_PASSWORD = 10
+private const val MIN_PASSWORD = com.talkora.core.contracts.PasswordRules.MIN_LENGTH
 
 /** Password "wrong" fails. An email containing "new" goes through verification and profile setup. */
 class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {

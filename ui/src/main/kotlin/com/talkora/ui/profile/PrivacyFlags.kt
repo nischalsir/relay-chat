@@ -1,13 +1,24 @@
 package com.talkora.ui.profile
 
 import android.content.Context
+import android.util.Base64
 import com.talkora.core.contracts.AppWindow
+import java.security.MessageDigest
+import java.security.SecureRandom
 
-/** Local privacy flags for screenshot blocking (FLAG_SECURE) and Secret Vault code for hidden locked chats. */
+/**
+ * Local privacy flags: screenshot blocking (FLAG_SECURE) and the secret code for hidden locked chats.
+ * The code is kept only as a salted hash, so it can be checked but never shown again (like WhatsApp's).
+ */
 object PrivacyFlags {
     private const val PREFS = "privacy_flags"
     private const val KEY_SCREENSHOTS = "blockScreenshots"
-    private const val KEY_VAULT_CODE = "vaultCode"
+    /** Older versions kept the code itself; it is hashed and removed on first read. */
+    private const val KEY_VAULT_CODE_PLAIN = "vaultCode"
+    private const val KEY_VAULT_HASH = "vaultHash"
+    private const val KEY_VAULT_SALT = "vaultSalt"
+    const val MIN_CODE = 4
+    const val MAX_CODE = 12
 
     private fun prefs(context: Context): android.content.SharedPreferences {
         val slot = context.getSharedPreferences("account_vault", Context.MODE_PRIVATE)
@@ -24,17 +35,43 @@ object PrivacyFlags {
         AppWindow.blockScreenshots.value = enabled
     }
 
-    fun vaultCode(context: Context): String = prefs(context).getString(KEY_VAULT_CODE, "").orEmpty()
-
-    fun setVaultCode(context: Context, code: String?) {
-        val clean = code?.trim().orEmpty().take(12)
-        prefs(context).edit().putString(KEY_VAULT_CODE, clean).apply()
+    private fun hash(code: String, salt: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest((salt + ":" + code.trim()).toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.NO_WRAP)
     }
 
-    fun isLockedHidden(context: Context): Boolean = vaultCode(context).length >= 4
+    private fun migrate(context: Context) {
+        val p = prefs(context)
+        val plain = p.getString(KEY_VAULT_CODE_PLAIN, null) ?: return
+        p.edit().remove(KEY_VAULT_CODE_PLAIN).apply()
+        if (plain.trim().length >= MIN_CODE && p.getString(KEY_VAULT_HASH, null) == null) setVaultCode(context, plain)
+    }
+
+    fun hasVaultCode(context: Context): Boolean {
+        migrate(context)
+        return prefs(context).getString(KEY_VAULT_HASH, null) != null
+    }
+
+    /** Null or blank turns hidden locked chats off. */
+    fun setVaultCode(context: Context, code: String?) {
+        val clean = code?.trim().orEmpty().take(MAX_CODE)
+        val p = prefs(context).edit().remove(KEY_VAULT_CODE_PLAIN)
+        if (clean.length < MIN_CODE) {
+            p.remove(KEY_VAULT_HASH).remove(KEY_VAULT_SALT).apply()
+            return
+        }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+        p.putString(KEY_VAULT_SALT, salt).putString(KEY_VAULT_HASH, hash(clean, salt)).apply()
+    }
+
+    fun isLockedHidden(context: Context): Boolean = hasVaultCode(context)
 
     fun matchesVaultCode(context: Context, query: String): Boolean {
-        val saved = vaultCode(context)
-        return saved.length >= 4 && query.trim() == saved
+        val q = query.trim()
+        if (q.length < MIN_CODE || q.length > MAX_CODE || !hasVaultCode(context)) return false
+        val p = prefs(context)
+        val salt = p.getString(KEY_VAULT_SALT, null) ?: return false
+        val saved = p.getString(KEY_VAULT_HASH, null) ?: return false
+        return MessageDigest.isEqual(hash(q, salt).toByteArray(), saved.toByteArray())
     }
 }

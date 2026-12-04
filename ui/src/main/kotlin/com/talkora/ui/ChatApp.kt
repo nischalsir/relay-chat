@@ -539,6 +539,17 @@ private fun AuthenticatedAppShell(
                     }
                 }
 
+                // Friends' stories, so their photos in the chat list get a ring that opens the story.
+                val chatStoriesVm: com.talkora.ui.stories.StoriesViewModel = hiltViewModel()
+                val chatRings by chatStoriesVm.rings.collectAsStateWithLifecycle()
+                val chatStoryRings = remember(chatRings) {
+                    chatRings.filter { !it.mine && it.stories.isNotEmpty() }.associate { it.owner to it.unseen }
+                }
+                var chatStoryFor by remember { mutableStateOf<com.talkora.core.contracts.UserId?>(null) }
+                chatStoryFor?.let { owner ->
+                    com.talkora.ui.stories.FriendStoryViewer(chatStoriesVm, owner) { chatStoryFor = null }
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     Crossfade(
                         targetState = selectedTab,
@@ -549,6 +560,8 @@ private fun AuthenticatedAppShell(
                             MainNavTab.CHATS -> {
                                 ChatsScreen(
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel()) },
+                                    storyRings = chatStoryRings,
+                                    onOpenStory = { chatStoryFor = it },
                                     userScope = profileState.me?.id?.value.orEmpty(),
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
                                     uiState = chatsState,
@@ -1107,7 +1120,23 @@ private fun AuthenticatedAppShell(
                     )
                     return@composable
                 }
+                val detailTools: com.talkora.ui.conversation.ChatToolsViewModel = hiltViewModel()
+                val detailLocked by detailTools.locked.collectAsStateWithLifecycle()
                 ConversationDetailsScreen(
+                    chatLocked = detailLocked,
+                    onToggleLock = {
+                        com.talkora.ui.components.unlockWithPhone(context, if (detailLocked) "Unlock this chat" else "Lock this chat") { why ->
+                            if (why == null) {
+                                detailTools.setLocked(!detailLocked)
+                                com.talkora.core.contracts.AppLockState.chatsOpen.value = true
+                                android.widget.Toast.makeText(
+                                    context, if (detailLocked) "Chat unlocked" else "Chat locked. Find it under Locked chats.", android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            } else if (why.isNotBlank()) {
+                                android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
                     encryption = safety.takeIf { state.summary?.otherUser != null },
                     onOpenEncryption = { navController.navigate(Routes.conversationSafety(vm.conversationId.value)) },
                     onSetNickname = vm::setNickname,
@@ -1280,6 +1309,7 @@ private fun AuthenticatedAppShell(
                     onSignOutEverywhere = vm::signOutEverywhere,
                     onDeleteAccount = vm::deleteAccount,
                     onDismissFeedback = vm::clearFeedback,
+                    passwordPersonal = vm.passwordPersonalWords(),
                 )
             }
         }

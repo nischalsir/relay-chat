@@ -102,6 +102,22 @@ object ChatThemes {
         ChatTheme("peach", "Peach", Color(0xFFFFC2A8), Color(0xFFFFA9BF), ink, verifiedOnly = true),
         ChatTheme("lilac", "Lilac", Color(0xFFD5C7FF), Color(0xFFB9CCFF), ink, verifiedOnly = true),
         ChatTheme("rosewater", "Rosewater", Color(0xFFFFD6E0), Color(0xFFFFC1D3), ink, verifiedOnly = true),
+        ChatTheme("teal", "Teal", Color(0xFF00796B), Color(0xFF00695C)),
+        ChatTheme("charcoal", "Charcoal", Color(0xFF37474F), Color(0xFF263238)),
+        ChatTheme("crimson", "Crimson", Color(0xFFD32F2F), Color(0xFFB71C1C)),
+        ChatTheme("violet", "Violet", Color(0xFF7E57C2), Color(0xFF5E35B1)),
+        ChatTheme("orange", "Orange", Color(0xFFC2410C), Color(0xFFB23A0A)),
+        ChatTheme("pink", "Pink", Color(0xFFC2185B), Color(0xFFAD1457)),
+        ChatTheme("lime", "Lime", Color(0xFFD4EE8A), Color(0xFFB9E06A), ink),
+        ChatTheme("lemon", "Lemon", Color(0xFFFFF59D), Color(0xFFFFEB6B), ink),
+        ChatTheme("aurora", "Aurora", Color(0xFF00796B), Color(0xFF6A45B0), verifiedOnly = true),
+        ChatTheme("neon", "Neon", Color(0xFF00727D), Color(0xFF1E50D8), verifiedOnly = true),
+        ChatTheme("candy", "Candy", Color(0xFFB0278A), Color(0xFF5A1FD1), verifiedOnly = true),
+        ChatTheme("galaxy", "Galaxy", Color(0xFF41295A), Color(0xFF2F0743), verifiedOnly = true),
+        ChatTheme("tropical", "Tropical", Color(0xFFFFD86B), Color(0xFFFF8A80), ink, verifiedOnly = true),
+        ChatTheme("emerald", "Emerald", Color(0xFF0B6E64), Color(0xFF15803D), verifiedOnly = true),
+        ChatTheme("royal", "Royal", Color(0xFF1F3B63), Color(0xFF141E30), verifiedOnly = true),
+        ChatTheme("flamingo", "Flamingo", Color(0xFFFFB3C1), Color(0xFFFF9AAE), ink, verifiedOnly = true),
     )
     val default = all.first()
 
@@ -146,6 +162,20 @@ object ChatBackdrops {
         ChatBackdrop("seafoam", "Seafoam", listOf(Color(0xFFDDF7EE), Color(0xFFC8EEE2)), listOf(Color(0xFF0C1E19), Color(0xFF08150F))),
         ChatBackdrop("blush", "Blush", listOf(Color(0xFFFFE4EC), Color(0xFFFFD3E0)), listOf(Color(0xFF26131A), Color(0xFF1C0D13))),
         ChatBackdrop("graphite", "Graphite", listOf(Color(0xFFE6E8EB), Color(0xFFD5D9DE)), listOf(Color(0xFF15181C), Color(0xFF0E1013))),
+        ChatBackdrop("solid_cream", "Cream", List(2) { Color(0xFFF7F1E3) }, List(2) { Color(0xFF1C1913) }),
+        ChatBackdrop("solid_mist", "Mist", List(2) { Color(0xFFE8EEF3) }, List(2) { Color(0xFF12171C) }),
+        ChatBackdrop("solid_mint", "Mint", List(2) { Color(0xFFE0F5EC) }, List(2) { Color(0xFF0E1A16) }),
+        ChatBackdrop("solid_peach", "Peach", List(2) { Color(0xFFFFE8DA) }, List(2) { Color(0xFF22160F) }),
+        ChatBackdrop("solid_lilac", "Lilac", List(2) { Color(0xFFEEE6FA) }, List(2) { Color(0xFF18131F) }),
+        ChatBackdrop("solid_sky", "Sky", List(2) { Color(0xFFDDEFFF) }, List(2) { Color(0xFF0C1622) }),
+        ChatBackdrop("solid_black", "Black", List(2) { Color(0xFF2A2D31) }, List(2) { Color(0xFF000000) }),
+    )
+
+    /** Wallpaper groups for the picker, in order. */
+    fun categories(): List<Pair<String, List<ChatBackdrop>>> = listOf(
+        "Patterns" to all.filter { it.pattern != BackdropPattern.NONE },
+        "Gradients" to all.filter { it.pattern == BackdropPattern.NONE && it.id != NONE && !it.id.startsWith("solid_") },
+        "Solid colours" to all.filter { it.id.startsWith("solid_") },
     )
 
     fun of(id: String): ChatBackdrop = all.firstOrNull { it.id == id } ?: all.first()

@@ -70,7 +70,7 @@ class TalkoraUiViewModelsTest {
         assertNotNull(vm.uiState.value.error)
 
         // Register moves to NeedsEmailVerification
-        vm.register("new@talkora.test", "strongpass123", "strongpass123")
+        vm.register("new@talkora.test", "Quietriver42", "Quietriver42")
         advanceUntilIdle()
         assertTrue(vm.session.value is SessionState.NeedsEmailVerification)
 
@@ -213,6 +213,6 @@ class TalkoraUiViewModelsTest {
         assertEquals("3", formatUnreadCount(3))
         assertEquals("06:12", formatDurationSeconds(372))
         assertEquals("234 KB", formatFileSize(240_000))
-        assertTrue(AppError.WeakPassword.toUserMessage().contains("10"))
+        assertTrue(AppError.WeakPassword.toUserMessage().contains("8"))
     }
 }

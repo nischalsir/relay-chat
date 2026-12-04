@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,6 +89,9 @@ fun ConversationDetailsScreen(
     onOpenTheme: () -> Unit,
     encryption: SafetyState? = null,
     onOpenEncryption: () -> Unit = {},
+    /** Null hides the row (e.g. for Relay). */
+    chatLocked: Boolean? = null,
+    onToggleLock: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val peer = uiState.peerProfile
@@ -223,6 +227,10 @@ fun ConversationDetailsScreen(
                     username = peer?.username,
                     photo = photo,
                 )
+                // Nickname: only you see it.
+                IconButton(onClick = { naming = true }, modifier = Modifier.padding(start = 2.dp).size(32.dp)) {
+                    Icon(TalkoraIcons.Edit, contentDescription = "Set nickname", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                }
             }
             if (summary?.nickname != null) {
                 Text(
@@ -406,12 +414,6 @@ fun ConversationDetailsScreen(
         }
 
         // Clean WhatsApp-style flat rows matching the redesigned Settings screen
-        FlatDetailRow(
-            icon = TalkoraIcons.Edit,
-            title = "Nickname",
-            subtitle = summary?.nickname ?: "Call them what you like. Only you see it.",
-            onClick = { naming = true },
-        )
         Box(modifier = Modifier.padding(horizontal = 4.dp)) {
             ChatSoundRow(uiState.conversationId)
         }
@@ -421,6 +423,34 @@ fun ConversationDetailsScreen(
             subtitle = "Customize colours and background for this chat",
             onClick = onOpenTheme,
         )
+        if (chatLocked != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleLock)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Icon(TalkoraIcons.Lock, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Lock chat", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+                    Text(
+                        if (chatLocked) "Hidden in Locked chats, opens with your fingerprint" else "Hide this chat behind your fingerprint",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = chatLocked,
+                    onCheckedChange = { onToggleLock() },
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedThumbColor = colors.onAccent,
+                        checkedTrackColor = colors.accent,
+                    ),
+                )
+            }
+        }
         if (encryption != null) {
             FlatDetailRow(
                 icon = TalkoraIcons.Lock,

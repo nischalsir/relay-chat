@@ -14,7 +14,12 @@ const val RELAY_USER_ID = "7e1a7000-0000-4000-8000-000000000001"
 val UserId.isRelay: Boolean get() = value == RELAY_USER_ID
 
 /** Set by the server only: Relay's own mark, and accounts the Relay team verified. */
-data class Badge(val official: Boolean, val verified: Boolean)
+data class Badge(
+    val official: Boolean,
+    val verified: Boolean,
+    /** The glow ring colour a verified person chose; null means the default blue. */
+    val ring: String? = null,
+)
 
 /** Badges are public. Ask for the people on screen; the answers are kept for a while. */
 interface Badges {
@@ -22,12 +27,14 @@ interface Badges {
     fun want(users: Collection<UserId>)
     /** Asks again, for someone whose badge may have changed. */
     suspend fun refresh(users: Collection<UserId>)
+    /** Verified only: my glow ring colour, which everyone sees. */
+    suspend fun setMyRing(me: UserId, ring: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
 }
 
 enum class OfficialKind {
     /** Relay answered by itself. */
     AUTO,
-    /** Answered by Relay AI (Gemini). */
+    /** Answered by Relay AI. */
     AI,
     /** Written by someone on the Relay team. */
     ADMIN,
@@ -233,6 +240,9 @@ data class AdminMember(val id: UserId, val username: String, val name: String, v
 enum class RelayUpload { QR, ANNOUNCEMENT, AVATAR }
 
 /** The Relay team's tools. Every call is checked on the server; someone who isn't an admin gets an error. */
+/** Relay AI's provider, as admins see it: the key itself never comes back, only its last characters. */
+data class AiSettings(val keySet: Boolean, val keyHint: String?, val model: String, val baseUrl: String)
+
 interface RelayAdmin {
     suspend fun overview(): AppResult<AdminOverview>
     suspend fun requests(status: String?): AppResult<List<AdminRequest>>
@@ -273,4 +283,8 @@ interface RelayAdmin {
     suspend fun admins(): AppResult<List<AdminMember>>
     /** [role]: owner, admin, or null to remove. Owners only. */
     suspend fun setAdmin(username: String, role: String?): AppResult<Unit>
+
+    suspend fun aiSettings(): AppResult<AiSettings> = AppResult.Failure(AppError.Unknown)
+    /** Owners only. A null or blank [key] keeps the current key. */
+    suspend fun saveAiSettings(key: String?, model: String?, baseUrl: String?): AppResult<AiSettings> = AppResult.Failure(AppError.Unknown)
 }

@@ -403,18 +403,14 @@ fun RegisterScreen(
             value = password,
             onValueChange = { password = it },
             label = "Password",
-            placeholder = "At least 10 characters",
-            supportingText = if (password.isNotEmpty() && password.length < 10) {
-                "${10 - password.length} more characters needed"
-            } else {
-                "Minimum 10 characters"
-            },
-            isError = password.isNotEmpty() && password.length < 10,
+            placeholder = "At least 8 characters",
+            isError = password.isNotEmpty() && !com.talkora.core.contracts.PasswordRules.isStrong(password, com.talkora.core.contracts.PasswordRules.personalWords(email)),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Next,
             ),
         )
+        com.talkora.ui.components.PasswordChecklist(password, com.talkora.core.contracts.PasswordRules.personalWords(email))
         Spacer(Modifier.height(14.dp))
         SoftPillPasswordField(
             value = confirmPassword,
@@ -657,8 +653,7 @@ fun ResetPasswordScreen(
                 value = newPassword,
                 onValueChange = { newPassword = it },
                 label = "New password",
-                placeholder = "At least 10 characters",
-                supportingText = "Minimum 10 characters",
+                placeholder = "At least 8 characters",
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
@@ -667,6 +662,7 @@ fun ResetPasswordScreen(
                     onDone = { if (!uiState.loading) onResetPassword(uiState.resetCodeSentTo, code, newPassword) },
                 ),
             )
+            com.talkora.ui.components.PasswordChecklist(newPassword, com.talkora.core.contracts.PasswordRules.personalWords(uiState.resetCodeSentTo))
             Spacer(Modifier.height(24.dp))
             PrimaryPillButton(
                 text = "Update password",

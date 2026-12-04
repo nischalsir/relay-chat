@@ -124,6 +124,7 @@ data class AdminUiState(
     val announcements: List<AdminAnnouncement>? = null,
     val faq: Faq? = null,
     val settings: RelaySettings? = null,
+    val ai: com.talkora.core.contracts.AiSettings? = null,
     val admins: List<AdminMember>? = null,
     /** What failed to load (a tab's name, "history" or "thread"), so it offers to try again instead of spinning. */
     val failed: Set<String> = emptySet(),
@@ -175,7 +176,11 @@ class RelayAdminViewModel @Inject constructor(
             AdminTab.TICKETS -> load(AdminTab.TICKETS.name, { admin.tickets(_state.value.ticketFilter.takeIf { it != "all" }) }) { s, v -> s.copy(tickets = v) }
             AdminTab.ANNOUNCEMENTS -> load(AdminTab.ANNOUNCEMENTS.name, { admin.announcements() }) { s, v -> s.copy(announcements = v) }
             AdminTab.FAQ -> load(AdminTab.FAQ.name, { admin.faq() }) { s, v -> s.copy(faq = v) }
-            AdminTab.SETTINGS -> load(AdminTab.SETTINGS.name, { admin.settings() }) { s, v -> s.copy(settings = v) }
+            AdminTab.SETTINGS -> {
+                load(AdminTab.SETTINGS.name, { admin.settings() }) { s, v -> s.copy(settings = v) }
+                // Optional: an older server has no AI settings, which just hides the section's status.
+                viewModelScope.launch { (admin.aiSettings() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } } }
+            }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
         }
     }
@@ -227,6 +232,20 @@ class RelayAdminViewModel @Inject constructor(
     fun deleteFaq(id: String) = act("Deleted.", { refresh(AdminTab.FAQ) }) { admin.deleteFaq(id) }
     fun saveCategory(id: String?, name: String, position: Int) = act("Saved.", { refresh(AdminTab.FAQ) }) { admin.saveCategory(id, name, position) }
     fun deleteCategory(id: String) = act("Deleted.", { refresh(AdminTab.FAQ) }) { admin.deleteCategory(id) }
+
+    /** Owners only: paste the AI provider key (kept encrypted on the server); model and URL are optional. */
+    fun saveAi(key: String?, model: String?, baseUrl: String?, done: () -> Unit = {}) {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            when (val r = admin.saveAiSettings(key, model, baseUrl)) {
+                is AppResult.Success -> { _state.update { it.copy(busy = false, ai = r.value, notice = "AI settings saved.") }; done() }
+                is AppResult.Failure -> _state.update {
+                    it.copy(busy = false, error = if (r.error is AppError.PermissionDenied) "Only the owner can change the AI key." else r.error.relayMessage())
+                }
+            }
+        }
+    }
 
     fun saveSettings(s: RelaySettings) {
         settingsProblems(s).firstOrNull()?.let { problem -> _state.update { it.copy(error = problem) }; return }
@@ -1002,6 +1021,8 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.QR, it) { path -> s = s.copy(qr = path) } } }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.AVATAR, it) {} } }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        AiSection(state, vm)
+        Spacer(Modifier.height(18.dp))
         Text("Verification payment", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         Text("Verification opens only once the fee and the QR code are set and it's switched on below.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1071,6 +1092,52 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
         ) { Text("Save settings") }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** Relay AI: paste the provider key here. It is stored encrypted on the server and never shown again. */
+@Composable
+private fun AiSection(state: AdminUiState, vm: RelayAdminViewModel) {
+    val colors = TalkoraTheme.colors
+    val ai = state.ai
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var key by remember { mutableStateOf("") }
+    var model by remember(ai?.model) { mutableStateOf(ai?.model.orEmpty()) }
+    var url by remember(ai?.baseUrl) { mutableStateOf(ai?.baseUrl.orEmpty()) }
+    var showKey by remember { mutableStateOf(false) }
+    Text("Relay AI", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+    Text(
+        when {
+            ai == null -> "Loading AI status…"
+            ai.keySet -> "Key saved (ends ${ai.keyHint ?: "…"}). Relay AI is answering with ${ai.model}."
+            else -> "No key yet. Paste your AI provider key to switch Relay AI on."
+        },
+        style = MaterialTheme.typography.labelSmall,
+        color = if (ai?.keySet == true) colors.accent else colors.textSecondary,
+    )
+    OutlinedTextField(
+        value = key,
+        onValueChange = { key = it.trim().take(400) },
+        label = { Text(if (ai?.keySet == true) "New API key (leave empty to keep)" else "API key") },
+        singleLine = true,
+        enabled = !state.busy,
+        visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        trailingIcon = {
+            Row {
+                TextButton(onClick = { clipboard.getText()?.text?.trim()?.let { key = it.take(400) } }, enabled = !state.busy) { Text("Paste") }
+                TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(model, { model = it.trim().take(120) }, label = { Text("Model") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(url, { url = it.trim().take(200) }, label = { Text("API address (OpenAI-compatible)") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+    val urlOk = url.isBlank() || url.startsWith("https://")
+    if (!urlOk) Text("The address must start with https://", color = colors.destructive, style = MaterialTheme.typography.bodySmall)
+    Button(
+        onClick = { vm.saveAi(key, model, url) { key = ""; showKey = false } },
+        enabled = !state.busy && urlOk && (key.isNotBlank() || model != ai?.model.orEmpty() || url != ai?.baseUrl.orEmpty()),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) { Text("Save AI settings") }
 }
 
 // Admins ----------------------------------------------------------------------------------------------------------------------

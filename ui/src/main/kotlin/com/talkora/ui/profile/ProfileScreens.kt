@@ -261,7 +261,7 @@ fun ProfileScreen(
                     name = me?.displayName ?: "You",
                     photo = me?.photo,
                     size = AVATAR_RING - 8.dp,
-                    ring = if (verified.isVerified) com.talkora.ui.relay.glowRing(3.dp) else Modifier,
+                    ring = if (verified.isVerified) com.talkora.ui.relay.myRing(3.dp) else Modifier,
                 )
             }
         }
@@ -1136,7 +1136,7 @@ fun PrivacySettingsScreen(
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     var blockShots by remember { mutableStateOf(PrivacyFlags.blockScreenshots(context)) }
-    var vaultCode by remember { mutableStateOf(PrivacyFlags.vaultCode(context)) }
+    var vaultSet by remember { mutableStateOf(PrivacyFlags.hasVaultCode(context)) }
     var editingVault by remember { mutableStateOf(false) }
 
     Column(
@@ -1200,10 +1200,10 @@ fun PrivacySettingsScreen(
             SettingsRow(
                 icon = TalkoraIcons.Lock,
                 title = "Hidden locked chats",
-                subtitle = if (vaultCode.length >= 4) {
-                    "Hidden — type your secret code in Search to open locked chats"
+                subtitle = if (vaultSet) {
+                    "On. Type your secret code in Chats search to open them"
                 } else {
-                    "Set a secret code to hide the Locked chats banner completely"
+                    "Set a secret code to hide Locked chats from your Chats list"
                 },
                 onClick = { editingVault = true },
             )
@@ -1222,54 +1222,7 @@ fun PrivacySettingsScreen(
     }
 
     if (editingVault) {
-        var draft by remember { mutableStateOf(PrivacyFlags.vaultCode(context)) }
-        AlertDialog(
-            onDismissRequest = { editingVault = false },
-            containerColor = colors.surfaceElevated,
-            title = { Text("Secret vault code", color = colors.textPrimary) },
-            text = {
-                Column {
-                    Text(
-                        "When set (4–12 characters), the Locked chats banner disappears from your Chats list. Type this exact code in Search to open your locked chats.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    SoftPillTextField(
-                        value = draft,
-                        onValueChange = { draft = it.take(12) },
-                        label = "Secret code",
-                        placeholder = "e.g. #4242",
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = draft.trim().length >= 4,
-                    onClick = {
-                        PrivacyFlags.setVaultCode(context, draft.trim())
-                        vaultCode = draft.trim()
-                        editingVault = false
-                    },
-                ) { Text("Save", color = colors.accent, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                Row {
-                    if (vaultCode.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                PrivacyFlags.setVaultCode(context, null)
-                                vaultCode = ""
-                                editingVault = false
-                            },
-                        ) { Text("Turn off", color = colors.destructive) }
-                    }
-                    TextButton(onClick = { editingVault = false }) {
-                        Text("Cancel", color = colors.textSecondary)
-                    }
-                }
-            },
-        )
+        SecretCodeSheet(onDismiss = { editingVault = false }, onChanged = { vaultSet = it })
     }
 }
 
@@ -1357,6 +1310,8 @@ fun AccountSecurityScreen(
     onSignOutEverywhere: () -> Unit,
     onDeleteAccount: (currentPassword: String) -> Unit,
     onDismissFeedback: () -> Unit,
+    /** My name, username and email words, which a new password may not contain. */
+    passwordPersonal: List<String> = emptyList(),
 ) {
     val colors = TalkoraTheme.colors
     var confirmSignOutMode by remember { mutableStateOf<String?>(null) }
@@ -1364,21 +1319,31 @@ fun AccountSecurityScreen(
     var revokeDeviceTarget by remember { mutableStateOf<com.talkora.core.contracts.ActiveDevice?>(null) }
     var showChangePassword by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var currentPw by remember { mutableStateOf("") }
-    var newPw by remember { mutableStateOf("") }
-    var confirmPw by remember { mutableStateOf("") }
-    var otpCode by remember { mutableStateOf("") }
-    var resendCooldown by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var deletePw by remember { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         onLoadPasskeys()
         onLoadDevices()
     }
-    androidx.compose.runtime.LaunchedEffect(resendCooldown) {
-        if (resendCooldown > 0) {
-            kotlinx.coroutines.delay(1_000)
-            resendCooldown--
-        }
+
+    if (showChangePassword || uiState.passwordCodeSent) {
+        ChangePasswordScreen(
+            uiState = uiState,
+            personal = passwordPersonal,
+            onBack = {
+                showChangePassword = false
+                onCancelPasswordChange()
+            },
+            onRequestPasswordCode = onRequestPasswordCode,
+            onResendPasswordCode = onResendPasswordCode,
+            onConfirmPasswordChange = { next, code, done ->
+                onConfirmPasswordChange(next, code) {
+                    showChangePassword = false
+                    done()
+                }
+            },
+            onDismissFeedback = onDismissFeedback,
+        )
+        return
     }
 
     Column(
@@ -1461,22 +1426,7 @@ fun AccountSecurityScreen(
                 icon = TalkoraIcons.Lock,
                 title = "Change password",
                 subtitle = "Verified with your password and a 6-digit email code",
-                onClick = {
-                    if (showChangePassword) {
-                        showChangePassword = false
-                        onCancelPasswordChange()
-                        otpCode = ""
-                    } else {
-                        showChangePassword = true
-                    }
-                },
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.SignOut,
-                title = "Sign out on this device",
-                showChevron = false,
-                onClick = { confirmSignOutMode = "here" },
+                onClick = { showChangePassword = true },
                 showDivider = true,
             )
             SettingsRow(
@@ -1486,114 +1436,6 @@ fun AccountSecurityScreen(
                 showChevron = false,
                 onClick = { confirmSignOutMode = "all" },
             )
-        }
-
-        if (showChangePassword || uiState.passwordCodeSent) {
-            Spacer(Modifier.height(16.dp))
-            if (!uiState.passwordCodeSent) {
-                SoftPillPasswordField(
-                    value = currentPw,
-                    onValueChange = { currentPw = it },
-                    label = "Current password",
-                    placeholder = "Enter current password",
-                )
-                Spacer(Modifier.height(12.dp))
-                SoftPillPasswordField(
-                    value = newPw,
-                    onValueChange = { newPw = it },
-                    label = "New password",
-                    placeholder = "At least 10 characters",
-                    isError = newPw.isNotEmpty() && newPw.length < 10,
-                    supportingText = if (newPw.isNotEmpty() && newPw.length < 10) {
-                        "${10 - newPw.length} more characters needed"
-                    } else {
-                        "Minimum 10 characters"
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-                SoftPillPasswordField(
-                    value = confirmPw,
-                    onValueChange = { confirmPw = it },
-                    label = "Confirm new password",
-                    placeholder = "Repeat new password",
-                    isError = confirmPw.isNotEmpty() && confirmPw != newPw,
-                    supportingText = if (confirmPw.isNotEmpty() && confirmPw != newPw) "Passwords do not match" else null,
-                )
-                Spacer(Modifier.height(14.dp))
-                PrimaryPillButton(
-                    text = "Send verification code",
-                    loading = uiState.busy,
-                    enabled = currentPw.isNotBlank() && newPw.length >= 10 && confirmPw == newPw,
-                    onClick = {
-                        onRequestPasswordCode(currentPw, newPw, confirmPw) {
-                            otpCode = ""
-                            resendCooldown = 60
-                        }
-                    },
-                )
-            } else {
-                Text(
-                    text = "Enter the 6-digit security code we sent to ${uiState.email ?: "your email"}. Don't see it? Check your spam or junk folder.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                )
-                Spacer(Modifier.height(12.dp))
-                SoftPillTextField(
-                    value = otpCode,
-                    onValueChange = { input -> otpCode = input.filter(Char::isDigit).take(6) },
-                    label = "Verification code",
-                    placeholder = "000000",
-                    supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                    ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onDone = {
-                            if (!uiState.busy && otpCode.length == 6) {
-                                onConfirmPasswordChange(newPw, otpCode) {
-                                    currentPw = ""
-                                    newPw = ""
-                                    confirmPw = ""
-                                    otpCode = ""
-                                    showChangePassword = false
-                                }
-                            }
-                        },
-                    ),
-                )
-                Spacer(Modifier.height(14.dp))
-                PrimaryPillButton(
-                    text = "Update password",
-                    loading = uiState.busy,
-                    enabled = otpCode.length == 6,
-                    onClick = {
-                        onConfirmPasswordChange(newPw, otpCode) {
-                            currentPw = ""
-                            newPw = ""
-                            confirmPw = ""
-                            otpCode = ""
-                            showChangePassword = false
-                        }
-                    },
-                )
-                Spacer(Modifier.height(10.dp))
-                SecondaryPillButton(
-                    text = if (resendCooldown > 0) "Resend code (${resendCooldown}s)" else "Resend code",
-                    enabled = !uiState.busy && resendCooldown == 0,
-                    onClick = { onResendPasswordCode { resendCooldown = 60 } },
-                )
-                TextButton(
-                    onClick = {
-                        otpCode = ""
-                        onCancelPasswordChange()
-                    },
-                    enabled = !uiState.busy,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) {
-                    Text("Back to passwords", color = colors.textSecondary)
-                }
-            }
         }
 
         Spacer(Modifier.height(22.dp))

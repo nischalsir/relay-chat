@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -110,6 +113,9 @@ fun ChatsScreen(
     extraCard: @Composable () -> Unit = {},
     /** Story circles, over all chats. */
     stories: @Composable () -> Unit = {},
+    /** Friends with a live story; true when I haven't seen all of it. */
+    storyRings: Map<UserId, Boolean> = emptyMap(),
+    onOpenStory: (UserId) -> Unit = {},
     /** Current signed-in user id to scope custom chat folders per account. */
     userScope: String = "",
 ) {
@@ -391,6 +397,8 @@ fun ChatsScreen(
                             onLongClick = { actionTarget = summary },
                             draft = drafts[summary.id],
                             modifier = Modifier.animateItem(placementSpec = Bounce.soft()),
+                            story = summary.otherUser?.takeIf { summary.group == null }?.let { storyRings[it] },
+                            onOpenStory = { summary.otherUser?.let(onOpenStory) },
                         )
                     }
                 }
@@ -567,6 +575,9 @@ private fun ChatRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     draft: com.talkora.core.contracts.Draft? = null,
+    /** Null: no story. True: a story I haven't seen. */
+    story: Boolean? = null,
+    onOpenStory: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val hasUnread = summary.unreadCount > 0
@@ -583,13 +594,38 @@ private fun ChatRow(
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TalkoraAvatar(
-            name = summary.title,
-            photo = summary.photo,
-            size = 54.dp,
-            isOnline = isOnline,
-            ring = if (summary.group == null) com.talkora.ui.relay.verifiedRing(summary.otherUser) else Modifier,
-        )
+        if (story != null) {
+            // A story ring like the strip above; tap the photo to watch it.
+            Box(
+                Modifier
+                    .size(60.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .border(
+                        2.dp,
+                        if (story) Brush.linearGradient(listOf(colors.accent, Color(0xFF8B5CF6)))
+                        else androidx.compose.ui.graphics.SolidColor(colors.textMuted.copy(alpha = 0.5f)),
+                        androidx.compose.foundation.shape.CircleShape,
+                    )
+                    .clickable(onClickLabel = "View story", onClick = onOpenStory),
+                contentAlignment = Alignment.Center,
+            ) {
+                TalkoraAvatar(
+                    name = summary.title,
+                    photo = summary.photo,
+                    size = 52.dp,
+                    isOnline = isOnline,
+                    ring = com.talkora.ui.relay.verifiedRing(summary.otherUser),
+                )
+            }
+        } else {
+            TalkoraAvatar(
+                name = summary.title,
+                photo = summary.photo,
+                size = 54.dp,
+                isOnline = isOnline,
+                ring = if (summary.group == null) com.talkora.ui.relay.verifiedRing(summary.otherUser) else Modifier,
+            )
+        }
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(
