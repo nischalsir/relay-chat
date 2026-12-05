@@ -1015,8 +1015,16 @@ fun ConversationScreen(
                             )
                         }
                     } else {
+                        // Only while verifying: Relay's latest message is the payment request for this open request.
+                        val latestRelayCard = uiState.page.messages.firstOrNull { !it.fromMe }
+                            ?.let { (it.content as? com.talkora.core.contracts.MessageContent.Official)?.message?.verification }
                         val openReceiptReq = relay?.info?.request?.takeIf {
-                            it.status in setOf("awaiting_payment", "needs_more")
+                            it.status in setOf("awaiting_payment", "needs_more") &&
+                                latestRelayCard?.request == it.id &&
+                                latestRelayCard.stage in setOf(
+                                    com.talkora.core.contracts.VerificationStage.PAYMENT,
+                                    com.talkora.core.contracts.VerificationStage.MORE,
+                                )
                         }
                         if (openReceiptReq != null) {
                             Surface(
