@@ -406,6 +406,7 @@ internal fun InstagramNoteComposerDialog(
             if (pickingMusic) {
                 MusicPickerSheet(
                     initialSong = selectedSong,
+                    mode = MusicPickerMode.NOTE,
                     onDismiss = { pickingMusic = false },
                     onPick = { picked ->
                         selectedSong = picked

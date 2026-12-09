@@ -9,6 +9,8 @@ data class NoteSong(
     val artworkUrl: String? = null,
     val previewUrl: String,
     val startMs: Int = 0,
+    val durationMs: Long = 0L,
+    val clipDurationMs: Int = 15_000,
 )
 
 /** A KLIPY GIF on a note. */

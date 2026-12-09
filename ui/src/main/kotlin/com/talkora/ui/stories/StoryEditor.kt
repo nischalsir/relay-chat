@@ -181,7 +181,13 @@ fun StoryEditor(
 
     var sharingCloseFriends by remember { mutableStateOf(false) }
     var selectedSong by remember { mutableStateOf<com.talkora.core.contracts.NoteSong?>(null) }
+    var musicArt by remember { mutableStateOf<Bitmap?>(null) }
     var pickingMusic by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedSong?.artworkUrl) {
+        val url = selectedSong?.artworkUrl
+        musicArt = if (url.isNullOrBlank()) null else OnlineMusicEngine.loadArtworkBitmap(url)
+    }
 
     // Live audio preview while editing when a song is attached to the story.
     val previewPlayer = remember { buildMusicExoPlayer(context) }
@@ -191,18 +197,22 @@ fun StoryEditor(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         previewPlayer.pause()
     }
-    LaunchedEffect(selectedSong?.previewUrl, selectedSong?.startMs, pickingMusic, sharing) {
+    LaunchedEffect(selectedSong?.previewUrl, selectedSong?.startMs, selectedSong?.clipDurationMs, pickingMusic, sharing) {
         val song = selectedSong
         if (song == null || pickingMusic || sharing != null) {
             previewPlayer.pause()
         } else {
-            previewPlayer.setMediaItem(musicClipMediaItem(song.previewUrl, song.startMs))
-            previewPlayer.prepare()
-            previewPlayer.playWhenReady = true
+            OnlineMusicEngine.prepareSongOnPlayer(
+                player = previewPlayer,
+                song = song,
+                startMs = song.startMs,
+                clipDurationMs = song.clipDurationMs.toLong().coerceIn(MIN_CLIP_MS, MAX_CLIP_MS),
+                playWhenReady = true,
+            )
         }
     }
 
-    val empty = draft.labels.isEmpty() && draft.strokes.isEmpty() && selectedSong == null
+    val empty = draft.labels.isEmpty() && draft.strokes.isEmpty() && draft.musicSticker == null && selectedSong == null
     fun share(closeFriends: Boolean) {
         if (sharing != null || !loaded || (start is StoryStart.Words && empty)) return
         if (closeFriends && closeFriendsCount == 0) {
@@ -215,8 +225,9 @@ fun StoryEditor(
         exportJob = scope.launch {
             val v = video
             val song = selectedSong
+            val resolvedArt = musicArt ?: draft.musicSticker?.artworkUrl?.let { OnlineMusicEngine.loadArtworkBitmap(it) }
             val musicFile = if (song != null) {
-                MusicSearchApi.downloadPreview(context, song.previewUrl) ?: run {
+                MusicSearchApi.downloadPreview(context, song) ?: run {
                     sharing = null
                     exportJob = null
                     problem = "Couldn't download the selected song. Check your connection and try again."
@@ -225,11 +236,11 @@ fun StoryEditor(
             } else null
             var resultIsVideo = v != null
             val made: Uri? = if (v != null) {
-                StoryArt.exportVideo(context, v, draft, part, muted, musicFile, song?.startMs ?: 0) { sharing = it }
+                StoryArt.exportVideo(context, v, draft, part, muted, musicFile, song?.startMs ?: 0, resolvedArt) { sharing = it }
             } else {
                 val stillFile = withContext(Dispatchers.IO) {
                     runCatching {
-                        val out = StoryArt.picture(draft, photo, StoryArt.colors(draft, photoColors))
+                        val out = StoryArt.picture(draft, photo, StoryArt.colors(draft, photoColors), resolvedArt)
                         try {
                             StoryArt.newFile(context, "jpg").also { f ->
                                 f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -242,7 +253,8 @@ fun StoryEditor(
                 if (stillFile == null) {
                     null
                 } else if (musicFile != null && song != null) {
-                    val muxed = StoryArt.exportPhotoWithMusic(context, stillFile, musicFile, song.startMs) { sharing = it }
+                    val clipMs = song.clipDurationMs.toLong().coerceIn(MIN_CLIP_MS, MAX_CLIP_MS)
+                    val muxed = StoryArt.exportPhotoWithMusic(context, stillFile, musicFile, song.startMs, clipMs) { sharing = it }
                     stillFile.delete()
                     if (muxed != null) {
                         resultIsVideo = true
@@ -300,12 +312,8 @@ fun StoryEditor(
                         draft = draft, photo = photo, colors = StoryArt.colors(draft, photoColors), video = video,
                         part = part, muted = muted, drawing = drawing, color = color, pen = pen,
                         hint = start is StoryStart.Words && empty,
-                        onChange = { next ->
-                            if (selectedSong != null && draft.labels.any { it.text.startsWith("🎵 ") } && next.labels.none { it.text.startsWith("🎵 ") }) {
-                                selectedSong = null
-                            }
-                            change(next)
-                        },
+                        musicArt = musicArt,
+                        onChange = { next -> change(next) },
                         onLive = { draft = it }, onEditLabel = { writing = it },
                         onTapEmpty = { if (!drawing) writing = newLabel() },
                     )
@@ -359,8 +367,20 @@ fun StoryEditor(
                             ) {
                                 Text("🎵", fontSize = 16.sp)
                                 Column(Modifier.weight(1f)) {
+                                    val clipMs = song.clipDurationMs.coerceIn(MIN_CLIP_MS.toInt(), MAX_CLIP_MS.toInt())
+                                    val endMs = song.startMs + clipMs
                                     Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
-                                    Text("${song.artist} · %d:%02d–%d:%02d · tap to change".format(song.startMs / 60_000, song.startMs / 1000 % 60, (song.startMs + 15_000) / 60_000, (song.startMs + 15_000) / 1000 % 60),color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
+                                    Text(
+                                        "${song.artist} · %d:%02d–%d:%02d · tap to change".format(
+                                            song.startMs / 60_000,
+                                            song.startMs / 1000 % 60,
+                                            endMs / 60_000,
+                                            endMs / 1000 % 60,
+                                        ),
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
                                 }
                                 Icon(
                                     TalkoraIcons.Close,
@@ -368,8 +388,11 @@ fun StoryEditor(
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp).clickable {
                                         selectedSong = null
+                                        musicArt = null
                                         val cleaned = draft.labels.filterNot { it.text.startsWith("🎵 ") }
-                                        if (cleaned.size != draft.labels.size) change(draft.copy(labels = cleaned))
+                                        if (cleaned.size != draft.labels.size || draft.musicSticker != null) {
+                                            change(draft.copy(labels = cleaned, musicSticker = null))
+                                        }
                                     },
                                 )
                             }
@@ -595,25 +618,24 @@ fun StoryEditor(
         if (pickingMusic) {
             MusicPickerSheet(
                 initialSong = selectedSong,
+                mode = MusicPickerMode.STORY,
                 onDismiss = { pickingMusic = false },
                 onPick = { picked ->
                     pickingMusic = false
                     selectedSong = picked
-                    val musicStickerText = "🎵 ${picked.title} · ${picked.artist}".take(42)
-                    val filtered = draft.labels.filterNot { it.text.startsWith("🎵 ") }
-                    change(
-                        draft.copy(
-                            labels = filtered + Label(
-                                id = System.nanoTime(),
-                                text = musicStickerText,
-                                emoji = false,
-                                color = android.graphics.Color.WHITE,
-                                y = 0.78f,
-                                scale = 0.92f,
-                                boxed = 1,
-                            ),
-                        ),
+                    val existing = draft.musicSticker
+                    val sticker = MusicSticker(
+                        title = picked.title,
+                        artist = picked.artist,
+                        artworkUrl = picked.artworkUrl,
+                        x = existing?.x ?: 0.5f,
+                        y = existing?.y ?: 0.72f,
+                        scale = existing?.scale ?: 1f,
+                        rotation = existing?.rotation ?: 0f,
+                        variant = existing?.variant ?: MusicStickerVariant.DARK_CARD,
                     )
+                    val cleanedLabels = draft.labels.filterNot { it.text.startsWith("🎵 ") }
+                    change(draft.copy(labels = cleanedLabels, musicSticker = sticker))
                 },
             )
         }
@@ -648,6 +670,7 @@ private fun StoryCanvas(
     color: Int,
     pen: Float,
     hint: Boolean,
+    musicArt: Bitmap?,
     onChange: (StoryDraft) -> Unit,
     onLive: (StoryDraft) -> Unit,
     onEditLabel: (Label) -> Unit,
@@ -688,6 +711,51 @@ private fun StoryCanvas(
                             return@awaitEachGesture
                         }
                         val start = latest
+                        val hitMusic = start.musicSticker?.takeIf { StoryArt.hitMusicSticker(it, down.position, w, h) }
+                        if (hitMusic != null) {
+                            var sticker: MusicSticker = hitMusic
+                            var moved = false
+                            moving = true
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.changes.none { it.pressed }) break
+                                val pan = event.calculatePan()
+                                val zoom = event.calculateZoom()
+                                val turn = event.calculateRotation()
+                                if (pan.getDistance() > 0.5f || abs(zoom - 1f) > 0.002f || abs(turn) > 0.1f) {
+                                    moved = true
+                                    sticker = sticker.copy(
+                                        x = sticker.x + pan.x / w,
+                                        y = sticker.y + pan.y / h,
+                                        scale = (sticker.scale * zoom).coerceIn(0.45f, 3.0f),
+                                        rotation = sticker.rotation + turn,
+                                    )
+                                    onLive(latest.copy(musicSticker = sticker))
+                                }
+                                overTrash = moved && (event.changes.firstOrNull()?.position?.y ?: 0f) > size.height - trashZone
+                                event.changes.forEach { it.consume() }
+                            }
+                            moving = false
+                            val dropped = overTrash
+                            overTrash = false
+                            when {
+                                !moved -> {
+                                    // Tap the Instagram song card sticker to cycle its visual card style.
+                                    onLive(start)
+                                    onChange(start.copy(musicSticker = sticker.copy(variant = sticker.nextVariant())))
+                                }
+                                dropped -> {
+                                    onLive(start)
+                                    onChange(start.copy(musicSticker = null))
+                                }
+                                else -> {
+                                    val end = latest
+                                    onLive(start)
+                                    onChange(end)
+                                }
+                            }
+                            return@awaitEachGesture
+                        }
                         val hit = start.labels.lastOrNull { SceneArt.hit(it, down.position, w, h) }
                         if (hit == null) {
                             // The photo moves and sizes with one or two fingers; a tap starts writing.
@@ -760,7 +828,7 @@ private fun StoryCanvas(
             ) {
                 drawIntoCanvas { c ->
                     val inProgress = if (live.isNotEmpty()) listOf(Stroke(color, pen, live.toList())) else emptyList()
-                    StoryArt.draw(c.nativeCanvas, draft, photo, if (video == null) colors else null, inProgress, size.width, size.height)
+                    StoryArt.draw(c.nativeCanvas, draft, photo, if (video == null) colors else null, inProgress, size.width, size.height, musicArt)
                 }
             }
             if (hint) {
