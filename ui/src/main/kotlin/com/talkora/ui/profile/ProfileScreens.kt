@@ -119,6 +119,8 @@ fun ProfileScreen(
     onLoadPasskeys: () -> Unit = {},
     /** Shown to the Relay team only; the server checks every admin action anyway. */
     onRelayAdminClick: (() -> Unit)? = null,
+    /** Takes the song off your profile, from the song sheet. */
+    onRemoveSong: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -305,7 +307,10 @@ fun ProfileScreen(
             }
             me?.song?.let { song ->
                 Spacer(Modifier.height(12.dp))
-                ProfileSongCard(song)
+                ProfileSongCard(
+                    song, name = me.displayName, photo = me.photo,
+                    onEdit = onEditProfile, onRemove = onRemoveSong,
+                )
             }
             if (me != null && me.socialLinks.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))

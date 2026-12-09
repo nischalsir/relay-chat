@@ -718,6 +718,7 @@ private fun AuthenticatedAppShell(
                                 ProfileScreen(
                                     uiState = profileState,
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
+                                    onRemoveSong = { profileVm.setProfileSong(null) },
                                     onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },
                                     onPacksClick = { navController.navigate(Routes.PACKS) },
                                     onUpdatesClick = { navController.navigate(Routes.UPDATES) },

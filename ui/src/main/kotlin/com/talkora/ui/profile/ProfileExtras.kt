@@ -16,6 +16,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -215,9 +217,180 @@ private fun StyleChip(label: String, brush: Brush?, chosen: Boolean, busy: Boole
     }
 }
 
-/** On a profile: the person's song, tap to play. */
+/**
+ * On a profile: a small pill with the song's title. Tapping it brings up a sheet that plays the clip beside the
+ * person's photo. On your own profile ([onEdit], [onRemove]) the sheet also lets you change or remove it.
+ */
 @Composable
-internal fun ProfileSongCard(song: NoteSong?, modifier: Modifier = Modifier) {
+internal fun ProfileSongCard(
+    song: NoteSong?,
+    modifier: Modifier = Modifier,
+    name: String = "",
+    photo: com.talkora.core.contracts.MediaRef? = null,
+    onEdit: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+) {
     if (song == null) return
-    NoteMusicCard(song = song, autoPlay = false, modifier = modifier.fillMaxWidth())
+    val colors = TalkoraTheme.colors
+    var open by remember(song) { mutableStateOf(false) }
+    Surface(
+        onClick = { open = true },
+        shape = CircleShape,
+        color = colors.surfaceSubtle,
+        border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).background(colors.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(com.talkora.ui.icons.TalkoraIcons.MusicNote, contentDescription = null, tint = colors.accent, modifier = Modifier.size(13.dp))
+            }
+            Text(
+                song.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp),
+            )
+        }
+    }
+    if (open) {
+        ProfileSongSheet(
+            song = song, name = name, photo = photo,
+            onEdit = onEdit?.let { edit -> { open = false; edit() } },
+            onRemove = onRemove?.let { remove -> { open = false; remove() } },
+            onDismiss = { open = false },
+        )
+    }
+}
+
+/** Slides up with the person's photo and a playing pill; the clip goes round until the sheet closes. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileSongSheet(
+    song: NoteSong,
+    name: String,
+    photo: com.talkora.core.contracts.MediaRef?,
+    onEdit: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val player = remember(song) { com.talkora.ui.stories.buildMusicExoPlayer(context) }
+    var playing by remember(song) { mutableStateOf(true) }
+    var loading by remember(song) { mutableStateOf(true) }
+    var failed by remember(song) { mutableStateOf(false) }
+    var progress by remember(song) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.DisposableEffect(player) { onDispose { player.release() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { playing = false }
+    androidx.compose.runtime.LaunchedEffect(song) {
+        val result = com.talkora.ui.stories.OnlineMusicEngine.prepareSongOnPlayer(
+            player = player, song = song, startMs = song.startMs,
+            clipDurationMs = song.clipDurationMs.toLong(), playWhenReady = true,
+        )
+        loading = false
+        failed = result.isFailure
+    }
+    androidx.compose.runtime.LaunchedEffect(playing, loading, failed) {
+        if (!loading && !failed) player.playWhenReady = playing
+    }
+    // How far through the clip: the ring around the button.
+    androidx.compose.runtime.LaunchedEffect(player) {
+        while (true) {
+            val total = player.duration
+            progress = if (total > 0) (player.currentPosition.toFloat() / total).coerceIn(0f, 1f) else 0f
+            kotlinx.coroutines.delay(100)
+        }
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceElevated,
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                com.talkora.ui.components.TalkoraAvatar(name = name.ifBlank { song.title }, photo = photo, size = 72.dp)
+                Surface(
+                    onClick = { if (!loading && !failed) playing = !playing },
+                    shape = CircleShape,
+                    color = colors.surfaceSubtle,
+                    border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            if (loading) {
+                                androidx.compose.material3.CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                            } else {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    progress = { progress }, color = colors.accent, trackColor = colors.divider,
+                                    strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp),
+                                )
+                                Icon(
+                                    if (playing && !failed) com.talkora.ui.icons.TalkoraIcons.Pause else com.talkora.ui.icons.TalkoraIcons.Play,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = colors.textPrimary, modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = androidx.compose.ui.text.buildAnnotatedString {
+                                append(song.title)
+                                if (song.artist.isNotBlank()) {
+                                    pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.textSecondary, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal))
+                                    append("  ·  " + song.artist)
+                                    pop()
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (failed) {
+                Text(
+                    "This song can't play right now.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    modifier = Modifier.padding(top = 12.dp).align(Alignment.CenterHorizontally),
+                )
+            }
+            if (onEdit != null || onRemove != null) {
+                Spacer(Modifier.height(24.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    onEdit?.let {
+                        Surface(onClick = it, shape = RoundedCornerShape(12.dp), color = colors.surfaceSubtle, modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Edit", color = colors.textPrimary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 13.dp),
+                            )
+                        }
+                    }
+                    onRemove?.let {
+                        Surface(onClick = it, shape = RoundedCornerShape(12.dp), color = colors.surfaceSubtle, modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Remove", color = colors.destructive, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 13.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
