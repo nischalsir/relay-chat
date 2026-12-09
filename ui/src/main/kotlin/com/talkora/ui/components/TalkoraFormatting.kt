@@ -30,6 +30,24 @@ fun Instant.formatChatListTime(now: Instant = Instant.now(), zone: ZoneId = Zone
     }
 }
 
+/** Compact age label for friend requests: Just now, 5m, 22h, 1d, 3w, 4mo, 2y. */
+fun Instant.formatRequestAge(now: Instant = Instant.now()): String {
+    if (this == Instant.EPOCH) return ""
+    val seconds = Duration.between(this, now).seconds.coerceAtLeast(0)
+    if (seconds < 60) return "Just now"
+    val mins = seconds / 60
+    if (mins < 60) return "${mins}m"
+    val hours = mins / 60
+    if (hours < 24) return "${hours}h"
+    val days = hours / 24
+    return when {
+        days < 7 -> "${days}d"
+        days < 30 -> "${days / 7}w"
+        days < 365 -> "${(days / 30).coerceIn(1, 11)}mo"
+        else -> "${days / 365}y"
+    }
+}
+
 fun Instant.formatMessageClock(zone: ZoneId = ZoneId.systemDefault()): String =
     clockFormatter.format(atZone(zone))
 
@@ -138,7 +156,7 @@ fun AppError.toUserMessage(): String = when (this) {
     AppError.PermissionDenied -> "You don't have permission to perform this action."
     AppError.NotFound -> "Item could not be found."
     AppError.NotAccepted -> "They have not accepted your request yet. Until then you can send a few text messages."
-    AppError.NotFriends -> "You can only message and call friends. Add them as a friend first."
+    AppError.NotFriends -> "Add them as a friend first to call or keep messaging."
     AppError.Blocked -> "This action isn't available because one of you has blocked the other."
     AppError.InvalidCredentials -> "Incorrect email or password."
     AppError.InvalidCode -> "That verification code is incorrect or expired."
@@ -164,8 +182,9 @@ fun AppError.toUserMessage(): String = when (this) {
         "webauthnCredentialNotFound" -> "That passkey isn't linked to any Relay account."
         "webauthnChallengeNotFound", "webauthnChallengeExpired" -> "Passkey check timed out. Try again."
         "webauthnVerificationFailed" -> "Couldn't verify your passkey. Try again."
-        "displayName" -> "Display name must be between 1 and 50 characters."
+        "displayName" -> "Please enter your name or nickname."
         "bio" -> "Bio must be 160 characters or fewer."
+        "passwordPersonal" -> "Your password can't contain your name, username or email."
         "usernamePrefix" -> "Type at least 3 characters to search usernames."
         "text" -> "Message must be between 1 and 4000 characters."
         "humanCheck" -> "Couldn't confirm you're a person. Check your connection and try again."

@@ -162,11 +162,71 @@ object SocialLinkRules {
         SocialKind.OTHER -> link.value
     }
 
-    fun shown(link: SocialLink): String = when (link.kind) {
-        SocialKind.INSTAGRAM -> "@${link.value}"
-        SocialKind.FACEBOOK -> link.value
-        SocialKind.OTHER -> link.value.substringAfter("://").removePrefix("www.").trimEnd('/')
+    /** Recognizes the platform behind a link (even when saved under [SocialKind.OTHER]). */
+    fun platform(link: SocialLink): SocialPlatform = when (link.kind) {
+        SocialKind.INSTAGRAM -> SocialPlatform.INSTAGRAM
+        SocialKind.FACEBOOK -> SocialPlatform.FACEBOOK
+        SocialKind.OTHER -> platformForUrl(link.value)
     }
+
+    /** Display label shown on profile chips: platform name, never the username or URL path. */
+    fun shown(link: SocialLink): String = platform(link).label
+
+    private fun platformForUrl(raw: String): SocialPlatform {
+        val host = raw
+            .trim()
+            .substringAfter("://", raw.trim())
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringBefore(':')
+            .lowercase()
+            .removePrefix("www.")
+            .removePrefix("m.")
+            .removePrefix("mobile.")
+        return when {
+            matchesHost(host, "instagram.com", "instagr.am") -> SocialPlatform.INSTAGRAM
+            matchesHost(host, "facebook.com", "fb.com", "fb.me") -> SocialPlatform.FACEBOOK
+            matchesHost(host, "wa.me", "whatsapp.com") -> SocialPlatform.WHATSAPP
+            matchesHost(host, "x.com", "twitter.com") -> SocialPlatform.X
+            matchesHost(host, "tiktok.com") -> SocialPlatform.TIKTOK
+            matchesHost(host, "youtube.com", "youtu.be") -> SocialPlatform.YOUTUBE
+            matchesHost(host, "snapchat.com") -> SocialPlatform.SNAPCHAT
+            matchesHost(host, "t.me", "telegram.me", "telegram.org") -> SocialPlatform.TELEGRAM
+            matchesHost(host, "linkedin.com", "lnkd.in") -> SocialPlatform.LINKEDIN
+            matchesHost(host, "github.com") -> SocialPlatform.GITHUB
+            matchesHost(host, "spotify.com") -> SocialPlatform.SPOTIFY
+            matchesHost(host, "threads.net", "threads.com") -> SocialPlatform.THREADS
+            matchesHost(host, "discord.gg", "discord.com", "discordapp.com") -> SocialPlatform.DISCORD
+            matchesHost(host, "reddit.com", "redd.it") -> SocialPlatform.REDDIT
+            matchesHost(host, "pinterest.com", "pin.it") -> SocialPlatform.PINTEREST
+            matchesHost(host, "twitch.tv") -> SocialPlatform.TWITCH
+            else -> SocialPlatform.WEBSITE
+        }
+    }
+
+    private fun matchesHost(host: String, vararg domains: String): Boolean =
+        domains.any { domain -> host == domain || host.endsWith(".$domain") }
+}
+
+enum class SocialPlatform(val label: String) {
+    INSTAGRAM("Instagram"),
+    FACEBOOK("Facebook"),
+    WHATSAPP("WhatsApp"),
+    X("X"),
+    TIKTOK("TikTok"),
+    YOUTUBE("YouTube"),
+    SNAPCHAT("Snapchat"),
+    TELEGRAM("Telegram"),
+    LINKEDIN("LinkedIn"),
+    GITHUB("GitHub"),
+    SPOTIFY("Spotify"),
+    THREADS("Threads"),
+    DISCORD("Discord"),
+    REDDIT("Reddit"),
+    PINTEREST("Pinterest"),
+    TWITCH("Twitch"),
+    WEBSITE("Website"),
 }
 
 /** Keeps half-typed links across rotation. */
@@ -345,10 +405,11 @@ fun SocialLinksRow(links: List<SocialLink>, modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val platform = SocialLinkRules.platform(link)
                     Icon(
-                        imageVector = socialIcon(link.kind),
-                        contentDescription = link.kind.label,
-                        tint = socialTint(link.kind),
+                        imageVector = platformIcon(platform),
+                        contentDescription = platform.label,
+                        tint = platformTint(platform),
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
@@ -376,6 +437,38 @@ private fun socialIcon(kind: SocialKind): ImageVector = when (kind) {
     SocialKind.INSTAGRAM -> InstagramGlyph
     SocialKind.FACEBOOK -> FacebookGlyph
     SocialKind.OTHER -> WebGlyph
+}
+
+@Composable
+private fun platformTint(platform: SocialPlatform): Color = when (platform) {
+    SocialPlatform.INSTAGRAM -> Color(0xFFE1306C)
+    SocialPlatform.FACEBOOK -> Color(0xFF1877F2)
+    SocialPlatform.WHATSAPP -> Color(0xFF25D366)
+    SocialPlatform.X -> TalkoraTheme.colors.textPrimary
+    SocialPlatform.TIKTOK -> TalkoraTheme.colors.textPrimary
+    SocialPlatform.YOUTUBE -> Color(0xFFFF0000)
+    SocialPlatform.SNAPCHAT -> Color(0xFFEAB308)
+    SocialPlatform.TELEGRAM -> Color(0xFF229ED9)
+    SocialPlatform.LINKEDIN -> Color(0xFF0A66C2)
+    SocialPlatform.GITHUB -> TalkoraTheme.colors.textPrimary
+    SocialPlatform.SPOTIFY -> Color(0xFF1DB954)
+    SocialPlatform.THREADS -> TalkoraTheme.colors.textPrimary
+    SocialPlatform.DISCORD -> Color(0xFF5865F2)
+    SocialPlatform.REDDIT -> Color(0xFFFF4500)
+    SocialPlatform.PINTEREST -> Color(0xFFE60023)
+    SocialPlatform.TWITCH -> Color(0xFF9146FF)
+    SocialPlatform.WEBSITE -> TalkoraTheme.colors.accent
+}
+
+private fun platformIcon(platform: SocialPlatform): ImageVector = when (platform) {
+    SocialPlatform.INSTAGRAM -> InstagramGlyph
+    SocialPlatform.FACEBOOK -> FacebookGlyph
+    SocialPlatform.WHATSAPP -> WhatsAppGlyph
+    SocialPlatform.X -> XGlyph
+    SocialPlatform.YOUTUBE -> YouTubeGlyph
+    SocialPlatform.TELEGRAM -> TelegramGlyph
+    SocialPlatform.TIKTOK -> TikTokGlyph
+    else -> WebGlyph
 }
 
 private fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
@@ -432,6 +525,76 @@ private val WebGlyph: ImageVector by lazy {
             moveTo(12f, 3f)
             curveTo(9.3f, 6f, 9.3f, 18f, 12f, 21f)
             curveTo(14.7f, 18f, 14.7f, 6f, 12f, 3f)
+        }
+    }
+}
+
+private val WhatsAppGlyph: ImageVector by lazy {
+    glyph("WhatsApp") {
+        line {
+            moveTo(20.5f, 11.7f)
+            arcTo(8.5f, 8.5f, 0f, true, true, 7.6f, 19f)
+            lineTo(3.6f, 20.4f)
+            lineTo(5f, 16.4f)
+            arcTo(8.5f, 8.5f, 0f, false, true, 20.5f, 11.7f)
+            close()
+        }
+        line {
+            moveTo(9.4f, 8.8f)
+            curveTo(9.1f, 9.5f, 9.2f, 10.8f, 10.6f, 12.6f)
+            curveTo(12f, 14.2f, 13.7f, 14.9f, 14.8f, 14.8f)
+            curveTo(15.3f, 14.7f, 15.8f, 14.1f, 16f, 13.6f)
+            lineTo(14.5f, 12.7f)
+            lineTo(13.7f, 13.3f)
+            curveTo(13.1f, 13.1f, 11.9f, 12.1f, 11.4f, 11.2f)
+            lineTo(11.9f, 10.3f)
+            lineTo(11f, 8.7f)
+            close()
+        }
+    }
+}
+
+private val XGlyph: ImageVector by lazy {
+    glyph("X") {
+        line {
+            moveTo(4.5f, 4.5f); lineTo(19.5f, 19.5f)
+            moveTo(19.5f, 4.5f); lineTo(4.5f, 19.5f)
+        }
+    }
+}
+
+private val YouTubeGlyph: ImageVector by lazy {
+    glyph("YouTube") {
+        line {
+            moveTo(6f, 5.5f); lineTo(18f, 5.5f)
+            curveTo(20f, 5.5f, 21f, 6.8f, 21f, 9f); lineTo(21f, 15f)
+            curveTo(21f, 17.2f, 20f, 18.5f, 18f, 18.5f); lineTo(6f, 18.5f)
+            curveTo(4f, 18.5f, 3f, 17.2f, 3f, 15f); lineTo(3f, 9f)
+            curveTo(3f, 6.8f, 4f, 5.5f, 6f, 5.5f); close()
+        }
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(10f, 9.2f); lineTo(15.5f, 12f); lineTo(10f, 14.8f); close()
+        }
+    }
+}
+
+private val TelegramGlyph: ImageVector by lazy {
+    glyph("Telegram") {
+        line {
+            moveTo(20.5f, 4.8f); lineTo(3.5f, 11.5f); lineTo(9.8f, 13.7f); lineTo(17.5f, 7.8f)
+            moveTo(9.8f, 13.7f); lineTo(16.8f, 19.2f); lineTo(20.5f, 4.8f)
+            moveTo(9.8f, 13.7f); lineTo(10.4f, 18.4f); lineTo(12.8f, 16.2f)
+        }
+    }
+}
+
+private val TikTokGlyph: ImageVector by lazy {
+    glyph("TikTok") {
+        line {
+            moveTo(14f, 4f); lineTo(14f, 15.2f)
+            arcTo(3.6f, 3.6f, 0f, true, true, 10.4f, 11.6f)
+            moveTo(14f, 4f)
+            curveTo(14.5f, 6.8f, 16.5f, 8.6f, 19.5f, 9f)
         }
     }
 }

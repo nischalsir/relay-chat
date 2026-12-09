@@ -16,6 +16,7 @@ import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.MediaRepository
 import com.talkora.core.contracts.Message
+import com.talkora.core.contracts.MessageContent
 import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.MessageKind
 import com.talkora.core.contracts.MessagePage
@@ -113,6 +114,7 @@ data class ConversationUiState(
     val snackbarMessage: String? = null,
     val error: String? = null,
     val linkPreview: com.talkora.core.contracts.LinkPreview? = null,
+    val linkPreviewLoading: Boolean = false,
     val locating: Boolean = false,
     val pendingPlace: com.talkora.core.contracts.Place? = null,
     val translations: Map<MessageId, TranslationResult> = emptyMap(),
@@ -146,7 +148,9 @@ class ConversationViewModel @Inject constructor(
 
     private data class LocalConversationState(
         val linkPreview: com.talkora.core.contracts.LinkPreview? = null,
+        val linkPreviewLoading: Boolean = false,
         val dismissedLink: String? = null,
+        val resolvedPreviews: Map<String, com.talkora.core.contracts.LinkPreview> = emptyMap(),
         val locating: Boolean = false,
         val pendingPlace: com.talkora.core.contracts.Place? = null,
         val draftText: String = "",
@@ -298,13 +302,25 @@ class ConversationViewModel @Inject constructor(
         localState,
     ) { core, thread, recorder, playback, local ->
         val peerId = core.summary?.otherUser
-        val mergedPage = if (local.optimisticReactions.isEmpty()) {
+        val mergedPage = if (local.optimisticReactions.isEmpty() && local.resolvedPreviews.isEmpty()) {
             thread.page
         } else {
             thread.page.copy(
                 messages = thread.page.messages.map { m ->
-                    val override = local.optimisticReactions[m.id]
-                    if (override != null) m.copy(reactions = override) else m
+                    val reactionOverride = local.optimisticReactions[m.id]
+                    val fallbackPreview = if (m.preview == null && m.content is MessageContent.Text) {
+                        extractPreviewUrl(MessageEffect.strip((m.content as MessageContent.Text).text))
+                            ?.let { url -> local.resolvedPreviews[url] }
+                    } else {
+                        null
+                    }
+                    when {
+                        reactionOverride != null && fallbackPreview != null ->
+                            m.copy(reactions = reactionOverride, preview = fallbackPreview)
+                        reactionOverride != null -> m.copy(reactions = reactionOverride)
+                        fallbackPreview != null -> m.copy(preview = fallbackPreview)
+                        else -> m
+                    }
                 },
             )
         }
@@ -326,6 +342,7 @@ class ConversationViewModel @Inject constructor(
             playbackState = playback,
             draftText = local.draftText,
             linkPreview = local.linkPreview,
+            linkPreviewLoading = local.linkPreviewLoading,
             locating = local.locating,
             pendingPlace = local.pendingPlace,
             replyingTo = local.replyingTo,
@@ -373,27 +390,62 @@ class ConversationViewModel @Inject constructor(
     }
 
     private var previewJob: kotlinx.coroutines.Job? = null
+    private val requestedFallbackUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    init {
+        // Lazily resolve link previews for existing/received text messages that arrived without one.
+        viewModelScope.launch {
+            messageRepository.observe(conversationId).collect { page ->
+                val urlsToFetch = page.messages
+                    .asReversed()
+                    .asSequence()
+                    .filter { it.preview == null && it.content is MessageContent.Text }
+                    .mapNotNull { m -> extractPreviewUrl(MessageEffect.strip((m.content as MessageContent.Text).text)) }
+                    .distinct()
+                    .filter { requestedFallbackUrls.add(it) }
+                    .take(12)
+                    .toList()
+                urlsToFetch.forEach { url ->
+                    launch {
+                        val found = runCatching { linkPreviews.fetch(url) }.getOrNull() ?: return@launch
+                        localState.update { cur ->
+                            cur.copy(resolvedPreviews = cur.resolvedPreviews + (url to found))
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /** The first web address in what is being typed gets a preview, after a short pause. */
     private fun lookForLink(text: String) {
-        val url = Regex("""https://[^\s<>"]+""").find(text)?.value?.trimEnd('.', ',', ')', '!', '?', ';', ':')
+        val url = extractDraftHttpsUrl(text)
         val shown = localState.value.linkPreview
         if (url == null) {
             previewJob?.cancel()
-            if (shown != null) localState.update { it.copy(linkPreview = null) }
+            if (shown != null || localState.value.linkPreviewLoading) {
+                localState.update { it.copy(linkPreview = null, linkPreviewLoading = false) }
+            }
             return
         }
         if (url == shown?.url || url == localState.value.dismissedLink) return
         previewJob?.cancel()
+        localState.update { it.copy(linkPreviewLoading = true) }
         previewJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(700)
-            val found = linkPreviews.fetch(url)
-            if (localState.value.draftText.contains(url)) localState.update { it.copy(linkPreview = found) }
+            kotlinx.coroutines.delay(300)
+            val found = runCatching { linkPreviews.fetch(url) }.getOrNull()
+            if (localState.value.draftText.contains(url)) {
+                localState.update { it.copy(linkPreview = found, linkPreviewLoading = false) }
+            } else {
+                localState.update { it.copy(linkPreviewLoading = false) }
+            }
         }
     }
 
     fun dismissLinkPreview() {
-        localState.update { it.copy(dismissedLink = it.linkPreview?.url, linkPreview = null) }
+        previewJob?.cancel()
+        val activeUrl = localState.value.linkPreview?.url ?: extractDraftHttpsUrl(localState.value.draftText)
+        localState.update { it.copy(dismissedLink = activeUrl, linkPreview = null, linkPreviewLoading = false) }
     }
 
     private var locateJob: kotlinx.coroutines.Job? = null
@@ -495,11 +547,34 @@ class ConversationViewModel @Inject constructor(
         if (trimmed.isEmpty()) return
         val editing = state.editingMessage
         val replyId = state.replyingTo?.id
-        val preview = state.linkPreview?.takeIf { trimmed.contains(it.url) }
-        localState.update { it.copy(draftText = "", replyingTo = null, editingMessage = null, linkPreview = null, dismissedLink = null) }
+        val readyPreview = state.linkPreview?.takeIf { trimmed.contains(it.url) }
+        val pendingUrl = if (editing == null && readyPreview == null) {
+            extractDraftHttpsUrl(trimmed)?.takeIf { it != state.dismissedLink }
+        } else {
+            null
+        }
+        previewJob?.cancel()
+        localState.update {
+            it.copy(
+                draftText = "",
+                replyingTo = null,
+                editingMessage = null,
+                linkPreview = null,
+                linkPreviewLoading = false,
+                dismissedLink = null,
+            )
+        }
         presenceRepository.setTyping(conversationId, false)
 
         viewModelScope.launch {
+            val preview = readyPreview ?: if (pendingUrl != null) {
+                // If user pasted a link and tapped Send quickly, fetch the preview briefly before queuing.
+                kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                    runCatching { linkPreviews.fetch(pendingUrl) }.getOrNull()
+                }?.takeIf { trimmed.contains(it.url) }
+            } else {
+                null
+            }
             val res = if (editing != null) {
                 messageRepository.edit(conversationId, editing.id, trimmed)
             } else {
@@ -515,6 +590,19 @@ class ConversationViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    private fun extractDraftHttpsUrl(text: String): String? =
+        HTTPS_URL_REGEX.find(text)?.value?.trimEnd('.', ',', ')', ']', '!', '?', ';', ':')
+
+    private fun extractPreviewUrl(text: String): String? {
+        val match = ANY_URL_REGEX.find(text)?.value?.trimEnd('.', ',', ')', ']', '!', '?', ';', ':') ?: return null
+        return when {
+            match.startsWith("https://", ignoreCase = true) -> match
+            match.startsWith("http://", ignoreCase = true) -> match
+            match.startsWith("www.", ignoreCase = true) -> "https://$match"
+            else -> null
         }
     }
 
@@ -988,5 +1076,7 @@ class ConversationViewModel @Inject constructor(
 
     private companion object {
         val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val HTTPS_URL_REGEX = Regex("""https://[^\s<>"]+""")
+        val ANY_URL_REGEX = Regex("""(?:https?://|www\.)[^\s<>"]+""", RegexOption.IGNORE_CASE)
     }
 }

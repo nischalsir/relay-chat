@@ -1,7 +1,7 @@
 package com.talkora.ui.stories
 
 import android.content.Context
-import androidx.compose.animation.AnimatedContent
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,7 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,10 +38,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,37 +55,44 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -90,6 +101,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
@@ -102,6 +115,8 @@ import com.talkora.core.contracts.NoteSong
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
@@ -121,14 +136,78 @@ internal data class BrowseCategory(
     val tint: Color,
 )
 
+/** Local store for bookmarked ("Saved") audio tracks shown in the Saved tab. */
+internal object SavedMusicStore {
+    private const val PREFS = "relay_saved_music"
+    private const val KEY = "tracks"
+    private const val MAX_SAVED = 60
+
+    fun load(context: Context): List<NoteSong> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null).orEmpty()
+        return decode(raw)
+    }
+
+    fun toggle(context: Context, track: NoteSong): List<NoteSong> {
+        val current = load(context)
+        val next = if (current.any { it.previewUrl == track.previewUrl }) {
+            current.filterNot { it.previewUrl == track.previewUrl }
+        } else {
+            (listOf(track) + current).take(MAX_SAVED)
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(next)).apply()
+        return next
+    }
+
+    internal fun encode(tracks: List<NoteSong>): String {
+        val arr = JSONArray()
+        tracks.forEach { t ->
+            arr.put(
+                JSONObject().apply {
+                    put("title", t.title)
+                    put("artist", t.artist)
+                    if (t.artworkUrl != null) put("artworkUrl", t.artworkUrl)
+                    put("previewUrl", t.previewUrl)
+                    put("durationMs", t.durationMs)
+                },
+            )
+        }
+        return arr.toString()
+    }
+
+    internal fun decode(raw: String): List<NoteSong> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optString("title").trim()
+                    val previewUrl = o.optString("previewUrl").trim()
+                    if (title.isEmpty() || previewUrl.isEmpty()) continue
+                    add(
+                        NoteSong(
+                            title = title,
+                            artist = o.optString("artist").trim(),
+                            artworkUrl = o.optString("artworkUrl").trim().ifEmpty { null },
+                            previewUrl = previewUrl,
+                            durationMs = o.optLong("durationMs", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+}
+
 /**
  * Online Music API facade backed by [OnlineMusicEngine].
  */
 object MusicSearchApi {
     val quickPrompts = listOf(
+        "For you",
         "Trending",
+        "Saved",
         "Nepali hits",
-        "Sajjan Raj Vaidya",
         "Hindi hits",
         "Pop",
         "Chill & Lofi",
@@ -149,7 +228,11 @@ object MusicSearchApi {
     suspend fun search(query: String): List<NoteSong> = searchResult(query).getOrDefault(emptyList())
 
     suspend fun searchResult(query: String): Result<List<NoteSong>> {
-        val mapped = if (query.equals("Trending", ignoreCase = true)) "Top trending hit songs" else query
+        val mapped = when {
+            query.equals("For you", ignoreCase = true) -> "Top trending hit songs"
+            query.equals("Trending", ignoreCase = true) -> "Viral trending chart songs"
+            else -> query
+        }
         return OnlineMusicEngine.searchSongsResult(mapped)
     }
 
@@ -225,9 +308,13 @@ internal fun buildMusicExoPlayer(context: Context): ExoPlayer {
 }
 
 private val IgPink = Color(0xFFE1306C)
-private val IgBlue = Color(0xFF0095F6)
-private val IgWaveGradient = Brush.horizontalGradient(
-    listOf(Color(0xFFF56040), Color(0xFFE1306C), Color(0xFFC13584)),
+private val IgBlue = Color(0xFF7EB6FF)
+private val IgFinishedBlue = Color(0xFF5B65F5)
+private val IgWarmSweep = Brush.horizontalGradient(
+    listOf(Color(0xFFFAD961), Color(0xFFF6A531), Color(0xFFF07B3F)),
+)
+private val IgChorusBar = Brush.verticalGradient(
+    listOf(Color(0xFFFF8A3D), Color(0xFFE1306C), Color(0xFF9C27B0)),
 )
 
 /** Animated 3-bar equalizer indicator matching Instagram's active audio glyph. */
@@ -288,11 +375,15 @@ fun NoteMusicCard(
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
-    var playing by remember(song.previewUrl, song.startMs) { mutableStateOf(autoPlay) }
-    var resolving by remember(song.previewUrl, song.startMs) { mutableStateOf(true) }
-    var failed by remember(song.previewUrl, song.startMs) { mutableStateOf(false) }
+    val clipMs = song.clipDurationMs.toLong()
+        .takeIf { it >= MIN_CLIP_MS }
+        ?.coerceAtMost(MAX_CLIP_MS)
+        ?: NOTE_CLIP_MS
+    var playing by remember(song.previewUrl, song.startMs, clipMs) { mutableStateOf(autoPlay) }
+    var resolving by remember(song.previewUrl, song.startMs, clipMs) { mutableStateOf(true) }
+    var failed by remember(song.previewUrl, song.startMs, clipMs) { mutableStateOf(false) }
 
-    val player = remember(song.previewUrl, song.startMs) { buildMusicExoPlayer(context) }
+    val player = remember(song.previewUrl, song.startMs, clipMs) { buildMusicExoPlayer(context) }
     DisposableEffect(player) {
         onDispose { player.release() }
     }
@@ -300,13 +391,9 @@ fun NoteMusicCard(
         player.pause()
         playing = false
     }
-    LaunchedEffect(song.previewUrl, song.startMs, song.clipDurationMs) {
+    LaunchedEffect(song.previewUrl, song.startMs, clipMs) {
         resolving = true
         failed = false
-        val clipMs = song.clipDurationMs.toLong()
-            .takeIf { it >= MIN_CLIP_MS }
-            ?.coerceAtMost(MAX_CLIP_MS)
-            ?: NOTE_CLIP_MS
         val res = OnlineMusicEngine.prepareSongOnPlayer(
             player = player,
             song = song,
@@ -364,11 +451,13 @@ fun NoteMusicCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val endMs = song.startMs.toLong() + clipMs
+                val rangeLabel = "${formatClock(song.startMs.toLong())}–${formatClock(endMs)} · ${clipMs / 1000}s"
                 Text(
                     text = when {
                         failed -> "Unavailable"
                         resolving -> "${song.artist.ifBlank { "Music" }} · Loading…"
-                        else -> song.artist.ifBlank { "Music" }
+                        else -> "${song.artist.ifBlank { "Music" }} · $rangeLabel"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
@@ -415,59 +504,53 @@ fun NoteMusicCard(
     }
 }
 
-private enum class PickerTab(val label: String) {
-    FOR_YOU("For you"),
-    BROWSE("Browse"),
-}
-
 /**
- * Instagram-style Music Picker & Full-Song Part Scrubber.
- *
- * Mirrors Instagram's exact minimal sheet structure:
- * - Search bar directly beneath the drag handle (no bloated title chrome)
- * - Clean `For you` | `Browse` underline tabs
- * - Crisp square-artwork rows with circular Play/Pause preview rings
- * - Focused full-song horizontal scrolling waveform scrubber with centered highlight frame
+ * Instagram-style 3-stage Music Selector:
+ * 1. Dark browse sheet with Search, horizontal filter pills (`For you`, `Trending`, `Saved`, ...),
+ *    bookmarkable rows with inline equalizer + floating mini-player bar with Play/Pause and `→` next button.
+ * 2. Full-screen blurred album-art trimmer with spinning vinyl record (and style picker in Story mode),
+ *    slim overview scrubber with chorus dots, circular duration badge, play/stop circle, and centered
+ *    white-framed scrolling waveform with animated golden-orange sweep.
+ * 3. Snapping "Choose clip duration" wheel bottom sheet (`5 SECONDS`–`30 SECONDS`) + `Finished` CTA.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicPickerSheet(
     initialSong: NoteSong? = null,
     mode: MusicPickerMode = MusicPickerMode.STORY,
+    initialVariant: MusicStickerVariant = MusicStickerVariant.VINYL,
+    onVariantChange: ((MusicStickerVariant) -> Unit)? = null,
     onDismiss: () -> Unit,
     onPick: (NoteSong) -> Unit,
 ) {
-    val themeColors = TalkoraTheme.colors
     val context = LocalContext.current
-    val darkSheet = mode == MusicPickerMode.STORY || themeColors.isDark
-
-    // Instagram's authentic matte dark sheet (#121316) or clean light sheet (#FFFFFF)
-    val sheetBg = if (darkSheet) Color(0xFF141518) else Color(0xFFFFFFFF)
-    val inputBg = if (darkSheet) Color(0xFF26272C) else Color(0xFFF1F2F4)
-    val surfaceRowBg = if (darkSheet) Color(0xFF1D1E22) else Color(0xFFF7F8FA)
-    val primaryText = if (darkSheet) Color(0xFFF5F6F8) else Color(0xFF111214)
-    val secondaryText = if (darkSheet) Color(0xFF9A9DA6) else Color(0xFF73767F)
-    val hairline = if (darkSheet) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+    val haptic = LocalHapticFeedback.current
+    val sheetBg = Color(0xFF16181C)
+    val inputBg = Color(0xFF26292E)
+    val activeRowBg = Color(0xFF232730)
+    val primaryText = Color(0xFFF5F6F8)
+    val secondaryText = Color(0xFF9A9FA8)
+    val hairline = Color.White.copy(alpha = 0.08f)
 
     val defaultClipMs = if (mode == MusicPickerMode.NOTE) NOTE_CLIP_MS else CLIP_MS
-    var selectedTab by remember { mutableStateOf(PickerTab.FOR_YOU) }
-    var activeBrowse by remember { mutableStateOf<BrowseCategory?>(null) }
+    var selectedChip by remember { mutableStateOf("For you") }
     var query by remember { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    var activeTerm by remember { mutableStateOf(MusicSearchApi.quickPrompts.first()) }
+    var activeTerm by remember { mutableStateOf("For you") }
     var results by remember { mutableStateOf<List<NoteSong>>(emptyList()) }
+    var savedTracks by remember { mutableStateOf(SavedMusicStore.load(context)) }
     var loading by remember { mutableStateOf(true) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
 
-    // Inline row preview playback
+    // Inline preview + floating mini-player state
     var previewingSong by remember { mutableStateOf<NoteSong?>(null) }
     var previewResolving by remember { mutableStateOf(false) }
     var previewPlaying by remember { mutableStateOf(false) }
-    var previewProgress by remember { mutableStateOf(0f) }
 
-    // Full-song scrubber stage (non-null shows Instagram's scrubber)
+    // Stage 2 full-screen vinyl trimmer state
     var trimming by remember { mutableStateOf(initialSong) }
+    var chosenVariant by remember(initialVariant) { mutableStateOf(initialVariant) }
     var clipDurationMs by remember {
         mutableLongStateOf(
             initialSong?.clipDurationMs?.toLong()?.takeIf { it in MIN_CLIP_MS..MAX_CLIP_MS } ?: defaultClipMs,
@@ -485,6 +568,7 @@ fun MusicPickerSheet(
     var seekTrigger by remember { mutableIntStateOf(0) }
     var scrubberRetryToken by remember { mutableIntStateOf(0) }
     var scrubberError by remember { mutableStateOf<String?>(null) }
+    var choosingDuration by remember { mutableStateOf(false) }
 
     val player = remember { buildMusicExoPlayer(context) }
     DisposableEffect(Unit) {
@@ -496,11 +580,26 @@ fun MusicPickerSheet(
         scrubberPlaying = false
     }
 
-    // Load full unclipped song ONCE per track so scrubbing seeks instantaneously to any timestamp
+    fun openTrimmer(track: NoteSong) {
+        val dur = effectiveTrackDurationMs(track, clipDurationMs)
+        trackDurationMs = dur
+        val smartStart = if (dur >= 90_000L) {
+            ((dur * 0.2f).toInt() / 1_000) * 1_000
+        } else {
+            0
+        }.coerceIn(0, (dur - clipDurationMs).coerceAtLeast(0L).toInt())
+        startMs = smartStart
+        playFromMs = smartStart
+        positionMs = 0L
+        scrubberReady = false
+        seekTrigger++
+        trimming = track
+    }
+
+    // Load full unclipped song ONCE per track in trimmer so scrubbing seeks instantaneously
     LaunchedEffect(trimming?.previewUrl, scrubberRetryToken) {
         val song = trimming
         if (song != null) {
-            previewingSong = null
             previewPlaying = false
             previewResolving = false
             scrubberResolving = true
@@ -545,7 +644,7 @@ fun MusicPickerSheet(
         }
     }
 
-    // Instant seek whenever user drags waveform, taps minimap, or taps replay (e.g. 60s)
+    // Instant seek whenever user drags waveform, taps overview bar, or replays
     LaunchedEffect(playFromMs, seekTrigger, scrubberReady) {
         if (trimming != null && scrubberReady && scrubberError == null) {
             player.seekTo(playFromMs.toLong())
@@ -555,13 +654,12 @@ fun MusicPickerSheet(
         }
     }
 
-    // Load audio for inline list preview
-    LaunchedEffect(previewingSong?.previewUrl) {
+    // Load audio for browse list preview + floating mini-player
+    LaunchedEffect(previewingSong?.previewUrl, trimming == null) {
         val song = previewingSong ?: return@LaunchedEffect
         if (trimming != null) return@LaunchedEffect
         previewResolving = true
         previewPlaying = false
-        previewProgress = 0f
         val res = OnlineMusicEngine.prepareSongOnPlayer(
             player = player,
             song = song,
@@ -583,7 +681,7 @@ fun MusicPickerSheet(
             if (!scrubberPlaying) player.pause()
         }
     }
-    LaunchedEffect(previewPlaying, previewResolving, previewingSong != null) {
+    LaunchedEffect(previewPlaying, previewResolving, previewingSong != null, trimming == null) {
         if (trimming == null && previewingSong != null && !previewResolving) {
             player.playWhenReady = previewPlaying
             if (!previewPlaying) player.pause()
@@ -591,9 +689,9 @@ fun MusicPickerSheet(
     }
 
     // Live playback loop: enforces exact [playFromMs, playFromMs + clipDurationMs] looping
-    LaunchedEffect(trimming?.previewUrl, scrubberReady, playFromMs, clipDurationMs, previewingSong?.previewUrl) {
-        while (trimming != null || previewingSong != null) {
-            if (trimming != null && scrubberReady) {
+    LaunchedEffect(trimming?.previewUrl, scrubberReady, playFromMs, clipDurationMs) {
+        while (trimming != null) {
+            if (scrubberReady) {
                 val playerDur = player.duration
                 if (playerDur > 0L && playerDur != trackDurationMs) {
                     trackDurationMs = playerDur
@@ -611,11 +709,8 @@ fun MusicPickerSheet(
                 } else {
                     positionMs = (pos - clipStart).coerceIn(0L, clipDurationMs)
                 }
-            } else if (previewingSong != null && previewPlaying) {
-                val pos = player.currentPosition.coerceAtLeast(0L)
-                previewProgress = (pos.toFloat() / 30_000f).coerceIn(0f, 1f)
             }
-            delay(60)
+            delay(50)
         }
     }
 
@@ -625,17 +720,21 @@ fun MusicPickerSheet(
         if (clean.length >= 2) {
             suggestions = MusicSearchApi.suggestions(clean)
             delay(340)
-            activeBrowse = null
             activeTerm = clean
         } else {
             suggestions = emptyList()
-            if (clean.isEmpty() && activeBrowse == null) {
-                activeTerm = MusicSearchApi.quickPrompts.first()
+            if (clean.isEmpty() && selectedChip != "Saved") {
+                activeTerm = selectedChip
             }
         }
     }
 
-    LaunchedEffect(activeTerm, retryToken) {
+    LaunchedEffect(activeTerm, selectedChip, query, retryToken) {
+        if (query.isBlank() && selectedChip == "Saved") {
+            loading = false
+            searchError = null
+            return@LaunchedEffect
+        }
         loading = true
         searchError = null
         MusicSearchApi.searchResult(activeTerm).fold(
@@ -651,94 +750,119 @@ fun MusicPickerSheet(
         loading = false
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = sheetBg,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 10.dp, bottom = 10.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(secondaryText.copy(alpha = 0.45f)),
-            )
-        },
-    ) {
-        AnimatedContent(
-            targetState = trimming,
-            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-            label = "musicPickerStage",
-        ) { chosen ->
-            if (chosen != null) {
-                InstagramSongScrubber(
-                    song = chosen,
-                    mode = mode,
-                    darkSheet = darkSheet,
-                    sheetBg = sheetBg,
-                    primaryText = primaryText,
-                    secondaryText = secondaryText,
-                    inputBg = inputBg,
-                    hairline = hairline,
-                    trackDurationMs = trackDurationMs,
-                    clipDurationMs = clipDurationMs,
-                    startMs = startMs,
-                    positionMs = positionMs,
-                    playing = scrubberPlaying,
-                    resolving = scrubberResolving,
-                    error = scrubberError,
-                    onClipDurationChange = { newClipMs ->
-                        val maxClip = trackDurationMs.coerceIn(MIN_CLIP_MS, MAX_CLIP_MS)
-                        val clampedClip = newClipMs.coerceIn(MIN_CLIP_MS, maxClip)
-                        clipDurationMs = clampedClip
-                        val maxStart = (trackDurationMs - clampedClip).coerceAtLeast(0L).toInt()
-                        if (startMs > maxStart) {
-                            startMs = maxStart
-                            playFromMs = maxStart
-                        }
-                    },
-                    onStartChange = { startMs = it },
-                    onStartSettled = {
-                        playFromMs = it
-                        seekTrigger++
-                    },
-                    onTogglePlay = {
-                        if (scrubberError != null) {
-                            scrubberError = null
-                            scrubberRetryToken++
-                        } else {
-                            scrubberPlaying = !scrubberPlaying
-                        }
-                    },
-                    onBack = {
-                        trimming = null
-                        scrubberReady = false
-                        player.pause()
-                    },
-                    onDone = {
-                        val safeTrack = trackDurationMs.coerceAtLeast(clipDurationMs)
-                        val maxStart = (safeTrack - clipDurationMs).coerceAtLeast(0L).toInt()
-                        val finalStart = startMs.coerceIn(0, maxStart)
-                        onPick(
-                            chosen.copy(
-                                startMs = finalStart,
-                                durationMs = safeTrack,
-                                clipDurationMs = clipDurationMs.toInt(),
-                            ),
-                        )
-                    },
+    val chosenSong = trimming
+    if (chosenSong != null) {
+        // Stage 2: Full-screen blurred album-art vinyl trimmer (Screenshot 2)
+        InstagramVinylTrimmerDialog(
+            song = chosenSong,
+            mode = mode,
+            variant = chosenVariant,
+            onSelectVariant = { next ->
+                chosenVariant = next
+                onVariantChange?.invoke(next)
+            },
+            trackDurationMs = trackDurationMs,
+            clipDurationMs = clipDurationMs,
+            startMs = startMs,
+            positionMs = positionMs,
+            playing = scrubberPlaying,
+            resolving = scrubberResolving,
+            error = scrubberError,
+            onOpenDurationPicker = { choosingDuration = true },
+            onStartChange = { startMs = it },
+            onStartSettled = {
+                playFromMs = it
+                seekTrigger++
+            },
+            onTogglePlay = {
+                if (scrubberError != null) {
+                    scrubberError = null
+                    scrubberRetryToken++
+                } else {
+                    scrubberPlaying = !scrubberPlaying
+                }
+            },
+            onChangeSong = {
+                choosingDuration = false
+                previewingSong = chosenSong
+                trimming = null
+                scrubberReady = false
+                player.pause()
+            },
+            onDismiss = {
+                choosingDuration = false
+                onDismiss()
+            },
+            onDone = {
+                choosingDuration = false
+                val safeTrack = trackDurationMs.coerceAtLeast(clipDurationMs)
+                val maxStart = (safeTrack - clipDurationMs).coerceAtLeast(0L).toInt()
+                val finalStart = startMs.coerceIn(0, maxStart)
+                onVariantChange?.invoke(chosenVariant)
+                onPick(
+                    chosenSong.copy(
+                        startMs = finalStart,
+                        durationMs = safeTrack,
+                        clipDurationMs = clipDurationMs.toInt(),
+                    ),
                 )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.88f)
-                        .navigationBarsPadding()
-                        .imePadding(),
-                ) {
-                    // Instagram edge-to-edge Search Bar right below the drag handle
+            },
+        )
+
+        // Stage 3: "Choose clip duration" wheel sheet (Screenshot 3)
+        if (choosingDuration) {
+            val maxSec = (trackDurationMs / 1_000L).toInt().coerceIn(5, 30)
+            val currentSec = (clipDurationMs / 1_000L).toInt().coerceIn(5, maxSec)
+            ClipDurationPickerSheet(
+                currentSeconds = currentSec,
+                minSeconds = 5,
+                maxSeconds = maxSec,
+                onDismiss = { choosingDuration = false },
+                onConfirm = { pickedSec ->
+                    val newClipMs = (pickedSec * 1_000L).coerceIn(MIN_CLIP_MS, MAX_CLIP_MS)
+                    val maxClip = trackDurationMs.coerceIn(MIN_CLIP_MS, MAX_CLIP_MS)
+                    val clampedClip = newClipMs.coerceIn(MIN_CLIP_MS, maxClip)
+                    clipDurationMs = clampedClip
+                    val maxStart = (trackDurationMs - clampedClip).coerceAtLeast(0L).toInt()
+                    if (startMs > maxStart) {
+                        startMs = maxStart
+                        playFromMs = maxStart
+                    }
+                    seekTrigger++
+                    choosingDuration = false
+                },
+            )
+        }
+    } else {
+        // Stage 1: Dark Instagram Audio Browser Bottom Sheet (Screenshot 1)
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = sheetBg,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = {
+                Box(
+                    Modifier
+                        .padding(top = 10.dp, bottom = 10.dp)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.28f)),
+                )
+            },
+        ) {
+            val shownTracks = if (query.isBlank() && selectedChip == "Saved") savedTracks else results
+            val savedUrls = remember(savedTracks) { savedTracks.mapTo(HashSet()) { it.previewUrl } }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.88f)
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Search bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -748,10 +872,10 @@ fun MusicPickerSheet(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(inputBg)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Row(
@@ -762,14 +886,14 @@ fun MusicPickerSheet(
                                     TalkoraIcons.Search,
                                     contentDescription = null,
                                     tint = secondaryText,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(Modifier.width(9.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Box(Modifier.weight(1f)) {
                                     if (query.isEmpty()) {
                                         Text(
-                                            "Search music",
-                                            fontSize = 15.sp,
+                                            "Search...",
+                                            fontSize = 14.sp,
                                             color = secondaryText,
                                             maxLines = 1,
                                         )
@@ -778,13 +902,12 @@ fun MusicPickerSheet(
                                         value = query,
                                         onValueChange = { query = it.take(80) },
                                         singleLine = true,
-                                        textStyle = TextStyle(color = primaryText, fontSize = 15.sp),
+                                        textStyle = TextStyle(color = primaryText, fontSize = 14.sp),
                                         cursorBrush = SolidColor(IgBlue),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                         keyboardActions = KeyboardActions(onSearch = {
                                             if (query.isNotBlank()) {
                                                 suggestions = emptyList()
-                                                activeBrowse = null
                                                 activeTerm = query.trim()
                                             }
                                         }),
@@ -817,7 +940,7 @@ fun MusicPickerSheet(
                         AnimatedVisibility(visible = query.isNotEmpty()) {
                             Text(
                                 text = "Cancel",
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = primaryText,
                                 modifier = Modifier
@@ -830,10 +953,10 @@ fun MusicPickerSheet(
                         }
                     }
 
-                    // Live autocomplete suggestions bar while typing
+                    // Autocomplete suggestions OR horizontal Instagram category pills ("For you", "Trending", "Saved", ...)
                     if (suggestions.isNotEmpty() && query.trim().length >= 2) {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(suggestions, key = { it }) { suggestion ->
@@ -847,13 +970,39 @@ fun MusicPickerSheet(
                                     color = inputBg,
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(TalkoraIcons.Search, null, tint = secondaryText, modifier = Modifier.size(12.dp))
-                                        Text(suggestion, fontSize = 13.sp, color = primaryText, maxLines = 1)
+                                        Text(suggestion, fontSize = 12.sp, color = primaryText, maxLines = 1)
                                     }
+                                }
+                            }
+                        }
+                    } else if (query.isBlank()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(MusicSearchApi.quickPrompts, key = { it }) { chip ->
+                                val selected = selectedChip == chip
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) Color.White else inputBg)
+                                        .clickable {
+                                            selectedChip = chip
+                                            if (chip != "Saved") activeTerm = chip
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = chip,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) Color(0xFF111214) else primaryText,
+                                    )
                                 }
                             }
                         }
@@ -861,267 +1010,132 @@ fun MusicPickerSheet(
                         Spacer(Modifier.height(10.dp))
                     }
 
-                    // Instagram "For you" | "Browse" tab bar
-                    if (query.isBlank()) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            PickerTab.entries.forEach { tab ->
-                                val selected = selectedTab == tab
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable {
-                                            selectedTab = tab
-                                            if (tab == PickerTab.FOR_YOU) activeBrowse = null
+                    // Song results / states
+                    when {
+                        loading -> {
+                            com.talkora.ui.components.SearchResultsSkeleton(
+                                rows = 7,
+                                avatarSize = 52.dp,
+                                roundedSquareAvatar = true,
+                                darkSurface = true,
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp),
+                            )
+                        }
+                        searchError != null -> {
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(searchError!!, fontSize = 13.sp, color = secondaryText, textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(14.dp))
+                                Surface(
+                                    onClick = { retryToken++ },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = inputBg,
+                                ) {
+                                    Text(
+                                        "Retry",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = primaryText,
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+                        shownTracks.isEmpty() -> {
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (query.isBlank() && selectedChip == "Saved") {
+                                        "No saved songs yet.\nTap the bookmark icon on any song to save it here."
+                                    } else {
+                                        "No results found"
+                                    },
+                                    fontSize = 13.sp,
+                                    color = secondaryText,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    top = 2.dp,
+                                    bottom = if (previewingSong != null) 96.dp else 18.dp,
+                                ),
+                            ) {
+                                items(shownTracks, key = { it.previewUrl }) { track ->
+                                    val isSelected = previewingSong?.previewUrl == track.previewUrl
+                                    InstagramSongRow(
+                                        track = track,
+                                        primaryText = primaryText,
+                                        secondaryText = secondaryText,
+                                        inputBg = inputBg,
+                                        activeRowBg = activeRowBg,
+                                        hairline = hairline,
+                                        isSelected = isSelected,
+                                        isPlaying = isSelected && previewPlaying,
+                                        isSaved = track.previewUrl in savedUrls,
+                                        onToggleSave = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            savedTracks = SavedMusicStore.toggle(context, track)
                                         },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selected) primaryText else secondaryText,
-                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        onClick = {
+                                            if (isSelected) {
+                                                openTrimmer(track)
+                                            } else {
+                                                previewingSong = track
+                                            }
+                                        },
                                     )
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(1.5.dp)
-                                            .background(if (selected) primaryText else Color.Transparent),
-                                    )
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = hairline, thickness = 0.75.dp)
-                    }
-
-                    // Body: Browse Categories vs Song Results
-                    if (query.isBlank() && selectedTab == PickerTab.BROWSE && activeBrowse == null) {
-                        val genres = remember { MusicSearchApi.browseCategories.filter { it.section == "Genres" } }
-                        val moods = remember { MusicSearchApi.browseCategories.filter { it.section == "Moods" } }
-                        LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            item("hdr_genres") {
-                                Text(
-                                    "Genres",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = secondaryText,
-                                    modifier = Modifier.padding(bottom = 2.dp),
-                                )
-                            }
-                            items(genres, key = { it.title }) { cat ->
-                                InstagramBrowseRow(
-                                    category = cat,
-                                    rowBg = surfaceRowBg,
-                                    primaryText = primaryText,
-                                    secondaryText = secondaryText,
-                                    onClick = {
-                                        activeBrowse = cat
-                                        activeTerm = cat.query
-                                    },
-                                )
-                            }
-                            item("hdr_moods") {
-                                Text(
-                                    "Moods",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = secondaryText,
-                                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                                )
-                            }
-                            items(moods, key = { it.title }) { cat ->
-                                InstagramBrowseRow(
-                                    category = cat,
-                                    rowBg = surfaceRowBg,
-                                    primaryText = primaryText,
-                                    secondaryText = secondaryText,
-                                    onClick = {
-                                        activeBrowse = cat
-                                        activeTerm = cat.query
-                                    },
-                                )
-                            }
-                        }
-                    } else {
-                        // Sub-header: Browse category back bar OR sleek category pills
-                        if (activeBrowse != null && query.isBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { activeBrowse = null }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(TalkoraIcons.Back, contentDescription = "Back to Browse", tint = primaryText, modifier = Modifier.size(18.dp))
-                                Text(
-                                    activeBrowse!!.title,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = primaryText,
-                                )
-                            }
-                            HorizontalDivider(color = hairline, thickness = 0.5.dp)
-                        } else if (query.isBlank()) {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(MusicSearchApi.quickPrompts, key = { it }) { prompt ->
-                                    val selected = activeTerm == prompt
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(if (selected) primaryText else inputBg)
-                                            .clickable { activeTerm = prompt }
-                                            .padding(horizontal = 13.dp, vertical = 7.dp),
-                                    ) {
-                                        Text(
-                                            text = prompt,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) sheetBg else primaryText,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Song list / states
-                        when {
-                            loading -> {
-                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(
-                                        color = secondaryText,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                }
-                            }
-                            searchError != null -> {
-                                Column(
-                                    modifier = Modifier.weight(1f).fillMaxWidth().padding(28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Text(searchError!!, fontSize = 14.sp, color = secondaryText, textAlign = TextAlign.Center)
-                                    Spacer(Modifier.height(14.dp))
-                                    Surface(
-                                        onClick = { retryToken++ },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = inputBg,
-                                    ) {
-                                        Text(
-                                            "Retry",
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = primaryText,
-                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            results.isEmpty() -> {
-                                Box(Modifier.weight(1f).fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        "No results found",
-                                        fontSize = 14.sp,
-                                        color = secondaryText,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-                            else -> {
-                                LazyColumn(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    contentPadding = PaddingValues(vertical = 4.dp),
-                                ) {
-                                    items(results, key = { it.previewUrl }) { track ->
-                                        val isPreviewing = previewingSong?.previewUrl == track.previewUrl
-                                        InstagramSongRow(
-                                            track = track,
-                                            primaryText = primaryText,
-                                            secondaryText = secondaryText,
-                                            inputBg = inputBg,
-                                            hairline = hairline,
-                                            isPreviewing = isPreviewing,
-                                            isPlaying = isPreviewing && previewPlaying,
-                                            isResolving = isPreviewing && previewResolving,
-                                            previewProgress = if (isPreviewing) previewProgress else 0f,
-                                            onTogglePreview = {
-                                                if (isPreviewing) {
-                                                    if (!previewResolving) previewPlaying = !previewPlaying
-                                                } else {
-                                                    previewingSong = track
-                                                }
-                                            },
-                                            onSelect = {
-                                                val dur = effectiveTrackDurationMs(track, clipDurationMs)
-                                                trackDurationMs = dur
-                                                val smartStart = if (dur >= 90_000L) {
-                                                    ((dur * 0.2f).toInt() / 1_000) * 1_000
-                                                } else {
-                                                    0
-                                                }.coerceIn(0, (dur - clipDurationMs).coerceAtLeast(0L).toInt())
-                                                startMs = smartStart
-                                                playFromMs = smartStart
-                                                scrubberReady = false
-                                                seekTrigger++
-                                                trimming = track
-                                            },
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                // Floating warm-tinted Mini-Player bar at bottom (Screenshot 1)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = previewingSong != null,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    previewingSong?.let { active ->
+                        FloatingMusicMiniPlayer(
+                            song = active,
+                            mode = mode,
+                            playing = previewPlaying,
+                            resolving = previewResolving,
+                            onTogglePlay = {
+                                if (!previewResolving) previewPlaying = !previewPlaying
+                            },
+                            onNext = { openTrimmer(active) },
+                            onQuickConfirm = {
+                                val dur = effectiveTrackDurationMs(active, defaultClipMs)
+                                val safeClip = defaultClipMs.coerceIn(MIN_CLIP_MS, dur.coerceIn(MIN_CLIP_MS, MAX_CLIP_MS))
+                                val smartStart = if (dur >= 90_000L) {
+                                    ((dur * 0.2f).toInt() / 1_000) * 1_000
+                                } else {
+                                    0
+                                }.coerceIn(0, (dur - safeClip).coerceAtLeast(0L).toInt())
+                                onPick(
+                                    active.copy(
+                                        startMs = smartStart,
+                                        durationMs = dur,
+                                        clipDurationMs = safeClip.toInt(),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun InstagramBrowseRow(
-    category: BrowseCategory,
-    rowBg: Color,
-    primaryText: Color,
-    secondaryText: Color,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(rowBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(category.tint.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                TalkoraIcons.Waveform,
-                contentDescription = null,
-                tint = category.tint,
-                modifier = Modifier.size(19.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(category.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = primaryText, maxLines = 1)
-            Text(category.subtitle, fontSize = 12.sp, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = secondaryText, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -1131,22 +1145,23 @@ private fun InstagramSongRow(
     primaryText: Color,
     secondaryText: Color,
     inputBg: Color,
+    activeRowBg: Color,
     hairline: Color,
-    isPreviewing: Boolean,
+    isSelected: Boolean,
     isPlaying: Boolean,
-    isResolving: Boolean,
-    previewProgress: Float,
-    onTogglePreview: () -> Unit,
-    onSelect: () -> Unit,
+    isSaved: Boolean,
+    onToggleSave: () -> Unit,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .background(if (isSelected) activeRowBg else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 52dp crisp square artwork with subtle hairline border
+        // 52dp rounded square album cover
         Box(
             modifier = Modifier
                 .size(52.dp)
@@ -1165,188 +1180,209 @@ private fun InstagramSongRow(
             } else {
                 Icon(TalkoraIcons.Waveform, contentDescription = null, tint = secondaryText, modifier = Modifier.size(20.dp))
             }
-            if (isPlaying) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.38f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedMusicEqualizer(playing = true, tint = Color.White, maxHeight = 14.dp)
-                }
-            }
         }
 
         Spacer(Modifier.width(13.dp))
 
-        // Clean title + artist · duration (Instagram typography)
+        // Title (blue with animated equalizer when active) + Artist • duration
         Column(Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = primaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isSelected) {
+                    AnimatedMusicEqualizer(
+                        playing = isPlaying,
+                        tint = IgBlue,
+                        barWidth = 2.6.dp,
+                        maxHeight = 13.dp,
+                    )
+                }
+                Text(
+                    text = track.title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isSelected) IgBlue else primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             Spacer(Modifier.height(2.dp))
             val subtitle = buildString {
                 append(track.artist.ifBlank { "Unknown artist" })
                 if (track.durationMs > 0L) {
-                    append(" · ")
+                    append(" • ")
                     append(formatClock(track.durationMs))
                 }
             }
             Text(
                 text = subtitle,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 color = secondaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(6.dp))
 
-        // Instagram's signature minimal circular Play/Pause button with progress ring
+        // Bookmark toggle icon (matching Screenshot 1)
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onTogglePreview),
+                .clickable(onClick = onToggleSave)
+                .semantics { contentDescription = if (isSaved) "Remove from Saved" else "Save song" },
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = 1.6.dp.toPx()
-                drawCircle(
-                    color = if (isPreviewing) primaryText.copy(alpha = 0.25f) else secondaryText.copy(alpha = 0.42f),
-                    style = Stroke(width = stroke),
-                )
-                if (isPreviewing && !isResolving && previewProgress > 0f) {
-                    drawArc(
-                        color = primaryText,
-                        startAngle = -90f,
-                        sweepAngle = 360f * previewProgress,
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                    )
-                }
-            }
-            if (isResolving) {
-                CircularProgressIndicator(
-                    color = primaryText,
-                    strokeWidth = 1.6.dp,
-                    modifier = Modifier.size(14.dp),
-                )
-            } else {
-                Icon(
-                    imageVector = if (isPlaying) TalkoraIcons.Pause else TalkoraIcons.Play,
-                    contentDescription = if (isPlaying) "Pause preview" else "Play preview",
-                    tint = primaryText,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .offset(x = if (isPlaying) 0.dp else 1.dp),
-                )
-            }
+            Icon(
+                imageVector = if (isSaved) TalkoraIcons.BookmarkFilled else TalkoraIcons.Bookmark,
+                contentDescription = null,
+                tint = if (isSaved) Color.White else primaryText.copy(alpha = 0.85f),
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
 
 /**
- * Focused, authentic Instagram Song Part Scrubber:
- * - Clean top bar: Back arrow · Done button
- * - Centered album artwork + bold title + artist
- * - Edge-faded full-song horizontal scrolling vertical-bar waveform under a fixed glowing frame
- * - Slim full-song minimap jump bar underneath
- * - Symmetrical thumb-friendly bottom row: [15/30s badge] · [Play/Pause] · [Change song]
+ * Floating mini-player bar at the bottom of Stage 1:
+ * - Story mode: warm-tinted bar with Pause/Play + circular white `→` button to open the trimmer.
+ * - Note mode: sleek dark bar with Pause/Play overlaid on the album art + Scissors (trim) + Checkmark (attach immediately).
  */
 @Composable
-private fun InstagramSongScrubber(
+private fun FloatingMusicMiniPlayer(
     song: NoteSong,
     mode: MusicPickerMode,
-    darkSheet: Boolean,
-    sheetBg: Color,
-    primaryText: Color,
-    secondaryText: Color,
-    inputBg: Color,
-    hairline: Color,
-    trackDurationMs: Long,
-    clipDurationMs: Long,
-    startMs: Int,
-    positionMs: Long,
     playing: Boolean,
     resolving: Boolean,
-    error: String?,
-    onClipDurationChange: (Long) -> Unit,
-    onStartChange: (Int) -> Unit,
-    onStartSettled: (Int) -> Unit,
     onTogglePlay: () -> Unit,
-    onBack: () -> Unit,
-    onDone: () -> Unit,
+    onNext: () -> Unit,
+    onQuickConfirm: () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val safeTrackMs = trackDurationMs.coerceAtLeast(clipDurationMs)
-    val maxStartMs = (safeTrackMs - clipDurationMs).coerceAtLeast(0L).toInt()
-    val clampedStart = startMs.coerceIn(0, maxStartMs)
-    val bars = remember(song.previewUrl, safeTrackMs) {
-        val count = ((safeTrackMs / 1_400L).toInt()).coerceIn(64, 220)
-        songWaveform(song.previewUrl, count)
-    }
-    val latestStart by rememberUpdatedState(clampedStart)
-    val latestMaxStart by rememberUpdatedState(maxStartMs)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Minimal Instagram top bar: Back · Done
+    if (mode == MusicPickerMode.NOTE) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(14.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF0E1014))
+                .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
+                .clickable(onClick = onNext)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF23262D))
+                    .clickable(onClick = onTogglePlay)
+                    .semantics { contentDescription = if (playing) "Pause preview" else "Play preview" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (song.artworkUrl != null) {
+                    AsyncImage(
+                        model = song.artworkUrl,
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (resolving) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(
+                            imageVector = if (playing) TalkoraIcons.Pause else TalkoraIcons.Play,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                )
+                Text(
+                    text = song.artist.ifBlank { "Unknown artist" },
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF9A9FA8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.CenterStart,
+                    .clickable(onClick = onNext)
+                    .semantics { contentDescription = "Trim clip" },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    TalkoraIcons.Back,
-                    contentDescription = "Back to search",
-                    tint = primaryText,
+                    imageVector = TalkoraIcons.Scissors,
+                    contentDescription = null,
+                    tint = Color.White,
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Surface(
-                onClick = onDone,
-                shape = CircleShape,
-                color = IgBlue,
+            Spacer(Modifier.width(2.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onQuickConfirm)
+                    .semantics { contentDescription = "Add song to note" },
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "Done",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                Icon(
+                    imageVector = TalkoraIcons.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
+        return
+    }
 
-        Spacer(Modifier.height(10.dp))
-
-        // Clean centered album cover + title + artist
+    val barBrush = remember(song.previewUrl) {
+        Brush.horizontalGradient(
+            listOf(Color(0xFF5A491E), Color(0xFF473A18), Color(0xFF3E3316)),
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(barBrush)
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onNext)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
             modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(inputBg)
-                .border(0.75.dp, hairline, RoundedCornerShape(14.dp)),
+                .size(42.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.35f)),
             contentAlignment = Alignment.Center,
         ) {
             if (song.artworkUrl != null) {
@@ -1357,17 +1393,713 @@ private fun InstagramSongScrubber(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Icon(TalkoraIcons.Waveform, contentDescription = null, tint = secondaryText, modifier = Modifier.size(28.dp))
+                Icon(TalkoraIcons.Waveform, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = song.artist.ifBlank { "Unknown artist" },
+                fontSize = 11.5.sp,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onTogglePlay)
+                .semantics { contentDescription = if (playing) "Pause preview" else "Play preview" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (resolving) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            } else {
+                Icon(
+                    imageVector = if (playing) TalkoraIcons.Pause else TalkoraIcons.Play,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            onClick = onNext,
+            shape = CircleShape,
+            color = Color.White,
+            modifier = Modifier
+                .size(38.dp)
+                .semantics { contentDescription = "Trim and continue" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = TalkoraIcons.ArrowRight,
+                    contentDescription = null,
+                    tint = Color(0xFF111214),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Full-screen Instagram Blurred Album-Art Trimmer (Screenshot 2):
+ * - Top: back arrow, centered album thumbnail (tap to switch song), top-right white checkmark
+ * - Center: spinning vinyl record (or selected Story sticker preview) + song title & artist
+ * - Story mode: 6 circular style switcher buttons
+ * - Bottom dock: [duration circle] — [slim overview rail with pink chorus dots] — [white play/stop circle]
+ *   followed by the full-width scrolling waveform with centered bright white box & golden-orange progress sweep.
+ */
+@Composable
+private fun InstagramVinylTrimmerDialog(
+    song: NoteSong,
+    mode: MusicPickerMode,
+    variant: MusicStickerVariant,
+    onSelectVariant: (MusicStickerVariant) -> Unit,
+    trackDurationMs: Long,
+    clipDurationMs: Long,
+    startMs: Int,
+    positionMs: Long,
+    playing: Boolean,
+    resolving: Boolean,
+    error: String?,
+    onOpenDurationPicker: () -> Unit,
+    onStartChange: (Int) -> Unit,
+    onStartSettled: (Int) -> Unit,
+    onTogglePlay: () -> Unit,
+    onChangeSong: () -> Unit,
+    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val safeTrackMs = trackDurationMs.coerceAtLeast(clipDurationMs)
+    val maxStartMs = (safeTrackMs - clipDurationMs).coerceAtLeast(0L).toInt()
+    val clampedStart = startMs.coerceIn(0, maxStartMs)
+    val clipSec = (clipDurationMs / 1_000L).toInt().coerceIn(5, 30)
+    val bars = remember(song.previewUrl, safeTrackMs) {
+        val count = ((safeTrackMs / 1_300L).toInt()).coerceIn(64, 220)
+        songWaveform(song.previewUrl, count)
+    }
+    // Two deterministic chorus/highlight marker positions along the waveform
+    val chorusIndices = remember(bars.size, song.previewUrl) {
+        val first = (bars.size * 0.22f).toInt().coerceIn(2, bars.lastIndex)
+        val second = (bars.size * 0.56f).toInt().coerceIn(first + 2, bars.lastIndex)
+        setOf(first, second)
+    }
+    val latestStart by rememberUpdatedState(clampedStart)
+    val latestMaxStart by rememberUpdatedState(maxStartMs)
+
+    Dialog(
+        onDismissRequest = onChangeSong,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0E0F12)),
+        ) {
+            // Full-bleed blurred album artwork backdrop
+            if (song.artworkUrl != null) {
+                AsyncImage(
+                    model = song.artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(54.dp) else Modifier),
+                )
+            }
+            // Dark atmospheric vignette so the vinyl & white controls always pop
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Black.copy(alpha = 0.58f),
+                                0.42f to Color.Black.copy(alpha = 0.48f),
+                                0.78f to Color.Black.copy(alpha = 0.78f),
+                                1.0f to Color.Black.copy(alpha = 0.94f),
+                            ),
+                        ),
+                    ),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // Top Bar: Back · Centered small album art (tap to change song) · Checkmark
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onChangeSong)
+                            .semantics { contentDescription = "Back to song list" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Back, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+
+                    // Top-center small rounded square album cover (tapping switches song, like Screenshot 2)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.2.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onChangeSong)
+                            .semantics { contentDescription = "Change song" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (song.artworkUrl != null) {
+                            AsyncImage(
+                                model = song.artworkUrl,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(TalkoraIcons.Waveform, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    // Top-right crisp white checkmark (Screenshot 2)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onDone)
+                            .semantics { contentDescription = "Confirm song selection" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
+                }
+
+                // Center Preview Stage (Spinning Vinyl by default, or selected Story sticker variant)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val activePreview = if (mode == MusicPickerMode.STORY) variant else MusicStickerVariant.VINYL
+                    TrimmerCenterPreview(
+                        song = song,
+                        variant = activePreview,
+                        spinning = playing && !resolving && error == null,
+                    )
+                }
+
+                // Story mode: Circular style switcher buttons (Screenshot 2)
+                if (mode == MusicPickerMode.STORY) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val styles = listOf(
+                            MusicStickerVariant.DARK_CARD to "Dark card",
+                            MusicStickerVariant.ALBUM_SQUARE to "Album cover",
+                            MusicStickerVariant.VINYL to "Vinyl disc",
+                            MusicStickerVariant.LIGHT_CARD to "Light card",
+                            MusicStickerVariant.COMPACT_PILL to "Minimal tag",
+                            MusicStickerVariant.AUDIO_ONLY to "Audio only",
+                        )
+                        styles.forEach { (style, desc) ->
+                            val selected = variant == style
+                            StylePresetCircle(
+                                variant = style,
+                                selected = selected,
+                                contentDescription = desc,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectVariant(style)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (error != null || resolving) {
+                    Text(
+                        text = error ?: "Loading audio…",
+                        fontSize = 12.sp,
+                        color = if (error != null) Color(0xFFFF6B6B) else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+
+                // Controls Row: [Duration circle (20)]  —  [Slim full-track overview rail]  —  [White Play/Stop circle]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // Outlined white circle showing clip duration in seconds (tap opens wheel sheet!)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                            .clickable(onClick = onOpenDurationPicker)
+                            .semantics { contentDescription = "Clip duration $clipSec seconds" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = clipSec.toString(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+
+                    // Slim full-track overview scrubber with white active thumb & pink chorus dots
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(28.dp),
+                    ) {
+                        val trackW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                        val thumbFrac = (clipDurationMs.toFloat() / safeTrackMs.toFloat()).coerceIn(0.08f, 1f)
+                        val thumbW = (trackW * thumbFrac).coerceAtLeast(18.dp.value)
+                        val travel = (trackW - thumbW).coerceAtLeast(1f)
+
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(song.previewUrl, maxStartMs, trackW) {
+                                    if (maxStartMs <= 0) return@pointerInput
+                                    detectTapGestures { offset ->
+                                        val x = (offset.x - thumbW / 2f).coerceIn(0f, travel)
+                                        val ms = (x / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart)
+                                        onStartChange(ms)
+                                        onStartSettled(ms)
+                                    }
+                                }
+                                .pointerInput(song.previewUrl, maxStartMs, trackW) {
+                                    if (maxStartMs <= 0) return@pointerInput
+                                    var dragX = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = {
+                                            dragX = latestStart.toFloat() / latestMaxStart.coerceAtLeast(1) * travel
+                                        },
+                                        onDragEnd = {
+                                            onStartSettled((dragX / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart))
+                                        },
+                                        onDragCancel = {
+                                            onStartSettled((dragX / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart))
+                                        },
+                                    ) { change, dx ->
+                                        change.consume()
+                                        dragX = (dragX + dx).coerceIn(0f, travel)
+                                        onStartChange((dragX / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart))
+                                    }
+                                },
+                        ) {
+                            val cy = size.height / 2f
+                            val railH = 2.6.dp.toPx()
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.26f),
+                                topLeft = Offset(0f, cy - railH / 2f),
+                                size = Size(size.width, railH),
+                                cornerRadius = CornerRadius(railH / 2f),
+                            )
+                            // Pink chorus highlight dots on the overview rail (Screenshot 2)
+                            val dotR = 3.2.dp.toPx()
+                            drawCircle(color = IgPink, radius = dotR, center = Offset(size.width * 0.24f, cy))
+                            drawCircle(color = IgPink.copy(alpha = 0.85f), radius = dotR * 0.85f, center = Offset(size.width * 0.56f, cy))
+
+                            val left = if (maxStartMs > 0) {
+                                (clampedStart.toFloat() / maxStartMs.coerceAtLeast(1)) * travel
+                            } else {
+                                0f
+                            }
+                            val pillH = 5.5.dp.toPx()
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(left, cy - pillH / 2f),
+                                size = Size(thumbW, pillH),
+                                cornerRadius = CornerRadius(pillH / 2f),
+                            )
+                        }
+                    }
+
+                    // Solid white circular Stop/Pause/Play button (Screenshot 2)
+                    Surface(
+                        onClick = onTogglePlay,
+                        shape = CircleShape,
+                        color = Color.White,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics { contentDescription = if (playing) "Pause" else "Play" },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (resolving) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF111214),
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else if (playing) {
+                                // Crisp rounded stop/pause square matching Screenshot 2
+                                Box(
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Color(0xFF111214)),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = TalkoraIcons.Play,
+                                    contentDescription = null,
+                                    tint = Color(0xFF111214),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .offset(x = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Scrolling Waveform with Centered White Window Box & Golden-Orange Sweep (Screenshot 2)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 18.dp)
+                        .height(66.dp),
+                ) {
+                    val viewportW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                    val windowFraction = if (safeTrackMs <= clipDurationMs) 0.72f else 0.38f
+                    val windowW = viewportW * windowFraction
+                    val windowLeft = (viewportW - windowW) / 2f
+                    val pxPerMs = windowW / clipDurationMs.toFloat().coerceAtLeast(1f)
+                    val totalWaveW = (safeTrackMs * pxPerMs).coerceAtLeast(windowW)
+
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(song.previewUrl, safeTrackMs, clipDurationMs, viewportW) {
+                                var dragStartMs = 0f
+                                var lastHapticSec = -1
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        dragStartMs = latestStart.toFloat()
+                                        lastHapticSec = latestStart / 1_000
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDragEnd = {
+                                        onStartSettled(dragStartMs.roundToInt().coerceIn(0, latestMaxStart))
+                                    },
+                                    onDragCancel = {
+                                        onStartSettled(dragStartMs.roundToInt().coerceIn(0, latestMaxStart))
+                                    },
+                                ) { change, dx ->
+                                    change.consume()
+                                    dragStartMs = (dragStartMs - dx / pxPerMs).coerceIn(0f, latestMaxStart.toFloat())
+                                    val snapped = dragStartMs.roundToInt()
+                                    val sec = snapped / 1_000
+                                    if (abs(sec - lastHapticSec) >= 2) {
+                                        lastHapticSec = sec
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onStartChange(snapped)
+                                }
+                            },
+                    ) {
+                        val frameInsetY = 3.dp.toPx()
+                        val frameH = size.height - frameInsetY * 2f
+                        val cornerR = CornerRadius(11.dp.toPx())
+                        val playedFrac = (positionMs.toFloat() / clipDurationMs.toFloat()).coerceIn(0f, 1f)
+                        val playedW = windowW * playedFrac
+
+                        // Bright white pill box for the centered clip window (Screenshot 2)
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(windowLeft, frameInsetY),
+                            size = Size(windowW, frameH),
+                            cornerRadius = cornerR,
+                        )
+
+                        // Golden-orange animated playback sweep inside the white window box
+                        if (playedW > 1f) {
+                            val clipWindowPath = Path().apply {
+                                addRoundRect(
+                                    androidx.compose.ui.geometry.RoundRect(
+                                        left = windowLeft + 2.dp.toPx(),
+                                        top = frameInsetY + 2.dp.toPx(),
+                                        right = windowLeft + windowW - 2.dp.toPx(),
+                                        bottom = frameInsetY + frameH - 2.dp.toPx(),
+                                        cornerRadius = CornerRadius(9.dp.toPx()),
+                                    ),
+                                )
+                            }
+                            clipPath(clipWindowPath) {
+                                drawRect(
+                                    brush = IgWarmSweep,
+                                    topLeft = Offset(windowLeft, frameInsetY),
+                                    size = Size(playedW, frameH),
+                                )
+                            }
+                        }
+
+                        // Vertical waveform bars scrolling across the viewport
+                        val waveOriginX = windowLeft - clampedStart * pxPerMs
+                        val playedX = windowLeft + playedW
+                        val slotW = totalWaveW / bars.size
+                        val barW = (slotW * 0.48f).coerceIn(2.6.dp.toPx(), 4.2.dp.toPx())
+
+                        bars.forEachIndexed { idx, amp ->
+                            val x = waveOriginX + idx * slotW + (slotW - barW) / 2f
+                            if (x + barW < 0f || x > size.width) return@forEachIndexed
+                            val centerX = x + barW / 2f
+                            val inWindow = centerX in (windowLeft + 3.dp.toPx())..(windowLeft + windowW - 3.dp.toPx())
+                            val barH = (frameH * 0.62f * amp).coerceAtLeast(8.dp.toPx())
+                            val top = (size.height - barH) / 2f
+                            val isChorus = idx in chorusIndices
+
+                            when {
+                                isChorus -> drawRoundRect(
+                                    brush = IgChorusBar,
+                                    topLeft = Offset(x, top),
+                                    size = Size(barW * 1.15f, barH),
+                                    cornerRadius = CornerRadius(barW),
+                                )
+                                inWindow && centerX <= playedX -> drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    topLeft = Offset(x, top),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(barW / 2f),
+                                )
+                                inWindow -> drawRoundRect(
+                                    color = Color(0xFFD0D3DA),
+                                    topLeft = Offset(x, top),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(barW / 2f),
+                                )
+                                else -> drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.34f),
+                                    topLeft = Offset(x, top),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(barW / 2f),
+                                )
+                            }
+                        }
+
+                        // Crisp white outer border around the centered window box
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(windowLeft, frameInsetY),
+                            size = Size(windowW, frameH),
+                            cornerRadius = cornerR,
+                            style = Stroke(width = 3.dp.toPx()),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Live visual preview centered inside the Vinyl Trimmer (Screenshot 2). */
+@Composable
+private fun TrimmerCenterPreview(
+    song: NoteSong,
+    variant: MusicStickerVariant,
+    spinning: Boolean,
+) {
+    when (variant) {
+        MusicStickerVariant.VINYL -> SpinningVinylPreview(song = song, spinning = spinning)
+        MusicStickerVariant.DARK_CARD -> MusicCardPreview(song = song, light = false)
+        MusicStickerVariant.LIGHT_CARD -> MusicCardPreview(song = song, light = true)
+        MusicStickerVariant.ALBUM_SQUARE -> AlbumSquarePreview(song = song)
+        MusicStickerVariant.COMPACT_PILL -> {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.62f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AnimatedMusicEqualizer(playing = spinning, tint = Color.White, maxHeight = 13.dp)
+                    Text(
+                        text = buildString {
+                            append(song.title)
+                            if (song.artist.isNotBlank()) {
+                                append(" · ")
+                                append(song.artist)
+                            }
+                        },
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        MusicStickerVariant.AUDIO_ONLY -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier.size(64.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        AnimatedMusicEqualizer(playing = spinning, tint = Color.White, barWidth = 3.5.dp, maxHeight = 24.dp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Audio only",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${song.title} · ${song.artist.ifBlank { "Music" }}",
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Grooved black Vinyl Record Disc with smoothly rotating circular album cover (Screenshot 2). */
+@Composable
+private fun SpinningVinylPreview(
+    song: NoteSong,
+    spinning: Boolean,
+) {
+    var angle by remember(song.previewUrl) { mutableFloatStateOf(0f) }
+    LaunchedEffect(spinning, song.previewUrl) {
+        if (!spinning) return@LaunchedEffect
+        var last = System.nanoTime()
+        while (true) {
+            delay(16)
+            val now = System.nanoTime()
+            val dtSec = (now - last) / 1_000_000_000f
+            last = now
+            angle = (angle + dtSec * 40f) % 360f
+        }
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(216.dp)
+                .shadow(20.dp, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                // Glossy black vinyl base
+                drawCircle(color = Color(0xFF0C0C0E), radius = r, center = center)
+                // Diagonal specular sheen across the vinyl grooves
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.12f to Color.White.copy(alpha = 0.24f),
+                        0.28f to Color.White.copy(alpha = 0.04f),
+                        0.50f to Color.Transparent,
+                        0.64f to Color.White.copy(alpha = 0.18f),
+                        0.82f to Color.White.copy(alpha = 0.03f),
+                        1.0f to Color.Transparent,
+                        center = center,
+                    ),
+                    radius = r * 0.98f,
+                    center = center,
+                )
+                // Concentric vinyl micro-grooves
+                val steps = 16
+                for (i in 1..steps) {
+                    val frac = 0.47f + (i.toFloat() / steps) * 0.49f
+                    drawCircle(
+                        color = if (i % 3 == 0) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.09f),
+                        radius = r * frac,
+                        center = center,
+                        style = Stroke(width = 0.8.dp.toPx()),
+                    )
+                }
+                // Crisp outer vinyl rim
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.18f),
+                    radius = r - 0.8.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.4.dp.toPx()),
+                )
+            }
+
+            // Rotating circular center album label
+            Box(
+                modifier = Modifier
+                    .size(90.dp)
+                    .rotate(angle)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1F2228))
+                    .border(1.5.dp, Color.Black.copy(alpha = 0.65f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (song.artworkUrl != null) {
+                    AsyncImage(
+                        model = song.artworkUrl,
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(TalkoraIcons.Waveform, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
 
         Text(
             text = song.title,
-            fontSize = 17.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = primaryText,
+            color = Color.White,
             maxLines = 1,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -1377,332 +2109,304 @@ private fun InstagramSongScrubber(
         Spacer(Modifier.height(2.dp))
         Text(
             text = song.artist.ifBlank { "Unknown artist" },
-            fontSize = 14.sp,
-            color = secondaryText,
+            fontSize = 12.sp,
+            color = Color.White.copy(alpha = 0.78f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
 
-        Spacer(Modifier.height(20.dp))
-
-        // Live timestamp readout right above the centered selection window
-        Text(
-            text = "${formatClock(clampedStart.toLong())} – ${formatClock((clampedStart + clipDurationMs).coerceAtMost(safeTrackMs))}",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = primaryText,
-        )
-        if (error != null || resolving) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = error ?: "Loading…",
-                fontSize = 12.sp,
-                color = if (error != null) Color(0xFFFF5A5F) else secondaryText,
-            )
+@Composable
+private fun MusicCardPreview(song: NoteSong, light: Boolean) {
+    val bg = if (light) Color.White.copy(alpha = 0.96f) else Color(0xDE16171C)
+    val titleColor = if (light) Color(0xFF111214) else Color.White
+    val artistColor = if (light) Color(0xFF666A73) else Color.White.copy(alpha = 0.72f)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        border = BorderStroke(0.8.dp, if (light) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.18f)),
+        shadowElevation = 10.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .width(268.dp)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (song.artworkUrl != null) {
+                    AsyncImage(
+                        model = song.artworkUrl,
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(TalkoraIcons.Waveform, null, tint = titleColor, modifier = Modifier.size(20.dp))
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(song.title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artist.ifBlank { "Music" }, fontSize = 11.sp, color = artistColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AnimatedMusicEqualizer(playing = true, tint = if (light) Color(0xFF111214) else IgPink, maxHeight = 15.dp)
         }
+    }
+}
 
-        Spacer(Modifier.height(10.dp))
+@Composable
+private fun AlbumSquarePreview(song: NoteSong) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xE614151A),
+        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+        shadowElevation = 12.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(184.dp)
+                .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(160.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (song.artworkUrl != null) {
+                    AsyncImage(
+                        model = song.artworkUrl,
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(TalkoraIcons.Waveform, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            Text(song.title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.artist.ifBlank { "Music" }, fontSize = 11.sp, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 
-        // Edge-faded Instagram Full-Song Horizontal Scrolling Waveform
-        BoxWithConstraints(
+/** Circular style preset button matching Screenshot 2's row of 6 style switchers. */
+@Composable
+private fun StylePresetCircle(
+    variant: MusicStickerVariant,
+    selected: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) Color.White else Color.Black.copy(alpha = 0.48f)
+    val fg = if (selected) Color(0xFF111214) else Color.White
+    val accent = if (selected) IgPink else Color.White
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        when (variant) {
+            MusicStickerVariant.VINYL -> {
+                // Iconic pink-accented vinyl glyph when selected (matching Screenshot 2 center button)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(Modifier.size(15.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.width(10.dp).height(2.5.dp).clip(CircleShape).background(accent))
+                }
+            }
+            MusicStickerVariant.DARK_CARD -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(fg))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(Modifier.width(9.dp).height(2.dp).clip(CircleShape).background(fg))
+                        Box(Modifier.width(6.dp).height(2.dp).clip(CircleShape).background(fg.copy(alpha = 0.7f)))
+                    }
+                }
+            }
+            MusicStickerVariant.ALBUM_SQUARE -> {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    Box(Modifier.size(13.dp).clip(RoundedCornerShape(3.dp)).background(fg))
+                    Box(Modifier.width(11.dp).height(2.dp).clip(CircleShape).background(fg.copy(alpha = 0.8f)))
+                }
+            }
+            MusicStickerVariant.LIGHT_CARD -> {
+                Box(
+                    Modifier
+                        .width(20.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(1.8.dp, fg, RoundedCornerShape(4.dp)),
+                )
+            }
+            MusicStickerVariant.COMPACT_PILL -> {
+                Text("♫", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = fg)
+            }
+            MusicStickerVariant.AUDIO_ONLY -> {
+                Icon(TalkoraIcons.Waveform, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Stage 3: "Choose clip duration" snapping wheel bottom sheet (Screenshot 3).
+ * Displays 3 visible rows centered between two crisp horizontal hairlines + full-width `Finished` button.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClipDurationPickerSheet(
+    currentSeconds: Int,
+    minSeconds: Int = 5,
+    maxSeconds: Int = 30,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val options = remember(minSeconds, maxSeconds) { (minSeconds..maxSeconds).toList() }
+    val initialIndex = remember(currentSeconds, options) {
+        options.indexOf(currentSeconds.coerceIn(minSeconds, maxSeconds)).coerceAtLeast(0)
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    val snapFling = rememberSnapFlingBehavior(lazyListState = listState)
+    val rowHeight = 56.dp
+
+    // Track whichever option sits in the center slot
+    val selectedIndex by remember {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val viewportCenter = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+            layout.visibleItemsInfo
+                .minByOrNull { abs((it.offset + it.size / 2) - viewportCenter) }
+                ?.index
+                ?.coerceIn(0, options.lastIndex)
+                ?: initialIndex
+        }
+    }
+
+    var lastTick by remember { mutableIntStateOf(initialIndex) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex != lastTick) {
+            lastTick = selectedIndex
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF1C1E22),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 10.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.28f)),
+            )
+        },
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val viewportW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-            val windowFraction = if (safeTrackMs <= clipDurationMs) 0.88f else 0.44f
-            val windowW = viewportW * windowFraction
-            val windowLeft = (viewportW - windowW) / 2f
-            val pxPerMs = windowW / clipDurationMs.toFloat().coerceAtLeast(1f)
-            val totalWaveW = (safeTrackMs * pxPerMs).coerceAtLeast(windowW)
+            Text(
+                text = "Choose clip duration",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.75.dp)
 
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(song.previewUrl, safeTrackMs, clipDurationMs, viewportW) {
-                        var dragStartMs = 0f
-                        var lastHapticSec = -1
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                dragStartMs = latestStart.toFloat()
-                                lastHapticSec = latestStart / 1_000
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            },
-                            onDragEnd = {
-                                onStartSettled(dragStartMs.roundToInt().coerceIn(0, latestMaxStart))
-                            },
-                            onDragCancel = {
-                                onStartSettled(dragStartMs.roundToInt().coerceIn(0, latestMaxStart))
-                            },
-                        ) { change, dx ->
-                            change.consume()
-                            dragStartMs = (dragStartMs - dx / pxPerMs).coerceIn(0f, latestMaxStart.toFloat())
-                            val snapped = dragStartMs.roundToInt()
-                            val sec = snapped / 1_000
-                            if (abs(sec - lastHapticSec) >= 2) {
-                                lastHapticSec = sec
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            onStartChange(snapped)
-                        }
-                    },
-            ) {
-                val frameInsetY = 2.dp.toPx()
-                val frameH = size.height - frameInsetY * 2f
-                val cornerR = CornerRadius(12.dp.toPx())
+            Spacer(Modifier.height(14.dp))
 
-                // Subtle backdrop fill inside the centered Instagram frame
-                drawRoundRect(
-                    color = IgPink.copy(alpha = if (darkSheet) 0.14f else 0.09f),
-                    topLeft = Offset(windowLeft, frameInsetY),
-                    size = Size(windowW, frameH),
-                    cornerRadius = cornerR,
-                )
-
-                val waveOriginX = windowLeft - clampedStart * pxPerMs
-                val playedX = windowLeft + windowW * (positionMs.toFloat() / clipDurationMs.toFloat()).coerceIn(0f, 1f)
-                val slotW = totalWaveW / bars.size
-                val barW = (slotW * 0.52f).coerceIn(2.dp.toPx(), 3.6.dp.toPx())
-                val idleBar = secondaryText.copy(alpha = 0.30f)
-                val unplayedWindowBar = primaryText.copy(alpha = 0.42f)
-
-                bars.forEachIndexed { idx, amp ->
-                    val x = waveOriginX + idx * slotW + (slotW - barW) / 2f
-                    if (x + barW < 0f || x > size.width) return@forEachIndexed
-                    val barH = (size.height * 0.64f * amp).coerceAtLeast(6.dp.toPx())
-                    val centerX = x + barW / 2f
-                    val inWindow = centerX in windowLeft..(windowLeft + windowW)
-                    val top = (size.height - barH) / 2f
-                    if (inWindow && centerX <= playedX) {
-                        drawRoundRect(
-                            brush = IgWaveGradient,
-                            topLeft = Offset(x, top),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(barW / 2f),
-                        )
-                    } else {
-                        drawRoundRect(
-                            color = if (inWindow) unplayedWindowBar else idleBar,
-                            topLeft = Offset(x, top),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(barW / 2f),
-                        )
-                    }
-                }
-
-                // Soft edge fade masks so bars vanish smoothly at left & right edges
-                val fadeW = 28.dp.toPx()
-                drawRect(
-                    brush = Brush.horizontalGradient(listOf(sheetBg, Color.Transparent), 0f, fadeW),
-                    topLeft = Offset.Zero,
-                    size = Size(fadeW, size.height),
-                )
-                drawRect(
-                    brush = Brush.horizontalGradient(listOf(Color.Transparent, sheetBg), size.width - fadeW, size.width),
-                    topLeft = Offset(size.width - fadeW, 0f),
-                    size = Size(fadeW, size.height),
-                )
-
-                // Crisp Instagram gradient selection frame
-                drawRoundRect(
-                    brush = IgWaveGradient,
-                    topLeft = Offset(windowLeft, frameInsetY),
-                    size = Size(windowW, frameH),
-                    cornerRadius = cornerR,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-            }
-        }
-
-        // Slim full-song overview bar to jump straight to any chorus
-        if (maxStartMs > 0) {
-            Spacer(Modifier.height(10.dp))
-            BoxWithConstraints(
+            // 3-row snapping wheel picker with two white framing lines around the centered row
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(22.dp),
+                    .height(rowHeight * 3),
+                contentAlignment = Alignment.Center,
             ) {
-                val trackW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                val thumbFrac = (clipDurationMs.toFloat() / safeTrackMs.toFloat()).coerceIn(0.08f, 1f)
-                val thumbW = trackW * thumbFrac
-                val travel = (trackW - thumbW).coerceAtLeast(1f)
-
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(song.previewUrl, maxStartMs, trackW) {
-                            detectTapGestures { offset ->
-                                val x = (offset.x - thumbW / 2f).coerceIn(0f, travel)
-                                val ms = (x / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart)
-                                onStartChange(ms)
-                                onStartSettled(ms)
-                            }
-                        }
-                        .pointerInput(song.previewUrl, maxStartMs, trackW) {
-                            var dragX = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { dragX = latestStart.toFloat() / latestMaxStart.coerceAtLeast(1) * travel },
-                                onDragEnd = {
-                                    onStartSettled((dragX / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart))
-                                },
-                                onDragCancel = {
-                                    onStartSettled((dragX / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart))
-                                },
-                            ) { change, dx ->
-                                change.consume()
-                                dragX = (dragX + dx).coerceIn(0f, travel)
-                                onStartChange((dragX / travel * latestMaxStart).roundToInt().coerceIn(0, latestMaxStart))
-                            }
-                        },
+                LazyColumn(
+                    state = listState,
+                    flingBehavior = snapFling,
+                    contentPadding = PaddingValues(vertical = rowHeight),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val cy = size.height / 2f
-                    val railH = 3.dp.toPx()
-                    drawRoundRect(
-                        color = secondaryText.copy(alpha = 0.24f),
-                        topLeft = Offset(0f, cy - railH / 2f),
-                        size = Size(size.width, railH),
-                        cornerRadius = CornerRadius(railH / 2f),
-                    )
-                    val left = (clampedStart.toFloat() / maxStartMs.coerceAtLeast(1)) * travel
-                    val pillH = 6.dp.toPx()
-                    drawRoundRect(
-                        brush = IgWaveGradient,
-                        topLeft = Offset(left, cy - pillH / 2f),
-                        size = Size(thumbW, pillH),
-                        cornerRadius = CornerRadius(pillH / 2f),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("0:00", fontSize = 11.sp, color = secondaryText)
-                Text(formatClock(safeTrackMs), fontSize = 11.sp, color = secondaryText)
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // Clip length slider (5s up to 30s)
-        val maxClipSec = (safeTrackMs / 1_000L).toInt().coerceIn(5, 30)
-        val currentClipSec = (clipDurationMs / 1_000L).toInt().coerceIn(5, maxClipSec)
-        if (maxClipSec > 5) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        "Clip length",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = secondaryText,
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = inputBg,
-                    ) {
-                        Text(
-                            "${currentClipSec}s",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = primaryText,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-                Slider(
-                    value = currentClipSec.toFloat(),
-                    onValueChange = { v -> onClipDurationChange(v.roundToInt() * 1_000L) },
-                    valueRange = 5f..maxClipSec.toFloat(),
-                    steps = (maxClipSec - 5 - 1).coerceAtLeast(0),
-                    colors = SliderDefaults.colors(
-                        thumbColor = primaryText,
-                        activeTrackColor = IgPink,
-                        inactiveTrackColor = secondaryText.copy(alpha = 0.25f),
-                        activeTickColor = Color.Transparent,
-                        inactiveTickColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("5s", fontSize = 11.sp, color = secondaryText)
-                    Text("${maxClipSec}s", fontSize = 11.sp, color = secondaryText)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-        } else {
-            Spacer(Modifier.height(14.dp))
-        }
-
-        // Symmetrical Instagram thumb controls: [Replay start]  [Play/Pause]  [Change song]
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Restart selected clip from its start timestamp
-            Surface(
-                onClick = { onStartSettled(clampedStart) },
-                shape = CircleShape,
-                color = inputBg,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        TalkoraIcons.Refresh,
-                        contentDescription = "Replay from start of selection",
-                        tint = primaryText,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            // Primary centered Play / Pause button
-            Surface(
-                onClick = onTogglePlay,
-                shape = CircleShape,
-                color = primaryText,
-                modifier = Modifier.size(54.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (resolving) {
-                        CircularProgressIndicator(
-                            color = sheetBg,
-                            strokeWidth = 2.2.dp,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (playing) TalkoraIcons.Pause else TalkoraIcons.Play,
-                            contentDescription = if (playing) "Pause" else "Play",
-                            tint = sheetBg,
+                    items(options.size, key = { options[it] }) { index ->
+                        val sec = options[index]
+                        val isCenter = index == selectedIndex
+                        Box(
                             modifier = Modifier
-                                .size(22.dp)
-                                .offset(x = if (playing) 0.dp else 1.5.dp),
-                        )
+                                .fillMaxWidth()
+                                .height(rowHeight)
+                                .clickable {
+                                    scope.launch { listState.animateScrollToItem(index) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "$sec SECONDS",
+                                fontSize = if (isCenter) 14.5.sp else 12.5.sp,
+                                fontWeight = if (isCenter) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isCenter) Color.White else Color.White.copy(alpha = 0.42f),
+                                letterSpacing = 0.5.sp,
+                            )
+                        }
                     }
+                }
+
+                // Upper and lower crisp framing lines around the center selection (Screenshot 3)
+                Column(
+                    modifier = Modifier.width(142.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.85f), thickness = 1.5.dp)
+                    Spacer(Modifier.height(rowHeight))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.85f), thickness = 1.5.dp)
                 }
             }
 
-            // Change song button
+            Spacer(Modifier.height(18.dp))
+
+            // Full-width indigo-blue "Finished" button (Screenshot 3)
             Surface(
-                onClick = onBack,
-                shape = CircleShape,
-                color = inputBg,
-                modifier = Modifier.size(40.dp),
+                onClick = { onConfirm(options[selectedIndex]) },
+                shape = RoundedCornerShape(14.dp),
+                color = IgFinishedBlue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(46.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        TalkoraIcons.Search,
-                        contentDescription = "Choose a different song",
-                        tint = primaryText,
-                        modifier = Modifier.size(18.dp),
+                    Text(
+                        text = "Finished",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
                     )
                 }
             }

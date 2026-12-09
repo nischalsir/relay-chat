@@ -7,10 +7,12 @@ import androidx.core.app.RemoteInput
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.FriendRepository
 import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.MessageStatus
 import com.talkora.core.contracts.SessionState
+import com.talkora.core.contracts.UserId
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,17 +21,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
-/** Reply, React and Mark as read, without opening the app. */
+/** Reply, React, Mark as read, and Confirm/Delete friend requests, without opening the app. */
 @AndroidEntryPoint
 internal class MessageActionReceiver : BroadcastReceiver() {
     @Inject lateinit var auth: AuthRepository
     @Inject lateinit var messages: MessageRepository
+    @Inject lateinit var friends: FriendRepository
     @Inject lateinit var notifications: MessageNotifications
 
     override fun onReceive(context: Context, intent: Intent) {
+        val expectedAccount = intent.getStringExtra(ACCOUNT)
+        if (intent.action == FRIEND_CONFIRM || intent.action == FRIEND_DELETE) {
+            val senderId = intent.getStringExtra(SENDER)?.takeIf { it.isNotBlank() } ?: return
+            val accept = intent.action == FRIEND_CONFIRM
+            val waiting = goAsync()
+            CoroutineScope(Dispatchers.Default).launch {
+                try {
+                    withTimeoutOrNull(8_500) {
+                        if (expectedAccount != null) {
+                            val ready = withTimeoutOrNull(2_000) { auth.session.first { it !is SessionState.Loading } } as? SessionState.Ready
+                            if (ready?.userId?.value != expectedAccount) {
+                                notifications.clearFriend(senderId)
+                                return@withTimeoutOrNull
+                            }
+                        }
+                        val done = friends.answer(UserId(senderId), accept)
+                        if (done is AppResult.Success) {
+                            notifications.clearFriend(senderId)
+                        }
+                    }
+                } finally {
+                    waiting.finish()
+                }
+            }
+            return
+        }
         val conversation = ConversationId(intent.getStringExtra(CONVERSATION)?.takeIf { it.isNotBlank() } ?: return)
         val last = intent.getStringExtra(MESSAGE) ?: return
-        val expectedAccount = intent.getStringExtra(ACCOUNT)
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString()?.trim()
         val emoji = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(EMOJI)?.toString()?.let(::reactionFrom)
         val waiting = goAsync()
@@ -77,6 +105,8 @@ internal class MessageActionReceiver : BroadcastReceiver() {
         const val REPLY = "com.talkora.message.REPLY"
         const val READ = "com.talkora.message.READ"
         const val REACT = "com.talkora.message.REACT"
+        const val FRIEND_CONFIRM = "com.talkora.friend.CONFIRM"
+        const val FRIEND_DELETE = "com.talkora.friend.DELETE"
         const val EMOJI = "emoji"
 
         /** The quick reactions, as in the chat's reaction bar. */
@@ -86,6 +116,7 @@ internal class MessageActionReceiver : BroadcastReceiver() {
         fun reactionFrom(choice: String): String? = choice.trim().takeIf { it in REACTIONS }
         const val CONVERSATION = "conversation"
         const val MESSAGE = "message"
+        const val SENDER = "sender"
         const val ACCOUNT = "account"
         const val TEXT = "text"
     }

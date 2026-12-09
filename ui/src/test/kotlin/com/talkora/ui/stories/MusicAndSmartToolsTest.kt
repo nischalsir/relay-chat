@@ -158,7 +158,12 @@ class MusicAndSmartToolsTest {
         )
         assertEquals(MusicStickerVariant.LIGHT_CARD, sticker.nextVariant())
         assertEquals(MusicStickerVariant.ALBUM_SQUARE, sticker.copy(variant = MusicStickerVariant.LIGHT_CARD).nextVariant())
-        assertEquals(MusicStickerVariant.DARK_CARD, sticker.copy(variant = MusicStickerVariant.ALBUM_SQUARE).nextVariant())
+        assertEquals(MusicStickerVariant.COMPACT_PILL, sticker.copy(variant = MusicStickerVariant.ALBUM_SQUARE).nextVariant())
+        assertEquals(MusicStickerVariant.VINYL, sticker.copy(variant = MusicStickerVariant.COMPACT_PILL).nextVariant())
+        assertEquals(MusicStickerVariant.DARK_CARD, sticker.copy(variant = MusicStickerVariant.VINYL).nextVariant())
+
+        // AUDIO_ONLY never hit-tests on canvas.
+        assertTrue(!StoryArt.hitMusicSticker(sticker.copy(variant = MusicStickerVariant.AUDIO_ONLY), androidx.compose.ui.geometry.Offset(540f, 1344f), 1080f, 1920f))
 
         // Center of sticker hits; far corner misses.
         assertTrue(StoryArt.hitMusicSticker(sticker, androidx.compose.ui.geometry.Offset(540f, 1344f), 1080f, 1920f))
@@ -168,5 +173,33 @@ class MusicAndSmartToolsTest {
         val rotated = sticker.copy(rotation = 90f)
         assertTrue(StoryArt.hitMusicSticker(rotated, androidx.compose.ui.geometry.Offset(540f, 1344f + 220f), 1080f, 1920f))
         assertTrue(!StoryArt.hitMusicSticker(rotated, androidx.compose.ui.geometry.Offset(540f + 220f, 1344f), 1080f, 1920f))
+    }
+
+    @Test
+    fun savedMusicStoreRoundTripsTracks() {
+        val tracks = listOf(
+            NoteSong(
+                title = "Megalomaniac",
+                artist = "KMFDM",
+                artworkUrl = "https://example.com/art.jpg",
+                previewUrl = "https://music.youtube.com/watch?v=abc123XYZ_9",
+                durationMs = 259_000L,
+            ),
+        )
+        val encoded = SavedMusicStore.encode(tracks)
+        val decoded = SavedMusicStore.decode(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals("Megalomaniac", decoded.first().title)
+        assertEquals("KMFDM", decoded.first().artist)
+        assertEquals(259_000L, decoded.first().durationMs)
+    }
+
+    @Test
+    fun keyboardEmojiExtractionAcceptsAnyEmojiAndIgnoresSearchWords() {
+        assertEquals("🫶", com.talkora.ui.conversation.extractKeyboardEmoji("🫶"))
+        assertEquals("🇳🇵", com.talkora.ui.conversation.extractKeyboardEmoji("🇳🇵"))
+        assertEquals("❤️‍🔥", com.talkora.ui.conversation.extractKeyboardEmoji("❤️‍🔥"))
+        assertNull(com.talkora.ui.conversation.extractKeyboardEmoji("heart"))
+        assertNull(com.talkora.ui.conversation.extractKeyboardEmoji(""))
     }
 }

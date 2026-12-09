@@ -44,8 +44,7 @@ reset role;
 
 -- Strangers ---------------------------------------------------------------------------------------
 select pg_temp.act_as('a');
-select throws_ok($$ select open_direct_conversation(pg_temp.u('b')) $$, 'P0001', 'not_friends', 'a stranger cannot be written to');
-select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('b'), false, 'phone-a-1') $$, 'P0001', 'not_friends', 'or called');
+select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('b'), false, 'phone-a-1') $$, 'P0001', 'not_friends', 'a stranger cannot be called');
 select is_empty($$ select * from get_inbox() $$, 'and no chat is left behind');
 
 -- Asking -------------------------------------------------------------------------------------------
@@ -84,7 +83,7 @@ select is_empty($$ select * from get_friends() $$, 'it is gone');
 reset role;
 select pg_temp.act_as('a');
 select is_empty($$ select * from get_friends() $$, 'and a sees nothing either');
-select throws_ok($$ select open_direct_conversation(pg_temp.u('b')) $$, 'P0001', 'not_friends', 'they are still strangers');
+select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('b'), false, 'phone-a-1') $$, 'P0001', 'not_friends', 'they are still strangers');
 
 -- Friends ------------------------------------------------------------------------------------------
 select is(add_friend(pg_temp.u('b')), 'requested', 'a asks once more');
@@ -177,17 +176,19 @@ select set_nickname(pg_temp.c(), '   ');
 select is((select nickname from get_inbox()), null, 'an empty name removes it');
 reset role;
 
--- An answer from an older app ------------------------------------------------------------------------
--- A message request still waiting from before friends, as the change turned it into.
+-- Message request from a stranger + mutual friends ---------------------------------------------------
 delete from chat;
-insert into private.conversations (direct_key, created_by, last_message_at)
-  values (least(pg_temp.u('b'), pg_temp.u('c'))::text || ':' || greatest(pg_temp.u('b'), pg_temp.u('c'))::text, pg_temp.u('c'), now());
-insert into chat select id from private.conversations where direct_key = least(pg_temp.u('b'), pg_temp.u('c'))::text || ':' || greatest(pg_temp.u('b'), pg_temp.u('c'))::text;
-insert into private.conversation_members (conversation_id, user_id, accepted) values (pg_temp.c(), pg_temp.u('c'), true), (pg_temp.c(), pg_temp.u('b'), false);
-insert into private.friend_requests (sender_id, recipient_id) values (pg_temp.u('c'), pg_temp.u('b'));
+select pg_temp.act_as('c');
+insert into chat select open_direct_conversation(pg_temp.u('b'));
+select is((select accepted and not other_accepted from get_inbox() where id = pg_temp.c()), true, 'c opens a message request to b');
+select lives_ok($$ select send_message(pg_temp.m(70), pg_temp.c(), 'hi b, message request') $$, 'c sends a text message request');
+select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('b'), false, 'phone-c-1') $$, 'P0001', 'not_friends', 'c still cannot call b');
+reset role;
 select pg_temp.act_as('b');
-select lives_ok($$ select accept_request(pg_temp.c()) $$, 'accepting the old way');
-select is((select state from get_friends() where user_id = pg_temp.u('c')), 'friend', 'makes them friends');
+select is((select not accepted from get_inbox() where id = pg_temp.c()), true, 'b receives it as a message request');
+select throws_ok($$ select send_message(pg_temp.m(71), pg_temp.c(), 'nope') $$, 'P0001', 'not_accepted', 'b cannot reply before accepting');
+select lives_ok($$ select accept_request(pg_temp.c()) $$, 'b accepts the message request');
+select is((select state from get_friends() where user_id = pg_temp.u('c')), 'friend', 'accepting makes them friends');
 reset role;
 
 select * from finish();

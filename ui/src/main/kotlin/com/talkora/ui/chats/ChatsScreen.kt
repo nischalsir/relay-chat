@@ -87,7 +87,7 @@ import java.time.Instant
  * bold "Chats" title, 3 circular soft header buttons, horizontal pill filters, clean whitespace-only
  * rows with pinned/unread/delivery badges, and generous bottom clearance for the floating nav pill.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatsScreen(
     uiState: ChatsUiState,
@@ -226,7 +226,7 @@ fun ChatsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .weight(1f),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
+            contentPadding = PaddingValues(top = 0.dp, bottom = 132.dp),
         ) {
             if (uiState.error != null) {
                 item(key = "error") {
@@ -239,14 +239,14 @@ fun ChatsScreen(
             }
 
             item(key = "search") {
-                // Looks like a search box; tapping it opens the full search page.
+                // Scrolls off screen first, leaving Notes + Messages pinned below the top bar.
                 Surface(
                     onClick = onSearchClick,
                     shape = CircleShape,
                     color = colors.surfaceSubtle,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
                         .height(46.dp)
                         .semantics { contentDescription = "Search chats or @username" },
                 ) {
@@ -257,113 +257,116 @@ fun ChatsScreen(
                     }
                 }
             }
-            // Story circles with their note bubbles, under the search.
-            if (mediaEnabled) {
-                item(key = "stories") { stories() }
-            }
-            // "Messages", with message requests on the right.
-            item(key = "messages_title") {
-                Row(
+            // Notes + Messages header + filters stay pinned while the chat list scrolls underneath.
+            stickyHeader(key = "notes_and_messages") {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .background(colors.background),
                 ) {
-                    Text(
-                        "Messages",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.material3.TextButton(
-                        onClick = onRequests,
-                        modifier = Modifier.semantics(mergeDescendants = true) {
-                            contentDescription = if (requestCount > 0) "Requests, $requestCount waiting" else "Requests"
-                        },
+                    if (mediaEnabled) {
+                        stories()
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Requests", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
-                        if (requestCount > 0) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                requestCount.toString(),
-                                color = colors.accent,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                }
-            }
-            item(key = "filters") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 0.dp, bottom = 8.dp),
-                ) {
-                    items(ChatFilter.entries, key = { it.name }) { filter ->
-                        TalkoraFilterPill(
-                            compact = true,
-                            label = filter.label,
-                            selected = activeFolder == null && uiState.filter == filter,
-                            badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
-                            onClick = {
-                                activeFolderId = null
-                                onSelectFilter(filter)
-                            },
+                        Text(
+                            "Messages",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                    items(folders, key = { "folder_${it.id}" }) { folder ->
-                        val selected = activeFolder?.id == folder.id
-                        val unreadInFolder = uiState.allActiveConversations.count { it.id.value in folder.chatIds && it.unreadCount > 0 }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (selected) colors.accent else colors.surfaceSubtle,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .combinedClickable(
-                                    onClick = { activeFolderId = folder.id },
-                                    onLongClick = { editingFolder = folder },
-                                ),
+                        androidx.compose.material3.TextButton(
+                            onClick = onRequests,
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = if (requestCount > 0) "Requests, $requestCount waiting" else "Requests"
+                            },
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            ) {
+                            Text("Requests", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
+                            if (requestCount > 0) {
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = folder.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) colors.onAccent else colors.textPrimary,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    requestCount.toString(),
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge,
                                 )
-                                if (unreadInFolder > 0) {
-                                    Text(
-                                        text = unreadInFolder.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
                             }
                         }
                     }
-                    if (folders.size < 6) {
-                        item(key = "add_folder") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 0.dp, bottom = 8.dp),
+                    ) {
+                        items(ChatFilter.entries, key = { it.name }) { filter ->
+                            TalkoraFilterPill(
+                                compact = true,
+                                label = filter.label,
+                                selected = activeFolder == null && uiState.filter == filter,
+                                badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
+                                onClick = {
+                                    activeFolderId = null
+                                    onSelectFilter(filter)
+                                },
+                            )
+                        }
+                        items(folders, key = { "folder_${it.id}" }) { folder ->
+                            val selected = activeFolder?.id == folder.id
+                            val unreadInFolder = uiState.allActiveConversations.count { it.id.value in folder.chatIds && it.unreadCount > 0 }
                             Surface(
-                                onClick = { creatingFolder = true },
                                 shape = RoundedCornerShape(50),
-                                color = colors.surfaceSubtle,
+                                color = if (selected) colors.accent else colors.surfaceSubtle,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .combinedClickable(
+                                        onClick = { activeFolderId = folder.id },
+                                        onLongClick = { editingFolder = folder },
+                                    ),
                             ) {
-                                Text(
-                                    text = "+ Folder",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.accent,
-                                    fontWeight = FontWeight.SemiBold,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                )
+                                ) {
+                                    Text(
+                                        text = folder.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) colors.onAccent else colors.textPrimary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                    if (unreadInFolder > 0) {
+                                        Text(
+                                            text = unreadInFolder.toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (folders.size < 6) {
+                            item(key = "add_folder") {
+                                Surface(
+                                    onClick = { creatingFolder = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.surfaceSubtle,
+                                ) {
+                                    Text(
+                                        text = "+ Folder",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.accent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -381,7 +384,7 @@ fun ChatsScreen(
             }
 
             when {
-                uiState.loading -> item(key = "skeleton") { TalkoraLoadingListSkeleton() }
+                uiState.loading -> item(key = "skeleton") { TalkoraLoadingListSkeleton(rows = 7, includeNotes = true) }
                 visibleConversations.isEmpty() -> item(key = "empty") {
                     val (title, subtitle, actionLabel) = if (activeFolder != null) {
                         Triple(

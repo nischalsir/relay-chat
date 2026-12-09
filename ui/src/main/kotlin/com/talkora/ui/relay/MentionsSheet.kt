@@ -73,9 +73,7 @@ fun MentionsSheet(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             when {
-                list == null -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = VerifiedAccent)
-                }
+                list == null -> com.talkora.ui.components.SearchResultsSkeleton(rows = 4, avatarSize = 42.dp)
                 list.isEmpty() -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                     Text("No mentions yet.", color = colors.textSecondary)
                 }

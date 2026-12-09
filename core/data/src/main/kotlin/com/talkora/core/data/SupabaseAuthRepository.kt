@@ -5,6 +5,7 @@ import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.PasskeyChallenge
 import com.talkora.core.contracts.PasskeyInfo
+import com.talkora.core.contracts.PasswordRules
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.contracts.UserId
 import io.github.jan.supabase.SupabaseClient
@@ -14,6 +15,10 @@ import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.functions.functions
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -23,10 +28,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(SupabaseExperimental::class)
 internal class SupabaseAuthRepository(
@@ -57,10 +64,10 @@ internal class SupabaseAuthRepository(
 
     override val session: StateFlow<SessionState> = combine(account.state, unverified) { state, email ->
         when (state) {
-            AccountState.Loading -> SessionState.Loading
+            AccountState.Loading -> email?.let { SessionState.NeedsEmailVerification(it) } ?: SessionState.Loading
             AccountState.SignedOut -> email?.let { SessionState.NeedsEmailVerification(it) } ?: SessionState.SignedOut
             is AccountState.SignedIn -> when {
-                state.profile == null -> SessionState.Loading
+                state.profile == null -> email?.let { SessionState.NeedsEmailVerification(it) } ?: SessionState.Loading
                 state.profile.username == null -> SessionState.NeedsProfile(UserId(state.userId))
                 else -> SessionState.Ready(UserId(state.userId))
             }
@@ -88,6 +95,10 @@ internal class SupabaseAuthRepository(
 
     override suspend fun verifyEmail(email: String, code: String): AppResult<Unit> = attempt {
         client.auth.verifyEmailOtp(OtpType.Email.SIGNUP, email.trim(), code.trim())
+        // Hold VerifyEmailScreen until the profile loads so SplashScreen never flashes before Setup Profile.
+        withTimeoutOrNull(10_000) {
+            account.state.first { it is AccountState.SignedIn && it.profile != null }
+        }
         setUnverified(null)
     }
 
@@ -96,7 +107,13 @@ internal class SupabaseAuthRepository(
 
     override suspend fun signIn(email: String, password: String): AppResult<Unit> {
         val address = email.trim()
-        val result = attempt { signInWith(address, password) }
+        val result = attempt {
+            signInWith(address, password)
+            withTimeoutOrNull(10_000) {
+                account.state.first { it is AccountState.SignedIn && it.profile != null }
+            }
+            Unit
+        }
         when {
             result is AppResult.Success -> setUnverified(null)
             result is AppResult.Failure && result.error == AppError.EmailNotVerified -> setUnverified(address)
@@ -142,6 +159,9 @@ internal class SupabaseAuthRepository(
     override suspend fun finishPasskeySignIn(challengeId: String, credentialJson: String): AppResult<Unit> {
         val result = attempt {
             client.auth.passkeys.verifyAuthentication(challengeId, credentialJson)
+            withTimeoutOrNull(10_000) {
+                account.state.first { it is AccountState.SignedIn && it.profile != null }
+            }
             setUnverified(null)
         }
         return result
@@ -205,6 +225,7 @@ internal class SupabaseAuthRepository(
         return try {
             attempt {
                 temporary.auth.verifyEmailOtp(OtpType.Email.RECOVERY, email.trim(), code.trim())
+                checkNotPersonalInDb(temporary, email.trim(), newPassword)
                 temporary.auth.updateUser { password = newPassword }
                 temporary.auth.signOut(SignOutScope.GLOBAL)
             }
@@ -230,11 +251,30 @@ internal class SupabaseAuthRepository(
         val cleanCode = code?.trim()
         if (cleanCode != null && cleanCode.length < 6) return fail(AppError.InvalidCode)
         return attempt {
+            checkNotPersonalInDb(client, client.auth.currentUserOrNull()?.email, new)
             client.auth.updateUser {
                 password = new
                 if (cleanCode != null) nonce = cleanCode
             }
             client.auth.signOut(SignOutScope.OTHERS)
+        }
+    }
+
+    private suspend fun checkNotPersonalInDb(supabase: SupabaseClient, email: String?, password: String) {
+        val uid = supabase.auth.currentUserOrNull()?.id
+        val profile = uid?.let {
+            runCatching {
+                supabase.postgrest.from("profiles")
+                    .select(Columns.list("username", "display_name")) {
+                        filter { eq("id", it) }
+                        limit(1)
+                    }
+                    .decodeSingleOrNull<PersonalProfileRow>()
+            }.getOrNull()
+        }
+        val personal = PasswordRules.personalWords(profile?.displayName, profile?.username, email)
+        if (PasswordRules.Rule.NOT_PERSONAL in PasswordRules.broken(password, personal)) {
+            throw ServerCodeException("password_personal")
         }
     }
 
@@ -284,3 +324,9 @@ internal class SupabaseAuthRepository(
         const val PENDING_EMAIL = "pending_verification_email"
     }
 }
+
+@Serializable
+private data class PersonalProfileRow(
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+)

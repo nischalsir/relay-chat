@@ -269,7 +269,7 @@ internal class SyncEngine(
         val hasMembers = if (chat?.group == true) true else chat?.otherUserId != null
         if (hasMembers) {
             e2e.sendText(row)?.let { return it }
-            if (chat?.group == true || chat?.story == true) error("encrypted_only")
+            if (chat?.group == true) error("encrypted_only")
         }
         return remote.send(row).toRow()
     }

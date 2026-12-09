@@ -65,14 +65,20 @@ internal class SupabaseStoryRepository(
                 } else emptyList()
                 if (shown.isEmpty()) return@combine empty
                 val byOwner = shown.groupBy { chat -> UserId(chat.otherUserId.orEmpty()) }
-                byOwner.map { (owner, ownerChats) ->
+                byOwner.mapNotNull { (owner, ownerChats) ->
                     val primary = ownerChats.firstOrNull { !it.closeFriendsStory } ?: ownerChats.first()
                     val mine = owner.value == me
                     val mergedStories = ownerChats.flatMap { chat ->
                         val list = pages[chat.id].orEmpty()
                         val liveIds = live[chat.id].orEmpty().map { it.id }.toSet()
                         val seq = live[chat.id].orEmpty().associate { it.id to (it.seq ?: Long.MAX_VALUE) }
-                        list.filter { it.id.value in liveIds && it.content !is MessageContent.Deleted }.map { msg ->
+                        list.filter {
+                            it.id.value in liveIds && (
+                                it.content is MessageContent.Image ||
+                                    it.content is MessageContent.Video ||
+                                    it.content is MessageContent.Text
+                                )
+                        }.map { msg ->
                             Story(
                                 message = msg,
                                 seen = mine || (seq[msg.id.value] ?: Long.MAX_VALUE) <= chat.readWanted,
@@ -81,6 +87,7 @@ internal class SupabaseStoryRepository(
                             )
                         }
                     }.sortedBy { it.message.sentAt }
+                    if (!mine && mergedStories.isEmpty()) return@mapNotNull null
                     StoryRing(
                         owner = owner,
                         name = primary.title,

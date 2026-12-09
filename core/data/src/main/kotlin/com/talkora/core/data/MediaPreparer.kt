@@ -100,7 +100,7 @@ internal class MediaPreparer(
     suspend fun prepare(picked: PickedFile, id: String, kind: MessageKind, hd: Boolean = false): PreparedMedia = withContext(Dispatchers.IO) {
         val folder = File(outbox, id)
         when (kind) {
-            MessageKind.IMAGE -> image(picked, folder, if (hd) HD_PHOTO_SIDE else PHOTO_SIDE, if (hd) 90 else PHOTO_QUALITY)
+            MessageKind.IMAGE -> image(picked, folder, if (hd) HD_PHOTO_SIDE else PHOTO_SIDE, if (hd) HD_PHOTO_QUALITY else PHOTO_QUALITY)
             MessageKind.VIDEO -> video(picked, folder, hd)
             else -> PreparedMedia(picked.file, picked.mimeType, picked.name, null, null, null, null)
         }
@@ -165,7 +165,7 @@ internal class MediaPreparer(
         return try {
             val thumbBmp = photo.fitInside(THUMB_SIDE)
             val thumb = try {
-                File(folder, "thumb.jpg").also { thumbBmp.writeJpeg(it, 70) }
+                File(folder, "thumb.jpg").also { thumbBmp.writeJpeg(it, THUMB_QUALITY) }
             } finally {
                 if (thumbBmp !== photo) thumbBmp.recycle()
             }
@@ -229,7 +229,7 @@ internal class MediaPreparer(
     private suspend fun video(picked: PickedFile, folder: File, hd: Boolean): PreparedMedia {
         // Avoid double-transcoding already compact MP4 exports (e.g. StoryEditor outputs).
         val maxShortSide = if (hd) HD_VIDEO_SHORT_SIDE else VIDEO_SHORT_SIDE
-        val skipCompress = picked.mimeType == "video/mp4" && picked.file.length() in 1..(12L * MB) && runCatching {
+        val skipCompress = picked.mimeType == "video/mp4" && picked.file.length() in 1..(25L * MB) && runCatching {
             val probe = MediaMetadataRetriever()
             try {
                 probe.setDataSource(picked.file.path)
@@ -272,7 +272,7 @@ internal class MediaPreparer(
                 try {
                     val scaled = frame.fitInside(THUMB_SIDE)
                     try {
-                        File(folder, "thumb.jpg").also { scaled.writeJpeg(it, 70) }
+                        File(folder, "thumb.jpg").also { scaled.writeJpeg(it, THUMB_QUALITY) }
                     } finally {
                         if (scaled !== frame) scaled.recycle()
                     }
@@ -343,13 +343,15 @@ internal class MediaPreparer(
         const val MAX_FILE = 50 * MB
         const val MAX_SOURCE_VIDEO = 500 * MB
         private const val MAX_GIF = 8 * MB
-        private const val PHOTO_SIDE = 1600
+        private const val PHOTO_SIDE = 2560
         private const val HD_PHOTO_SIDE = 4096
-        private const val PHOTO_QUALITY = 80
-        private const val THUMB_SIDE = 320
-        private const val VIDEO_SHORT_SIDE = 720
-        private const val VIDEO_BITRATE = 1_800_000
+        private const val PHOTO_QUALITY = 92
+        private const val HD_PHOTO_QUALITY = 96
+        private const val THUMB_SIDE = 480
+        private const val THUMB_QUALITY = 82
+        private const val VIDEO_SHORT_SIDE = 1080
+        private const val VIDEO_BITRATE = 5_000_000
         private const val HD_VIDEO_SHORT_SIDE = 1080
-        private const val HD_VIDEO_BITRATE = 6_000_000
+        private const val HD_VIDEO_BITRATE = 10_000_000
     }
 }

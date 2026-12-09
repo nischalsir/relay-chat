@@ -1,20 +1,25 @@
 package com.talkora.ui.conversation
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -22,6 +27,7 @@ import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,19 +36,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -91,8 +103,16 @@ internal fun MessageActionBar(
             addAll(menu)
         }
     }
+    val divider = colors.divider
     Row(
-        modifier = Modifier.fillMaxWidth().background(colors.surfaceSubtle).padding(horizontal = 6.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .background(colors.surfaceSubtle)
+            .drawBehind {
+                drawLine(divider, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = 0.66.dp.toPx())
+            }
+            .padding(start = 4.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarIcon(TalkoraIcons.Back, "Done", onClose)
@@ -124,9 +144,9 @@ internal fun MessageActionBar(
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp)) }
+    ) { Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(25.dp)) }
 }
 
 internal val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
@@ -181,29 +201,360 @@ internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, o
     }
 }
 
-private val MORE_REACTIONS = (
-    "😀 😃 😄 😁 😆 😅 🤣 😊 😇 🙂 😉 😌 " +
-        "😍 🥰 😘 😋 😛 😜 🤪 😎 🤩 🥳 😏 😒 " +
-        "😔 😟 😕 🙁 😣 😫 😩 🥺 😭 😤 😠 😡 " +
-        "🤯 😳 🥵 🥶 😱 🤔 🤫 🙄 😬 😴 🤤 🤒 " +
-        "👏 🙌 👌 ✌️ 🤞 🤝 💪 👎 👋 🫶 🔥 ✨ " +
-        "🎉 💯 ✅ ❌ 💀 👀 💔 💜 💙 💚 💛 🧡"
-    ).split(' ')
+private data class EmojiCategory(
+    val id: String,
+    val icon: String,
+    val label: String,
+    val keywords: String,
+    val emojis: List<String>,
+)
+
+private val EMOJI_CATEGORIES = listOf(
+    EmojiCategory(
+        id = "smileys",
+        icon = "😀",
+        label = "Smileys",
+        keywords = "smile happy laugh love cry angry sad face wink blush cool crazy heart eyes tear",
+        emojis = (
+            "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 🥲 " +
+                "😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😏 😒 " +
+                "🙄 😬 😮‍💨 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 " +
+                "🤠 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 " +
+                "😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 " +
+                "👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "gestures",
+        icon = "👋",
+        label = "Gestures",
+        keywords = "hand clap pray ok thumb up down wave peace muscle finger fist hug",
+        emojis = (
+            "👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 " +
+                "🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 " +
+                "🦾 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 🫦 💋 🫂 🗣️ 👤 👥"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "hearts",
+        icon = "❤️",
+        label = "Hearts",
+        keywords = "heart love fire sparkle star 100 check cross warning broken kiss hug",
+        emojis = (
+            "❤️ 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 🩷 💔 ❤️‍🔥 ❤️‍🩹 ❣️ 💕 💞 💓 💗 💖 " +
+                "💘 💝 💟 🔥 ✨ 🌟 💫 💥 💢 💦 💨 🕳️ 💤 💯 ✅ ❌ ⭕ 🛑 ⛔ 🚫 ❗ ❓ " +
+                "‼️ ⁉️ ⚠️ ♻️ ⚜️ 🔱 📛 🔰 ⭐ 🌙 ☀️ 🌈 ⚡ ❄️ 🎵 🎶 ➕ ➖ ✖️ ➗ ♾️"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "animals",
+        icon = "🐶",
+        label = "Animals",
+        keywords = "dog cat bear panda lion tiger monkey bird flower rose tree sun moon",
+        emojis = (
+            "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐻‍❄️ 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 " +
+                "🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🪱 🐛 🦋 🐌 🐞 🐜 🦟 🐢 🐍 🦎 " +
+                "🦖 🦕 🐙 🦑 🦐 🦞 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐘 🦒 🦓 🦘 🐎 🐄 " +
+                "🌸 💮 🪷 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🌱 🪴 🌲 🌳 🌴 🌵 🍀 🍁 🍂 🍃"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "food",
+        icon = "🍔",
+        label = "Food",
+        keywords = "food pizza burger coffee tea beer cake ice cream fruit apple banana mango momo",
+        emojis = (
+            "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🥦 🌶️ " +
+                "🌽 🥕 🧄 🧅 🥔 🥐 🥖 🥨 🧀 🥚 🍳 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 " +
+                "🫓 🥪 🌮 🌯 🫔 🥙 🧆 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🥠 " +
+                "🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🫖 🍵 🍶 🍾 " +
+                "🍷 🍸 🍹 🍺 🍻 🥂 🥃 🧋 🧃 🧉 🧊"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "activities",
+        icon = "⚽",
+        label = "Activities",
+        keywords = "party game sport soccer football basketball cricket trophy medal music dance gift",
+        emojis = (
+            "⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🪀 🏓 🏸 🏒 🏑 🥍 🏏 🪃 🥅 ⛳ 🪁 " +
+                "🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🏋️ 🤼 🤸 ⛹️ 🤺 🤾 🏌️ " +
+                "🧘 🏄 🏊 🚴 🚵 🏆 🥇 🥈 🥉 🏅 🎖️ 🏵️ 🎗️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 " +
+                "🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩 🎉 🎊 🎈 🎁 🎀 🪅 🪩"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "travel",
+        icon = "✈️",
+        label = "Travel",
+        keywords = "car plane train rocket ship beach mountain home city globe earth",
+        emojis = (
+            "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🛵 🏍️ 🚲 🛴 🚂 🚆 🚇 " +
+                "🚊 🚉 ✈️ 🛫 🛬 🛩️ 🚀 🛸 🚁 🛶 ⛵ 🚤 🛥️ 🛳️ ⛴️ 🚢 ⚓ ⛽ 🚦 🚥 🗺️ " +
+                "🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ ⛱️ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ " +
+                "🏠 🏡 🏢 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🌆 🌇 🌉 🌌 🌍 🌎 🌏"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "objects",
+        icon = "💡",
+        label = "Objects",
+        keywords = "phone camera laptop watch money crown diamond book pen lock key bell gift",
+        emojis = (
+            "⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🕹️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 📞 ☎️ " +
+                "📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ ⌛ ⏳ 📡 🔋 🪫 🔌 💡 🔦 🕯️ " +
+                "💸 💵 💴 💶 💷 🪙 💰 💳 💎 ⚖️ 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪛 🔩 ⚙️ ⛓️ 🔫 💣 " +
+                "🧨 🪓 🔪 🗡️ ⚔️ 🛡️ 🚬 ⚰️ 🪦 ⚱️ 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 💊 🩹 🩺 🚪 " +
+                "🛏️ 🛋️ 🪑 🚽 🪠 🚿 🛁 🧼 🪥 🧽 🧺 🧻 🔑 🗝️ 🔒 🔓 🔔 🔕 📣 📢 📖 ✏️ 👑"
+            ).split(' '),
+    ),
+    EmojiCategory(
+        id = "flags",
+        icon = "🏳️",
+        label = "Flags",
+        keywords = "flag nepal india usa uk japan korea france germany brazil canada australia",
+        emojis = (
+            "🇳🇵 🇮🇳 🇺🇸 🇬🇧 🇨🇦 🇦🇺 🇯🇵 🇰🇷 🇨🇳 🇫🇷 🇩🇪 🇮🇹 🇪🇸 🇵🇹 🇧🇷 🇦🇷 🇲🇽 🇷🇺 🇺🇦 " +
+                "🇹🇷 🇸🇦 🇦🇪 🇵🇰 🇧🇩 🇱🇰 🇧🇹 🇹🇭 🇻🇳 🇮🇩 🇵🇭 🇲🇾 🇸🇬 🇳🇿 🇨🇭 🇳🇱 🇸🇪 🇳🇴 🇩🇰 " +
+                "🇵🇱 🇧🇪 🇦🇹 🇮🇪 🇿🇦 🇪🇬 🇳🇬 🇰🇪 🏳️ 🏴 🏁 🚩 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️"
+            ).split(' '),
+    ),
+)
+
+private object RecentReactionsStore {
+    private const val PREFS = "relay_recent_reactions"
+    private const val KEY = "emojis"
+    private const val MAX = 16
+
+    fun load(context: Context): List<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, null)
+            ?.split('\u001F')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+
+    fun record(context: Context, emoji: String): List<String> {
+        val next = (listOf(emoji) + load(context).filterNot { it == emoji }).take(MAX)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY, next.joinToString("\u001F"))
+            .apply()
+        return next
+    }
+}
+
+/**
+ * Detects a single emoji grapheme typed from the system keyboard (including ZWJ sequences,
+ * variation selectors, skin-tone modifiers, and regional indicator flags) so users can react
+ * with literally any emoji on their device keyboard.
+ */
+internal fun extractKeyboardEmoji(input: String): String? {
+    val trimmed = input.trim()
+    if (trimmed.isEmpty() || trimmed.length > 32) return null
+    val hasEmojiCodePoint = trimmed.codePoints().anyMatch { cp ->
+        cp in 0x1F000..0x1FAFF ||
+            cp in 0x2600..0x27BF ||
+            cp in 0x2300..0x23FF ||
+            cp == 0x200D ||
+            cp == 0xFE0F ||
+            cp == 0x20E3
+    }
+    if (!hasEmojiCodePoint) return null
+    val hasPlainWordChar = trimmed.codePoints().anyMatch { cp ->
+        (cp in 'a'.code..'z'.code) || (cp in 'A'.code..'Z'.code)
+    }
+    if (hasPlainWordChar) return null
+    return trimmed
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MoreReactionsSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
-        LazyVerticalGrid(GridCells.Fixed(8), Modifier.fillMaxWidth().height(320.dp).navigationBarsPadding().padding(horizontal = 8.dp)) {
-            items(MORE_REACTIONS, key = { it }) { emoji ->
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).clickable { onPick(emoji) }.semantics { contentDescription = "React $emoji" },
-                    contentAlignment = Alignment.Center,
-                ) { Text(emoji, fontSize = 26.sp) }
-            }
+    val context = LocalContext.current
+    var recent by remember { mutableStateOf(RecentReactionsStore.load(context)) }
+    var selectedCategory by remember { mutableIntStateOf(0) }
+    var search by remember { mutableStateOf("") }
+
+    fun pick(emoji: String) {
+        recent = RecentReactionsStore.record(context, emoji)
+        onPick(emoji)
+    }
+
+    val filteredEmojis = remember(search, selectedCategory) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) {
+            EMOJI_CATEGORIES[selectedCategory].emojis
+        } else {
+            EMOJI_CATEGORIES
+                .filter { it.label.lowercase().contains(q) || it.keywords.contains(q) }
+                .flatMap { it.emojis }
+                .distinct()
         }
-        Spacer(Modifier.height(16.dp))
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceElevated,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            // Search or pick directly from the phone's full emoji keyboard
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceSubtle)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (search.isEmpty()) {
+                        Text(
+                            "Search or type any emoji from keyboard…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = search,
+                        onValueChange = { typed ->
+                            val directEmoji = extractKeyboardEmoji(typed)
+                            if (directEmoji != null) {
+                                pick(directEmoji)
+                            } else {
+                                search = typed.take(32)
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.textPrimary, fontSize = 15.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (search.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.divider)
+                            .clickable { search = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Close, contentDescription = "Clear", tint = colors.textPrimary, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+
+            // Recent emojis strip
+            if (search.isEmpty() && recent.isNotEmpty()) {
+                Text(
+                    text = "Recent",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 4.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    lazyItems(recent, key = { "rec_$it" }) { emoji ->
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable { pick(emoji) }
+                                .semantics { contentDescription = "React $emoji" },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(emoji, fontSize = 26.sp) }
+                    }
+                }
+            }
+
+            // Category selector tabs
+            if (search.isEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(EMOJI_CATEGORIES.size, key = { EMOJI_CATEGORIES[it].id }) { idx ->
+                        val cat = EMOJI_CATEGORIES[idx]
+                        val active = idx == selectedCategory
+                        Surface(
+                            onClick = { selectedCategory = idx },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) colors.accentSoft else colors.surfaceSubtle,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(cat.icon, fontSize = 16.sp)
+                                if (active) {
+                                    Text(
+                                        text = cat.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accent,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(6.dp))
+            }
+
+            if (filteredEmojis.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Tip: Switch to your keyboard's emoji tab and tap any emoji to react instantly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(8),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp),
+                ) {
+                    items(filteredEmojis, key = { "${selectedCategory}_$it" }) { emoji ->
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable { pick(emoji) }
+                                .semantics { contentDescription = "React $emoji" },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(emoji, fontSize = 26.sp) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 

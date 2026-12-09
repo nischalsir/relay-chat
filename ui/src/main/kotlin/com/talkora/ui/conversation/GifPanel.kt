@@ -253,7 +253,7 @@ internal fun GifShelfView(kind: GifKind, vm: GifViewModel, onPick: (Gif) -> Unit
             }
             when {
                 shelf.loading && shelf.items.isEmpty() ->
-                    CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.align(Alignment.Center).size(26.dp))
+                    com.talkora.ui.components.MediaGridSkeleton(columns = 2, rows = 3, modifier = Modifier.fillMaxSize())
                 shelf.error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(shelf.error, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     if (vm.available) TextButton(onClick = { vm.retry(kind) }) { Text("Try again", color = colors.accent, fontWeight = FontWeight.SemiBold) }

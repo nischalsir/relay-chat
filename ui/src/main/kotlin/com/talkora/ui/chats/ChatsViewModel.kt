@@ -61,6 +61,7 @@ class ChatsViewModel @Inject constructor(
 
     private data class OptimisticFlag(
         val pinned: Boolean? = null,
+        val pinnedAt: Long? = null,
         val archived: Boolean? = null,
         val mutedUntil: Instant? = null,
         val mutedSet: Boolean = false,
@@ -124,7 +125,8 @@ class ChatsViewModel @Inject constructor(
         }
         // A chat being pinned right now goes straight to the top of the pins, before the server answers.
         val combined = (rawActive + rawArchived).map(::applyOverride).sortedWith(
-            compareByDescending<ConversationSummary> { it.pinned }.thenByDescending { overrides[it.id]?.pinned == true },
+            compareByDescending<ConversationSummary> { it.pinned }
+                .thenByDescending { overrides[it.id]?.takeIf { o -> o.pinned == true }?.pinnedAt ?: 0L },
         )
         val active = combined.filterNot { it.archived }
         val archived = combined.filter { it.archived }
@@ -164,7 +166,8 @@ class ChatsViewModel @Inject constructor(
 
     fun togglePin(summary: ConversationSummary) {
         val next = !summary.pinned
-        optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(pinned = next)) }
+        val now = if (next) System.currentTimeMillis() else null
+        optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(pinned = next, pinnedAt = now)) }
         viewModelScope.launch {
             val res = conversationRepository.setPinned(summary.id, next)
             optimistic.update { it - summary.id }

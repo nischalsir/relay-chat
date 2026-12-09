@@ -155,8 +155,16 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
             }
         }
 
+        // Show SplashScreen only on cold launch; once an auth or app screen is visible, keep showing it
+        // (with its own button loading spinner) while the next session state resolves so SplashScreen
+        // never flashes between Verify email / Sign in and Profile setup.
+        var displaySession by remember { mutableStateOf(session) }
+        if (session != SessionState.Loading) {
+            displaySession = session
+        }
+
         AnimatedContent(
-            targetState = session,
+            targetState = displaySession,
             contentKey = {
                 when (it) {
                     is SessionState.Ready -> "Ready:${it.userId.value}"
@@ -201,6 +209,9 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                         onComplete = authViewModel::completeProfileSetup,
                         onSignOut = authViewModel::signOut,
                         onDismissError = authViewModel::clearMessages,
+                        onUsernameChange = authViewModel::onSetupUsernameChanged,
+                        onSelectSuggestion = authViewModel::selectUsernameSuggestion,
+                        onClearFieldError = authViewModel::clearSetupFieldError,
                     )
                 }
 
@@ -326,10 +337,15 @@ private fun SignedOutNavGraph(
                 onSendCode = authViewModel::sendPasswordReset,
                 onResetPassword = authViewModel::resetPassword,
                 onBackToSignIn = {
-                    authViewModel.resetPasswordFlowState()
+                    authViewModel.setLoginNotice("Password updated. Sign in with your new password.")
                     navController.popBackStack(Routes.LOGIN, inclusive = false)
                 },
                 onDismissError = authViewModel::clearMessages,
+                extraPersonalWords = { email ->
+                    val match = savedAccounts.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
+                    if (match != null) com.talkora.core.contracts.PasswordRules.personalWords(match.displayName, match.username)
+                    else emptyList()
+                },
             )
         }
     }
@@ -342,8 +358,9 @@ private fun AuthenticatedAppShell(
     onTargetConsumed: () -> Unit,
 ) {
     val navController = rememberNavController()
-    // Which tab Home shows; a notification about friends opens Friends.
+    // Which tab Home shows; a notification about friends opens Friends (and Requests when it's a request).
     val homeTab = rememberSaveable { mutableStateOf(MainNavTab.CHATS) }
+    val friendsShowRequests = rememberSaveable { mutableStateOf(false) }
     val callViewModel: ActiveCallViewModel = hiltViewModel()
     val activeCall by callViewModel.currentCall.collectAsStateWithLifecycle()
     var callMinimized by remember { mutableStateOf(false) }
@@ -395,9 +412,10 @@ private fun AuthenticatedAppShell(
                 }
                 onTargetConsumed()
             }
-            StartTarget.Friends -> {
+            is StartTarget.Friends -> {
                 navController.popBackStack(Routes.HOME, inclusive = false)
                 homeTab.value = MainNavTab.FRIENDS
+                friendsShowRequests.value = startTarget.requests
                 onTargetConsumed()
             }
             null -> Unit
@@ -665,6 +683,8 @@ private fun AuthenticatedAppShell(
                                     onCall = { f, video -> withCallPermission(video) { callsVm.startCall(f.user, video) } },
                                     onMyCode = { navController.navigate(Routes.MY_CODE) },
                                     onDismissFeedback = friendsVm::dismiss,
+                                    showRequests = friendsShowRequests.value,
+                                    onShowRequestsChange = { friendsShowRequests.value = it },
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.STORIES) },
                                 )
                             }
@@ -820,7 +840,7 @@ private fun AuthenticatedAppShell(
                     ) {
                         com.talkora.ui.profile.SubScreenTopBar(title = "My QR code", onBack = { navController.popBackStack() })
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp)
+                            com.talkora.ui.components.QrCardSkeleton()
                         }
                     }
                 }
@@ -870,6 +890,7 @@ private fun AuthenticatedAppShell(
                     friendRequests = friendsState.incoming,
                     busyFriends = friendsState.busy,
                     onAnswerFriend = friendsVm::answer,
+                    loading = friendsState.all == null && requests.isEmpty(),
                     onBack = { navController.popBackStack() },
                     onOpen = { navController.navigate(Routes.conversation(it.value)) },
                     onAccept = { id -> vm.accept(id) { navController.navigate(Routes.conversation(id.value)) { popUpTo(Routes.HOME) } } },
@@ -1330,7 +1351,11 @@ private fun AuthenticatedAppShell(
                     onSignOutEverywhere = vm::signOutEverywhere,
                     onDeleteAccount = vm::deleteAccount,
                     onDismissFeedback = vm::clearFeedback,
-                    passwordPersonal = vm.passwordPersonalWords(),
+                    passwordPersonal = com.talkora.core.contracts.PasswordRules.personalWords(
+                        state.me?.displayName,
+                        state.me?.username,
+                        state.email,
+                    ),
                 )
             }
         }

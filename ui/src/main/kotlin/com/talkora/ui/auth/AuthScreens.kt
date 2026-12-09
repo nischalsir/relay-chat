@@ -3,12 +3,23 @@ package com.talkora.ui.auth
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,28 +47,43 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.PasswordRules
+import com.talkora.ui.R
 import com.talkora.ui.components.DashedAvatarPicker
+import com.talkora.ui.components.FieldError
+import com.talkora.ui.components.PasswordChecklist
 import com.talkora.ui.components.PrimaryPillButton
 import com.talkora.ui.components.SecondaryPillButton
 import com.talkora.ui.components.SoftCircleIconButton
 import com.talkora.ui.components.SoftPillPasswordField
 import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.TalkoraErrorBanner
+import com.talkora.ui.components.toUserMessage
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.profile.PhotoFrame
+import com.talkora.ui.profile.rememberPositionedPhotoPicker
 import com.talkora.ui.theme.TalkoraMotion
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.rememberReducedMotion
@@ -80,17 +106,16 @@ fun SplashScreen() {
             .background(SplashNavy),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(com.talkora.ui.R.drawable.relay_mark),
+        Image(
+            painter = painterResource(R.drawable.relay_mark),
             contentDescription = "Relay",
-            // Same size and place as on the phone's launch screen, so the handover doesn't jump.
             modifier = Modifier.size(172.dp),
         )
         Text(
             text = "Relay",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
+            color = Color.White.copy(alpha = 0.72f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -101,7 +126,12 @@ fun SplashScreen() {
 }
 
 /** The launch screen's navy (app/src/main/res/values/colors.xml splash_background). */
-private val SplashNavy = androidx.compose.ui.graphics.Color(0xFF04173F)
+private val SplashNavy = Color(0xFF04173F)
+
+private fun emailProblem(value: String): String? {
+    val trimmed = value.trim()
+    return if (!trimmed.contains('@') || trimmed.length < 3) "Please enter a valid email address." else null
+}
 
 @Composable
 fun WelcomeScreen(
@@ -111,6 +141,7 @@ fun WelcomeScreen(
     onBackToAccount: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
+    val isDark = colors.background.luminance() < 0.5f
     val reducedMotion = rememberReducedMotion()
     val brandProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val heroProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
@@ -126,93 +157,133 @@ fun WelcomeScreen(
         launch { ctaProgress.animateTo(1f, spec) }
     }
 
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(colors.background),
     ) {
-        Column(
+        Image(
+            painter = painterResource(R.drawable.welcome_bg),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .alpha(if (isDark) 0.35f else 0.12f),
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = brandProgress.value
-                        translationY = (1f - brandProgress.value) * 18f
-                    },
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                TalkoraLogo(size = 42.dp)
-                Text(
-                    text = "Relay",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                if (backToAccountLabel != null && onBackToAccount != null) {
-                    TextButton(onClick = onBackToAccount) {
-                        Text(
-                            text = backToAccountLabel,
-                            color = colors.accent,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = brandProgress.value
+                            translationY = (1f - brandProgress.value) * 18f
+                        },
+                ) {
+                    TalkoraLogo(size = 42.dp)
+                    Text(
+                        text = "Relay",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (backToAccountLabel != null && onBackToAccount != null) {
+                        TextButton(onClick = onBackToAccount) {
+                            Text(
+                                text = backToAccountLabel,
+                                color = colors.accent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(16.dp))
-            WelcomeHero()
-            Spacer(Modifier.height(16.dp))
+                Box(modifier = Modifier.padding(vertical = 16.dp)) {
+                    WelcomeHero()
+                }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = heroProgress.value
-                        translationY = (1f - heroProgress.value) * 28f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = heroProgress.value
+                            translationY = (1f - heroProgress.value) * 28f
+                        },
+                ) {
+                    EncryptedTag()
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Simple, personal messaging.",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Group chats, stories, voice and video calls, view-once photos and disappearing messages, all in one place.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = ctaProgress.value
+                        translationY = (1f - ctaProgress.value) * 24f
                     },
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Simple, personal messaging.",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = "Private chats, groups and stories with the people you care about. Unsend anything, anytime.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textSecondary,
-                )
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.graphicsLayer {
-                    alpha = ctaProgress.value
-                    translationY = (1f - ctaProgress.value) * 24f
-                },
-            ) {
-                PrimaryPillButton(
-                    text = "Create account",
-                    onClick = onCreateAccountClick,
-                )
-                SecondaryPillButton(
-                    text = "Sign in",
-                    onClick = onSignInClick,
-                )
+                ) {
+                    PrimaryPillButton(
+                        text = "Create account",
+                        onClick = onCreateAccountClick,
+                    )
+                    SecondaryPillButton(
+                        text = "Sign in",
+                        onClick = onSignInClick,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun EncryptedTag() {
+    val colors = TalkoraTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.accent.copy(alpha = 0.14f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Icon(
+            imageVector = TalkoraIcons.Lock,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "End-to-end encrypted",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.accent,
+        )
     }
 }
 
@@ -230,6 +301,18 @@ fun LoginScreen(
     val colors = TalkoraTheme.colors
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        if (uiState.loading) return
+        val eErr = emailProblem(email)
+        val pErr = if (password.isEmpty()) "Enter your password." else null
+        emailError = eErr
+        passwordError = pErr
+        if (eErr != null || pErr != null) return
+        onSignIn(email, password)
+    }
 
     Column(
         modifier = Modifier
@@ -265,20 +348,21 @@ fun LoginScreen(
         )
         Spacer(Modifier.height(24.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissError)
-            Spacer(Modifier.height(16.dp))
-        }
-        if (uiState.infoMessage != null) {
-            InfoBanner(uiState.infoMessage)
-            Spacer(Modifier.height(16.dp))
-        }
+        FormMessage(
+            error = uiState.error,
+            info = uiState.infoMessage,
+            onDismiss = onDismissError,
+        )
 
         SoftPillTextField(
             value = email,
-            onValueChange = { email = it },
+            onValueChange = {
+                email = it
+                if (emailError != null) emailError = null
+            },
             label = "Email",
             placeholder = "you@example.com",
+            errorText = emailError,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Email,
                 imeAction = ImeAction.Next,
@@ -287,18 +371,25 @@ fun LoginScreen(
         Spacer(Modifier.height(14.dp))
         SoftPillPasswordField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                if (passwordError != null) passwordError = null
+            },
             label = "Password",
             placeholder = "Enter your password",
+            errorText = passwordError,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading) onSignIn(email, password) }),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
         )
 
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            TextButton(onClick = onForgotPassword) {
+            TextButton(
+                enabled = !uiState.loading,
+                onClick = onForgotPassword,
+            ) {
                 Text(
                     text = "Forgot password?",
                     color = colors.accent,
@@ -311,7 +402,7 @@ fun LoginScreen(
         PrimaryPillButton(
             text = "Sign in",
             loading = uiState.loading,
-            onClick = { onSignIn(email, password) },
+            onClick = { submit() },
         )
         Spacer(Modifier.height(12.dp))
         SecondaryPillButton(
@@ -321,24 +412,12 @@ fun LoginScreen(
         )
 
         Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "New to Relay?",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-            )
-            TextButton(onClick = onCreateAccount) {
-                Text(
-                    text = "Create account",
-                    color = colors.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+        SwitchPrompt(
+            question = "New to Relay?",
+            action = "Create account",
+            enabled = !uiState.loading,
+            onClick = onCreateAccount,
+        )
     }
 }
 
@@ -354,6 +433,28 @@ fun RegisterScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+    var confirmTouched by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
+
+    val personal = remember(email) { PasswordRules.personalWords(email) }
+    val passwordWeak = password.isNotEmpty() && !PasswordRules.isStrong(password, personal)
+    val confirmError = if ((confirmTouched || submitted) && confirmPassword != password) {
+        "Passwords do not match"
+    } else null
+
+    fun submit() {
+        if (uiState.loading) return
+        submitted = true
+        val eErr = emailProblem(email)
+        val pErr = PasswordRules.problem(password, personal)
+        val cErr = if (confirmPassword != password) "Passwords do not match" else null
+        emailError = eErr
+        passwordError = pErr
+        if (eErr != null || pErr != null || cErr != null) return
+        onRegister(email, password, confirmPassword)
+    }
 
     Column(
         modifier = Modifier
@@ -384,16 +485,20 @@ fun RegisterScreen(
         )
         Spacer(Modifier.height(24.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissError)
-            Spacer(Modifier.height(16.dp))
-        }
+        FormMessage(
+            error = uiState.error,
+            onDismiss = onDismissError,
+        )
 
         SoftPillTextField(
             value = email,
-            onValueChange = { email = it },
+            onValueChange = {
+                email = it
+                if (emailError != null) emailError = null
+            },
             label = "Email",
             placeholder = "you@example.com",
+            errorText = emailError,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Email,
                 imeAction = ImeAction.Next,
@@ -402,59 +507,51 @@ fun RegisterScreen(
         Spacer(Modifier.height(14.dp))
         SoftPillPasswordField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                if (passwordError != null) passwordError = null
+            },
             label = "Password",
             placeholder = "At least 8 characters",
-            isError = password.isNotEmpty() && !com.talkora.core.contracts.PasswordRules.isStrong(password, com.talkora.core.contracts.PasswordRules.personalWords(email)),
+            isError = passwordWeak,
+            errorText = passwordError,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Next,
             ),
         )
-        com.talkora.ui.components.PasswordChecklist(password, com.talkora.core.contracts.PasswordRules.personalWords(email))
+        PasswordChecklist(password, personal)
         Spacer(Modifier.height(14.dp))
         SoftPillPasswordField(
             value = confirmPassword,
-            onValueChange = { confirmPassword = it },
+            onValueChange = {
+                confirmPassword = it
+                confirmTouched = true
+            },
             label = "Confirm password",
             placeholder = "Repeat password",
-            isError = confirmPassword.isNotEmpty() && confirmPassword != password,
-            supportingText = if (confirmPassword.isNotEmpty() && confirmPassword != password) {
-                "Passwords do not match"
-            } else null,
+            errorText = confirmError,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading) onRegister(email, password, confirmPassword) }),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
         )
 
         Spacer(Modifier.height(24.dp))
         PrimaryPillButton(
             text = "Continue",
             loading = uiState.loading,
-            onClick = { onRegister(email, password, confirmPassword) },
+            onClick = { submit() },
         )
 
         Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Already have an account?",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-            )
-            TextButton(onClick = onSignInClick) {
-                Text(
-                    text = "Sign in",
-                    color = colors.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+        SwitchPrompt(
+            question = "Already have an account?",
+            action = "Sign in",
+            enabled = !uiState.loading,
+            onClick = onSignInClick,
+        )
     }
 }
 
@@ -468,14 +565,23 @@ fun VerifyEmailScreen(
     onDismissError: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    var code by rememberSaveable { mutableStateOf("") }
-    var cooldown by rememberSaveable(email) { androidx.compose.runtime.mutableIntStateOf(60) }
-    androidx.compose.runtime.LaunchedEffect(cooldown) {
-        if (cooldown > 0) {
-            kotlinx.coroutines.delay(1_000)
-            cooldown--
+    val context = LocalContext.current
+    var code by rememberSaveable(email) { mutableStateOf("") }
+    var resendState by remember(email) { mutableStateOf<ResendState?>(ResendSchedule.loadOrStart(context, email)) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var resending by remember { mutableStateOf(false) }
+
+    LaunchedEffect(email, resendState) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            if (ResendSchedule.canSend(resendState, nowMillis)) break
+            delay(1_000)
         }
     }
+
+    val complete = code.length == 6
+    val canResend = ResendSchedule.canSend(resendState, nowMillis) && !uiState.loading && !resending
+    val resendLabel = ResendSchedule.label(resendState, nowMillis)
 
     Column(
         modifier = Modifier
@@ -491,7 +597,10 @@ fun VerifyEmailScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            TextButton(onClick = onSignOut) {
+            TextButton(
+                enabled = !uiState.loading,
+                onClick = onSignOut,
+            ) {
                 Text(
                     text = "Sign out",
                     color = colors.textSecondary,
@@ -513,14 +622,11 @@ fun VerifyEmailScreen(
         )
         Spacer(Modifier.height(24.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissError)
-            Spacer(Modifier.height(16.dp))
-        }
-        if (uiState.infoMessage != null) {
-            InfoBanner(uiState.infoMessage)
-            Spacer(Modifier.height(16.dp))
-        }
+        FormMessage(
+            error = uiState.error,
+            info = uiState.infoMessage,
+            onDismiss = onDismissError,
+        )
 
         SoftPillTextField(
             value = code,
@@ -532,22 +638,33 @@ fun VerifyEmailScreen(
                 keyboardType = KeyboardType.Number,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading && code.length == 6) onVerify(code) }),
+            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading && complete) onVerify(code) }),
         )
 
         Spacer(Modifier.height(24.dp))
         PrimaryPillButton(
             text = "Verify email",
-            loading = uiState.loading,
-            enabled = code.length == 6,
+            loading = uiState.loading && !resending,
+            enabled = complete && !resending,
             onClick = { onVerify(code) },
         )
         Spacer(Modifier.height(12.dp))
         SecondaryPillButton(
-            text = if (cooldown > 0) "Resend code (${cooldown}s)" else "Resend code",
-            enabled = !uiState.loading && cooldown == 0,
-            onClick = { onResend { cooldown = 60 } },
+            text = resendLabel,
+            enabled = canResend,
+            onClick = {
+                resending = true
+                onResend {
+                    resending = false
+                    val now = System.currentTimeMillis()
+                    nowMillis = now
+                    resendState = ResendSchedule.recordSent(context, email, resendState, now)
+                }
+            },
         )
+    }
+    LaunchedEffect(uiState.loading) {
+        if (!uiState.loading && resending) resending = false
     }
 }
 
@@ -559,17 +676,54 @@ fun ResetPasswordScreen(
     onResetPassword: (String, String, String) -> Unit,
     onBackToSignIn: () -> Unit,
     onDismissError: () -> Unit,
+    /** Optional extra personal words (e.g. saved account display name / username for this email). */
+    extraPersonalWords: (String) -> List<String> = { emptyList() },
 ) {
     val colors = TalkoraTheme.colors
     var email by rememberSaveable { mutableStateOf(uiState.resetCodeSentTo.orEmpty()) }
     var code by rememberSaveable { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
-    var cooldown by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var codeError by remember { mutableStateOf<String?>(null) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+    var cooldown by rememberSaveable { mutableIntStateOf(0) }
+
+    LaunchedEffect(uiState.resetCodeSentTo) {
+        if (uiState.resetCodeSentTo != null && cooldown == 0) {
+            cooldown = 60
+        }
+    }
     LaunchedEffect(cooldown) {
         if (cooldown > 0) {
             delay(1_000)
             cooldown--
         }
+    }
+    LaunchedEffect(uiState.resetComplete) {
+        if (uiState.resetComplete) {
+            onBackToSignIn()
+        }
+    }
+
+    val sentTo = uiState.resetCodeSentTo
+
+    fun submitEmail() {
+        if (uiState.loading) return
+        val err = emailProblem(email)
+        emailError = err
+        if (err != null) return
+        onSendCode(email.trim())
+    }
+
+    fun submitReset() {
+        if (uiState.loading || sentTo == null) return
+        val cErr = if (code.length != 6) "The code is 6 digits." else null
+        val personal = (PasswordRules.personalWords(sentTo) + extraPersonalWords(sentTo)).distinct()
+        val pErr = PasswordRules.problem(newPassword, personal)
+        codeError = cErr
+        passwordError = pErr
+        if (cErr != null || pErr != null) return
+        onResetPassword(sentTo, code, newPassword)
     }
 
     Column(
@@ -595,55 +749,58 @@ fun ResetPasswordScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = if (uiState.resetCodeSentTo == null) {
+            text = if (sentTo == null) {
                 "Enter your account email and we'll send you a reset code."
             } else {
-                "Enter the 6-digit code sent to ${uiState.resetCodeSentTo} and choose a new password. Don't see it? Check your spam or junk folder."
+                "Enter the 6-digit code sent to $sentTo and choose a new password."
             },
             style = MaterialTheme.typography.bodyLarge,
             color = colors.textSecondary,
         )
         Spacer(Modifier.height(24.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissError)
-            Spacer(Modifier.height(16.dp))
-        }
-        if (uiState.infoMessage != null) {
-            InfoBanner(uiState.infoMessage)
-            Spacer(Modifier.height(16.dp))
-        }
+        FormMessage(
+            error = uiState.error,
+            info = uiState.infoMessage,
+            onDismiss = onDismissError,
+        )
 
-        if (uiState.resetComplete) {
-            PrimaryPillButton(
-                text = "Return to sign in",
-                onClick = onBackToSignIn,
-            )
-        } else if (uiState.resetCodeSentTo == null) {
+        if (sentTo == null) {
             SoftPillTextField(
                 value = email,
-                onValueChange = { email = it },
+                onValueChange = {
+                    email = it
+                    if (emailError != null) emailError = null
+                },
                 label = "Email",
                 placeholder = "you@example.com",
+                errorText = emailError,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { if (!uiState.loading) onSendCode(email) }),
+                keyboardActions = KeyboardActions(onDone = { submitEmail() }),
             )
             Spacer(Modifier.height(24.dp))
             PrimaryPillButton(
                 text = "Send reset code",
                 loading = uiState.loading,
-                onClick = { onSendCode(email) },
+                onClick = { submitEmail() },
             )
         } else {
+            val personal = remember(sentTo) {
+                (PasswordRules.personalWords(sentTo) + extraPersonalWords(sentTo)).distinct()
+            }
             SoftPillTextField(
                 value = code,
-                onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
+                onValueChange = { input ->
+                    code = input.filter { it.isDigit() }.take(6)
+                    if (codeError != null) codeError = null
+                },
                 label = "Reset code",
                 placeholder = "000000",
                 supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
+                errorText = codeError,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Next,
@@ -652,23 +809,25 @@ fun ResetPasswordScreen(
             Spacer(Modifier.height(14.dp))
             SoftPillPasswordField(
                 value = newPassword,
-                onValueChange = { newPassword = it },
+                onValueChange = {
+                    newPassword = it
+                    if (passwordError != null) passwordError = null
+                },
                 label = "New password",
                 placeholder = "At least 8 characters",
+                errorText = passwordError,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(
-                    onDone = { if (!uiState.loading) onResetPassword(uiState.resetCodeSentTo, code, newPassword) },
-                ),
+                keyboardActions = KeyboardActions(onDone = { submitReset() }),
             )
-            com.talkora.ui.components.PasswordChecklist(newPassword, com.talkora.core.contracts.PasswordRules.personalWords(uiState.resetCodeSentTo))
+            PasswordChecklist(newPassword, personal)
             Spacer(Modifier.height(24.dp))
             PrimaryPillButton(
                 text = "Update password",
                 loading = uiState.loading,
-                onClick = { onResetPassword(uiState.resetCodeSentTo, code, newPassword) },
+                onClick = { submitReset() },
             )
             Spacer(Modifier.height(12.dp))
             SecondaryPillButton(
@@ -676,13 +835,14 @@ fun ResetPasswordScreen(
                 enabled = !uiState.loading && cooldown == 0,
                 onClick = {
                     cooldown = 60
-                    onSendCode(uiState.resetCodeSentTo)
+                    onSendCode(sentTo)
                 },
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileSetupScreen(
     uiState: AuthUiState,
@@ -690,15 +850,28 @@ fun ProfileSetupScreen(
     onComplete: (username: String, displayName: String, bio: String) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
+    onUsernameChange: (String) -> Unit = {},
+    onSelectSuggestion: (String) -> Unit = {},
+    onClearFieldError: (SetupField) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
-    var username by rememberSaveable { mutableStateOf("") }
     var displayName by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
     var bio by rememberSaveable { mutableStateOf("") }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) onAvatarPicked(uri) }
+    val pickAvatar = rememberPositionedPhotoPicker(PhotoFrame.Avatar, onReady = onAvatarPicked)
+
+    val avatarName = displayName.trim().ifEmpty { username }
+    val takenName = uiState.checkedUsername.ifBlank { username }
+    val usernameTakenMessage = if (takenName.isNotBlank()) "The username $takenName is taken." else AppError.UsernameTaken.toUserMessage()
+    val usernameSupporting = when (uiState.usernameAvailability) {
+        UsernameAvailability.NONE -> "3–20 lowercase letters, numbers, or underscores"
+        UsernameAvailability.CHECKING -> "Checking…"
+        UsernameAvailability.AVAILABLE -> "${uiState.checkedUsername} is available"
+        UsernameAvailability.TAKEN -> usernameTakenMessage
+    }
+    val usernameError = uiState.setupFieldErrors[SetupField.USERNAME]
+        ?: if (uiState.usernameAvailability == UsernameAvailability.TAKEN) usernameTakenMessage else null
 
     Column(
         modifier = Modifier
@@ -712,16 +885,20 @@ fun ProfileSetupScreen(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Set up profile",
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onSignOut) {
-                Text("Sign out", color = colors.textSecondary)
+                Text(
+                    text = "Sign out",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent,
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -734,58 +911,201 @@ fun ProfileSetupScreen(
 
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             DashedAvatarPicker(
-                name = displayName.ifBlank { username.ifBlank { "You" } },
+                name = avatarName,
                 photo = null,
                 localUri = uiState.pickedAvatarUri,
-                onClick = {
-                    photoPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
+                onClick = { if (!uiState.loading) pickAvatar() },
             )
+        }
+        if (uiState.photoError != null) {
+            Spacer(Modifier.height(10.dp))
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                FieldError(message = uiState.photoError)
+            }
         }
         Spacer(Modifier.height(24.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissError)
-            Spacer(Modifier.height(16.dp))
-        }
-
+        // Screen order matches Flutter's profile_setup_screen.dart: Name -> Username -> Bio
+        SoftPillTextField(
+            value = displayName,
+            onValueChange = {
+                displayName = it.take(50)
+                onClearFieldError(SetupField.NAME)
+            },
+            label = "Name",
+            placeholder = "Name or nickname",
+            errorText = uiState.setupFieldErrors[SetupField.NAME],
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        )
+        Spacer(Modifier.height(14.dp))
         SoftPillTextField(
             value = username,
             onValueChange = { input ->
-                username = input.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
+                val clean = input.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
+                username = clean
+                onUsernameChange(clean)
             },
             label = "Username",
-            placeholder = "your_handle",
-            supportingText = "3–20 lowercase letters, numbers, or underscores",
+            placeholder = "username",
+            supportingText = usernameSupporting,
+            errorText = usernameError,
+            trailingContent = when (uiState.usernameAvailability) {
+                UsernameAvailability.NONE -> null
+                UsernameAvailability.CHECKING -> ({
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = colors.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                })
+                UsernameAvailability.AVAILABLE -> ({
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.textPrimary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = TalkoraIcons.Check,
+                            contentDescription = "Username available",
+                            tint = colors.background,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                })
+                UsernameAvailability.TAKEN -> ({
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.destructive),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = TalkoraIcons.Close,
+                            contentDescription = "Username taken",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                })
+            },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         )
-        Spacer(Modifier.height(14.dp))
-        SoftPillTextField(
-            value = displayName,
-            onValueChange = { displayName = it.take(50) },
-            label = "Display name",
-            placeholder = "How others see you",
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        )
-        Spacer(Modifier.height(14.dp))
+        AnimatedVisibility(
+            visible = uiState.usernameSuggestions.isNotEmpty(),
+            enter = expandVertically(tween(TalkoraMotion.EMPHASIZED_MS, easing = TalkoraMotion.EaseOut)) + fadeIn(tween(TalkoraMotion.FAST_MS)),
+            exit = shrinkVertically(tween(TalkoraMotion.FAST_MS)) + fadeOut(tween(TalkoraMotion.FAST_MS)),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp, bottom = 2.dp)) {
+                Text(
+                    text = "Available suggestions",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.height(5.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    uiState.usernameSuggestions.forEach { suggestion ->
+                        Surface(
+                            onClick = {
+                                username = suggestion
+                                onSelectSuggestion(suggestion)
+                            },
+                            shape = CircleShape,
+                            color = colors.surfaceSubtle,
+                            border = BorderStroke(1.dp, colors.surfaceBorder),
+                        ) {
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(if (uiState.usernameSuggestions.isNotEmpty()) 10.dp else 14.dp))
         SoftPillTextField(
             value = bio,
-            onValueChange = { bio = it.take(160) },
+            onValueChange = {
+                bio = it.take(160)
+                onClearFieldError(SetupField.BIO)
+            },
             label = "Bio (optional)",
             placeholder = "A short note about you",
             singleLine = false,
             maxLines = 3,
-            cornerRadius = 20.dp,
             supportingText = "${bio.length}/160",
+            errorText = uiState.setupFieldErrors[SetupField.BIO],
         )
         Spacer(Modifier.height(24.dp))
+
+        if (uiState.error != null) {
+            FieldError(message = uiState.error)
+            Spacer(Modifier.height(12.dp))
+        }
         PrimaryPillButton(
             text = "Finish setup",
             loading = uiState.loading,
             onClick = { onComplete(username, displayName, bio) },
         )
+    }
+}
+
+@Composable
+private fun FormMessage(
+    error: String? = null,
+    info: String? = null,
+    onDismiss: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(tween(TalkoraMotion.EMPHASIZED_MS, easing = TalkoraMotion.EaseOut)),
+    ) {
+        if (error != null) {
+            TalkoraErrorBanner(message = error, onDismiss = onDismiss)
+            Spacer(Modifier.height(16.dp))
+        } else if (info != null) {
+            InfoBanner(info)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SwitchPrompt(
+    question: String,
+    action: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = question,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        TextButton(enabled = enabled, onClick = onClick) {
+            Text(
+                text = action,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.accent,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

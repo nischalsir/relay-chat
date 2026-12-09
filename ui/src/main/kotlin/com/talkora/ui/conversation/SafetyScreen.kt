@@ -188,7 +188,7 @@ fun SafetyScreen(name: String, other: UserId?, vm: SafetyViewModel, onBack: () -
                 "Safety numbers are only available for one-to-one chats.",
                 style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, textAlign = TextAlign.Center,
             )
-            vm.loading && number == null -> CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+            vm.loading && number == null -> com.talkora.ui.components.QrCardSkeleton()
             vm.unavailable -> Text(
                 "Not available yet. It shows once you and $name both have the latest Relay open and signed in.",
                 style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, textAlign = TextAlign.Center,

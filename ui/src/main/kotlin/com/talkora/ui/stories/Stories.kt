@@ -288,70 +288,20 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
         if (existingNote == null) {
             viewingOwnNote = false
         } else {
-            ModalBottomSheet(
-                onDismissRequest = { viewingOwnNote = false },
-                containerColor = colors.surfaceElevated,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(contentAlignment = Alignment.TopCenter) {
-                        Box(Modifier.padding(top = 46.dp)) {
-                            NoteFace(name = myRing?.name ?: "You", photo = myRing?.photo, gif = existingNote.gif, size = 84.dp)
-                        }
-                        if (!StatusNoteGifOnly(existingNote)) InstagramThoughtPill(
-                            text = existingNote.text,
-                            hasNote = true,
-                            closeFriends = existingNote.isCloseFriends,
-                            songTitle = existingNote.song?.title,
-                            songArtist = existingNote.song?.artist,
-                            maxLines = 3,
-                            onClick = {},
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = if (existingNote.isCloseFriends) "Shared with Close Friends" else "Shared with Friends",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (existingNote.isCloseFriends) Color(0xFF22C55E) else colors.textSecondary,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    existingNote.song?.let { song ->
-                        Spacer(Modifier.height(14.dp))
-                        NoteMusicCard(song = song, autoPlay = true)
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = {
-                            viewingOwnNote = false
-                            editingNote = true
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = Color.White,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Leave a new note", fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = {
-                            viewingOwnNote = false
-                            vm.saveNote(null, false)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Delete note", color = colors.destructive, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+            OwnNoteSheet(
+                myName = myRing?.name ?: "You",
+                myPhoto = myRing?.photo,
+                note = existingNote,
+                onLeaveNew = {
+                    viewingOwnNote = false
+                    editingNote = true
+                },
+                onDelete = {
+                    viewingOwnNote = false
+                    vm.saveNote(null, false)
+                },
+                onDismiss = { viewingOwnNote = false },
+            )
         }
     }
 
@@ -387,121 +337,16 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
 
     viewingNote?.let { (ownerId, ownerName, photoAndNote) ->
         val (ownerPhoto, note) = photoAndNote
-        var reply by remember(note.userId) { mutableStateOf("") }
-        ModalBottomSheet(
-            onDismissRequest = { viewingNote = null },
-            containerColor = colors.surfaceElevated,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.padding(top = 46.dp)) {
-                        NoteFace(name = ownerName, photo = ownerPhoto, gif = note.gif, size = 84.dp)
-                    }
-                    if (!StatusNoteGifOnly(note)) InstagramThoughtPill(
-                        text = note.text,
-                        hasNote = true,
-                        closeFriends = note.isCloseFriends,
-                        songTitle = note.song?.title,
-                        songArtist = note.song?.artist,
-                        maxLines = 3,
-                        onClick = {},
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ownerName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                    if (note.isCloseFriends) {
-                        Surface(shape = CircleShape, color = Color(0xFF22C55E).copy(alpha = 0.16f)) {
-                            Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(TalkoraIcons.Star, null, tint = Color(0xFF22C55E), modifier = Modifier.size(11.dp))
-                                Spacer(Modifier.width(3.dp))
-                                Text("Close Friends", style = MaterialTheme.typography.labelSmall, color = Color(0xFF22C55E), fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-                note.song?.let { song ->
-                    Spacer(Modifier.height(12.dp))
-                    NoteMusicCard(song = song, autoPlay = true)
-                }
-                Spacer(Modifier.height(14.dp))
-                // Quick emoji reactions that send straight to DM
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("❤️", "😂", "🔥", "😮", "👏").forEach { emoji ->
-                        Surface(
-                            onClick = {
-                                viewingNote = null
-                                vm.replyToNote(ownerId, note, emoji) {}
-                            },
-                            shape = CircleShape,
-                            color = colors.surfaceSubtle,
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) { Text(emoji, fontSize = 20.sp) }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = colors.surfaceSubtle,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            if (reply.isEmpty()) {
-                                Text("Reply to ${ownerName.substringBefore(' ')}…", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-                            }
-                            BasicTextField(
-                                value = reply,
-                                onValueChange = { reply = it.take(500) },
-                                textStyle = TextStyle(color = colors.textPrimary, fontSize = 15.sp),
-                                cursorBrush = SolidColor(colors.accent),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(onSend = {
-                                    if (reply.isNotBlank()) {
-                                        val txt = reply
-                                        viewingNote = null
-                                        vm.replyToNote(ownerId, note, txt) {}
-                                    }
-                                }),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = {
-                            if (reply.isNotBlank()) {
-                                val txt = reply
-                                viewingNote = null
-                                vm.replyToNote(ownerId, note, txt) {}
-                            }
-                        },
-                        enabled = reply.isNotBlank(),
-                        shape = CircleShape,
-                        color = if (reply.isNotBlank()) colors.accent else colors.surfaceSubtle,
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(TalkoraIcons.Send, contentDescription = "Send reply", tint = if (reply.isNotBlank()) Color.White else colors.textSecondary, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-        }
+        FriendNoteSheet(
+            ownerName = ownerName,
+            ownerPhoto = ownerPhoto,
+            note = note,
+            onSendReply = { txt ->
+                viewingNote = null
+                vm.replyToNote(ownerId, note, txt) {}
+            },
+            onDismiss = { viewingNote = null },
+        )
     }
 
     if (camera) {
@@ -560,9 +405,11 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                 }
                 Spacer(Modifier.height(14.dp))
                 if (!friendsLoaded && allFriends.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = colors.accent)
-                    }
+                    com.talkora.ui.components.SearchResultsSkeleton(
+                        rows = 4,
+                        avatarSize = 40.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 } else if (allFriends.isEmpty()) {
                     Text("Add friends first to build your Close Friends list.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 } else {

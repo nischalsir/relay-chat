@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,7 +33,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.talkora.core.contracts.FriendState
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Presence
@@ -93,28 +96,29 @@ internal fun ConversationHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
             .drawBehind {
                 drawLine(divider, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = 0.66.dp.toPx())
             }
-            .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 4.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HeaderIcon(TalkoraIcons.Back, "Back", onBack)
+        HeaderIcon(TalkoraIcons.Back, "Back", onBack, iconSize = 25.dp)
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onTitleClick)
-                .padding(vertical = 2.dp, horizontal = 4.dp),
+                .padding(vertical = 3.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TalkoraAvatar(
                 name = title,
                 photo = photo,
-                size = 38.dp,
+                size = 44.dp,
                 ring = if (members == null) com.talkora.ui.relay.verifiedRing(peer, 2.dp) else Modifier,
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.Start,
@@ -122,7 +126,7 @@ internal fun ConversationHeader(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -131,7 +135,7 @@ internal fun ConversationHeader(
                     )
                     if (members == null) NameBadge(
                         user = peer,
-                        size = 15.dp,
+                        size = 17.dp,
                         modifier = Modifier.padding(start = 5.dp),
                         name = title,
                         photo = photo,
@@ -152,7 +156,7 @@ internal fun ConversationHeader(
                         }
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall,
                             color = when {
                                 official -> colors.textSecondary
                                 isTyping -> colors.accent
@@ -166,24 +170,22 @@ internal fun ConversationHeader(
                 }
             }
         }
-        Row {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             if (LocalFeatures.current.calls && canCall) {
-                HeaderIcon(TalkoraIcons.Video, "Video call", onVideoCall)
-                HeaderIcon(TalkoraIcons.Phone, "Audio call", onAudioCall)
+                HeaderIcon(TalkoraIcons.Video, "Video call", onVideoCall, iconSize = 27.dp)
+                HeaderIcon(TalkoraIcons.Phone, "Audio call", onAudioCall, iconSize = 26.dp)
             }
             Box {
-                HeaderIcon(TalkoraIcons.MoreVertical, "Conversation options") { onMenuToggle(true) }
+                HeaderIcon(TalkoraIcons.MoreVertical, "Conversation options", onClick = { onMenuToggle(true) }, iconSize = 25.dp)
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { onMenuToggle(false) },
                     containerColor = colors.surfaceElevated,
                     shape = RoundedCornerShape(16.dp),
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(if (!official && LocalFeatures.current.media) "Details & shared media" else "Details", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.PersonCircle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onOpenDetails() },
-                    )
                     DropdownMenuItem(
                         text = { Text("Search", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Search, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
@@ -194,31 +196,18 @@ internal fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Clock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onDisappearing() },
                     )
-                    DropdownMenuItem(
-                        text = { Text("Theme & background", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onOpenTheme() },
-                    )
-                    if (LocalFeatures.current.media && canTakePhoto) DropdownMenuItem(
-                        text = { Text("Take photo", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Camera, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onCameraCapture() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (pinned) "Unpin chat" else "Pin chat", color = colors.textPrimary) },
-                        leadingIcon = { Icon(if (pinned) TalkoraIcons.PinFilled else TalkoraIcons.PinOutline, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onTogglePin() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (muted) "Unmute notifications" else "Mute notifications", color = colors.textPrimary) },
-                        leadingIcon = { Icon(if (muted) TalkoraIcons.Bell else TalkoraIcons.BellOff, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onToggleMute() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (chatLocked) "Unlock chat" else "Lock chat", color = colors.textPrimary) },
-                        leadingIcon = { Icon(TalkoraIcons.Lock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onToggleLock() },
-                    )
+                    if (members != null) {
+                        DropdownMenuItem(
+                            text = { Text("Theme & background", color = colors.textPrimary) },
+                            leadingIcon = { Icon(TalkoraIcons.Image, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                            onClick = { onMenuToggle(false); onOpenTheme() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (muted) "Unmute notifications" else "Mute notifications", color = colors.textPrimary) },
+                            leadingIcon = { Icon(if (muted) TalkoraIcons.Bell else TalkoraIcons.BellOff, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                            onClick = { onMenuToggle(false); onToggleMute() },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Clear chat", color = colors.textPrimary) },
                         leadingIcon = { Icon(TalkoraIcons.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
@@ -229,11 +218,6 @@ internal fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onDelete() },
                     )
-                    if (members == null && !official) DropdownMenuItem(
-                        text = { Text("Report user", color = colors.destructive) },
-                        leadingIcon = { Icon(TalkoraIcons.Flag, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
-                        onClick = { onMenuToggle(false); onReport() },
-                    )
                 }
             }
         }
@@ -241,12 +225,17 @@ internal fun ConversationHeader(
 }
 
 @Composable
-internal fun HeaderIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+internal fun HeaderIcon(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    iconSize: Dp = 25.dp,
+) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(iconSize))
     }
 }
 

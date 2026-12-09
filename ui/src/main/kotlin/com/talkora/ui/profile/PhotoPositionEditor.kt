@@ -301,7 +301,7 @@ private fun saveCrop(context: Context, bitmap: Bitmap, crop: android.graphics.Re
     val dir = File(context.cacheDir, "photo_edit").apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val file = File(dir, "edit_${System.currentTimeMillis()}.jpg")
-    file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
     if (out !== bitmap) out.recycle()
     return Uri.fromFile(file)
 }

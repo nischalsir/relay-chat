@@ -34,6 +34,7 @@ private data class StatusNoteRow(
     @SerialName("song_artwork") val songArtwork: String? = null,
     @SerialName("song_preview_url") val songPreviewUrl: String? = null,
     @SerialName("song_start_ms") val songStartMs: Int = 0,
+    @SerialName("song_clip_duration_ms") val songClipDurationMs: Int = 30_000,
     @SerialName("gif_url") val gifUrl: String? = null,
     @SerialName("gif_width") val gifWidth: Int? = null,
     @SerialName("gif_height") val gifHeight: Int? = null,
@@ -73,7 +74,7 @@ internal class SupabaseExtrasRepository(
 
     override suspend fun refreshNotes(): AppResult<Unit> = attempt {
         client.awaitSession()
-        val rows = client.postgrest.rpc("get_status_notes_v4").decodeList<StatusNoteRow>()
+        val rows = client.postgrest.rpc("get_status_notes_v5").decodeList<StatusNoteRow>()
         _notes.value = rows.associate { row ->
             val uid = UserId(row.userId)
             val song = if (!row.songTitle.isNullOrBlank() && !row.songPreviewUrl.isNullOrBlank()) {
@@ -83,6 +84,7 @@ internal class SupabaseExtrasRepository(
                     artworkUrl = row.songArtwork,
                     previewUrl = row.songPreviewUrl,
                     startMs = row.songStartMs,
+                    clipDurationMs = row.songClipDurationMs.coerceIn(5_000, 30_000),
                 )
             } else null
             uid to StatusNote(
@@ -102,7 +104,7 @@ internal class SupabaseExtrasRepository(
         val clean = note?.trim().orEmpty()
         val aud = if (closeFriendsOnly) "close_friends" else "friends"
         client.postgrest.rpc(
-            "set_status_note_v4",
+            "set_status_note_v5",
             buildJsonObject {
                 put("note", clean)
                 put("audience", aud)
@@ -112,12 +114,14 @@ internal class SupabaseExtrasRepository(
                     if (song.artworkUrl != null) put("song_artwork", song.artworkUrl) else put("song_artwork", JsonNull)
                     put("song_preview_url", song.previewUrl)
                     put("song_start_ms", song.startMs)
+                    put("song_clip_duration_ms", song.clipDurationMs.coerceIn(5_000, 30_000))
                 } else {
                     put("song_title", JsonNull)
                     put("song_artist", JsonNull)
                     put("song_artwork", JsonNull)
                     put("song_preview_url", JsonNull)
                     put("song_start_ms", 0)
+                    put("song_clip_duration_ms", 30_000)
                 }
                 if (gif != null) {
                     put("gif_url", gif.url)

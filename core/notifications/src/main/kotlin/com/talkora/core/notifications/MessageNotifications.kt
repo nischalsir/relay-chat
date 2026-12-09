@@ -113,6 +113,8 @@ internal class MessageNotifications(private val context: Context, private val so
 
     fun clear(conversationId: String) = manager.cancel(conversationId, ID)
 
+    fun clearFriend(senderId: String) = manager.cancel("friend:$senderId", FRIEND_ID)
+
     /** Part of signing out. */
     fun clearAll() {
         manager.cancelAll()
@@ -137,22 +139,56 @@ internal class MessageNotifications(private val context: Context, private val so
         manager.notify(callId.hashCode(), notification)
     }
 
-    /** [request]: they want to be friends; otherwise they said yes. Opens the Friends tab. */
+    /** [request]: they want to be friends (Confirm / Delete buttons + opens Requests); otherwise they accepted. */
     @SuppressLint("MissingPermission")
-    fun friend(senderId: String, name: String, request: Boolean, picture: Bitmap?) {
+    fun friend(senderId: String, name: String, request: Boolean, picture: Bitmap?, accountId: String? = null) {
         val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
             .putExtra(LaunchExtras.FRIENDS, true)
+            .putExtra(LaunchExtras.FRIENDS_REQUESTS, request)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val notification = NotificationCompat.Builder(context, channel())
             .setSmallIcon(R.drawable.ic_message)
+            .setColor(0xFF0A84FF.toInt())
             .setContentTitle(name.ifBlank { "Relay" })
-            .setContentText(if (request) "Wants to be your friend" else "Accepted your friend request. Say hi!")
+            .setContentText(if (request) "Sent you a friend request" else "Accepted your friend request. Say hi!")
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
-            .setContentIntent(PendingIntent.getActivity(context, ("friend:" + senderId).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .apply { picture?.let(::setLargeIcon) }
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(PendingIntent.getActivity(context, ("friend:$senderId:$request").hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply {
+                picture?.let(::setLargeIcon)
+                if (request && senderId.isNotBlank()) {
+                    addAction(
+                        NotificationCompat.Action.Builder(
+                            R.drawable.ic_message,
+                            "Confirm",
+                            friendAction(MessageActionReceiver.FRIEND_CONFIRM, senderId, accountId),
+                        ).setShowsUserInterface(false).build(),
+                    )
+                    addAction(
+                        NotificationCompat.Action.Builder(
+                            R.drawable.ic_message,
+                            "Delete",
+                            friendAction(MessageActionReceiver.FRIEND_DELETE, senderId, accountId),
+                        ).setShowsUserInterface(false).build(),
+                    )
+                }
+            }
             .setAutoCancel(true)
             .build()
         manager.notify("friend:$senderId", FRIEND_ID, notification)
+    }
+
+    private fun friendAction(actionName: String, senderId: String, accountId: String?): PendingIntent {
+        val intent = Intent(context, MessageActionReceiver::class.java).setAction(actionName)
+            .putExtra(MessageActionReceiver.SENDER, senderId)
+            .apply { if (accountId != null) putExtra(MessageActionReceiver.ACCOUNT, accountId) }
+        return PendingIntent.getBroadcast(
+            context,
+            ("$actionName:$senderId").hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun styleOf(conversationId: String): NotificationCompat.MessagingStyle? =

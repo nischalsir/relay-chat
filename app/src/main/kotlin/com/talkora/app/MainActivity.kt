@@ -150,7 +150,9 @@ class MainActivity : FragmentActivity() {
         intent?.getStringExtra(LaunchExtras.CALL_ID)?.let {
             return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
         }
-        if (intent?.getBooleanExtra(LaunchExtras.FRIENDS, false) == true) return StartTarget.Friends
+        if (intent?.getBooleanExtra(LaunchExtras.FRIENDS, false) == true) {
+            return StartTarget.Friends(requests = intent.getBooleanExtra(LaunchExtras.FRIENDS_REQUESTS, false))
+        }
         intent?.data?.let { uri ->
             val username = when {
                 uri.scheme == "relay" && uri.host == "add" -> uri.lastPathSegment

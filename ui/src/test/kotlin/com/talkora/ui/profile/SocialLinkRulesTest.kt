@@ -43,7 +43,11 @@ class SocialLinkRulesTest {
     fun linksOpenAsWebPages() {
         assertEquals("https://instagram.com/a.b", SocialLinkRules.url(SocialLink(SocialKind.INSTAGRAM, "a.b")))
         assertEquals("https://facebook.com/zuck", SocialLinkRules.url(SocialLink(SocialKind.FACEBOOK, "zuck")))
-        assertEquals("@a.b", SocialLinkRules.shown(SocialLink(SocialKind.INSTAGRAM, "a.b")))
-        assertEquals("example.com/me", SocialLinkRules.shown(SocialLink(SocialKind.OTHER, "https://www.example.com/me/")))
+        assertEquals("Instagram", SocialLinkRules.shown(SocialLink(SocialKind.INSTAGRAM, "a.b")))
+        assertEquals("Facebook", SocialLinkRules.shown(SocialLink(SocialKind.FACEBOOK, "zuck")))
+        assertEquals("WhatsApp", SocialLinkRules.shown(SocialLink(SocialKind.OTHER, "https://wa.me/9779800000000")))
+        assertEquals("YouTube", SocialLinkRules.shown(SocialLink(SocialKind.OTHER, "https://youtu.be/dQw4w9WgXcQ")))
+        assertEquals("X", SocialLinkRules.shown(SocialLink(SocialKind.OTHER, "https://x.com/relayapp")))
+        assertEquals("Website", SocialLinkRules.shown(SocialLink(SocialKind.OTHER, "https://www.example.com/me/")))
     }
 }

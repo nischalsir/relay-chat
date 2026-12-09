@@ -56,6 +56,7 @@ internal data class ConversationRow(
     val members: String? = null,
     val admin: Boolean = false,
     val hasLeft: Boolean = false,
+    val pinnedAt: Long? = null,
 ) {
     val group get() = kind == "group"
     val story get() = kind == "story" || kind == "story_cf"
@@ -312,8 +313,8 @@ internal interface ChatDao {
     @Query("UPDATE conversations SET deliveredSent = MAX(deliveredSent, :seq) WHERE id = :id")
     suspend fun deliveredSent(id: String, seq: Long)
 
-    @Query("UPDATE conversations SET pinned = :pinned, archived = :archived, mutedUntil = :mutedUntil WHERE id = :id")
-    suspend fun setOwnState(id: String, pinned: Boolean, archived: Boolean, mutedUntil: Long?)
+    @Query("UPDATE conversations SET pinned = :pinned, pinnedAt = :pinnedAt, archived = :archived, mutedUntil = :mutedUntil WHERE id = :id")
+    suspend fun setOwnState(id: String, pinned: Boolean, pinnedAt: Long?, archived: Boolean, mutedUntil: Long?)
 
     @Query("SELECT userId FROM owner")
     suspend fun owner(): String?
@@ -341,6 +342,7 @@ internal interface ChatDao {
                 else row.copy(
                     syncedChange = known.syncedChange, floorSeq = known.floorSeq, hasOlder = known.hasOlder,
                     deliveredSent = known.deliveredSent, readWanted = known.readWanted, readSent = known.readSent,
+                    pinnedAt = if (row.pinned) (row.pinnedAt ?: known.pinnedAt) else null,
                 ),
             )
         }
@@ -390,7 +392,7 @@ internal interface ChatDao {
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
         com.talkora.core.data.e2e.E2eFileKeyRow::class, com.talkora.core.data.e2e.E2eOutgoingRow::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 internal abstract class LocalDatabase : RoomDatabase() {
@@ -398,6 +400,14 @@ internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun e2e(): com.talkora.core.data.e2e.E2eDao
 
     companion object {
+        /** Adds server-synced pinnedAt timestamp so pinned chat order stays locked across messages and devices. */
+        val toVersion12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN pinnedAt INTEGER")
+                db.execSQL("UPDATE conversations SET pinnedAt = COALESCE(lastSentAt, 1) WHERE pinned = 1 AND pinnedAt IS NULL")
+            }
+        }
+
         /** Adds hot-path indices for reply quote backfill, waiting decrypts, stories, nicknames, restored, and outgoing. */
         val toVersion11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {

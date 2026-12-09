@@ -177,24 +177,7 @@ fun SearchAndNewChatScreen(
                 }
                 if (uiState.searchingUsers) {
                     item(key = "people_loading") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                color = colors.accent,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "Searching @$cleanQuery...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary,
-                            )
-                        }
+                        com.talkora.ui.components.SearchResultsSkeleton(rows = 4)
                     }
                 } else if (people.isEmpty()) {
                     item(key = "people_empty") {

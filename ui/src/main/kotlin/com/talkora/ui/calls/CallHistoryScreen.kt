@@ -162,7 +162,7 @@ fun CallHistoryScreen(
         }
 
         if (uiState.loading && uiState.records.isEmpty()) {
-            com.talkora.ui.components.TalkoraLoadingListSkeleton()
+            com.talkora.ui.components.TalkoraLoadingListSkeleton(rows = 7, trailingIcon = true)
         } else if (uiState.records.isEmpty()) {
             TalkoraEmptyState(
                 icon = TalkoraIcons.Phone,

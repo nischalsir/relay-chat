@@ -56,8 +56,8 @@ sealed interface StartTarget {
     data class Call(val id: CallId, val answer: Boolean = false) : StartTarget
     /** From a shared Relay link. */
     data class AddUser(val username: String) : StartTarget
-    /** A friend request or answer. */
-    data object Friends : StartTarget
+    /** A friend request or answer. [requests] opens the Requests sub-tab directly. */
+    data class Friends(val requests: Boolean = false) : StartTarget
 }
 
 /** Extras on the app's launch intent. */
@@ -66,4 +66,5 @@ object LaunchExtras {
     const val ANSWER = "talkora.answer"
     const val CONVERSATION_ID = "talkora.conversation"
     const val FRIENDS = "talkora.friends"
+    const val FRIENDS_REQUESTS = "talkora.friends_requests"
 }

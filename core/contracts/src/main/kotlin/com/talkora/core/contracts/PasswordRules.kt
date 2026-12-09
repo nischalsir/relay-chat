@@ -22,9 +22,27 @@ object PasswordRules {
         "letmein1", "relay123", "relaychat", "football", "baseball", "sunshine", "princess", "starwars",
     )
 
-    /** Pieces of a name, username or email (before the @) that must not appear in the password. */
+    private val nonAlphaNum = Regex("[^a-zA-Z0-9]+")
+    private val camelOrDigits = Regex("[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+    private val alphaRuns = Regex("[a-zA-Z]{3,}")
+
+    /**
+     * Pieces of a name, username or email (before the @) that must not appear in the password.
+     * Splits separators, camelCase, and letter/digit boundaries (e.g. "nischal123@gmail.com" -> "nischal", "123", "nischal123").
+     */
     fun personalWords(vararg sources: String?): List<String> = sources.filterNotNull()
-        .flatMap { source -> source.substringBefore('@').split(' ', '.', '_', '-', '+') + source.substringBefore('@') }
+        .flatMap { raw ->
+            val local = raw.substringBefore('@').trim()
+            if (local.isEmpty()) emptyList()
+            else buildList {
+                add(local)
+                val compact = local.filter { it.isLetterOrDigit() }
+                if (compact.isNotEmpty()) add(compact)
+                addAll(local.split(nonAlphaNum))
+                camelOrDigits.findAll(local).forEach { add(it.value) }
+                alphaRuns.findAll(local).forEach { add(it.value) }
+            }
+        }
         .map { it.trim().lowercase() }
         .filter { it.length >= 3 }
         .distinct()
@@ -32,12 +50,13 @@ object PasswordRules {
     /** The rules [password] breaks; empty means it is strong enough. */
     fun broken(password: String, personal: List<String> = emptyList()): List<Rule> {
         val lower = password.lowercase()
+        val compact = lower.filter { it.isLetterOrDigit() }
         return buildList {
             if (password.length < MIN_LENGTH) add(Rule.LENGTH)
             if (password.none { it.isUpperCase() }) add(Rule.UPPER)
             if (password.none { it.isLowerCase() }) add(Rule.LOWER)
             if (password.none { it.isDigit() }) add(Rule.DIGIT)
-            if (personal.any { it.length >= 3 && it in lower }) add(Rule.NOT_PERSONAL)
+            if (personal.any { it.length >= 3 && (it in lower || it in compact) }) add(Rule.NOT_PERSONAL)
             if (lower in common || lower.toSet().size <= 2) add(Rule.NOT_COMMON)
         }
     }

@@ -299,7 +299,9 @@ fun ConversationScreen(
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
-    val canCompose = !uiState.isBlocked && group?.left != true && (group != null || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
+    val isOutgoingRequest = uiState.summary?.accepted == true && !uiState.summary.otherAccepted
+    val canCompose = !uiState.isBlocked && group?.left != true &&
+        (group != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
     val peerName = uiState.summary?.title?.ifBlank { null } ?: uiState.peerProfile?.displayName.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
@@ -714,7 +716,11 @@ fun ConversationScreen(
                 Crossfade(look?.background ?: ChatBackdrops.DEFAULT, animationSpec = tween(320), label = "backdrop") {
                     ChatBackdropView(it, Modifier.fillMaxSize())
                 }
-                if (uiState.page.messages.isEmpty() && !uiState.page.loadingMore && uiState.loaded) {
+                if (!uiState.loaded && uiState.page.messages.isEmpty()) {
+                    com.talkora.ui.components.ChatThreadSkeleton(
+                        modifier = Modifier.padding(bottom = with(density) { composerHeight.toDp() } + 8.dp),
+                    )
+                } else if (uiState.page.messages.isEmpty() && !uiState.page.loadingMore && uiState.loaded) {
                     TalkoraEmptyState(
                         icon = TalkoraIcons.ChatBubble,
                         title = "Start the conversation",
@@ -846,7 +852,7 @@ fun ConversationScreen(
                                     },
                                     onRetryClick = { onRetry(message.id) },
                                     onCancelSendClick = { onCancelSend(message.id) },
-                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null) requestCall(video) },
+                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false) requestCall(video) },
                                     relay = relay,
                                     latest = index == 0,
                                     smart = run {
@@ -869,18 +875,10 @@ fun ConversationScreen(
 
                         if (uiState.page.loadingMore) {
                             item(key = "loading_more") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 16.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = colors.accent,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
+                                com.talkora.ui.components.ChatThreadSkeleton(
+                                    bubbleCount = 3,
+                                    modifier = Modifier.height(190.dp),
+                                )
                             }
                         }
                     }
@@ -961,9 +959,13 @@ fun ConversationScreen(
                     }
 
                     val summary = uiState.summary
-                    if (summary?.accepted == true && !summary.otherAccepted && uiState.page.messages.isNotEmpty()) {
+                    if (isOutgoingRequest) {
                         Text(
-                            text = "Waiting for $peerName to accept. Until then, only a few text messages.",
+                            text = if (uiState.page.messages.isEmpty()) {
+                                "Send a message request to $peerName. You can send up to 5 text messages until they accept."
+                            } else {
+                                "Waiting for $peerName to accept. Until then, only a few text messages."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
@@ -986,7 +988,7 @@ fun ConversationScreen(
                         }
                     } else if (summary != null && !summary.accepted) {
                         RequestBar(peerName, onAcceptRequest, onDeclineRequest, onBlockRequest)
-                    } else if (!uiState.isBlocked && friendKnown && friendState != com.talkora.core.contracts.FriendState.FRIEND) {
+                    } else if (!uiState.isBlocked && !isOutgoingRequest && friendKnown && friendState != com.talkora.core.contracts.FriendState.FRIEND) {
                         NotFriendsBar(peerName, friendState, onAddFriend)
                     } else if (uiState.isBlocked) {
                         Surface(
@@ -1058,7 +1060,10 @@ fun ConversationScreen(
                                 }
                             }
                         }
-                        uiState.linkPreview?.let { LinkPreviewDraft(it, onDismissLinkPreview) }
+                        when {
+                            uiState.linkPreview != null -> LinkPreviewDraft(uiState.linkPreview, onDismissLinkPreview)
+                            uiState.linkPreviewLoading -> LinkPreviewLoadingBar(onDismissLinkPreview)
+                        }
                         val mentionQuery = remember(uiState.draftText, uiState.groupMembers) {
                             if (uiState.groupMembers.isNotEmpty()) activeMentionQuery(uiState.draftText) else null
                         }

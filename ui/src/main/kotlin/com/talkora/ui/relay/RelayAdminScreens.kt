@@ -353,9 +353,10 @@ private fun AdminErrorBanner(error: String?, onDismiss: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun Loading() = Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-    CircularProgressIndicator(strokeWidth = 2.dp, color = TalkoraTheme.colors.accent, modifier = Modifier.size(24.dp))
-}
+private fun Loading() = com.talkora.ui.components.TalkoraLoadingListSkeleton(
+    rows = 5,
+    modifier = Modifier.padding(vertical = 8.dp),
+)
 
 /** Still loading, or, once it has failed, a way to try again. */
 @Composable

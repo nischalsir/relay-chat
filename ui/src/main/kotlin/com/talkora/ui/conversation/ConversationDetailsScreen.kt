@@ -97,6 +97,15 @@ fun ConversationDetailsScreen(
     val colors = TalkoraTheme.colors
     val peer = uiState.peerProfile
     val summary = uiState.summary
+    if (!uiState.loaded && peer == null && summary == null) {
+        com.talkora.ui.components.ProfileDetailsSkeleton(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .navigationBarsPadding(),
+        )
+        return
+    }
     val name = summary?.title ?: peer?.displayName ?: "Contact"
     var naming by remember { mutableStateOf(false) }
     val photo = peer?.photo ?: summary?.photo
@@ -232,43 +241,47 @@ fun ConversationDetailsScreen(
                     textAlign = TextAlign.Center,
                 )
             }
-            if (peer != null && peer.username.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "@${peer.username}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-            uiState.peerPresence.formatLabel()?.let { presenceText ->
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                ) {
-                    if (uiState.peerPresence is Presence.Online) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(colors.online))
-                    }
+            if (peer == null) {
+                com.talkora.ui.components.InlineProfileIdentitySkeleton()
+            } else {
+                if (peer.username.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = presenceText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (uiState.peerPresence is Presence.Online) colors.online else colors.textSecondary,
+                        text = "@${peer.username}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
-            }
-            if (peer != null && peer.bio.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = peer.bio,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            if (peer != null && peer.socialLinks.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                com.talkora.ui.profile.SocialLinksRow(links = peer.socialLinks)
+                uiState.peerPresence.formatLabel()?.let { presenceText ->
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                    ) {
+                        if (uiState.peerPresence is Presence.Online) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(colors.online))
+                        }
+                        Text(
+                            text = presenceText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (uiState.peerPresence is Presence.Online) colors.online else colors.textSecondary,
+                        )
+                    }
+                }
+                if (peer.bio.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = peer.bio,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (peer.socialLinks.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    com.talkora.ui.profile.SocialLinksRow(links = peer.socialLinks)
+                }
             }
         }
 

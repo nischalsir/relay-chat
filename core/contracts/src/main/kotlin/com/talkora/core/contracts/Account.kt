@@ -109,6 +109,7 @@ data class SocialLink(val kind: SocialKind, val value: String)
 interface ProfileRepository {
     fun observeMe(): Flow<Profile?>
     fun observe(userId: UserId): Flow<Profile?>
+    suspend fun isUsernameAvailable(username: String): AppResult<Boolean> = AppResult.Success(true)
     suspend fun claimUsername(username: String): AppResult<Unit>
     suspend fun update(displayName: String, bio: String): AppResult<Unit>
     suspend fun setPhoto(source: Uri): AppResult<Unit>

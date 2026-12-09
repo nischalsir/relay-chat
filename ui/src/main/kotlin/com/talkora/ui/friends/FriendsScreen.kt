@@ -3,6 +3,7 @@ package com.talkora.ui.friends
 import com.talkora.core.contracts.isRelay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +54,7 @@ import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.Friend
 import com.talkora.core.contracts.FriendRepository
 import com.talkora.core.contracts.FriendState
+import com.talkora.core.contracts.MutualFriendPreview
 import com.talkora.core.contracts.PresenceRepository
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.ProfileRepository
@@ -59,6 +63,7 @@ import com.talkora.ui.components.SoftCircleIconButton
 import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.TalkoraEmptyState
+import com.talkora.ui.components.formatRequestAge
 import com.talkora.ui.components.toUserMessage
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.components.SettingsRow
@@ -206,6 +211,8 @@ fun FriendsScreen(
     onCall: (Friend, Boolean) -> Unit,
     onMyCode: () -> Unit,
     onDismissFeedback: () -> Unit = {},
+    showRequests: Boolean? = null,
+    onShowRequestsChange: ((Boolean) -> Unit)? = null,
     /** Friends' stories, drawn over the tabs. */
     stories: @Composable () -> Unit = {},
 ) {
@@ -214,7 +221,12 @@ fun FriendsScreen(
     var picked by remember { mutableStateOf<Friend?>(null) }
     var removing by remember { mutableStateOf<Friend?>(null) }
     var declining by remember { mutableStateOf<Set<UserId>>(emptySet()) }
-    var showRequests by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var localShowRequests by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(showRequests ?: false) }
+    val activeShowRequests = showRequests ?: localShowRequests
+    val setShowRequests: (Boolean) -> Unit = { next ->
+        localShowRequests = next
+        onShowRequestsChange?.invoke(next)
+    }
     androidx.compose.runtime.LaunchedEffect(state.busy) {
         declining = declining.filterTo(mutableSetOf()) { it in state.busy }
     }
@@ -245,9 +257,11 @@ fun FriendsScreen(
         }
         val all = state.all
         when {
-            all == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-            }
+            all == null -> com.talkora.ui.components.FriendsListSkeleton(
+                requestsStyle = activeShowRequests,
+                rows = 6,
+                modifier = Modifier.fillMaxSize(),
+            )
             all.isEmpty() -> TalkoraEmptyState(
                 icon = TalkoraIcons.Friends,
                 title = "No friends yet",
@@ -268,37 +282,49 @@ fun FriendsScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         com.talkora.ui.components.TalkoraFilterPill(
-                            label = "Friends", selected = !showRequests, compact = true, onClick = { showRequests = false },
+                            label = "Friends", selected = !activeShowRequests, compact = true, onClick = { setShowRequests(false) },
                         )
                         com.talkora.ui.components.TalkoraFilterPill(
-                            label = "Requests", selected = showRequests, compact = true,
-                            badgeCount = state.incoming.size, onClick = { showRequests = true },
+                            label = "Requests", selected = activeShowRequests, compact = true,
+                            badgeCount = state.incoming.size, onClick = { setShowRequests(true) },
                         )
                     }
                 }
-                if (showRequests) {
+                if (activeShowRequests) {
                     item(key = "h-in") { Header(if (state.incoming.isEmpty()) "Received" else "Received (${state.incoming.size})") }
                     if (state.incoming.isEmpty()) item(key = "in-none") { Note("No one is waiting for an answer.") }
                     items(state.incoming, key = { "in-" + it.user.value }) { f ->
                         val isBusy = f.user in state.busy
                         val isDeclining = isBusy && f.user in declining
                         val isAccepting = isBusy && !isDeclining
-                        PersonRow(f.name, "@" + f.username, f.photo, false, user = f.user) {
-                            SmallButton("Accept", primary = true, busy = isAccepting, enabled = !isBusy) {
+                        FriendRequestRow(
+                            friend = f,
+                            accepting = isAccepting,
+                            declining = isDeclining,
+                            enabled = !isBusy,
+                            onAccept = {
                                 declining = declining - f.user
                                 onAnswer(f.user, true)
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            SmallButton("Decline", busy = isDeclining, enabled = !isBusy) {
+                            },
+                            onDecline = {
                                 declining = declining + f.user
                                 onAnswer(f.user, false)
-                            }
-                        }
+                            },
+                        )
                     }
                     item(key = "h-out") { Header(if (state.outgoing.isEmpty()) "Sent" else "Sent (${state.outgoing.size})") }
                     if (state.outgoing.isEmpty()) item(key = "out-none") { Note("Requests you send show here until they answer.") }
                     items(state.outgoing, key = { "out-" + it.user.value }) { f ->
-                        PersonRow(f.name, "Waiting for an answer", f.photo, false, user = f.user) {
+                        val age = f.since.formatRequestAge()
+                        val subtitle = when {
+                            f.mutualCount > 0 -> {
+                                val label = if (f.mutualCount == 1) "1 mutual friend" else "${f.mutualCount} mutual friends"
+                                if (age.isNotEmpty()) "$label · $age" else label
+                            }
+                            age.isNotEmpty() -> "Waiting · $age"
+                            else -> "Waiting for an answer"
+                        }
+                        PersonRow(f.name, subtitle, f.photo, false, user = f.user) {
                             SmallButton("Cancel", busy = f.user in state.busy) { onCancel(f.user) }
                         }
                     }
@@ -394,20 +420,46 @@ fun AddFriendScreen(
                 "Type at least 3 letters of their username.", color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(20.dp),
             )
-            state.searching && state.results.isEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-            }
+            state.searching && state.results.isEmpty() -> com.talkora.ui.components.SearchResultsSkeleton(
+                rows = 5,
+                modifier = Modifier.padding(top = 8.dp),
+            )
             state.results.isEmpty() -> Text("Nobody found with that username.", color = colors.textSecondary, modifier = Modifier.padding(20.dp))
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(state.results, key = { it.id.value }) { p ->
                 val busy = p.id in state.busy
-                PersonRow(p.displayName.ifBlank { p.username }, "@" + p.username, p.photo, false, user = p.id) {
+                PersonRow(
+                    name = p.displayName.ifBlank { p.username },
+                    line = "@" + p.username,
+                    photo = p.photo,
+                    online = false,
+                    onClick = { if (!busy) onOpen(p) },
+                    user = p.id,
+                ) {
                     when (state.stateOf(p.id)) {
                         FriendState.FRIEND -> SmallButton("Message", primary = true, busy = busy) { onOpen(p) }
                         FriendState.INCOMING -> SmallButton("Accept", primary = true, busy = busy) { onAccept(p.id) }
-                        FriendState.OUTGOING -> Text("Requested", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
-                        null -> SmallButton("Add", primary = true, busy = busy) { onAdd(p) }
+                        FriendState.OUTGOING -> {
+                            SoftCircleIconButton(
+                                icon = TalkoraIcons.ChatBubble,
+                                contentDescription = "Send message request",
+                                onClick = { if (!busy) onOpen(p) },
+                                size = 36.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Requested", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
+                        }
+                        null -> {
+                            SoftCircleIconButton(
+                                icon = TalkoraIcons.ChatBubble,
+                                contentDescription = "Send message request",
+                                onClick = { if (!busy) onOpen(p) },
+                                size = 36.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            SmallButton("Add", primary = true, busy = busy) { onAdd(p) }
+                        }
                     }
                 }
             }
@@ -466,6 +518,175 @@ private fun PersonRow(
             Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically) { actions() }
+    }
+}
+
+@Composable
+private fun FriendRequestRow(
+    friend: Friend,
+    accepting: Boolean,
+    declining: Boolean,
+    enabled: Boolean,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val age = friend.since.formatRequestAge()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TalkoraAvatar(
+            name = friend.name,
+            photo = friend.photo,
+            size = 80.dp,
+            isOnline = false,
+            ring = com.talkora.ui.relay.verifiedRing(friend.user),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = friend.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                com.talkora.ui.relay.NameBadge(
+                    user = friend.user,
+                    size = 16.dp,
+                    modifier = Modifier.padding(start = 5.dp),
+                    name = friend.name,
+                    photo = friend.photo,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            if (friend.mutualCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (friend.mutualPreviews.isNotEmpty()) {
+                        MutualAvatarsStack(friend.mutualPreviews)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    val mutualLabel = if (friend.mutualCount == 1) "1 mutual friend" else "${friend.mutualCount} mutual friends"
+                    val metaText = if (age.isNotEmpty()) "$mutualLabel · $age" else mutualLabel
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                val handle = if (friend.username.isNotBlank()) "@${friend.username}" else ""
+                val metaText = listOf(handle, age).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (metaText.isNotEmpty()) {
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RequestActionButton(
+                    label = "Accept",
+                    primary = true,
+                    busy = accepting,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAccept,
+                )
+                RequestActionButton(
+                    label = "Decline",
+                    primary = false,
+                    busy = declining,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDecline,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MutualAvatarsStack(previews: List<MutualFriendPreview>) {
+    val colors = TalkoraTheme.colors
+    val shown = previews.take(2)
+    val avatarSize = 22.dp
+    val step = 15.dp
+    val totalWidth = if (shown.size <= 1) avatarSize else avatarSize + step * (shown.size - 1)
+    Box(modifier = Modifier.width(totalWidth).height(avatarSize)) {
+        shown.forEachIndexed { index, preview ->
+            Box(
+                modifier = Modifier
+                    .padding(start = step * index)
+                    .size(avatarSize)
+                    .border(1.5.dp, colors.background, CircleShape)
+                    .padding(1.5.dp),
+            ) {
+                TalkoraAvatar(
+                    name = preview.name.ifBlank { "?" },
+                    photo = preview.photo,
+                    size = avatarSize - 3.dp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RequestActionButton(
+    label: String,
+    primary: Boolean,
+    busy: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val active = enabled && !busy
+    Surface(
+        onClick = onClick,
+        enabled = active,
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            primary && active -> colors.accent
+            primary -> colors.accent.copy(alpha = 0.45f)
+            active -> colors.surfaceSubtle
+            else -> colors.surfaceSubtle.copy(alpha = 0.55f)
+        },
+        modifier = modifier.height(38.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+            if (busy) {
+                CircularProgressIndicator(
+                    color = if (primary) colors.onAccent else colors.textPrimary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp),
+                )
+            } else {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (primary) colors.onAccent else colors.textPrimary.copy(alpha = if (active) 1f else 0.5f),
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 

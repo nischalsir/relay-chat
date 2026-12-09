@@ -132,6 +132,7 @@ fun RequestsScreen(
     friendRequests: List<com.talkora.core.contracts.Friend> = emptyList(),
     busyFriends: Set<com.talkora.core.contracts.UserId> = emptySet(),
     onAnswerFriend: (com.talkora.core.contracts.UserId, Boolean) -> Unit = { _, _ -> },
+    loading: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     Column(
@@ -139,7 +140,9 @@ fun RequestsScreen(
     ) {
         Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Requests", onBack = onBack) }
         error?.let { TalkoraErrorBanner(message = it, onDismiss = onDismissError, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-        if (requests.isEmpty() && friendRequests.isEmpty()) {
+        if (loading && requests.isEmpty() && friendRequests.isEmpty()) {
+            com.talkora.ui.components.FriendsListSkeleton(requestsStyle = true, rows = 5)
+        } else if (requests.isEmpty() && friendRequests.isEmpty()) {
             TalkoraEmptyState(
                 icon = TalkoraIcons.PersonCircle,
                 title = "No requests",

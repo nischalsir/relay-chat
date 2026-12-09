@@ -95,6 +95,7 @@ internal data class InboxCard(
     @SerialName("member_ids") val memberIds: List<String>? = null,
     @SerialName("is_admin") val isAdmin: Boolean? = null,
     @SerialName("has_left") val hasLeft: Boolean? = null,
+    @SerialName("pinned_at") val pinnedAt: String? = null,
 ) {
     private val group get() = type == "group"
 
@@ -132,6 +133,7 @@ internal data class InboxCard(
         members = memberIds?.joinToString(","),
         admin = isAdmin == true,
         hasLeft = hasLeft == true,
+        pinnedAt = if (pinned) pinnedAt?.let(::millis) else null,
     )
 
     private val ownName get() = otherDisplayName?.ifEmpty { null } ?: otherUsername.orEmpty()

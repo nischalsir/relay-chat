@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.heightIn
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -44,16 +45,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.talkora.core.contracts.MediaRef
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
@@ -76,6 +86,7 @@ fun SoftPillTextField(
     enabled: Boolean = true,
     isError: Boolean = false,
     supportingText: String? = null,
+    errorText: String? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -140,14 +151,47 @@ fun SoftPillTextField(
                 }
             }
         }
-        if (supportingText != null) {
+        if (errorText != null) {
+            FieldError(
+                message = errorText,
+                modifier = Modifier.padding(start = 6.dp, top = 6.dp),
+            )
+        } else if (supportingText != null) {
             Text(
                 text = supportingText,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (isError) colors.destructive else colors.textSecondary,
-                modifier = Modifier.padding(start = 10.dp, top = 5.dp),
+                color = if (isError) colors.destructive else colors.textMuted,
+                modifier = Modifier.padding(start = 6.dp, top = 6.dp),
             )
         }
+    }
+}
+
+/** A red ⓘ line that explains what is wrong, shown right under the field it is about. */
+@Composable
+fun FieldError(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TalkoraTheme.colors
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = TalkoraIcons.Info,
+            contentDescription = null,
+            tint = colors.destructive,
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .size(15.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.destructive,
+        )
     }
 }
 
@@ -160,6 +204,7 @@ fun SoftPillPasswordField(
     label: String? = null,
     isError: Boolean = false,
     supportingText: String? = null,
+    errorText: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -171,6 +216,7 @@ fun SoftPillPasswordField(
         label = label,
         isError = isError,
         supportingText = supportingText,
+        errorText = errorText,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
@@ -272,7 +318,8 @@ fun SecondaryPillButton(
 }
 
 /**
- * Dashed rounded-square photo picker echoing the "You +" tile in the visual reference.
+ * Round dashed-ring photo slot matching the Flutter profile setup picker:
+ * 28 rounded accent dashes around the chosen photo (or first initial / person icon) with a camera badge.
  */
 @Composable
 fun DashedAvatarPicker(
@@ -281,49 +328,92 @@ fun DashedAvatarPicker(
     localUri: Uri?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
 ) {
     val colors = TalkoraTheme.colors
     val hasPhoto = (localUri != null && localUri != Uri.EMPTY) || photo != null
+    val model: Any? = localUri?.takeIf { it != Uri.EMPTY } ?: photo
+    val letter = remember(name) { name.trim().firstOrNull()?.uppercase() ?: "" }
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         modifier = modifier
-            .size(96.dp)
-            .clip(if (photo != null || localUri != null) CircleShape else RoundedCornerShape(26.dp))
-            .background(colors.surfaceSubtle)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .size(size)
+            .pressScale(interactionSource, pressedScale = 0.96f)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = if (hasPhoto) "Change photo" else "Add photo"
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
-        if (hasPhoto) {
-            TalkoraAvatar(
-                name = name,
-                photo = photo,
-                localUri = localUri,
-                size = 96.dp,
-            )
-        } else {
-            Canvas(modifier = Modifier.fillMaxSize().padding(2.dp)) {
-                drawRoundRect(
-                    color = colors.dashedBorder,
-                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-                    style = Stroke(
-                        width = 1.6.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f),
-                    ),
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val dashes = 28
+            val gapFraction = 0.45f
+            val stepDeg = 360f / dashes
+            val sweepDeg = stepDeg * (1f - gapFraction)
+            val strokePx = 2.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+            val topLeft = Offset(inset, inset)
+            for (i in 0 until dashes) {
+                drawArc(
+                    color = colors.accent,
+                    startAngle = i * stepDeg,
+                    sweepAngle = sweepDeg,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
                 )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = TalkoraIcons.Plus,
-                    contentDescription = "Add profile photo",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(24.dp),
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(6.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceSubtle),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (model != null) {
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Spacer(Modifier.height(4.dp))
+            } else if (letter.isEmpty()) {
+                Icon(
+                    imageVector = TalkoraIcons.PersonCircle,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(40.dp),
+                )
+            } else {
                 Text(
-                    text = "Photo",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = letter,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = colors.textSecondary,
                 )
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(colors.accent)
+                .border(2.5.dp, colors.background, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = TalkoraIcons.Camera,
+                contentDescription = null,
+                tint = colors.onAccent,
+                modifier = Modifier.size(15.dp),
+            )
         }
     }
 }

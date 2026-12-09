@@ -107,6 +107,12 @@ class InMemoryProfileRepository(private val b: InMemoryBackend) : ProfileReposit
     override fun observe(userId: UserId): Flow<Profile?> =
         if (userId == b.me.id) b.myProfile else flowOf(b.profile(userId))
 
+    override suspend fun isUsernameAvailable(username: String): AppResult<Boolean> {
+        val clean = username.trim().lowercase()
+        if (!Regex("^[a-z0-9_]{3,20}$").matches(clean)) return AppResult.Success(false)
+        return AppResult.Success(b.people.none { it.username == clean } && (b.myProfile.value.username == clean || b.myProfile.value.username != clean))
+    }
+
     override suspend fun claimUsername(username: String): AppResult<Unit> {
         val clean = username.trim().lowercase()
         if (!Regex("^[a-z0-9_]{3,20}$").matches(clean)) return fail(AppError.InvalidInput("username"))

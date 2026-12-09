@@ -149,6 +149,63 @@ object TalkoraIcons {
         }
     }
 
+    val ArrowRight: ImageVector by lazy {
+        strokeIcon("ArrowRight") {
+            strokePath(2f) {
+                moveTo(5f, 12f)
+                lineTo(19f, 12f)
+                moveTo(13f, 6f)
+                lineTo(19f, 12f)
+                lineTo(13f, 18f)
+            }
+        }
+    }
+
+    val Bookmark: ImageVector by lazy {
+        strokeIcon("Bookmark") {
+            strokePath(1.85f) {
+                moveTo(6.5f, 4.5f)
+                curveTo(6.5f, 3.67f, 7.17f, 3f, 8f, 3f)
+                lineTo(16f, 3f)
+                curveTo(16.83f, 3f, 17.5f, 3.67f, 17.5f, 4.5f)
+                lineTo(17.5f, 20.5f)
+                lineTo(12f, 16.5f)
+                lineTo(6.5f, 20.5f)
+                close()
+            }
+        }
+    }
+
+    val BookmarkFilled: ImageVector by lazy {
+        strokeIcon("BookmarkFilled") {
+            fillPath {
+                moveTo(6.5f, 4.5f)
+                curveTo(6.5f, 3.67f, 7.17f, 3f, 8f, 3f)
+                lineTo(16f, 3f)
+                curveTo(16.83f, 3f, 17.5f, 3.67f, 17.5f, 4.5f)
+                lineTo(17.5f, 20.5f)
+                lineTo(12f, 16.5f)
+                lineTo(6.5f, 20.5f)
+                close()
+            }
+        }
+    }
+
+    val Heart: ImageVector by lazy {
+        strokeIcon("Heart") {
+            strokePath(1.9f) {
+                moveTo(12f, 20.5f)
+                curveTo(12f, 20.5f, 3.5f, 15.1f, 3.5f, 9.2f)
+                curveTo(3.5f, 6.2f, 5.8f, 4f, 8.6f, 4f)
+                curveTo(10.3f, 4f, 11.4f, 4.9f, 12f, 6f)
+                curveTo(12.6f, 4.9f, 13.7f, 4f, 15.4f, 4f)
+                curveTo(18.2f, 4f, 20.5f, 6.2f, 20.5f, 9.2f)
+                curveTo(20.5f, 15.1f, 12f, 20.5f, 12f, 20.5f)
+                close()
+            }
+        }
+    }
+
     val Plus: ImageVector by lazy {
         strokeIcon("Plus") {
             strokePath {
@@ -991,6 +1048,70 @@ object TalkoraIcons {
                 arcTo(8f, 8f, 0f, true, true, 12f, 4f)
                 moveTo(12f, 8.5f); lineTo(12f, 12.8f)
                 moveTo(12f, 15.8f); lineTo(12.01f, 15.8f)
+            }
+        }
+    }
+
+    /** Scissors: trim/cut a music clip in the Note music sheet. */
+    val Scissors: ImageVector by lazy {
+        strokeIcon("Scissors") {
+            strokePath {
+                moveTo(6.5f, 4.5f)
+                arcTo(2.7f, 2.7f, 0f, true, true, 6.5f, 9.9f)
+                arcTo(2.7f, 2.7f, 0f, true, true, 6.5f, 4.5f)
+                moveTo(6.5f, 14.1f)
+                arcTo(2.7f, 2.7f, 0f, true, true, 6.5f, 19.5f)
+                arcTo(2.7f, 2.7f, 0f, true, true, 6.5f, 14.1f)
+                moveTo(20f, 5.2f); lineTo(8.5f, 15.2f)
+                moveTo(14.3f, 14.3f); lineTo(20f, 18.8f)
+                moveTo(8.5f, 8.8f); lineTo(12f, 11.8f)
+            }
+        }
+    }
+
+    /** Artist palette: opens the Note Bubble Editor. */
+    val Palette: ImageVector by lazy {
+        strokeIcon("Palette") {
+            strokePath {
+                moveTo(12f, 3.2f)
+                curveTo(7.1f, 3.2f, 3.2f, 7.1f, 3.2f, 12f)
+                curveTo(3.2f, 16.9f, 7.1f, 20.8f, 12f, 20.8f)
+                curveTo(13.2f, 20.8f, 14.1f, 19.9f, 14.1f, 18.8f)
+                curveTo(14.1f, 18.3f, 13.9f, 17.8f, 13.6f, 17.4f)
+                curveTo(13.3f, 17f, 13.5f, 16.3f, 14.1f, 16.3f)
+                lineTo(16.1f, 16.3f)
+                curveTo(18.7f, 16.3f, 20.8f, 14.2f, 20.8f, 11.6f)
+                curveTo(20.8f, 6.9f, 16.9f, 3.2f, 12f, 3.2f)
+                close()
+            }
+            fillPath {
+                moveTo(8.3f, 10.6f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 6.1f, 10.6f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 8.3f, 10.6f); close()
+                moveTo(10.8f, 7.2f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 8.6f, 7.2f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 10.8f, 7.2f); close()
+                moveTo(15.2f, 7.4f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 13f, 7.4f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 15.2f, 7.4f); close()
+                moveTo(17.9f, 10.7f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 15.7f, 10.7f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 17.9f, 10.7f); close()
+            }
+        }
+    }
+
+    /** Beamed eighth-note music icon for the Note composer. */
+    val MusicNote: ImageVector by lazy {
+        strokeIcon("MusicNote") {
+            strokePath {
+                moveTo(9.5f, 17f); lineTo(9.5f, 6.2f); lineTo(19.5f, 4.5f); lineTo(19.5f, 15.2f)
+                moveTo(9.5f, 17f)
+                arcTo(2.4f, 2.1f, 0f, true, true, 4.7f, 17f)
+                arcTo(2.4f, 2.1f, 0f, true, true, 9.5f, 17f)
+                moveTo(19.5f, 15.2f)
+                arcTo(2.4f, 2.1f, 0f, true, true, 14.7f, 15.2f)
+                arcTo(2.4f, 2.1f, 0f, true, true, 19.5f, 15.2f)
             }
         }
     }

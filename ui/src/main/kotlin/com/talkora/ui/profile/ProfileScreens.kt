@@ -137,6 +137,16 @@ fun ProfileScreen(
         }
     }
 
+    if (me == null) {
+        com.talkora.ui.components.ProfileDetailsSkeleton(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .navigationBarsPadding(),
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()

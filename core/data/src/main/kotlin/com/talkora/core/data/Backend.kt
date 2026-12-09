@@ -79,6 +79,7 @@ internal fun createThrowawayClient(config: BackendConfig): SupabaseClient =
             enableLifecycleCallbacks = false
             autoSetupPlatform = false
         }
+        install(Postgrest)
     }
 
 /** Chat files in Cloudflare R2, reached through the media-link function as the signed-in user. */

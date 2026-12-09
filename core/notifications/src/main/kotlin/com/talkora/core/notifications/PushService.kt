@@ -70,7 +70,7 @@ internal class PushHandler @Inject constructor(
                         else if (data["type"] == "encrypted") opened ?: "New message"
                         else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
-                        if (hidden) null else avatars.round("avatars/" + data["senderAvatar"].orEmpty()), request || hidden,
+                        if (hidden) null else avatarOf(data["senderAvatar"]), request || hidden,
                         group = data["groupName"]?.takeIf { !hidden && it.isNotBlank() },
                         accountId = me.userId.value,
                     ),
@@ -87,8 +87,11 @@ internal class PushHandler @Inject constructor(
             "friend" -> {
                 sync.nudge()
                 notifications.friend(
-                    data["senderId"].orEmpty(), data["senderName"].orEmpty(), data["what"] == "request",
-                    avatars.round("avatars/" + data["senderAvatar"].orEmpty()),
+                    senderId = data["senderId"].orEmpty(),
+                    name = data["senderName"].orEmpty(),
+                    request = data["what"] == "request",
+                    picture = avatarOf(data["senderAvatar"]),
+                    accountId = me.userId.value,
                 )
             }
             "call" -> {
@@ -109,9 +112,11 @@ internal class PushHandler @Inject constructor(
         }
     }
 
+    private suspend fun avatarOf(path: String?) = path?.takeIf { it.isNotBlank() }?.let { avatars.round("avatars/$it") }
+
     private suspend fun missed(data: Map<String, String>) = notifications.missedCall(
         data["callId"].orEmpty(), data["conversationId"].orEmpty(), data["callerName"].orEmpty(), data["video"] == "true",
-        avatars.round("avatars/" + data["callerAvatar"].orEmpty()),
+        avatarOf(data["callerAvatar"]),
     )
 }
 

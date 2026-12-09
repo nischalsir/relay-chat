@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -441,6 +442,82 @@ internal fun FileAttachmentCard(
     }
 }
 
+private data class LinkCardPresentation(
+    val label: String,
+    val accent: Color,
+    val isVideo: Boolean = false,
+    val isPortrait: Boolean = false,
+    val isWideCard: Boolean = false,
+)
+
+private fun linkCardPresentation(preview: LinkPreview, fallbackAccent: Color): LinkCardPresentation {
+    val raw = preview.url.lowercase()
+    val host = raw
+        .substringAfter("://", raw)
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+        .removePrefix("www.")
+        .removePrefix("m.")
+        .removePrefix("mobile.")
+    val path = "/" + raw.substringAfter("://", raw).substringAfter('/', "").substringBefore('?')
+    fun hostIs(vararg domains: String) = domains.any { d -> host == d || host.endsWith(".$d") }
+
+    return when {
+        hostIs("youtube.com", "youtu.be") -> {
+            val shorts = "/shorts/" in path
+            LinkCardPresentation(
+                label = if (shorts) "YouTube Shorts" else "YouTube",
+                accent = Color(0xFFFF0000),
+                isVideo = true,
+                isPortrait = shorts,
+            )
+        }
+        hostIs("instagram.com", "instagr.am") -> {
+            val reel = "/reel/" in path || "/reels/" in path
+            LinkCardPresentation(
+                label = if (reel) "Instagram Reel" else "Instagram",
+                accent = Color(0xFFE1306C),
+                isVideo = reel,
+                isPortrait = reel,
+            )
+        }
+        hostIs("facebook.com", "fb.watch", "fb.com") -> {
+            val reel = "/reel/" in path || "/share/r/" in path || host == "fb.watch"
+            val video = reel || "/watch" in path || "/videos/" in path || "/share/v/" in path
+            LinkCardPresentation(
+                label = if (reel) "Facebook Reel" else "Facebook",
+                accent = Color(0xFF1877F2),
+                isVideo = video,
+                isPortrait = reel,
+            )
+        }
+        hostIs("github.com") -> LinkCardPresentation(
+            label = "GitHub",
+            accent = Color(0xFF6E7681),
+            isWideCard = true,
+        )
+        hostIs("tiktok.com") -> LinkCardPresentation(
+            label = "TikTok",
+            accent = Color(0xFFFF0050),
+            isVideo = true,
+            isPortrait = true,
+        )
+        hostIs("x.com", "twitter.com") -> LinkCardPresentation(
+            label = "X",
+            accent = fallbackAccent,
+        )
+        hostIs("reddit.com", "redd.it") -> LinkCardPresentation(
+            label = "Reddit",
+            accent = Color(0xFFFF4500),
+        )
+        else -> LinkCardPresentation(
+            label = preview.site?.takeIf { it.isNotBlank() } ?: host.ifBlank { "Website" },
+            accent = fallbackAccent,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LinkPreviewCard(
@@ -454,28 +531,160 @@ internal fun LinkPreviewCard(
     val colors = TalkoraTheme.colors
     val uri = LocalUriHandler.current
     val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    val style = remember(preview.url, preview.site, colors.accent) {
+        linkCardPresentation(preview, colors.accent)
+    }
+    val image = preview.localImage ?: preview.image
+
     Column(
         Modifier
             .padding(bottom = 6.dp)
-            .widthIn(max = 270.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(ink.copy(alpha = if (darkBubble) 0.14f else 0.06f))
+            .widthIn(min = 216.dp, max = 274.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ink.copy(alpha = if (darkBubble) 0.14f else 0.065f))
             .combinedClickable(
                 onClick = { if (selectionMode) onSelectClick() else runCatching { uri.openUri(preview.url) } },
                 onLongClick = onLongClick,
             ),
     ) {
-        val image = preview.localImage ?: preview.image
         if (image != null) {
-            AsyncImage(
-                model = image, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(140.dp),
-            )
+            val imageModifier = when {
+                style.isPortrait -> Modifier.fillMaxWidth().height(186.dp)
+                style.isWideCard -> Modifier.fillMaxWidth().aspectRatio(1.91f)
+                style.isVideo -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                else -> Modifier.fillMaxWidth().height(146.dp)
+            }
+            Box(modifier = imageModifier.background(Color.Black.copy(alpha = 0.18f))) {
+                AsyncImage(
+                    model = image,
+                    contentDescription = preview.title ?: style.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Subtle bottom scrim so the platform badge is always readable
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f)),
+                            ),
+                        ),
+                )
+                if (style.isVideo) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = TalkoraIcons.Play,
+                            contentDescription = "Play ${style.label}",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                // Platform pill at bottom-left of thumbnail
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(style.accent),
+                        )
+                        Text(
+                            text = style.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            preview.title?.let { Text(it, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            preview.description?.let { Text(it, fontSize = 13.sp, color = ink.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            preview.site?.let { Text(it, fontSize = 12.sp, color = ink.copy(alpha = 0.6f), maxLines = 1) }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (image == null) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp, end = 9.dp)
+                        .width(3.dp)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(style.accent),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                if (image == null) {
+                    Text(
+                        text = style.label,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (darkBubble) ink.copy(alpha = 0.78f) else style.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(1.dp))
+                }
+                preview.title?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = it,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        color = ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                preview.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = it,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.5.sp,
+                        color = ink.copy(alpha = 0.76f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                val domain = preview.site?.takeIf { it.isNotBlank() && !it.equals(style.label, ignoreCase = true) }
+                    ?: runCatching { java.net.URL(preview.url).host.removePrefix("www.") }.getOrNull()
+                if (domain != null) {
+                    Text(
+                        text = domain,
+                        fontSize = 11.5.sp,
+                        color = ink.copy(alpha = 0.58f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
         }
     }
 }

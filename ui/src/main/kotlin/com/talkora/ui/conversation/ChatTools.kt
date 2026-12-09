@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -187,7 +189,7 @@ fun ChatSearchBar(search: ChatSearch, onWords: (String) -> Unit, onClose: () -> 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(onClick = onClose, shape = RoundedCornerShape(20.dp), color = colors.surfaceSubtle, modifier = Modifier.size(40.dp)) {
@@ -230,6 +232,7 @@ fun ChatSearchResults(search: ChatSearch, myName: String, peerName: String, onPi
         when {
             search.words.trim().length < 2 -> Hint("Type at least two letters.")
             search.error != null -> Hint(search.error)
+            search.results.isEmpty() && search.searching -> com.talkora.ui.components.SearchResultsSkeleton(rows = 5, modifier = Modifier.padding(top = 8.dp))
             search.results.isEmpty() && !search.searching -> Hint("Nothing found.")
             else -> LazyColumn(contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(search.results, key = { it.id.value }) { message ->
@@ -349,9 +352,7 @@ fun StarredScreen(vm: StarredViewModel, lockedChats: Set<String>, onBack: () -> 
         Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Starred messages", onBack = onBack) }
         val shown = items?.filterNot { it.conversationId.value in lockedChats }
         when {
-            shown == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-            }
+            shown == null -> com.talkora.ui.components.SearchResultsSkeleton(rows = 6, modifier = Modifier.padding(top = 8.dp))
             shown.isEmpty() -> TalkoraEmptyState(
                 icon = TalkoraIcons.PinOutline,
                 title = "No starred messages",
@@ -575,19 +576,98 @@ fun ScheduledSheet(items: List<com.talkora.core.contracts.ScheduledMessage>, onC
 @Composable
 fun LinkPreviewDraft(preview: com.talkora.core.contracts.LinkPreview, onRemove: () -> Unit) {
     val colors = TalkoraTheme.colors
-    Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceSubtle, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceSubtle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             (preview.localImage ?: preview.image)?.let {
-                coil3.compose.AsyncImage(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
+                coil3.compose.AsyncImage(
+                    model = it,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
                 Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(preview.title ?: preview.site ?: preview.url, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                (preview.description ?: preview.site)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                preview.site?.takeIf { it.isNotBlank() }?.let { site ->
+                    Text(
+                        text = site,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = preview.title ?: preview.site ?: preview.url,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                preview.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Surface(onClick = onRemove, shape = RoundedCornerShape(16.dp), color = Color.Transparent, modifier = Modifier.size(36.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Close, contentDescription = "Remove preview", tint = colors.textSecondary, modifier = Modifier.size(16.dp)) }
+            }
+        }
+    }
+}
+
+/** Shimmer skeleton shown briefly in the composer while fetching Open Graph / oEmbed metadata for a typed link. */
+@Composable
+fun LinkPreviewLoadingBar(onCancel: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    val brush = com.talkora.ui.components.rememberShimmerBrush()
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceSubtle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            com.talkora.ui.components.SkeletonBox(
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(10.dp),
+                brush = brush,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                com.talkora.ui.components.SkeletonBox(
+                    modifier = Modifier.fillMaxWidth(0.35f).height(10.dp),
+                    shape = RoundedCornerShape(5.dp),
+                    brush = brush,
+                )
+                Spacer(Modifier.height(6.dp))
+                com.talkora.ui.components.SkeletonBox(
+                    modifier = Modifier.fillMaxWidth(0.72f).height(13.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    brush = brush,
+                )
+            }
+            Surface(onClick = onCancel, shape = RoundedCornerShape(16.dp), color = Color.Transparent, modifier = Modifier.size(32.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Close, contentDescription = "Cancel preview", tint = colors.textSecondary, modifier = Modifier.size(15.dp)) }
             }
         }
     }

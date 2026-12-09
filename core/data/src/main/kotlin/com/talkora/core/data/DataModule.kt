@@ -100,6 +100,7 @@ internal object DataModule {
     fun auth(
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
         files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, stickers: DeviceStickers, drafts: DeviceDrafts,
+        profileCache: ProfileCache,
         vault: AccountVault,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
     ): AuthRepository =
@@ -110,6 +111,7 @@ internal object DataModule {
             looks.clear()
             drafts.clear()
             stickers.clear()
+            profileCache.clear()
         }, scope, afterSignOut = { vault.onActiveSignedOut() }) { before.forEach { it.run() } }
 
     @Provides @Singleton
@@ -118,7 +120,7 @@ internal object DataModule {
             .addMigrations(
                 LocalDatabase.toVersion2, LocalDatabase.toVersion3, LocalDatabase.toVersion4, LocalDatabase.toVersion5,
                 LocalDatabase.toVersion6, LocalDatabase.toVersion7, LocalDatabase.toVersion8, LocalDatabase.toVersion9,
-                LocalDatabase.toVersion10, LocalDatabase.toVersion11,
+                LocalDatabase.toVersion10, LocalDatabase.toVersion11, LocalDatabase.toVersion12,
             )
             .build()
 
@@ -392,8 +394,29 @@ internal object DataModule {
     fun callHints(engine: SyncEngine): CallHints = engine
 
     @Provides @Singleton
-    fun profiles(client: SupabaseClient, account: Account, dao: ChatDao, @ApplicationContext context: Context): ProfileRepository =
-        SupabaseProfileRepository(client, account, dao::nickname, BitmapPhotoEncoder(context), CoverPhotoEncoder(context))
+    fun profileCache(@ApplicationContext context: Context, vault: AccountVault): ProfileCache =
+        AndroidProfileCache(context, vault.scopedName("profile_cache"))
+
+    @Provides @Singleton
+    fun profiles(
+        client: SupabaseClient,
+        account: Account,
+        dao: ChatDao,
+        files: StoredFiles,
+        profileCache: ProfileCache,
+        @ApplicationContext context: Context,
+    ): ProfileRepository =
+        SupabaseProfileRepository(
+            client = client,
+            account = account,
+            nicknames = dao::nickname,
+            photos = BitmapPhotoEncoder(context),
+            covers = CoverPhotoEncoder(context),
+            cache = profileCache,
+            prefetch = { path ->
+                if (files.kept(path) == null) runCatching { files.get(path, confirmReceipt = false) }
+            },
+        )
 
     @Provides @Singleton
     fun settings(client: SupabaseClient, account: Account, store: SecureStore): SettingsRepository =

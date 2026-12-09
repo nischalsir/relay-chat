@@ -44,6 +44,8 @@ internal class SupabaseProfileRepository(
     private val nicknames: (String) -> Flow<String?> = { flowOf(null) },
     private val photos: PhotoEncoder,
     private val covers: PhotoEncoder = photos,
+    private val cache: ProfileCache? = null,
+    private val prefetch: suspend (String) -> Unit = {},
 ) : ProfileRepository {
     /** People seen by the current account, keyed by viewer so accounts never share them. */
     private val known = MutableStateFlow(emptyMap<Pair<String?, String>, Profile?>())
@@ -56,15 +58,25 @@ internal class SupabaseProfileRepository(
     override fun observe(userId: UserId): Flow<Profile?> =
         account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().flatMapLatest { me ->
             if (me != null && userId.value == me) return@flatMapLatest observeMe()
-            // What is known now, then whatever the server says. Never waits for the network.
+            // Hydrate from local disk cache immediately so friend details (cover photo, avatar, bio, links)
+            // appear on the first frame and remain available offline, then refresh from the server.
             channelFlow {
-                if (me != null) launch { load(me, userId.value) }
                 val key = me to userId.value
+                if (me != null && key !in known.value) {
+                    cache?.get(me, userId.value)?.let { cached ->
+                        known.update { if (key in it) it else it + (key to cached) }
+                    }
+                }
+                if (me != null) launch { load(me, userId.value) }
                 combine(known.map { it[key] }, nicknames(userId.value)) { profile, name ->
                     if (name == null) profile else profile?.copy(displayName = name)
                 }.distinctUntilChanged().collect { send(it) }
             }
         }
+
+    override suspend fun isUsernameAvailable(username: String): AppResult<Boolean> = attempt {
+        rpc("username_available") { put("username", username) }.decodeAs<Boolean>()
+    }
 
     override suspend fun claimUsername(username: String): AppResult<Unit> = attempt {
         rpc("claim_username") { put("username", username) }
@@ -141,6 +153,13 @@ internal class SupabaseProfileRepository(
     }
 
     override fun observeBlocked(): Flow<List<Profile>> = channelFlow {
+        account.userId?.let { me ->
+            if (me !in blocked.value) {
+                cache?.getBlocked(me)?.let { cached ->
+                    blocked.update { if (me in it) it else it + (me to cached) }
+                }
+            }
+        }
         launch { attempt { loadBlocked() } }
         combine(blocked, account.state) { lists, _ -> account.userId?.let { lists[it] }.orEmpty() }
             .distinctUntilChanged()
@@ -149,7 +168,9 @@ internal class SupabaseProfileRepository(
 
     override suspend fun block(userId: UserId): AppResult<Unit> = attempt {
         rpc("block_user") { put("user_id", userId.value) }
-        known.update { it + ((account.userId to userId.value) to null) }
+        val me = account.userId
+        known.update { it + ((me to userId.value) to null) }
+        if (me != null) cache?.remove(me, userId.value)
         loadBlocked()
     }
 
@@ -182,13 +203,20 @@ internal class SupabaseProfileRepository(
                 rpc("get_profile") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
             }
         }
-        if (result is AppResult.Success) known.update { it + (key to result.value) }
+        if (result is AppResult.Success) {
+            val profile = result.value
+            known.update { it + (key to profile) }
+            if (me != null) cache?.put(me, id, profile)
+            profile?.photo?.path?.let { runCatching { prefetch(it) } }
+            profile?.coverPhoto?.path?.let { runCatching { prefetch(it) } }
+        }
     }
 
     private suspend fun loadBlocked() {
         val me = account.userId ?: return
         val list = rpc("get_blocked").decodeList<ProfileRow>().map { it.toProfile() }
         blocked.update { it + (me to list) }
+        cache?.putBlocked(me, list)
     }
 
     private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {

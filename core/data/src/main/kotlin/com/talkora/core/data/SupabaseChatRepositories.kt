@@ -134,8 +134,16 @@ internal class SupabaseConversationRepository(
         combine(dao.conversations(archived), dao.waiting(), dao.people(), pinTimes) { rows, waiting, people, times ->
             val newest = waiting.groupBy { it.conversationId }.mapValues { (_, list) -> list.last() }
             val names = people.associate { it.id to it.name }
+            val mergedPins = HashMap<String, Long>(times.size + rows.size).apply {
+                putAll(times)
+                for (row in rows) {
+                    if (!row.pinned) continue
+                    val persisted = row.pinnedAt ?: 0L
+                    if (persisted > (this[row.id] ?: 0L)) put(row.id, persisted)
+                }
+            }
             rows.map { summary(it, newest[it.id], names) }.sortedWith(
-                pinOrder({ it.pinned }, { it.id.value }, { it.lastMessage?.sentAt?.toEpochMilli() ?: 0L }, times),
+                pinOrder({ it.pinned }, { it.id.value }, { it.lastMessage?.sentAt?.toEpochMilli() ?: 0L }, mergedPins),
             )
         }.distinctUntilChanged()
 
@@ -175,7 +183,8 @@ internal class SupabaseConversationRepository(
     override suspend fun openDirect(userId: UserId): AppResult<ConversationId> {
         val opened = attempt {
             val id = remote.openDirect(userId.value)
-            if (dao.conversation(id) == null) engine.refresh()
+            val existing = dao.conversation(id)
+            if (existing == null || !existing.accepted) engine.refresh()
             id
         }
         if (opened is AppResult.Failure) return opened
@@ -186,9 +195,10 @@ internal class SupabaseConversationRepository(
     }
 
     override suspend fun setPinned(id: ConversationId, pinned: Boolean): AppResult<Unit> {
+        val now = System.currentTimeMillis()
         // Noted first, so the chat lands on top of the pins as soon as it shows as pinned.
-        account.userId?.let { pins?.set(it, id.value, pinned) }
-        return change(id) { it.copy(pinned = pinned) }
+        account.userId?.let { pins?.set(it, id.value, pinned, now) }
+        return change(id) { it.copy(pinned = pinned, pinnedAt = if (pinned) now else null) }
     }
 
     override suspend fun setArchived(id: ConversationId, archived: Boolean) = change(id) { it.copy(archived = archived) }
@@ -217,7 +227,7 @@ internal class SupabaseConversationRepository(
         val new = block(row)
         return attempt {
             remote.setState(new.id, new.pinned, new.archived, new.mutedUntil)
-            dao.setOwnState(new.id, new.pinned, new.archived, new.mutedUntil)
+            dao.setOwnState(new.id, new.pinned, new.pinnedAt, new.archived, new.mutedUntil)
         }
     }
 

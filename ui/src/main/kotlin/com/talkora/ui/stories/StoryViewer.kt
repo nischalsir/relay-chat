@@ -438,10 +438,8 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                 ) {
                     val seen = viewers.orEmpty()
                     val activityLabel = when {
-                        seen.isEmpty() && totalReactions == 0 -> "Activity"
-                        seen.isEmpty() -> "$totalReactions reaction${if (totalReactions == 1) "" else "s"}"
-                        totalReactions == 0 -> "${seen.size} viewer${if (seen.size == 1) "" else "s"}"
-                        else -> "${seen.size} · $totalReactions ❤"
+                        seen.isEmpty() -> "Activity"
+                        else -> "${seen.size} viewer${if (seen.size == 1) "" else "s"}"
                     }
                     StoryAction(
                         label = activityLabel,
@@ -819,30 +817,13 @@ private fun ViewersPanel(
                     }
                 }
             }
-            if (reactions.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(reactions.entries.sortedByDescending { it.value.size }, key = { it.key }) { (emoji, users) ->
-                        Surface(shape = CircleShape, color = colors.surfaceSubtle) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(emoji, fontSize = 16.sp)
-                                Text(users.size.toString(), style = MaterialTheme.typography.labelMedium, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
             HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.15f))
             when {
-                filteredViewers == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
-                }
+                filteredViewers == null -> com.talkora.ui.components.SearchResultsSkeleton(
+                    rows = 4,
+                    avatarSize = 48.dp,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
                 filteredViewers.isEmpty() -> Text(
                     if (viewers.isNullOrEmpty()) "Friends who open your story show up here. Anyone with read receipts off won't."
                     else "No matching viewers.",

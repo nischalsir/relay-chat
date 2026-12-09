@@ -76,6 +76,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "username_cooldown" -> AppError.InvalidInput("usernameCooldown")
     "invalid_display_name" -> AppError.InvalidInput("displayName")
     "invalid_bio" -> AppError.InvalidInput("bio")
+    "password_personal" -> AppError.InvalidInput("passwordPersonal")
     "invalid_prefix" -> AppError.InvalidInput("usernamePrefix")
     "invalid_reason" -> AppError.InvalidInput("reason")
     "needs_update" -> AppError.InvalidInput("needsUpdate")

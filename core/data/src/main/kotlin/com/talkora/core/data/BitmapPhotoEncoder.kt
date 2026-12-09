@@ -40,7 +40,7 @@ internal class BitmapPhotoEncoder(private val context: Context) : PhotoEncoder {
             if (square !== bitmap) bitmap.recycle()
             val out = ByteArrayOutputStream()
             @Suppress("DEPRECATION") // WEBP_LOSSY needs API 30.
-            square.compress(Bitmap.CompressFormat.WEBP, 85, out)
+            square.compress(Bitmap.CompressFormat.WEBP, 92, out)
             square.recycle()
             AppResult.Success(out.toByteArray())
         } catch (_: IOException) {
@@ -65,7 +65,7 @@ internal class BitmapPhotoEncoder(private val context: Context) : PhotoEncoder {
         }
 
     private companion object {
-        const val SIZE = 512
+        const val SIZE = 768
     }
 }
 
@@ -92,7 +92,7 @@ internal class CoverPhotoEncoder(private val context: Context) : PhotoEncoder {
             if (finalBitmap !== bitmap) bitmap.recycle()
             val out = ByteArrayOutputStream()
             @Suppress("DEPRECATION") // WEBP_LOSSY needs API 30.
-            finalBitmap.compress(Bitmap.CompressFormat.WEBP, 85, out)
+            finalBitmap.compress(Bitmap.CompressFormat.WEBP, 92, out)
             finalBitmap.recycle()
             AppResult.Success(out.toByteArray())
         } catch (_: IOException) {
@@ -117,6 +117,6 @@ internal class CoverPhotoEncoder(private val context: Context) : PhotoEncoder {
         }
 
     private companion object {
-        const val MAX_DIM = 1280
+        const val MAX_DIM = 1920
     }
 }

@@ -32,4 +32,33 @@ class PinOrderTest {
         val chats = listOf(Chat("a", false, 100), Chat("b", false, 300))
         assertEquals(listOf("b", "a"), order(chats, mapOf("a" to 99L)))
     }
+
+    @Test
+    fun newMessageInOlderPinDoesNotOvertakeNewerPinAndNewPinGoesOnTop() {
+        val times = mutableMapOf("a" to 100L, "b" to 200L)
+        // Pin A then B -> B is on top.
+        val initial = listOf(
+            Chat("a", pinned = true, newest = 500),
+            Chat("b", pinned = true, newest = 400),
+            Chat("c", pinned = false, newest = 600),
+        )
+        assertEquals(listOf("b", "a", "c"), order(initial, times))
+
+        // A gets a brand-new message -> B stays on top, A stays second.
+        val afterMessage = listOf(
+            Chat("a", pinned = true, newest = 999),
+            Chat("b", pinned = true, newest = 400),
+            Chat("c", pinned = false, newest = 600),
+        )
+        assertEquals(listOf("b", "a", "c"), order(afterMessage, times))
+
+        // Pin C -> new pin always comes on top.
+        times["c"] = 300L
+        val afterThirdPin = listOf(
+            Chat("a", pinned = true, newest = 999),
+            Chat("b", pinned = true, newest = 400),
+            Chat("c", pinned = true, newest = 600),
+        )
+        assertEquals(listOf("c", "b", "a"), order(afterThirdPin, times))
+    }
 }

@@ -6,6 +6,7 @@ import com.talkora.core.contracts.Friend
 import com.talkora.core.contracts.FriendRepository
 import com.talkora.core.contracts.FriendState
 import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MutualFriendPreview
 import com.talkora.core.contracts.UserId
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
@@ -27,6 +28,17 @@ import kotlinx.serialization.json.put
 import java.time.Instant
 
 @Serializable
+internal data class MutualAvatarRow(
+    val name: String = "",
+    @SerialName("avatar_path") val avatarPath: String? = null,
+) {
+    fun toPreview() = MutualFriendPreview(
+        name = name,
+        photo = avatarPath?.takeIf { it.isNotBlank() }?.let { MediaRef("avatars/$it") },
+    )
+}
+
+@Serializable
 internal data class FriendRow(
     @SerialName("user_id") val userId: String,
     val username: String? = null,
@@ -35,6 +47,8 @@ internal data class FriendRow(
     val state: String,
     val since: String,
     @SerialName("conversation_id") val conversationId: String? = null,
+    @SerialName("mutual_count") val mutualCount: Int = 0,
+    @SerialName("mutual_avatars") val mutualAvatars: List<MutualAvatarRow> = emptyList(),
 ) {
     fun toFriend() = Friend(
         user = UserId(userId),
@@ -48,6 +62,8 @@ internal data class FriendRow(
         },
         since = runCatching { Instant.parse(since) }.getOrElse { runCatching { java.time.OffsetDateTime.parse(since).toInstant() }.getOrDefault(Instant.EPOCH) },
         conversation = conversationId?.let(::ConversationId),
+        mutualCount = mutualCount.coerceAtLeast(0),
+        mutualPreviews = mutualAvatars.map { it.toPreview() },
     )
 }
 

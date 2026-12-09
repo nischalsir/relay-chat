@@ -197,8 +197,11 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         if (!sending) return false
         val local = io { dao.local() } ?: return false
         val people = peopleOf(conversation, local.userId) ?: return false
-        // A group or story is always encrypted: everyone who sees it has an app that can.
-        if (chats.conversation(conversation)?.let { it.group || it.story } == true) return true
+        val chat = chats.conversation(conversation)
+        // Stories use membership-gated authenticated media so they remain viewable after logout/login.
+        if (chat?.story == true) return false
+        // A group is always encrypted: everyone in it has an app that can.
+        if (chat?.group == true) return true
         // Only when every phone in the chat can open what is sent; otherwise it goes the old way until they update.
         val devices = runCatching { remote.devicesOf(people) }.getOrNull() ?: return false
         return devices.any { it.userId != local.userId } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
