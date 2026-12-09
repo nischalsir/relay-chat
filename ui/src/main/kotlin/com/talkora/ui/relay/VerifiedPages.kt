@@ -2,16 +2,11 @@ package com.talkora.ui.relay
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -106,173 +101,11 @@ enum class VerifiedPlan(val months: Int, val label: String, val discountPercent:
         if (months == 1) monthlyFee else Math.round(monthlyFee * months * (100 - discountPercent) / 100.0).toDouble()
 }
 
-private fun money(currency: String, amount: Double): String =
+internal fun money(currency: String, amount: Double): String =
     "$currency ${if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.2f".format(Locale.US, amount)}"
 
-/** One card in the plan carousel: a paid plan, or the free trial someone is on now. */
-private sealed interface PlanCard {
-    data class Paid(val plan: VerifiedPlan) : PlanCard
-    data object Trial : PlanCard
-}
-
-/**
- * The plans as a swipeable carousel of rectangular cards, each with its own button.
- * For a Verified person the card of their current plan comes first in view, with a grey "Current plan" button;
- * the others add time (it stacks on the days left) or upgrade to a longer plan.
- */
 @Composable
-private fun VerifiedPlanCarousel(
-    info: RelayInfo?,
-    verified: Boolean,
-    busy: Boolean,
-    onChoose: (VerifiedPlan) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = TalkoraTheme.colors
-    val fee = info?.fee
-    val currency = info?.currency?.ifBlank { null } ?: "NPR"
-    val current: VerifiedPlan? = if (verified) VerifiedPlan.entries.firstOrNull { it.months == info?.planMonths } else null
-    val onTrial = verified && info?.planMonths == null && info?.trialUsed == true
-    val cards: List<PlanCard> = buildList {
-        if (onTrial) add(PlanCard.Trial)
-        VerifiedPlan.entries.forEach { add(PlanCard.Paid(it)) }
-    }
-    val start = when {
-        onTrial -> 0
-        current != null -> cards.indexOf(PlanCard.Paid(current))
-        else -> 0
-    }
-    val pager = rememberPagerState(initialPage = start) { cards.size }
-    val scope = rememberCoroutineScope()
-    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        HorizontalPager(
-            state = pager,
-            contentPadding = PaddingValues(horizontal = 40.dp),
-            pageSpacing = 12.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) { page ->
-            val card = cards[page]
-            val plan = (card as? PlanCard.Paid)?.plan
-            val isCurrent = card == PlanCard.Trial || (plan != null && plan == current)
-            // Cards beside the one in view sit a little smaller and lighter.
-            val away = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
-            Surface(
-                onClick = { scope.launch { pager.animateScrollToPage(page) } },
-                shape = RoundedCornerShape(12.dp),
-                color = if (isCurrent) VerifiedAccent.copy(alpha = 0.08f) else colors.surfaceElevated,
-                border = BorderStroke(if (isCurrent) 1.5.dp else 0.75.dp, if (isCurrent) VerifiedAccent else colors.divider),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val scale = 1f - 0.06f * away
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = 1f - 0.35f * away
-                    },
-            ) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = plan?.label ?: "Free trial",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        when {
-                            isCurrent -> PlanTag("Current", VerifiedAccent)
-                            plan == VerifiedPlan.YEAR -> PlanTag("Best value", VerifiedAccent)
-                            plan != null && plan.discountPercent > 0 -> PlanTag("Save ${plan.discountPercent}%", Color(0xFF10B981))
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = when {
-                            plan == null -> "Free"
-                            fee == null -> "—"
-                            else -> money(currency, plan.price(fee))
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = when {
-                            plan == null -> "Your first month on us"
-                            fee == null -> " "
-                            plan.months == 1 -> "Paid once · no auto-charge"
-                            else -> "${money(currency, plan.price(fee) / plan.months)}/month · save ${plan.discountPercent}%"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(TalkoraIcons.Check, null, tint = VerifiedAccent, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = when (plan) {
-                                null -> "All Verified perks while it lasts"
-                                VerifiedPlan.MONTH -> "30 days of every Verified perk"
-                                VerifiedPlan.QUARTER -> "90 days of every Verified perk"
-                                VerifiedPlan.YEAR -> "365 days of every Verified perk"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textPrimary,
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = { if (plan != null && !isCurrent) onChoose(plan) },
-                        enabled = !busy && !isCurrent,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = VerifiedAccent,
-                            contentColor = Color.White,
-                            disabledContainerColor = if (isCurrent) colors.surfaceSubtle else VerifiedAccent.copy(alpha = 0.5f),
-                            disabledContentColor = if (isCurrent) colors.textSecondary else Color.White.copy(alpha = 0.8f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                    ) {
-                        Text(
-                            text = when {
-                                isCurrent -> "Current plan"
-                                plan == null -> ""
-                                !verified -> "Get ${plan.label}"
-                                onTrial || (current != null && plan.months > current.months) -> "Upgrade to ${plan.label}"
-                                else -> "Add ${plan.label}"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            cards.indices.forEach { index ->
-                val on = index == pager.currentPage
-                Box(
-                    Modifier
-                        .height(6.dp)
-                        .width(if (on) 18.dp else 6.dp)
-                        .clip(CircleShape)
-                        .background(if (on) VerifiedAccent else colors.divider),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlanTag(text: String, tint: Color) {
+internal fun PlanTag(text: String, tint: Color) {
     Surface(shape = CircleShape, color = tint.copy(alpha = 0.16f)) {
         Text(
             text,
@@ -405,11 +238,23 @@ private fun UnverifiedShowcasePage(
     val trialEligible = info?.trialEligible == true
     val feeLabel = formatMonthlyFee(info)
     var expandedPerk by remember { mutableStateOf<VerifiedPerk?>(null) }
-    val currency = info?.currency?.ifBlank { null } ?: "NPR"
+    var choosingPlan by rememberSaveable { mutableStateOf(false) }
+    val pageBlur by animateDpAsState(if (choosingPlan) 14.dp else 0.dp, label = "pageBlur")
+
+    if (choosingPlan) {
+        VerifiedPlanSheet(
+            info = info,
+            busy = busy,
+            error = error,
+            onDismiss = { choosingPlan = false },
+            onChoose = onStartPaidVerification,
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .blur(pageBlur)
             .background(colors.background),
     ) {
         // Subtle atmospheric glow at the top (Meta One aesthetic)
@@ -646,12 +491,11 @@ private fun UnverifiedShowcasePage(
                             color = colors.textSecondary,
                             textAlign = TextAlign.Center,
                         )
-                    } else {
-                        VerifiedPlanCarousel(info = info, verified = false, busy = busy, onChoose = { onStartPaidVerification(it.months) })
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    if (trialEligible) Button(
-                        onClick = onClaimTrial,
+                    // No trial left (or the plan ended): Subscribe opens the plan sheet.
+                    Button(
+                        onClick = { if (trialEligible) onClaimTrial() else choosingPlan = true },
                         enabled = !busy,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = VerifiedAccent, contentColor = Color.White),
@@ -665,7 +509,7 @@ private fun UnverifiedShowcasePage(
                             Text(
                                 text = when {
                                     trialEligible -> "Try free for 1 month"
-                                    else -> "Get Verified"
+                                    else -> planButtonLabel(info)
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -715,10 +559,24 @@ private fun YouAreVerifiedPage(
     val progressFraction = remember(daysLeft) {
         daysLeft?.let { (it.toFloat() / 30f).coerceIn(0.03f, 1f) } ?: 1f
     }
+    val standing = verifiedStanding(info)
+    var choosingPlan by rememberSaveable { mutableStateOf(false) }
+    val pageBlur by animateDpAsState(if (choosingPlan) 14.dp else 0.dp, label = "pageBlur")
+
+    if (choosingPlan) {
+        VerifiedPlanSheet(
+            info = info,
+            busy = busy,
+            error = error,
+            onDismiss = { choosingPlan = false },
+            onChoose = onRenew,
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .blur(pageBlur)
             .background(colors.background),
     ) {
         Box(
@@ -832,13 +690,34 @@ private fun YouAreVerifiedPage(
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.textPrimary,
                                 )
-                                formatDate(info.verifiedUntil)?.let { endDate ->
+                                val planName = when (standing) {
+                                    VerifiedStanding.TRIAL -> "Free trial"
+                                    VerifiedStanding.PAID -> VerifiedPlan.entries.firstOrNull { it.months == info.planMonths }?.let { "${it.label} plan" }
+                                    VerifiedStanding.NONE -> null
+                                }
+                                val endDate = formatDate(info.verifiedUntil)
+                                listOfNotNull(planName, endDate?.let { "until $it" }).takeIf { it.isNotEmpty() }?.let { parts ->
                                     Text(
-                                        text = "Active until $endDate",
+                                        text = parts.joinToString(" · ").replaceFirstChar { it.uppercase() },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary,
                                     )
                                 }
+                            }
+                            // Subscribe on the free trial (or a granted badge), Upgrade on a paid plan.
+                            Button(
+                                onClick = { choosingPlan = true },
+                                enabled = !busy,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = VerifiedAccent, contentColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                modifier = Modifier.height(38.dp),
+                            ) {
+                                Text(
+                                    text = planButtonLabel(info),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
                         }
                         if (daysLeft != null) {
@@ -855,24 +734,6 @@ private fun YouAreVerifiedPage(
                         }
                     }
                 }
-
-                Spacer(Modifier.height(18.dp))
-
-                // Current plan and the others, each with its own button. Extra time stacks on the days left.
-                Text(
-                    text = "Your plan",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = "Swipe to see other plans. Extra time adds on top of your remaining days.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
-                )
-                VerifiedPlanCarousel(info = info, verified = true, busy = busy, onChoose = { onRenew(it.months) })
 
                 Spacer(Modifier.height(18.dp))
 

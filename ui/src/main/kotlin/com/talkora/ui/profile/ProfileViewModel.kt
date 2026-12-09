@@ -143,6 +143,12 @@ class ProfileViewModel @Inject constructor(
             busy.value = true
             error.value = null
             val current = uiState.value.me
+            // Checked before anything is saved, so a refused list never leaves half a profile behind.
+            if (links != null && links != current?.socialLinks.orEmpty() && !SocialLinkRules.allowed(links)) {
+                busy.value = false
+                error.value = "You can add up to ${SocialLinkRules.MAX} social links, each platform once."
+                return@launch
+            }
             val wantedUsername = username?.trim()?.removePrefix("@")?.lowercase()
             val usernameChanged = wantedUsername != null && wantedUsername != current?.username
             if (usernameChanged) {

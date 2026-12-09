@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,11 +61,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
+import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.SocialLink
 import com.talkora.core.contracts.UserId
 import com.talkora.ui.components.DashedAvatarPicker
@@ -636,7 +639,7 @@ fun EditProfileScreen(
     var displayName by rememberSaveable(me?.displayName) { mutableStateOf(me?.displayName.orEmpty()) }
     var bio by rememberSaveable(me?.bio) { mutableStateOf(me?.bio.orEmpty()) }
     var links by rememberSaveable(me?.socialLinks, stateSaver = SocialDraftsSaver) {
-        mutableStateOf(me?.socialLinks.orEmpty())
+        mutableStateOf(me?.socialLinks.orEmpty().map(SocialLinkRules::draft))
     }
     var linkErrors by remember { mutableStateOf(emptyMap<Int, String>()) }
     val nextUsernameAt = remember(me?.usernameChangedAt, cooldownDays) {
@@ -659,106 +662,46 @@ fun EditProfileScreen(
     val pickPhoto = rememberPositionedPhotoPicker(PhotoFrame.Avatar, onPickPhoto)
     val pickCover = rememberPositionedPhotoPicker(PhotoFrame.Cover, onPickCoverPhoto)
 
+    // Same layout as Set up profile: title, line of help, photo in the middle, then the fields in its order
+    // (username, display name, bio), followed by the extras only an existing profile has.
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        // Cover at the top, fading into the page; the photo sits up on its lower part.
-        Box(modifier = Modifier.fillMaxWidth()) {
-            FadedCover(
-                cover = me?.coverPhoto,
-                height = EDIT_COVER_HEIGHT,
-                contentDescription = "Cover photo",
-                modifier = Modifier.clickable(onClickLabel = "Change cover photo") { pickCover() },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "Edit profile",
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.textPrimary,
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Back and title share one dark pill, so the title reads on any cover photo.
-                Surface(
-                    onClick = onBack,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.40f),
-                    modifier = Modifier.height(38.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(TalkoraIcons.Back, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(19.dp))
-                        Text(
-                            text = "Edit profile",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                if (me?.coverPhoto != null) {
-                    Surface(
-                        onClick = onRemoveCoverPhoto,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.40f),
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(TalkoraIcons.Trash, contentDescription = "Remove cover photo", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-                Surface(
-                    onClick = { pickCover() },
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.40f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(TalkoraIcons.Camera, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                        Text(
-                            text = if (me?.coverPhoto != null) "Change cover" else "Add cover",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Update how friends see you on Relay.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        Spacer(Modifier.height(24.dp))
 
-            // Profile photo, raised onto the cover, with a camera badge.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = EDIT_COVER_HEIGHT - AVATAR_RING + AVATAR_DROP),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(AVATAR_RING)
-                        .clip(CircleShape)
-                        .background(colors.background)
-                        .clickable(onClickLabel = "Change profile photo") { pickPhoto() }
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TalkoraAvatar(
-                        name = displayName.ifBlank { "You" },
-                        photo = me?.photo,
-                        size = AVATAR_RING - 8.dp,
-                    )
-                }
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box {
+                DashedAvatarPicker(
+                    name = displayName.ifBlank { username.ifBlank { "You" } },
+                    photo = me?.photo,
+                    localUri = null,
+                    onClick = { pickPhoto() },
+                )
                 Surface(
                     onClick = { pickPhoto() },
                     shape = CircleShape,
@@ -766,27 +709,16 @@ fun EditProfileScreen(
                     border = BorderStroke(3.dp, colors.background),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(34.dp),
+                        .size(32.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Camera, contentDescription = "Change profile photo", tint = colors.onAccent, modifier = Modifier.size(15.dp))
+                        Icon(TalkoraIcons.Camera, contentDescription = "Change profile photo", tint = colors.onAccent, modifier = Modifier.size(14.dp))
                     }
                 }
             }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 14.dp),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 TextButton(onClick = { pickPhoto() }) {
-                    Text("Change photo", color = colors.accent)
+                    Text(if (me?.photo != null) "Change photo" else "Add photo", color = colors.accent)
                 }
                 if (me?.photo != null) {
                     TextButton(onClick = onRemovePhoto) {
@@ -794,122 +726,183 @@ fun EditProfileScreen(
                     }
                 }
             }
+        }
+        Spacer(Modifier.height(16.dp))
 
+        if (uiState.error != null) {
+            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
             Spacer(Modifier.height(16.dp))
-            if (uiState.error != null) {
-                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-                Spacer(Modifier.height(12.dp))
-            }
+        }
 
-            SoftPillTextField(
-                value = if (usernameLocked) "@$username" else username,
-                onValueChange = { input ->
-                    if (!usernameLocked) {
-                        username = input.removePrefix("@").lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
-                    }
-                },
-                label = "Username",
-                placeholder = "your_username",
-                enabled = !usernameLocked,
-                isError = !usernameLocked && username.isNotEmpty() && !Regex("^[a-z0-9_]{3,20}$").matches(username),
-                supportingText = usernameHint,
-            )
-            if (usernameLocked && !verified.isVerified) {
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    onClick = { verified.onRequirePerk(VerifiedPerk.FASTER_USERNAME) },
-                    shape = CircleShape,
-                    color = Color(0xFF0095F6).copy(alpha = 0.12f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        VerifiedMark(size = 13.dp)
-                        Text(
-                            text = "Change every 3 days with Verified",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF0095F6),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+        SoftPillTextField(
+            value = if (usernameLocked) "@$username" else username,
+            onValueChange = { input ->
+                if (!usernameLocked) {
+                    username = input.removePrefix("@").lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
                 }
+            },
+            label = "Username",
+            placeholder = "your_handle",
+            enabled = !usernameLocked,
+            isError = !usernameLocked && username.isNotEmpty() && !Regex("^[a-z0-9_]{3,20}$").matches(username),
+            supportingText = usernameHint,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        )
+        if (usernameLocked && !verified.isVerified) {
+            Spacer(Modifier.height(6.dp))
+            VerifiedHintChip(
+                text = "Change every 3 days with Verified",
+                onClick = { verified.onRequirePerk(VerifiedPerk.FASTER_USERNAME) },
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        SoftPillTextField(
+            value = displayName,
+            onValueChange = { displayName = it.take(50) },
+            label = "Display name",
+            placeholder = "How others see you",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        )
+        Spacer(Modifier.height(14.dp))
+        SoftPillTextField(
+            value = bio,
+            onValueChange = { bio = it.take(maxBio) },
+            label = "Bio (optional)",
+            placeholder = "A short note about you",
+            singleLine = false,
+            maxLines = 5,
+            cornerRadius = 20.dp,
+            supportingText = "${bio.length}/$maxBio",
+        )
+        if (!verified.isVerified && bio.length >= 130) {
+            Spacer(Modifier.height(6.dp))
+            VerifiedHintChip(
+                text = "Unlock 300-character bio with Verified",
+                onClick = { verified.onRequirePerk(VerifiedPerk.LONGER_BIO) },
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+        CoverPhotoField(
+            cover = me?.coverPhoto,
+            onPick = { pickCover() },
+            onRemove = onRemoveCoverPhoto,
+        )
+
+        Spacer(Modifier.height(24.dp))
+        SocialLinksEditor(
+            drafts = links,
+            errors = linkErrors,
+            onChange = {
+                links = it
+                linkErrors = emptyMap()
+            },
+        )
+
+        Spacer(Modifier.height(24.dp))
+        PrimaryPillButton(
+            text = "Save changes",
+            loading = uiState.busy,
+            onClick = {
+                val result = SocialLinkRules.check(links)
+                linkErrors = result.errors
+                if (result.errors.isEmpty()) onSave(username, displayName, bio, result.links)
+            },
+        )
+    }
+}
+
+/** The cover photo as a field: a rounded preview (tap to change) with Change and Remove on it. */
+@Composable
+private fun CoverPhotoField(cover: MediaRef?, onPick: () -> Unit, onRemove: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Cover photo",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(EDIT_COVER_HEIGHT)
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.surfaceSubtle)
+                .clickable(onClickLabel = "Change cover photo", onClick = onPick),
+        ) {
+            if (cover != null) {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = "Cover photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                ChatBackdropView("doodles", Modifier.fillMaxSize())
             }
-            Spacer(Modifier.height(14.dp))
-            SoftPillTextField(
-                value = displayName,
-                onValueChange = { displayName = it.take(50) },
-                label = "Display name",
-                placeholder = "Your name",
-            )
-            Spacer(Modifier.height(14.dp))
-            SoftPillTextField(
-                value = bio,
-                onValueChange = { bio = it.take(maxBio) },
-                label = "Bio",
-                placeholder = "About you",
-                singleLine = false,
-                maxLines = 5,
-                cornerRadius = 20.dp,
-                supportingText = "${bio.length}/$maxBio",
-            )
-            if (!verified.isVerified && bio.length >= 130) {
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    onClick = { verified.onRequirePerk(VerifiedPerk.LONGER_BIO) },
-                    shape = CircleShape,
-                    color = Color(0xFF0095F6).copy(alpha = 0.12f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (cover != null) {
+                    Surface(
+                        onClick = onRemove,
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.45f),
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        VerifiedMark(size = 13.dp)
-                        Text(
-                            text = "Unlock 300-character bio with Verified",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF0095F6),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            SocialLinksEditor(
-                links = links,
-                errors = linkErrors,
-                onChange = {
-                    links = it
-                    linkErrors = emptyMap()
-                },
-            )
-            Spacer(Modifier.height(20.dp))
-            PrimaryPillButton(
-                text = "Save changes",
-                loading = uiState.busy,
-                onClick = {
-                    val problems = mutableMapOf<Int, String>()
-                    val clean = links.mapIndexedNotNull { index, link ->
-                        if (link.value.isBlank()) return@mapIndexedNotNull null
-                        val value = SocialLinkRules.normalize(link.kind, link.value)
-                        if (value == null) {
-                            problems[index] = SocialLinkRules.problem(link.kind)
-                            null
-                        } else {
-                            link.copy(value = value)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(TalkoraIcons.Trash, contentDescription = "Remove cover photo", tint = Color.White, modifier = Modifier.size(17.dp))
                         }
                     }
-                    linkErrors = problems
-                    if (problems.isEmpty()) onSave(username, displayName, bio, clean)
-                },
+                }
+                Surface(onClick = onPick, shape = CircleShape, color = Color.Black.copy(alpha = 0.45f)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(TalkoraIcons.Camera, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = if (cover != null) "Change cover" else "Add cover",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerifiedHintChip(text: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color(0xFF0095F6).copy(alpha = 0.12f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            VerifiedMark(size = 13.dp)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF0095F6),
+                fontWeight = FontWeight.SemiBold,
             )
         }
     }
 }
 
-private val EDIT_COVER_HEIGHT = 220.dp
+private val EDIT_COVER_HEIGHT = 132.dp
 
 @Composable
 fun NotificationSettingsScreen(
