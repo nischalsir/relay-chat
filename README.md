@@ -1,47 +1,82 @@
-# Relay
+<h1 align="center">Relay</h1>
 
-A private chat app for Android: messages, photos, videos, voice messages, GIFs, audio and video calls.
+<p align="center">
+  A private chat app for Android, made for friends.<br>
+  End-to-end encrypted messages, voice and video calls, groups, stories and notes.
+</p>
+
+<p align="center">
+  <a href="https://github.com/nischalsir/relay-chat/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/nischalsir/relay-chat?label=download&color=1f3a68"></a>
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84">
+  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
+</p>
 
 ## Install
 
-1. Open the [latest release](https://github.com/nischalsir/relay-chat/releases/latest) on your Android phone.
-2. Under **Assets**, tap `Relay-<version>-arm64.apk` to download it. That fits almost every phone from the last several years. If it won't install, your phone is older: use `Relay-<version>-arm32.apk` instead.
+1. On your Android phone, open the [latest release](https://github.com/nischalsir/relay-chat/releases/latest) or the download page at [relay-chat-1fg.pages.dev](https://relay-chat-1fg.pages.dev).
+2. Download `Relay-<version>-arm64.apk`, which works on almost every phone from the last several years. If it won't install, your phone is older, so use `Relay-<version>-arm32.apk`.
 3. Open the downloaded file. If Android asks, allow your browser or file manager to **install unknown apps**.
-4. Open Relay, make an account, and add your friends in the **Friends** tab by their username or QR code. Once they accept, you can chat and call.
+4. Open Relay and make an account. Then add your friends in the **Friends** tab by username, QR code or profile link. Once they accept, you can chat and call.
 
-Updating: install the newer APK over the old one. Your chats stay.
+**Updating:** Relay tells you when a new version is out. Tap **Update**, or install the newer APK over the old one. Your chats stay.
 
 Relay needs Android 8.0 or newer.
 
-## What it does
+## What's in it
 
-- Friends: add people by username or QR code; chats and calls are only between friends
-- Text, photos and videos (several at once, with captions), documents, locations and contacts
-- Voice messages with pause while recording, play speeds and play-once; unsent words and voice messages stay as drafts
+**Chats**
+- Text, photos and videos (several at once, with captions and HD), documents, locations, contacts and polls
+- Voice messages you can pause while recording, play at different speeds, send as play-once, or turn into text on your phone (Android 13+)
 - GIFs, stickers and memes (search powered by KLIPY), your own stickers, and a photo editor (crop, rotate, draw, text, emoji)
-- Audio and video calls, switching an audio call to video, floating video window
-- Replies, reactions, editing, unsend, forwarding, pinned and starred messages, search in a chat
-- Disappearing messages, view-once photos, videos and voice messages, scheduled messages, link previews, message info
-- Chat lock and app lock with your fingerprint, face or PIN
-- Call history you can clear, chat themes and backgrounds, text size, notification sound per chat, QR code to add friends
+- Replies, reactions (double-tap for ❤️), editing for 15 minutes, unsend, forwarding, pinned and starred messages, and search inside a chat
+- Disappearing messages, view-once media, scheduled messages, link previews, drafts and one-tap translation
+- Chat folders, message requests, locked and hidden chats, and chat themes and wallpapers
+
+**Groups**
+- Up to 32 people, with admins, @mentions and end-to-end encryption
+
+**Calls**
+- Audio and video calls, switching an audio call to video, a floating video window, screen sharing and in-call reactions
+- Call history you can clear
+
+**Stories and notes**
+- 24-hour stories with photos, videos or text, plus a full editor: text, fonts, drawing, stickers, @mentions, location, time, trimming and music
+- Music for stories and notes: search songs, pick any part of a full song, choose a 5 to 30 second clip, and add an album-art song card
+- Short notes on the Chats page, with a song, a background colour or a GIF
+- Close Friends, a list of who viewed your story, likes and replies
+
+**You and your account**
+- Up to 5 accounts on one phone, passkey sign-in, a list of your signed-in devices, and app lock with fingerprint, face or PIN
+- Chat backup locked with a 6-digit PIN, so you can read your old messages on a new phone
+- Profile with a cover photo, social links and a shareable profile link
+- Block screenshots, set the text size and pick a notification sound for each chat
+
+**Relay account and Verified**
+- The official **Relay** account is in everyone's friends list. It shares app news and answers to common questions, and it has Relay AI for help with the app.
+- **Relay Verified** adds a blue badge, a profile ring colour, unlimited Relay AI and other extras. You pay with eSewa and send the receipt in the Relay chat.
 
 ## Privacy, honestly
 
-- **Messages are end-to-end encrypted** with the Signal protocol (libsignal) from version 0.12: texts, photos, videos, voice messages, documents, stickers, GIFs, locations, link previews, edits and scheduled messages. Only the phones in the chat can read them; Relay's server stores scrambled envelopes and scrambled files, without names, types or captions.
-- Each phone has its own keys. A message goes encrypted only when every phone in the chat runs 0.12 or newer; until the other person updates, it goes the old way (encrypted on the way, but readable on the server).
-- What the server still knows: who talks to whom and when, how big messages are, reactions and read receipts.
-- Search runs on your phone. Messages from before encryption stay readable on the server for now.
-- Calls are encrypted end to end by WebRTC; when a direct connection is not possible they pass through a Cloudflare relay, which cannot read them.
-- Only your friends can message you, call you or see when you are online.
+- **Messages are end-to-end encrypted** with the Signal protocol (libsignal). This covers chats and groups: texts, media, voice messages, documents, stickers, GIFs, locations, polls, edits and scheduled messages. Stories are encrypted too. Only the phones in the chat can read them. Relay's server stores scrambled envelopes and scrambled files, without names, types or captions.
+- Each phone has its own keys. You can compare **safety numbers** with a friend (Chat details > Encryption), and Relay tells you when a friend's number changes.
+- **The Relay official chat is the exception.** It is not end-to-end encrypted, so Relay's server and the Relay team can read it. It says so with a banner. Messages you send to Relay AI go to an AI service to get an answer.
+- What the server still knows: who talks to whom and when, how big messages are, and reactions and read receipts.
+- Photos, videos and voice messages leave the server once your friend downloads them. Files nobody downloads expire after 30 days.
+- Calls are encrypted end to end by WebRTC. When a direct connection isn't possible, they pass through a Cloudflare relay, which cannot read them.
+- Only your friends can message you, call you or see when you're online.
 
 ## Building it yourself
 
-The app is Kotlin and Jetpack Compose; the server is Supabase (`supabase/` holds the database migrations, tests and functions).
+The app uses Kotlin and Jetpack Compose. The server runs on Supabase: `supabase/` holds the database migrations, tests and edge functions. The download page lives in `web/`.
 
-Put these in `local.properties` (never commit it): `talkora.supabaseUrl`, `talkora.supabaseKey` (the publishable key), `talkora.fcmAppId`, `talkora.fcmApiKey`, `talkora.fcmProject`, `talkora.fcmSender`, and optionally `talkora.klipyKey`. Then run `./gradlew :app:assembleDebug`.
+Put these in `local.properties` (never commit it): `talkora.supabaseUrl`, `talkora.supabaseKey` (the publishable key), `talkora.fcmAppId`, `talkora.fcmApiKey`, `talkora.fcmProject`, `talkora.fcmSender`, and optionally `talkora.klipyKey`. Then run:
+
+```sh
+./gradlew :app:assembleDebug
+```
 
 Progress and test results are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Licence
 
-Relay is free software under the [GNU Affero General Public License v3](LICENSE), because it uses Signal's [libsignal](https://github.com/signalapp/libsignal), which is licensed the same way.
+Relay is free software under the [GNU Affero General Public License v3](LICENSE). It uses Signal's [libsignal](https://github.com/signalapp/libsignal), which has the same licence.
