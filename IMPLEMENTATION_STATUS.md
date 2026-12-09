@@ -32,6 +32,10 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | Own notification sound from the phone | Verified | Built, on the phone only |
 | Name styles (gradient name) | Verified | App built; server live (relay_v50) |
 
+| Festival bundles: one card and one Download per festival on the Packs page; Appearance groups themes and wallpapers by festival; later parts of a downloaded bundle arrive by themselves | Everyone | Built. Bundle names come from the server (relay_v51, live) |
+| Chat themes colour the whole chat: top bar, message bar, the other person's bubbles, date chips; links readable on bubbles; faint edge on own bubbles over wallpapers | Everyone | Built |
+| Festival packs version 2: Christmas, New Year and Nepali New Year now 12-14 stickers, 6 wallpapers, 6 chat themes each | Relay team | Live (2026-12-10). Christmas is published |
+
 None of these have been tried on a phone yet.
 
 Phase 2 was "Firebase configuration" in the brief. Phases 2-5 can be built and tested on a local Supabase

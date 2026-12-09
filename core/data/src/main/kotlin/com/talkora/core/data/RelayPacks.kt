@@ -177,6 +177,11 @@ internal class RelayPacks(
             if (latest == null) remove(have.pack.id)
             else if (latest.version > have.pack.version) download(latest.id)
         }
+        // A festival downloaded as a bundle stays whole: a part the Relay team adds later comes down by itself.
+        // Parts only for Relay Verified wait for the person to tap them, since this side can't tell who's verified.
+        val festivals = _installed.value.mapNotNull { have -> byId[have.pack.id]?.occasion }.toSet()
+        val have = _installed.value.map { it.pack.id }.toSet()
+        packs.filter { it.occasion in festivals && it.id !in have && !it.verifiedOnly }.forEach { download(it.id) }
         return AppResult.Success(Unit)
     }
 

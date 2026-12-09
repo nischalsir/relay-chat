@@ -217,8 +217,16 @@ fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
     // A new theme washes in instead of blinking.
     val from by animateColorAsState(wanted.from, tween(420), label = "bubbleFrom")
     val to by animateColorAsState(wanted.to, tween(420), label = "bubbleTo")
-    val accent = remember(wanted, base) { readable(wanted.accent ?: wanted.from, base.background) }
     val backdrop = (look?.background ?: ChatBackdrops.DEFAULT) != ChatBackdrops.NONE
+    // A chosen theme colours the whole chat a little: the top bar, the message bar, the other person's bubbles,
+    // date chips and cards take a hint of it, so a red festival theme never sits beside plain grey. The default theme keeps neutral greys.
+    val themed = chosen.id != ChatThemes.default.id
+    val hue = lerp(wanted.from, wanted.to, 0.5f)
+    fun tint(c: Color, dark: Float, light: Float) = if (!themed) c else lerp(c, hue, if (base.isDark) dark else light)
+    // Solid on a picture, so words never compete with it.
+    val incoming = tint(if (!backdrop) base.bubbleIncoming else if (base.isDark) Color(0xFF20242C) else Color.White, 0.2f, 0.07f)
+    // Links sit inside the other person's bubbles, so they must read on those.
+    val accent = remember(wanted, base, incoming) { readable(wanted.accent ?: wanted.from, incoming) }
     val onAccent = if (contrast(Color.White, accent) >= contrast(Color.Black, accent)) Color.White else Color.Black
     val colors = base.copy(
         accent = accent,
@@ -227,8 +235,11 @@ fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
         bubbleOutgoing = wanted.from,
         bubbleOutgoingText = wanted.text,
         bubbleOutgoingMeta = wanted.text.copy(alpha = 0.62f),
-        // Solid on a picture, so words never compete with it.
-        bubbleIncoming = if (!backdrop) base.bubbleIncoming else if (base.isDark) Color(0xFF20242C) else Color.White,
+        bubbleIncoming = incoming,
+        // The chat's top bar and message bar sit on this, so they take the theme's shade too.
+        background = tint(base.background, 0.14f, 0.05f),
+        surfaceElevated = tint(base.surfaceElevated, 0.16f, 0.05f),
+        surfaceSubtle = tint(base.surfaceSubtle, 0.16f, 0.06f),
     )
     CompositionLocalProvider(
         LocalTalkoraColors provides colors,
@@ -241,6 +252,9 @@ fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
 /** Paints a bubble with the part of the screen-high gradient it stands in. */
 fun Modifier.chatBubble(theme: ChatTheme, shape: Shape): Modifier = composed {
     var top by remember { mutableFloatStateOf(0f) }
+    // On a picture, a faint edge keeps a bubble apart from a wallpaper of the same colour.
+    val edge = if (!LocalHasBackdrop.current) Color.Transparent
+        else if (TalkoraTheme.colors.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
     val height = LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
     // Drawn as a shape rather than clipped to it: clipping leaves rough corners.
     onGloballyPositioned { top = it.positionInWindow().y }
@@ -249,6 +263,9 @@ fun Modifier.chatBubble(theme: ChatTheme, shape: Shape): Modifier = composed {
                 shape.createOutline(size, layoutDirection, this),
                 Brush.verticalGradient(listOf(theme.to, theme.from), startY = -top, endY = height - top),
             )
+            if (edge != Color.Transparent) {
+                drawOutline(shape.createOutline(size, layoutDirection, this), edge, style = Stroke(width = 1.dp.toPx()))
+            }
         }
 }
 

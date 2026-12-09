@@ -171,6 +171,16 @@ fun AppearanceScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPhoto) }
     val packsVm: com.talkora.ui.packs.PacksViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val installedPacks by packsVm.installed.collectAsStateWithLifecycle()
+    val packCatalog by packsVm.catalog.collectAsStateWithLifecycle()
+    // Downloaded packs by festival (Christmas, Dashain…), festivals in the Relay team's order, then other packs by name.
+    val packGroups = remember(installedPacks, packCatalog) {
+        val latest = packCatalog.associateBy { it.id }
+        fun group(kind: com.talkora.core.contracts.PackKind) = installedPacks.filter { it.pack.kind == kind }
+            .groupBy { have -> (have.pack.bundle ?: latest[have.pack.id]?.bundle) ?: have.pack.name }
+            .entries.sortedBy { (_, list) -> list.minOf { h -> if (h.pack.occasion != null || latest[h.pack.id]?.occasion != null) (latest[h.pack.id]?.bundleOrder ?: h.pack.bundleOrder) else Int.MAX_VALUE } }
+            .map { it.key to it.value }
+        group(com.talkora.core.contracts.PackKind.THEMES) to group(com.talkora.core.contracts.PackKind.WALLPAPERS)
+    }
     val openPacks = com.talkora.ui.packs.LocalOpenPacks.current
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     BoxWithConstraints(
@@ -220,11 +230,12 @@ fun AppearanceScreen(
                             else onTheme(theme.id)
                         }
                     }
-                    val downloadedThemes = ChatThemes.downloaded
-                    if (downloadedThemes.isNotEmpty()) {
+                    packGroups.first.forEach { (title, packs) ->
+                        val themes = com.talkora.ui.packs.packThemes(packs)
+                        if (themes.isEmpty()) return@forEach
                         Spacer(Modifier.height(18.dp))
-                        Heading("Downloaded")
-                        Rows(downloadedThemes, 4) { theme, modifier ->
+                        Heading(title)
+                        Rows(themes, 4) { theme, modifier ->
                             val chosen = theme.id == uiState.look.theme
                             val locked = theme.verifiedOnly && !verified.isVerified
                             val resolved = theme.resolve(colors.isDark)
@@ -272,19 +283,22 @@ fun AppearanceScreen(
                             }
                         }
                     }
-                    installedPacks.filter { it.pack.kind == com.talkora.core.contracts.PackKind.WALLPAPERS }.forEach { have ->
-                        val locked = have.pack.verifiedOnly && !verified.isVerified
+                    packGroups.second.forEach { (title, packs) ->
+                        val pictures = packs.flatMap { have -> have.files.map { have to it } }
+                        if (pictures.isEmpty()) return@forEach
                         Spacer(Modifier.height(18.dp))
-                        Heading(have.pack.name)
+                        Heading(title)
                         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(have.files.size, key = { have.files[it].path }) { i ->
-                                val value = ChatBackdrops.PHOTO + have.files[i].path
+                            items(pictures.size, key = { pictures[it].second.path }) { i ->
+                                val (have, file) = pictures[i]
+                                val locked = have.pack.verifiedOnly && !verified.isVerified
+                                val value = ChatBackdrops.PHOTO + file.path
                                 Tile("", uiState.look.background == value, {
                                     if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_WALLPAPERS)
                                     else onBackground(value)
                                 }, Modifier.width(WALL_TILE)) {
                                     coil3.compose.AsyncImage(
-                                        model = have.files[i], contentDescription = null,
+                                        model = file, contentDescription = null,
                                         contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                                     )
                                 }
