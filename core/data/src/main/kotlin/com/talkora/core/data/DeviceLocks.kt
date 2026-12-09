@@ -7,12 +7,17 @@ import com.talkora.core.contracts.PrivacyLocks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-internal class DeviceLocks(context: Context, prefsName: String = "locks") : PrivacyLocks {
+internal class DeviceLocks(context: Context, prefsName: String = "locks") : PrivacyLocks, ReloadsSettings {
     private val store = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val _app = MutableStateFlow(AppLockSetting(store.getBoolean(ENABLED, false), store.getLong(AFTER, 0)))
     private val _chats = MutableStateFlow(store.getStringSet(CHATS, emptySet()).orEmpty().toSet())
     override val app: StateFlow<AppLockSetting> = _app
     override val chats: StateFlow<Set<String>> = _chats
+
+    override fun reload() {
+        _app.value = AppLockSetting(store.getBoolean(ENABLED, false), store.getLong(AFTER, 0))
+        _chats.value = store.getStringSet(CHATS, emptySet()).orEmpty().toSet()
+    }
 
     override fun setApp(setting: AppLockSetting) {
         store.edit().putBoolean(ENABLED, setting.enabled).putLong(AFTER, setting.afterMs).apply()

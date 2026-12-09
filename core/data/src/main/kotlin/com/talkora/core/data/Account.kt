@@ -71,6 +71,8 @@ internal class Account(
     private val store: SecureStore,
     private val sessions: StoredSessionManager,
     scope: CoroutineScope,
+    /** Runs before the person shows as signed in; told whether this is a fresh sign-in on this phone. */
+    private val beforeSignedIn: suspend (userId: String, fresh: Boolean) -> Unit = { _, _ -> },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow<AccountState>(AccountState.Loading)
@@ -102,7 +104,11 @@ internal class Account(
     private suspend fun storedUserId(): String = sessions.loadSessionOrNull()?.user?.id.orEmpty()
 
     private suspend fun follow(id: String) {
-        _state.value = AccountState.SignedIn(id, cached(id))
+        val known = cached(id)
+        // A fresh sign-in shows the splash while saved settings come back, so the app opens as they left it.
+        if (known == null) _state.value = AccountState.Loading
+        attempt { beforeSignedIn(id, known == null) }
+        _state.value = AccountState.SignedIn(id, known)
         client.awaitSession()
         var wait = 1_000L
         while (attempt { refresh() } !is AppResult.Success) {

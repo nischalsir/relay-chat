@@ -147,6 +147,13 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
         val session by authViewModel.session.collectAsStateWithLifecycle()
         val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
         val reducedMotion = rememberReducedMotion()
+        // Anyone who has an account on this phone has been welcomed: signing out goes straight to Sign in.
+        val appContext = LocalContext.current
+        LaunchedEffect(session) {
+            if (session != SessionState.Loading && session != SessionState.SignedOut) {
+                com.talkora.ui.auth.WelcomePrefs.markSeen(appContext)
+            }
+        }
 
         AnimatedContent(
             targetState = session,
@@ -222,9 +229,14 @@ private fun SignedOutNavGraph(
     val backLabel = if (canReturn) {
         savedAccounts.firstOrNull()?.let { "Back to @${it.username}" } ?: "Back to account"
     } else null
+    val signedOutContext = LocalContext.current
+    // Welcome only on a fresh install (or after clearing data). Adding another account keeps it for its "Back to" button.
+    val startRoute = remember {
+        if (canReturn || !com.talkora.ui.auth.WelcomePrefs.seen(signedOutContext)) Routes.WELCOME else Routes.LOGIN
+    }
     NavHost(
         navController = navController,
-        startDestination = Routes.WELCOME,
+        startDestination = startRoute,
         enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
         exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
         popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
@@ -235,10 +247,12 @@ private fun SignedOutNavGraph(
         composable(Routes.WELCOME) {
             WelcomeScreen(
                 onSignInClick = {
+                    com.talkora.ui.auth.WelcomePrefs.markSeen(signedOutContext)
                     authViewModel.clearMessages()
                     navController.navigate(Routes.LOGIN)
                 },
                 onCreateAccountClick = {
+                    com.talkora.ui.auth.WelcomePrefs.markSeen(signedOutContext)
                     authViewModel.clearMessages()
                     navController.navigate(Routes.REGISTER)
                 },
@@ -250,7 +264,11 @@ private fun SignedOutNavGraph(
             val activityContext = LocalContext.current
             LoginScreen(
                 uiState = authUiState,
-                onBack = { authViewModel.clearMessages(); navController.popBackStack() },
+                onBack = if (navController.previousBackStackEntry != null) {
+                    { authViewModel.clearMessages(); navController.popBackStack() }
+                } else {
+                    null
+                },
                 onSignIn = authViewModel::signIn,
                 onSignInWithPasskey = {
                     authViewModel.signInWithPasskey { optionsJson ->
@@ -295,7 +313,7 @@ private fun SignedOutNavGraph(
                 onSignInClick = {
                     authViewModel.clearMessages()
                     navController.navigate(Routes.LOGIN) {
-                        popUpTo(Routes.WELCOME)
+                        popUpTo(startRoute) { inclusive = startRoute == Routes.LOGIN }
                     }
                 },
                 onDismissError = authViewModel::clearMessages,

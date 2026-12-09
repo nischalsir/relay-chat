@@ -64,8 +64,18 @@ internal object DataModule {
     fun client(config: BackendConfig, sessions: StoredSessionManager): SupabaseClient = createClient(config, sessions)
 
     @Provides @Singleton
-    fun account(client: SupabaseClient, store: SecureStore, sessions: StoredSessionManager) =
-        Account(client, store, sessions, scope)
+    fun account(client: SupabaseClient, store: SecureStore, sessions: StoredSessionManager, settings: SettingsSync) =
+        Account(client, store, sessions, scope) { id, fresh -> settings.prepare(id, fresh) }
+
+    @Provides @Singleton
+    fun settingsSync(
+        @ApplicationContext context: Context, client: SupabaseClient, vault: AccountVault,
+        looks: DeviceAppearance, sounds: SoundRepository, locks: PrivacyLocks,
+    ) = SettingsSync(context, client, vault, listOf(looks, sounds, locks).filterIsInstance<ReloadsSettings>(), scope)
+
+    /** Signing out stops saving settings until the next sign-in has fetched them again. */
+    @Provides @IntoSet
+    fun forgetSettings(settings: SettingsSync) = BeforeSignOut { settings.forget() }
 
     /** Keeps the multi-account switcher in sync with the signed-in account's latest profile. */
     @Provides @IntoSet

@@ -11,7 +11,7 @@ internal class DeviceSounds(
     context: Context,
     soundsPrefs: String = "sounds",
     chatSoundsPrefs: String = "chat_sounds",
-) : SoundRepository {
+) : SoundRepository, ReloadsSettings {
     private val store = context.getSharedPreferences(soundsPrefs, Context.MODE_PRIVATE)
     private val _message = MutableStateFlow(AppSounds.message(store.getString(MESSAGE, "").orEmpty()).id)
     private val _ringtone = MutableStateFlow(AppSounds.ringtone(store.getString(RINGTONE, "").orEmpty()).id)
@@ -20,6 +20,12 @@ internal class DeviceSounds(
     private val chatStore = context.getSharedPreferences(chatSoundsPrefs, Context.MODE_PRIVATE)
     private val _chats = MutableStateFlow(chatStore.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
     override val chats: StateFlow<Map<String, String>> = _chats
+
+    override fun reload() {
+        _message.value = AppSounds.message(store.getString(MESSAGE, "").orEmpty()).id
+        _ringtone.value = AppSounds.ringtone(store.getString(RINGTONE, "").orEmpty()).id
+        _chats.value = chatStore.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+    }
 
     @Synchronized
     override fun setChat(conversation: ConversationId, id: String?) {

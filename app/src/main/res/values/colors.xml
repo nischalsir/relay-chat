@@ -2,4 +2,6 @@
     <color name="window">#FFFFFFFF</color>
     <color name="brand">#FF5B63F8</color>
     <color name="splash_logo">#FF5B63F8</color>
+    <!-- Launch screen: always Relay navy, light or dark mode. -->
+    <color name="splash_background">#FF04173F</color>
 </resources>

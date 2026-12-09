@@ -21,7 +21,7 @@ internal class DeviceAppearance(
     looksPrefs: String = "looks",
     sizesPrefs: String = "text_size",
     private val folder: File = File(context.filesDir, "backgrounds"),
-) : AppearanceRepository {
+) : AppearanceRepository, ReloadsSettings {
     private val store = context.getSharedPreferences(looksPrefs, Context.MODE_PRIVATE)
     private val looks = MutableStateFlow(
         store.all.mapNotNull { (key, value) -> (value as? String)?.let(::read)?.let { key to it } }.toMap(),
@@ -61,6 +61,11 @@ internal class DeviceAppearance(
             folder.listFiles()?.filter { it.path !in used && System.currentTimeMillis() - it.lastModified() > KEEP_MS }?.forEach { it.delete() }
         }
         Unit
+    }
+
+    override fun reload() {
+        looks.value = store.all.mapNotNull { (key, value) -> (value as? String)?.let(::read)?.let { key to it } }.toMap()
+        _textScale.value = sizes.getFloat("scale", 1f)
     }
 
     /** Part of signing out. */

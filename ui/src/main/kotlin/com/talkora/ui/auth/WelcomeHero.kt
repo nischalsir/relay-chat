@@ -41,20 +41,14 @@ import kotlinx.coroutines.launch
 /** The app's mark on its violet-to-blue tile. */
 @Composable
 fun TalkoraLogo(size: Dp, modifier: Modifier = Modifier) {
-    Box(
+    // The Relay app icon: white infinity of two chat bubbles on navy.
+    androidx.compose.foundation.Image(
+        painter = painterResource(R.drawable.relay_logo),
+        contentDescription = "Relay",
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.29f))
-            .background(Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF2F6BFF)))),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_talkora_mark),
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.66f),
-        )
-    }
+            .clip(RoundedCornerShape(size * 0.29f)),
+    )
 }
 
 private class HeroBubble(val text: String, val mine: Boolean)

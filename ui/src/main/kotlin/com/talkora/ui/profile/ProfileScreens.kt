@@ -122,7 +122,10 @@ fun ProfileScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
     var showReferralDialog by remember { mutableStateOf(false) }
     var refInput by rememberSaveable { mutableStateOf("") }
-    var dismissPasskeyBanner by rememberSaveable(me?.id?.value) { mutableStateOf(false) }
+    // Closing the card is remembered (and saved with the account's settings), so it stays closed.
+    val bannerPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
+    val bannerKey = "passkeyBanner_" + me?.id?.value.orEmpty()
+    var dismissPasskeyBanner by remember(bannerKey) { mutableStateOf(bannerPrefs.getBoolean(bannerKey, false)) }
     LaunchedEffect(me?.id?.value) {
         onLoadReferrals()
         onLoadPasskeys()
@@ -359,7 +362,7 @@ fun ProfileScreen(
                         tint = colors.textSecondary,
                         modifier = Modifier
                             .size(18.dp)
-                            .clickable { dismissPasskeyBanner = true },
+                            .clickable { dismissPasskeyBanner = true; bannerPrefs.edit().putBoolean(bannerKey, true).apply() },
                     )
                 }
             }
@@ -670,23 +673,28 @@ fun EditProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Back and title share one dark pill, so the title reads on any cover photo.
                 Surface(
                     onClick = onBack,
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.40f),
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.height(38.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.padding(start = 10.dp, end = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Icon(TalkoraIcons.Back, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(19.dp))
+                        Text(
+                            text = "Edit profile",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
                     }
                 }
-                Text(
-                    text = "Edit profile",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.weight(1f),
-                )
+                Spacer(Modifier.weight(1f))
                 if (me?.coverPhoto != null) {
                     Surface(
                         onClick = onRemoveCoverPhoto,

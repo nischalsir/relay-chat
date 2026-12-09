@@ -1,6 +1,17 @@
 package com.talkora.ui.relay
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -98,7 +109,10 @@ enum class VerifiedPlan(val months: Int, val label: String, val discountPercent:
 private fun money(currency: String, amount: Double): String =
     "$currency ${if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.2f".format(Locale.US, amount)}"
 
-/** Three selectable plan rows: 1 month, 3 months (save 15%), 1 year (save 30%). */
+/**
+ * The plans as a swipeable carousel of cards: 1 month, 3 months (save 15%), 1 year (save 30%).
+ * The card in the middle is the chosen plan; swiping or tapping a card chooses it.
+ */
 @Composable
 private fun VerifiedPlanPicker(
     info: RelayInfo?,
@@ -109,63 +123,108 @@ private fun VerifiedPlanPicker(
     val colors = TalkoraTheme.colors
     val fee = info?.fee
     val currency = info?.currency?.ifBlank { null } ?: "NPR"
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        VerifiedPlan.entries.forEach { plan ->
+    val plans = VerifiedPlan.entries
+    val pager = rememberPagerState(initialPage = selected.ordinal) { plans.size }
+    val scope = rememberCoroutineScope()
+    val current by rememberUpdatedState(selected)
+    val choose by rememberUpdatedState(onSelect)
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page -> if (plans[page] != current) choose(plans[page]) }
+    }
+    LaunchedEffect(selected) {
+        if (pager.settledPage != selected.ordinal && !pager.isScrollInProgress) pager.animateScrollToPage(selected.ordinal)
+    }
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalPager(
+            state = pager,
+            contentPadding = PaddingValues(horizontal = 44.dp),
+            pageSpacing = 10.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val plan = plans[page]
             val chosen = plan == selected
+            // Cards beside the middle one sit a little smaller and lighter.
+            val away = ((pager.currentPage - page) + pager.currentPageOffsetFraction).let { kotlin.math.abs(it) }.coerceIn(0f, 1f)
             Surface(
-                onClick = { onSelect(plan) },
-                shape = RoundedCornerShape(14.dp),
+                onClick = { scope.launch { pager.animateScrollToPage(page) } },
+                shape = RoundedCornerShape(20.dp),
                 color = if (chosen) VerifiedAccent.copy(alpha = 0.10f) else colors.surfaceElevated,
                 border = BorderStroke(if (chosen) 1.5.dp else 0.75.dp, if (chosen) VerifiedAccent else colors.divider),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(if (chosen) VerifiedAccent else Color.Transparent)
-                            .then(if (chosen) Modifier else Modifier.border(1.5.dp, colors.textSecondary, CircleShape)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (chosen) Icon(TalkoraIcons.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val scale = 1f - 0.08f * away
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - 0.35f * away
                     }
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(plan.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                            if (plan.discountPercent > 0) {
-                                Surface(shape = CircleShape, color = Color(0xFF10B981).copy(alpha = 0.16f)) {
-                                    Text(
-                                        "Save ${plan.discountPercent}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF10B981),
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                        }
-                        if (fee != null && plan.months > 1) {
-                            Text(
-                                "${money(currency, plan.price(fee) / plan.months)}/month",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary,
-                            )
+                    .semantics { this.selected = chosen },
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            plan.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        when {
+                            plan == VerifiedPlan.YEAR -> PlanTag("Best value", VerifiedAccent)
+                            plan.discountPercent > 0 -> PlanTag("Save ${plan.discountPercent}%", Color(0xFF10B981))
                         }
                     }
                     Text(
-                        text = fee?.let { money(currency, plan.price(it)) } ?: "",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        text = fee?.let { money(currency, plan.price(it)) } ?: "—",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
+                    )
+                    Text(
+                        text = when {
+                            fee == null -> " "
+                            plan.months == 1 -> "Billed once · 30 days"
+                            else -> "${money(currency, plan.price(fee) / plan.months)}/month" +
+                                if (plan == VerifiedPlan.YEAR) " · Save ${plan.discountPercent}%" else ""
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
                     )
                 }
             }
         }
+        Row(
+            modifier = Modifier.padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            plans.forEach { plan ->
+                val on = plan == selected
+                Box(
+                    Modifier
+                        .height(6.dp)
+                        .width(if (on) 18.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(if (on) VerifiedAccent else colors.divider),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanTag(text: String, tint: Color) {
+    Surface(shape = CircleShape, color = tint.copy(alpha = 0.16f)) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = tint,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }
 

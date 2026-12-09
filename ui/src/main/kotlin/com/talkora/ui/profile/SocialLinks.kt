@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -75,15 +76,21 @@ fun FadedCover(
             .fillMaxWidth()
             .height(height),
     ) {
+        // The picture stops just short of the bottom (which is solid page colour anyway),
+        // so it can never peek out as a thin line under the fade.
+        val picture = Modifier
+            .fillMaxSize()
+            .padding(bottom = 2.dp)
+            .clipToBounds()
         if (cover != null) {
             AsyncImage(
                 model = cover,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = picture,
             )
         } else {
-            ChatBackdropView("doodles", Modifier.fillMaxSize())
+            ChatBackdropView("doodles", picture)
         }
         Box(
             modifier = Modifier
@@ -93,9 +100,11 @@ fun FadedCover(
                         0f to Color.Black.copy(alpha = 0.30f),
                         0.28f to Color.Transparent,
                         0.42f to Color.Transparent,
-                        0.62f to page.copy(alpha = 0.28f),
-                        0.78f to page.copy(alpha = 0.68f),
-                        0.90f to page.copy(alpha = 0.92f),
+                        0.60f to page.copy(alpha = 0.28f),
+                        0.76f to page.copy(alpha = 0.68f),
+                        0.88f to page.copy(alpha = 0.92f),
+                        // Solid for the last few rows, so no edge line shows where the cover ends.
+                        0.95f to page,
                         1f to page,
                     ),
                 ),

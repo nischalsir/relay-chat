@@ -166,7 +166,16 @@ object VerifiedPrefs {
             ?.take(6)
         _quickReactions.value = if (saved != null && saved.size == 6) saved else defaultReactions
         val iconPrefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _appIcon.value = RelayAppIcon.of(iconPrefs.getString(KEY_ICON, null))
+        val icon = RelayAppIcon.of(iconPrefs.getString(KEY_ICON, null))
+        _appIcon.value = icon
+        // After settings come back on a fresh install, the launcher still shows the default icon: switch it.
+        if (icon != RelayAppIcon.CLASSIC) {
+            val app = context.applicationContext
+            val shown = runCatching {
+                app.packageManager.getComponentEnabledSetting(ComponentName(app.packageName, icon.aliasClass))
+            }.getOrNull()
+            if (shown != null && shown != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) setAppIcon(context, icon)
+        }
     }
 
     fun setHdDefault(context: Context, userId: String?, enabled: Boolean) {

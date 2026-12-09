@@ -1,19 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Relay navy with a soft purple glow from the top right, matching assets/icon_default.png. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <path
+        android:fillColor="#FF04173F"
+        android:pathData="M0,0h108v108h-108z" />
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endColor="#FF2F6BFF"
-                android:endX="92"
-                android:endY="100"
-                android:startColor="#FF8B5CF6"
-                android:startX="18"
-                android:startY="10"
-                android:type="linear" />
+                android:type="radial"
+                android:centerX="98"
+                android:centerY="8"
+                android:gradientRadius="74"
+                android:startColor="#E0644FAE"
+                android:centerColor="#5A2C3483"
+                android:endColor="#0004173F" />
         </aapt:attr>
     </path>
 </vector>

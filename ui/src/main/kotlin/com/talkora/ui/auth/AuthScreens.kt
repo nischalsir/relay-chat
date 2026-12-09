@@ -66,37 +66,31 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen() {
-    val colors = TalkoraTheme.colors
     val reducedMotion = rememberReducedMotion()
-    val scale = remember { Animatable(if (reducedMotion) 1f else 0.92f) }
     val alpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
 
     LaunchedEffect(Unit) {
-        launch { alpha.animateTo(1f, tween(TalkoraMotion.STANDARD_MS, easing = TalkoraMotion.EaseOut)) }
-        if (!reducedMotion) {
-            launch { scale.animateTo(1f, TalkoraMotion.standardSpring()) }
-        }
+        alpha.animateTo(1f, tween(TalkoraMotion.STANDARD_MS, easing = TalkoraMotion.EaseOut))
     }
 
-    // Same look as the phone's own launch screen: a plain mark in the middle, the name at the bottom.
-    val dark = colors.background.luminance() < 0.5f
+    // Same look as the phone's own launch screen: the white mark on Relay navy, the name at the bottom.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(SplashNavy),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = androidx.compose.ui.res.painterResource(com.talkora.ui.R.drawable.ic_talkora_mark),
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(com.talkora.ui.R.drawable.relay_mark),
             contentDescription = "Relay",
-            tint = if (dark) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF5B63F8),
-            modifier = Modifier.size(72.dp),
+            // Same size and place as on the phone's launch screen, so the handover doesn't jump.
+            modifier = Modifier.size(172.dp),
         )
         Text(
             text = "Relay",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = colors.textSecondary,
+            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -105,6 +99,9 @@ fun SplashScreen() {
         )
     }
 }
+
+/** The launch screen's navy (app/src/main/res/values/colors.xml splash_background). */
+private val SplashNavy = androidx.compose.ui.graphics.Color(0xFF04173F)
 
 @Composable
 fun WelcomeScreen(
@@ -222,7 +219,8 @@ fun WelcomeScreen(
 @Composable
 fun LoginScreen(
     uiState: AuthUiState,
-    onBack: () -> Unit,
+    /** Null when Sign in is the first screen (the welcome screen was seen already): no back button. */
+    onBack: (() -> Unit)?,
     onSignIn: (String, String) -> Unit,
     onSignInWithPasskey: () -> Unit = {},
     onForgotPassword: () -> Unit,
@@ -243,12 +241,17 @@ fun LoginScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Back,
-            contentDescription = "Back",
-            onClick = onBack,
-        )
-        Spacer(Modifier.height(24.dp))
+        if (onBack != null) {
+            SoftCircleIconButton(
+                icon = TalkoraIcons.Back,
+                contentDescription = "Back",
+                onClick = onBack,
+            )
+            Spacer(Modifier.height(24.dp))
+        } else {
+            TalkoraLogo(size = 48.dp)
+            Spacer(Modifier.height(20.dp))
+        }
         Text(
             text = "Welcome back",
             style = MaterialTheme.typography.headlineLarge,
