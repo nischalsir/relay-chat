@@ -7,7 +7,11 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.talkora.core.contracts.AppWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -21,6 +25,8 @@ import java.security.MessageDigest
 internal object InstallStatus {
     /** A message when Android refused or the person cancelled; null once shown. */
     val failure = MutableStateFlow<String?>(null)
+    /** Android's confirmation screen, launched directly by the foreground Activity. */
+    val confirmIntent = MutableStateFlow<Intent?>(null)
 }
 
 /**
@@ -30,19 +36,30 @@ internal object InstallStatus {
  */
 internal class ApkInstaller(private val context: Context) {
 
+    fun needsInstallPermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()
+
+    fun installPermissionIntent(): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+
+    /** Fallback foreground installer intent via FileProvider when PackageInstaller needs manual re-triggering. */
+    fun viewInstallIntent(apk: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+        }
+    }
+
     suspend fun download(url: String, into: File, onProgress: (Float?) -> Unit): File = withContext(Dispatchers.IO) {
         require(url.startsWith("https://github.com/")) { "Only Relay's GitHub releases are downloaded." }
         into.mkdirs()
         into.listFiles()?.forEach { it.delete() }
         val part = File(into, "relay.apk.part")
         val done = File(into, "relay.apk")
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = openDownloadConnection(url)
         try {
-            connection.connectTimeout = TIMEOUT
-            connection.readTimeout = TIMEOUT
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", "Relay-Android")
-            if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
             val total = connection.contentLengthLong.takeIf { it > 0 }
             if (total != null && total > MAX_BYTES) throw IOException("too large")
             onProgress(if (total == null) null else 0f)
@@ -64,11 +81,50 @@ internal class ApkInstaller(private val context: Context) {
                     }
                 }
             }
+        } catch (e: Exception) {
+            part.delete()
+            throw e
         } finally {
             connection.disconnect()
         }
-        if (!part.renameTo(done)) throw IOException("rename failed")
+        if (!part.renameTo(done)) {
+            part.delete()
+            throw IOException("rename failed")
+        }
         done
+    }
+
+    private fun openDownloadConnection(initialUrl: String): HttpURLConnection {
+        var current = URL(initialUrl)
+        repeat(MAX_REDIRECTS + 1) {
+            val conn = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Relay-Android")
+                setRequestProperty("Accept", "application/octet-stream")
+            }
+            val code = conn.responseCode
+            if (code == 200) return conn
+            if (code in REDIRECT_CODES) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) throw IOException("Missing redirect target")
+                val next = URL(current, location)
+                if (!isAllowedDownloadHost(next)) throw IOException("Untrusted redirect host")
+                current = next
+            } else {
+                conn.disconnect()
+                throw IOException("HTTP $code")
+            }
+        }
+        throw IOException("Too many redirects")
+    }
+
+    private fun isAllowedDownloadHost(url: URL): Boolean {
+        if (!url.protocol.equals("https", ignoreCase = true)) return false
+        val host = url.host.lowercase()
+        return host == "github.com" || host.endsWith(".github.com") || host.endsWith(".githubusercontent.com")
     }
 
     /** Null when [apk] may be installed; otherwise what to tell the person. */
@@ -129,7 +185,9 @@ internal class ApkInstaller(private val context: Context) {
     @Suppress("DEPRECATION")
     private fun signers(info: PackageInfo): Set<String> {
         val certs = if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
-            info.signingInfo!!.apkContentsSigners
+            info.signingInfo!!.let { s ->
+                s.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: s.signingCertificateHistory
+            }
         } else {
             info.signatures
         }
@@ -138,7 +196,10 @@ internal class ApkInstaller(private val context: Context) {
     }
 
     private companion object {
-        const val TIMEOUT = 20_000
+        const val CONNECT_TIMEOUT = 25_000
+        const val READ_TIMEOUT = 60_000
+        const val MAX_REDIRECTS = 5
+        val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         const val MAX_BYTES = 300L * 1024 * 1024
     }
 }
@@ -155,10 +216,16 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     InstallStatus.failure.value = "Android didn't open the install screen. Try again."
                     return
                 }
-                runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { InstallStatus.failure.value = "Android didn't open the install screen. Try again." }
+                // Deliver to the foreground Activity first so Android 14+ BAL and OEM background popup
+                // blocks (MIUI / HyperOS) never silently swallow the install confirmation sheet.
+                InstallStatus.confirmIntent.value = confirm
+                if (!AppWindow.focused.value) {
+                    runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_SUCCESS -> {
+                InstallStatus.failure.value = null
+            }
             PackageInstaller.STATUS_FAILURE_ABORTED -> InstallStatus.failure.value = "Update cancelled."
             PackageInstaller.STATUS_FAILURE_STORAGE -> InstallStatus.failure.value = "Not enough space on this phone for the update."
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->

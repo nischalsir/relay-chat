@@ -1,6 +1,7 @@
 package com.talkora.core.data
 
 import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.NoteSong
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.SocialKind
 import com.talkora.core.contracts.SocialLink
@@ -28,6 +29,15 @@ class ProfileCacheTest {
                 SocialLink(SocialKind.FACEBOOK, "alex.fb"),
                 SocialLink(SocialKind.OTHER, "https://wa.me/9779800000000"),
             ),
+            song = NoteSong(
+                title = "Sajni",
+                artist = "Arijit Singh",
+                artworkUrl = "https://lh3.googleusercontent.com/example",
+                previewUrl = "https://music.youtube.com/watch?v=k3g_QW2sA0M",
+                startMs = 15_000,
+                clipDurationMs = 30_000,
+            ),
+            nameStyle = "aurora",
         )
 
         val encoded = ProfileCacheCodec.encodeProfile(original)

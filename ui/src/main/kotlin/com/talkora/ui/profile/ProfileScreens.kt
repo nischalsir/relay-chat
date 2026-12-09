@@ -305,7 +305,11 @@ fun ProfileScreen(
             }
             me?.song?.let { song ->
                 Spacer(Modifier.height(12.dp))
-                ProfileSongCard(song, Modifier.padding(horizontal = 24.dp))
+                ProfileSongCard(song)
+            }
+            if (me != null && me.socialLinks.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SocialLinksRow(links = me.socialLinks)
             }
             me?.id?.let { id ->
                 Spacer(Modifier.height(14.dp))
@@ -753,6 +757,22 @@ fun EditProfileScreen(
 
         if (uiState.error != null) {
             TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+            Spacer(Modifier.height(16.dp))
+        }
+        if (uiState.message != null) {
+            Surface(
+                onClick = onDismissFeedback,
+                shape = RoundedCornerShape(16.dp),
+                color = colors.accentSoft,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = uiState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.accent,
+                    modifier = Modifier.padding(14.dp),
+                )
+            }
             Spacer(Modifier.height(16.dp))
         }
 

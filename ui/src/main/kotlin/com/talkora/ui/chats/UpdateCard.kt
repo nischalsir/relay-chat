@@ -35,6 +35,7 @@ import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.AppUpdate
 import com.talkora.core.contracts.AppUpdates
 import com.talkora.core.contracts.UpdateProgress
+import com.talkora.ui.components.findActivity
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -44,9 +45,14 @@ import javax.inject.Inject
 class UpdateViewModel @Inject constructor(private val updates: AppUpdates) : ViewModel() {
     val available = updates.available
     val progress = updates.progress
+    val pendingInstallIntent = updates.pendingInstallIntent
 
     /** False when this update can only be got from its web page. */
     fun get(update: AppUpdate): Boolean = updates.get(update)
+
+    fun consumeInstallIntent() = updates.consumeInstallIntent()
+
+    fun onInstallPermissionResult() = updates.onInstallPermissionResult()
 
     fun check() {
         viewModelScope.launch { updates.check() }
@@ -68,6 +74,29 @@ class UpdateViewModel @Inject constructor(private val updates: AppUpdates) : Vie
     }
 
     fun later() = updates.later()
+}
+
+/** Launches Android's install or permission screen from the foreground Activity, and resumes install on return. */
+@Composable
+fun HandleInAppInstall(vm: UpdateViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pendingIntent by vm.pendingInstallIntent.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(pendingIntent) {
+        val intent = pendingIntent ?: return@LaunchedEffect
+        vm.consumeInstallIntent()
+        val activity = context.findActivity()
+        runCatching {
+            if (activity != null) {
+                activity.startActivity(intent)
+            } else {
+                context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        vm.onInstallPermissionResult()
+        onPauseOrDispose { }
+    }
 }
 
 /** What the card says under its title: the first line of the release notes, or how to get it. */
@@ -92,6 +121,7 @@ fun UpdateCard(
                 Text(
                     when (progress) {
                         is UpdateProgress.Downloading -> progress.fraction?.let { "Downloading… ${(it * 100).toInt()}%" } ?: "Downloading…"
+                        UpdateProgress.NeedsPermission -> "Allow Relay to install updates in Android settings, then come back here."
                         UpdateProgress.Installing -> "Downloaded and checked. Tap Install on Android's screen. Your chats stay."
                         is UpdateProgress.Failed -> progress.message
                         UpdateProgress.Idle -> updateSummary(shown)
@@ -126,6 +156,7 @@ fun UpdateCard(
                         Text(
                             when (progress) {
                                 is UpdateProgress.Downloading -> "Downloading"
+                                UpdateProgress.NeedsPermission -> "Allow"
                                 UpdateProgress.Installing -> "Install"
                                 is UpdateProgress.Failed -> "Try again"
                                 UpdateProgress.Idle -> "Update"
@@ -152,6 +183,7 @@ fun AppUpdatesScreen(vm: UpdateViewModel, onBack: () -> Unit) {
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
+    HandleInAppInstall(vm)
     androidx.compose.runtime.LaunchedEffect(Unit) { if (update == null) vm.checkNow() }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {

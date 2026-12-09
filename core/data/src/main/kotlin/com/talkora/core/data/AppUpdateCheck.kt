@@ -1,6 +1,7 @@
 package com.talkora.core.data
 
 import android.content.Context
+import android.content.Intent
 import com.talkora.core.contracts.AppUpdate
 import com.talkora.core.contracts.AppUpdates
 import com.talkora.core.contracts.UpdateProgress
@@ -85,6 +86,8 @@ internal class GithubUpdates(
     private val installer = ApkInstaller(context)
     private val getting = MutableStateFlow<UpdateProgress>(UpdateProgress.Idle)
     override val progress: StateFlow<UpdateProgress> = getting.asStateFlow()
+    private val _pendingInstallIntent = MutableStateFlow<Intent?>(null)
+    override val pendingInstallIntent: StateFlow<Intent?> = _pendingInstallIntent.asStateFlow()
     private var job: Job? = null
     /** Downloaded and checked, for this version. */
     private var ready: Pair<String, File>? = null
@@ -99,6 +102,45 @@ internal class GithubUpdates(
                 }
             }
         }
+        scope.launch {
+            InstallStatus.confirmIntent.collect { intent ->
+                if (intent != null) {
+                    _pendingInstallIntent.value = intent
+                    InstallStatus.confirmIntent.value = null
+                }
+            }
+        }
+    }
+
+    override fun consumeInstallIntent() {
+        _pendingInstallIntent.value = null
+    }
+
+    override fun onInstallPermissionResult() {
+        if (getting.value != UpdateProgress.NeedsPermission) return
+        if (installer.needsInstallPermission()) return
+        val apk = ready?.second?.takeIf { it.exists() } ?: return
+        if (job?.isActive == true) return
+        job = scope.launch { launchInstall(apk, preferViewFallback = false) }
+    }
+
+    private fun launchInstall(apk: File, preferViewFallback: Boolean) {
+        if (installer.needsInstallPermission()) {
+            getting.value = UpdateProgress.NeedsPermission
+            _pendingInstallIntent.value = installer.installPermissionIntent()
+            return
+        }
+        getting.value = UpdateProgress.Installing
+        if (preferViewFallback) {
+            runCatching { _pendingInstallIntent.value = installer.viewInstallIntent(apk) }
+                .onFailure { getting.value = UpdateProgress.Failed("The update didn't install. Try again.") }
+            return
+        }
+        runCatching { installer.install(apk) }
+            .onFailure {
+                runCatching { _pendingInstallIntent.value = installer.viewInstallIntent(apk) }
+                    .onFailure { getting.value = UpdateProgress.Failed("The update didn't install. Try again.") }
+            }
     }
 
     override fun get(update: AppUpdate): Boolean {
@@ -106,9 +148,8 @@ internal class GithubUpdates(
         if (job?.isActive == true) return true
         job = scope.launch {
             ready?.takeIf { it.first == update.version && it.second.exists() }?.let { (_, apk) ->
-                // Already checked: Android's screen was closed, so just open it again.
-                runCatching { getting.value = UpdateProgress.Installing; installer.install(apk) }
-                    .onFailure { getting.value = UpdateProgress.Failed("The update didn't install. Try again.") }
+                // Already downloaded & verified: if the person tapped Install again, open the system APK installer directly.
+                launchInstall(apk, preferViewFallback = getting.value == UpdateProgress.Installing)
                 return@launch
             }
             getting.value = UpdateProgress.Downloading(null)
@@ -121,8 +162,7 @@ internal class GithubUpdates(
                     return@launch
                 }
                 ready = update.version to apk
-                getting.value = UpdateProgress.Installing
-                installer.install(apk)
+                launchInstall(apk, preferViewFallback = false)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {

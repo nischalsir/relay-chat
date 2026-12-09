@@ -2,6 +2,7 @@ package com.talkora.core.data
 
 import android.content.Context
 import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.NoteSong
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.SocialKind
 import com.talkora.core.contracts.SocialLink
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -100,6 +102,20 @@ internal object ProfileCacheCodec {
         put("verifiedAt", profile.verifiedAt?.toEpochMilli()?.let(::JsonPrimitive) ?: JsonNull)
         put("cardDesign", profile.cardDesign)
         put("cardPublic", profile.cardPublic)
+        put("nameStyle", profile.nameStyle?.let(::JsonPrimitive) ?: JsonNull)
+        put(
+            "song",
+            profile.song?.let { song ->
+                buildJsonObject {
+                    put("title", song.title)
+                    put("artist", song.artist)
+                    put("artworkUrl", song.artworkUrl?.let(::JsonPrimitive) ?: JsonNull)
+                    put("previewUrl", song.previewUrl)
+                    put("startMs", song.startMs)
+                    put("clipDurationMs", song.clipDurationMs)
+                }
+            } ?: JsonNull,
+        )
         put(
             "socialLinks",
             buildJsonArray {
@@ -123,6 +139,18 @@ internal object ProfileCacheCodec {
             val value = linkObj["value"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             SocialLink(kind, value)
         }.orEmpty()
+        val song = (obj["song"] as? JsonObject)?.let { s ->
+            val title = s["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@let null
+            val preview = s["previewUrl"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("https://") } ?: return@let null
+            NoteSong(
+                title = title,
+                artist = s["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                artworkUrl = s["artworkUrl"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("https://") },
+                previewUrl = preview,
+                startMs = s["startMs"]?.jsonPrimitive?.intOrNull ?: 0,
+                clipDurationMs = (s["clipDurationMs"]?.jsonPrimitive?.intOrNull ?: 15_000).coerceIn(5_000, 30_000),
+            )
+        }
         return Profile(
             id = UserId(id),
             username = obj["username"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -136,6 +164,8 @@ internal object ProfileCacheCodec {
             socialLinks = links,
             cardDesign = obj["cardDesign"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "mint",
             cardPublic = obj["cardPublic"]?.jsonPrimitive?.booleanOrNull ?: false,
+            song = song,
+            nameStyle = obj["nameStyle"]?.jsonPrimitive?.contentOrNull?.takeIf { it in NAME_STYLES },
         )
     }
 }

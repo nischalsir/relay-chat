@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -431,56 +432,73 @@ private fun SocialLinkRow(
     onRemove: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-        Surface(
-            onClick = onPickPlatform,
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent,
-            modifier = Modifier.padding(top = 2.dp),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 2.dp),
         ) {
-            SocialBrandTile(draft.platform, size = 52.dp)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Surface(onClick = onPickPlatform, shape = CircleShape, color = Color.Transparent) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                    ) {
-                        Text(
-                            text = draft.platform.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary,
-                        )
-                        Icon(
-                            imageVector = TalkoraIcons.ChevronRight,
-                            contentDescription = "Change platform",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 90f },
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+            Surface(onClick = onPickPlatform, shape = CircleShape, color = Color.Transparent) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                ) {
+                    Text(
+                        text = draft.platform.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    )
                     Icon(
-                        imageVector = TalkoraIcons.Trash,
-                        contentDescription = "Remove ${draft.platform.label}",
+                        imageVector = TalkoraIcons.ChevronRight,
+                        contentDescription = "Change platform",
                         tint = colors.textSecondary,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 90f },
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            SoftPillTextField(
-                value = draft.text,
-                onValueChange = onText,
-                placeholder = draft.platform.placeholder,
-                isError = error != null,
-                supportingText = error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = TalkoraIcons.Trash,
+                    contentDescription = "Remove ${draft.platform.label}",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Surface(
+                onClick = onPickPlatform,
+                shape = RoundedCornerShape(15.dp),
+                color = Color.Transparent,
+            ) {
+                SocialBrandTile(draft.platform, size = 48.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f)) {
+                SoftPillTextField(
+                    value = draft.text,
+                    onValueChange = onText,
+                    placeholder = draft.platform.placeholder,
+                    isError = error != null,
+                    supportingText = null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                )
+            }
+        }
+        if (error != null) {
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.destructive,
+                modifier = Modifier.padding(start = 66.dp, top = 4.dp),
             )
         }
     }
@@ -554,37 +572,46 @@ private fun SocialPlatformSheet(
                 color = colors.textSecondary,
                 modifier = Modifier.padding(top = 2.dp, bottom = 18.dp),
             )
-            FlowRow(
-                maxItemsInEachRow = 4,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                SocialPlatform.entries.forEach { platform ->
-                    val usable = platform !in taken
-                    val selected = platform == current
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(72.dp)
-                            .alpha(if (usable) 1f else 0.35f),
+                SocialPlatform.entries.chunked(4).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            onClick = { onPick(platform) },
-                            enabled = usable,
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (selected) colors.accentSoft else Color.Transparent,
-                        ) {
-                            SocialBrandTile(platform, size = 56.dp, modifier = Modifier.padding(4.dp))
+                        rowItems.forEach { platform ->
+                            val usable = platform !in taken
+                            val selected = platform == current
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .alpha(if (usable) 1f else 0.35f),
+                            ) {
+                                Surface(
+                                    onClick = { onPick(platform) },
+                                    enabled = usable,
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (selected) colors.accentSoft else Color.Transparent,
+                                ) {
+                                    SocialBrandTile(platform, size = 54.dp, modifier = Modifier.padding(4.dp))
+                                }
+                                Text(
+                                    text = if (usable) platform.label else "Added",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) colors.accent else colors.textPrimary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
                         }
-                        Text(
-                            text = if (usable) platform.label else "Added",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) colors.accent else colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+                        repeat(4 - rowItems.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -620,9 +647,10 @@ fun SocialLinksRow(links: List<SocialLink>, modifier: Modifier = Modifier) {
                 },
                 shape = CircleShape,
                 color = colors.surfaceSubtle,
+                border = BorderStroke(0.75.dp, colors.divider.copy(alpha = 0.65f)),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                    modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {

@@ -33,6 +33,8 @@ sealed interface UpdateProgress {
     data object Idle : UpdateProgress
     /** [fraction] 0..1, or null while the size isn't known yet. */
     data class Downloading(val fraction: Float?) : UpdateProgress
+    /** Downloaded and verified; waiting for Android's "Install unknown apps" toggle for Relay. */
+    data object NeedsPermission : UpdateProgress
     /** Checked and handed to Android, whose install screen is up. */
     data object Installing : UpdateProgress
     data class Failed(val message: String) : UpdateProgress
@@ -51,6 +53,12 @@ interface AppUpdates {
     fun later()
 
     val progress: kotlinx.coroutines.flow.StateFlow<UpdateProgress> get() = idleProgress
+    /** An Android install or permission screen to launch from the foreground Activity. */
+    val pendingInstallIntent: kotlinx.coroutines.flow.StateFlow<android.content.Intent?> get() = noIntent
+    /** Clears [pendingInstallIntent] once launched. */
+    fun consumeInstallIntent() {}
+    /** Called when the app returns to the foreground (e.g. after granting "Install unknown apps"). */
+    fun onInstallPermissionResult() {}
     /**
      * Downloads [update] inside the app, checks it is Relay signed with the same key and newer, then opens Android's
      * install screen. False when there's no APK to get, so the release page should open instead.
@@ -59,3 +67,4 @@ interface AppUpdates {
 }
 
 private val idleProgress = kotlinx.coroutines.flow.MutableStateFlow<UpdateProgress>(UpdateProgress.Idle)
+private val noIntent = kotlinx.coroutines.flow.MutableStateFlow<android.content.Intent?>(null)

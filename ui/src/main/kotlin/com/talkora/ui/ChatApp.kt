@@ -548,6 +548,7 @@ private fun AuthenticatedAppShell(
                 val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
                 val update by updateVm.available.collectAsStateWithLifecycle()
                 val updateProgress by updateVm.progress.collectAsStateWithLifecycle()
+                com.talkora.ui.chats.HandleInAppInstall(updateVm)
                 val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 val backupVm: com.talkora.ui.profile.BackupViewModel = hiltViewModel()
                 val backupStatus by backupVm.status.collectAsStateWithLifecycle()

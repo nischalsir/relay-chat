@@ -143,10 +143,10 @@ internal class SupabaseProfileRepository(
         rpc("set_profile_song") {
             if (song == null) put("song", kotlinx.serialization.json.JsonNull)
             else put("song", kotlinx.serialization.json.buildJsonObject {
-                put("title", song.title.take(120))
-                put("artist", song.artist.take(120))
-                song.artworkUrl?.takeIf { it.startsWith("https://") }?.let { put("artwork", it) }
-                put("preview", song.previewUrl)
+                put("title", song.title.trim().take(120))
+                put("artist", song.artist.trim().take(120))
+                song.artworkUrl?.trim()?.takeIf { it.startsWith("https://") && !it.any(Char::isWhitespace) && it.length <= 1008 }?.let { put("artwork", it) }
+                put("preview", song.previewUrl.trim().take(1008))
                 put("start", song.startMs.coerceAtLeast(0))
                 put("clip", song.clipDurationMs.coerceIn(5_000, 30_000))
             })

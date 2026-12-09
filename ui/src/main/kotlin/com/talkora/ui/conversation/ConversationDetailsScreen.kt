@@ -278,7 +278,7 @@ fun ConversationDetailsScreen(
                 }
                 peer.song?.let { song ->
                     Spacer(Modifier.height(12.dp))
-                    com.talkora.ui.profile.ProfileSongCard(song, Modifier.padding(horizontal = 24.dp))
+                    com.talkora.ui.profile.ProfileSongCard(song)
                 }
                 if (peer.socialLinks.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))

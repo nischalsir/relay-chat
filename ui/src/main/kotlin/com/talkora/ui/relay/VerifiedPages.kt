@@ -127,6 +127,15 @@ private data class PerkGroup(
     val items: List<Pair<ImageVector, VerifiedPerk>>,
 )
 
+/** New things everyone gets, shown under the Verified perks so it is clear they need no pass. */
+private val freeForEveryone = listOf(
+    Triple(TalkoraIcons.Star, "Story highlights", "Keep stories on your profile for friends"),
+    Triple(TalkoraIcons.MusicNote, "Profile song", "A song clip on your profile"),
+    Triple(TalkoraIcons.Clock, "Message reminders", "Get reminded about any message"),
+    Triple(TalkoraIcons.Folder, "Chat folders", "Sort chats into up to 6 folders"),
+    Triple(TalkoraIcons.Sticker, "Festival packs", "Stickers, wallpapers and themes for each festival"),
+)
+
 private val perkGroups = listOf(
     PerkGroup(
         title = "Profile & Identity",
@@ -136,6 +145,7 @@ private val perkGroups = listOf(
             TalkoraIcons.PersonCircle to VerifiedPerk.GLOW_RING,
             TalkoraIcons.Edit to VerifiedPerk.LONGER_BIO,
             TalkoraIcons.Refresh to VerifiedPerk.FASTER_USERNAME,
+            TalkoraIcons.Palette to VerifiedPerk.NAME_STYLES,
         ),
     ),
     PerkGroup(
@@ -149,6 +159,8 @@ private val perkGroups = listOf(
             TalkoraIcons.Star to VerifiedPerk.MESSAGE_EFFECTS,
             TalkoraIcons.Settings to VerifiedPerk.CUSTOM_APP_ICON,
             TalkoraIcons.PinFilled to VerifiedPerk.PIN_MORE_CHATS,
+            TalkoraIcons.Sticker to VerifiedPerk.PREMIUM_PACKS,
+            TalkoraIcons.Bell to VerifiedPerk.CUSTOM_SOUNDS,
         ),
     ),
     PerkGroup(
@@ -169,6 +181,7 @@ private val perkGroups = listOf(
         items = listOf(
             TalkoraIcons.Image to VerifiedPerk.HD_MEDIA_DEFAULT,
             TalkoraIcons.Clock to VerifiedPerk.UNLIMITED_SCHEDULED,
+            TalkoraIcons.Edit to VerifiedPerk.LONGER_EDITS,
             TalkoraIcons.Check to VerifiedPerk.PRIORITY_SUPPORT,
         ),
     ),
@@ -466,6 +479,42 @@ private fun UnverifiedShowcasePage(
                     }
                     Spacer(Modifier.height(14.dp))
                 }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surfaceElevated,
+                    border = BorderStroke(0.75.dp, colors.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Text(
+                            text = "Free for everyone",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                        HorizontalDivider(color = colors.divider.copy(alpha = 0.7f))
+                        freeForEveryone.forEachIndexed { idx, (icon, title, subtitle) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Icon(icon, null, tint = colors.textPrimary.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+                                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                }
+                                PlanTag("Free", Color(0xFF10B981))
+                            }
+                            if (idx < freeForEveryone.lastIndex) {
+                                HorizontalDivider(color = colors.divider.copy(alpha = 0.45f), modifier = Modifier.padding(start = 50.dp))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
 
                 Spacer(Modifier.height(8.dp))
             }
@@ -888,6 +937,10 @@ private fun YouAreVerifiedPage(
                             VerifiedPerk.EXTENDED_NOTES,
                             VerifiedPerk.STORY_VIEWER_SEARCH,
                             VerifiedPerk.UNLIMITED_SCHEDULED,
+                            VerifiedPerk.LONGER_EDITS,
+                            VerifiedPerk.NAME_STYLES,
+                            VerifiedPerk.CUSTOM_SOUNDS,
+                            VerifiedPerk.PREMIUM_PACKS,
                         ).forEach { perk ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

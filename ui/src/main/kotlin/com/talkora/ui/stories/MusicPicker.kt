@@ -417,7 +417,13 @@ fun NoteMusicCard(
         border = BorderStroke(0.75.dp, colors.divider),
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .clickable {
+                if (onClick != null) {
+                    onClick()
+                } else if (!resolving && !failed) {
+                    playing = !playing
+                }
+            },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

@@ -448,8 +448,10 @@ private fun PlanOptionCard(
                             first,
                             "Blue badge and your own profile ring colour",
                             "Unlimited Relay AI",
-                            "Exclusive chat themes and app icons",
-                            "HD photos and videos by default",
+                            "Gradient name styles",
+                            "Exclusive chat themes, app icons and Verified-only packs",
+                            "Your own notification sounds",
+                            "Edit messages for 1 hour, HD photos and videos by default",
                         ).forEach { CheckLine(it) }
                     }
                 }
