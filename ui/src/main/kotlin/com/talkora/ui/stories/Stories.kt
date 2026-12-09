@@ -64,10 +64,17 @@ import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
 import kotlinx.coroutines.delay
 
-/** The row of story circles over the chat list: mine first, then friends with something new. */
+/** Which strip to draw: notes over the chat list, or story circles on the Friends page. */
+enum class StripMode { NOTES, STORIES }
+
+/**
+ * NOTES (Chats page): my note first, then friends' notes; no story rings here, those are on the chat rows.
+ * STORIES (Friends page): my story first, then friends with a story.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StoriesRow(vm: StoriesViewModel) {
+fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
+    val notesMode = mode == StripMode.NOTES
     val colors = TalkoraTheme.colors
     val rings by vm.rings.collectAsStateWithLifecycle()
     val notes by vm.notes.collectAsStateWithLifecycle()
@@ -85,9 +92,11 @@ fun StoriesRow(vm: StoriesViewModel) {
     LaunchedEffect(meId) { if (meId != null) vm.refreshExtras() }
     if (rings.isEmpty()) return
 
-    val ringOwnerIds = remember(rings) { rings.map { it.owner }.toSet() }
-    val noteOnlyFriends = remember(allFriends, notes, ringOwnerIds) {
-        allFriends.filter { it.user in notes && it.user !in ringOwnerIds }
+    val stripRings = remember(rings, mode) {
+        if (notesMode) rings.filter { it.mine } else rings.filter { it.mine || it.stories.isNotEmpty() }
+    }
+    val noteOnlyFriends = remember(allFriends, notes, mode) {
+        if (notesMode) allFriends.filter { it.user in notes } else emptyList()
     }
 
     val myRing = rings.firstOrNull { it.mine }
@@ -97,46 +106,53 @@ fun StoriesRow(vm: StoriesViewModel) {
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(rings, key = { it.owner.value.ifEmpty { "mine" } }) { ring ->
-                val note = notes[ring.owner]
+            items(stripRings, key = { it.owner.value.ifEmpty { "mine" } }) { ring ->
+                val note = if (notesMode) notes[ring.owner] else null
                 val ringCloseGreen = !ring.mine && ring.hasUnseenCloseFriends
                 val showCloseStar = (!ring.mine && ring.hasCloseFriends) || (ring.mine && ring.hasCloseFriends)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(88.dp),
+                    modifier = Modifier.width(if (notesMode) 88.dp else 76.dp),
                 ) {
                     // Instagram-style merged Note thought-bubble overlapping the top edge of the circular profile picture.
                     Box(
-                        modifier = Modifier.width(88.dp),
+                        modifier = Modifier.width(if (notesMode) 88.dp else 76.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         // Circular story ring + avatar sits beneath the overlapping thought bubble.
                         Box(
                             modifier = Modifier
-                                .padding(top = 30.dp)
+                                .padding(top = if (notesMode) 30.dp else 0.dp)
                                 .clickable {
-                                    if (ring.mine && ring.stories.isEmpty()) camera = true else open = rings.indexOf(ring)
+                                    when {
+                                        notesMode -> if (note != null) viewingOwnNote = true else editingNote = true
+                                        ring.stories.isEmpty() && note?.gif != null ->
+                                            if (ring.mine) viewingOwnNote = true else viewingNote = Triple(ring.owner, ring.name, ring.photo to note)
+                                        ring.mine && ring.stories.isEmpty() -> camera = true
+                                        else -> open = rings.indexOf(ring)
+                                    }
                                 },
                         ) {
+                            val ringShape = if (note?.gif != null) RoundedCornerShape(20.dp) else CircleShape
                             Box(
                                 Modifier
                                     .size(68.dp)
                                     .border(
                                         width = 2.5.dp,
                                         color = when {
-                                            ring.stories.isEmpty() -> Color.Transparent
+                                            notesMode || ring.stories.isEmpty() -> Color.Transparent
                                             ringCloseGreen -> Color(0xFF22C55E)
                                             ring.unseen -> colors.accent
                                             ring.mine && ring.hasCloseFriends -> Color(0xFF22C55E).copy(alpha = 0.7f)
                                             else -> colors.textSecondary.copy(alpha = 0.35f)
                                         },
-                                        shape = CircleShape,
+                                        shape = ringShape,
                                     )
                                     .padding(4.dp),
                             ) {
-                                TalkoraAvatar(name = ring.name, photo = ring.photo, size = 60.dp)
+                                NoteFace(name = ring.name, photo = ring.photo, gif = note?.gif, size = 60.dp)
                             }
-                            if (ring.mine) {
+                            if (ring.mine && !notesMode) {
                                 Box(
                                     Modifier
                                         .align(Alignment.BottomEnd)
@@ -151,7 +167,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                                     if (vm.posting) CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
                                     else Icon(TalkoraIcons.Plus, contentDescription = "Add to your story", tint = Color.White, modifier = Modifier.size(14.dp))
                                 }
-                            } else if (showCloseStar) {
+                            } else if (showCloseStar && !notesMode) {
                                 Box(
                                     Modifier
                                         .align(Alignment.BottomEnd)
@@ -171,7 +187,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                         val badges = com.talkora.ui.relay.LocalBadges.current.all
                         // Thought-bubble pill merged onto the top edge of the profile avatar (Instagram style).
                         val bubbleLabel = note?.text ?: if (ring.mine) "Note…" else null
-                        if (bubbleLabel != null) {
+                        if (notesMode && bubbleLabel != null && !StatusNoteGifOnly(note)) {
                             InstagramThoughtPill(
                                 text = bubbleLabel,
                                 hasNote = note != null,
@@ -191,7 +207,10 @@ fun StoriesRow(vm: StoriesViewModel) {
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (ring.mine) "Your note" else ring.name.substringBefore(' '),
+                        text = when {
+                            ring.mine -> if (notesMode) "Your note" else "Your story"
+                            else -> ring.name.substringBefore(' ')
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (ring.unseen || note != null) colors.textPrimary else colors.textSecondary,
                         maxLines = 1,
@@ -211,7 +230,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                     Box(modifier = Modifier.width(88.dp), contentAlignment = Alignment.TopCenter) {
                         Box(modifier = Modifier.padding(top = 30.dp)) {
                             Box(Modifier.size(68.dp).padding(4.dp)) {
-                                TalkoraAvatar(name = friend.name, photo = friend.photo, size = 60.dp)
+                                NoteFace(name = friend.name, photo = friend.photo, gif = note.gif, size = 60.dp)
                             }
                             if (note.isCloseFriends) {
                                 Box(
@@ -230,7 +249,7 @@ fun StoriesRow(vm: StoriesViewModel) {
                             }
                         }
                         val badges = com.talkora.ui.relay.LocalBadges.current.all
-                        InstagramThoughtPill(
+                        if (!StatusNoteGifOnly(note)) InstagramThoughtPill(
                             text = note.text,
                             hasNote = true,
                             closeFriends = note.isCloseFriends,
@@ -283,9 +302,9 @@ fun StoriesRow(vm: StoriesViewModel) {
                 ) {
                     Box(contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.padding(top = 46.dp)) {
-                            TalkoraAvatar(name = myRing?.name ?: "You", photo = myRing?.photo, size = 84.dp)
+                            NoteFace(name = myRing?.name ?: "You", photo = myRing?.photo, gif = existingNote.gif, size = 84.dp)
                         }
-                        InstagramThoughtPill(
+                        if (!StatusNoteGifOnly(existingNote)) InstagramThoughtPill(
                             text = existingNote.text,
                             hasNote = true,
                             closeFriends = existingNote.isCloseFriends,
@@ -342,7 +361,9 @@ fun StoriesRow(vm: StoriesViewModel) {
         InstagramNoteComposerDialog(
             myName = myRing?.name ?: "You",
             myPhoto = myRing?.photo,
-            initialText = existingNote?.text?.let(NoteStyle::text)?.takeUnless { existingNote.song != null && it.startsWith("🎵 ") }.orEmpty(),
+            initialText = existingNote?.text?.let(NoteStyle::text)
+                ?.takeUnless { (existingNote.song != null && it.startsWith("🎵 ")) || StatusNoteGifOnly(existingNote) }.orEmpty(),
+            initialGif = existingNote?.gif,
             initialColor = existingNote?.text?.let(NoteStyle::color) ?: NoteColor.PLAIN,
             initialSong = existingNote?.song,
             hasExistingNote = existingNote != null,
@@ -357,9 +378,9 @@ fun StoriesRow(vm: StoriesViewModel) {
                 editingNote = false
                 vm.saveNote(null, false)
             },
-            onShare = { text, cfOnly, song ->
+            onShare = { text, cfOnly, song, gif ->
                 editingNote = false
-                vm.saveNote(text, cfOnly, song)
+                vm.saveNote(text, cfOnly, song, gif)
             },
         )
     }
@@ -382,9 +403,9 @@ fun StoriesRow(vm: StoriesViewModel) {
             ) {
                 Box(contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.padding(top = 46.dp)) {
-                        TalkoraAvatar(name = ownerName, photo = ownerPhoto, size = 84.dp)
+                        NoteFace(name = ownerName, photo = ownerPhoto, gif = note.gif, size = 84.dp)
                     }
-                    InstagramThoughtPill(
+                    if (!StatusNoteGifOnly(note)) InstagramThoughtPill(
                         text = note.text,
                         hasNote = true,
                         closeFriends = note.isCloseFriends,
@@ -501,6 +522,8 @@ fun StoriesRow(vm: StoriesViewModel) {
                 vm.refreshCloseFriendsList()
                 manageCloseFriends = true
             },
+            myName = myRing?.name ?: "You",
+            myPhoto = myRing?.photo,
             onCancel = { editing = null },
             friends = storyFriends,
             onShare = { uri, video, cf, song, mentions ->

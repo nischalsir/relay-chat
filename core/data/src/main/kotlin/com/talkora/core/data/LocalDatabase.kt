@@ -232,6 +232,9 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun message(id: String): MessageRow?
 
+    @Query("SELECT * FROM messages WHERE id IN (:ids)")
+    fun observeMessages(ids: List<String>): Flow<List<MessageRow>>
+
     /** What describes the files on this phone: media and link preview JSON. */
     @Query("SELECT media FROM messages WHERE media IS NOT NULL UNION ALL SELECT preview FROM messages WHERE preview IS NOT NULL")
     suspend fun fileDescriptions(): List<String>

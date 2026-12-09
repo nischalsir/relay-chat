@@ -177,8 +177,6 @@ data class ConversationExtras(
     val relay: com.talkora.ui.relay.RelayChatHooks? = null,
     val onTranslateMessage: (MessageId, String, String) -> Unit = { _, _, _ -> },
     val onDismissTranslation: (MessageId) -> Unit = {},
-    val onTranscribeVoice: (MessageId, com.talkora.core.contracts.MediaRef) -> Unit = { _, _ -> },
-    val onDismissTranscript: (MessageId) -> Unit = {},
 )
 
 private val IDLE_PLAYBACK = com.talkora.core.contracts.PlaybackState(null, false, false, 0L, 0L, 1f, null)
@@ -422,12 +420,21 @@ fun ConversationScreen(
 
     // Keep the newest message in view, unless the user is reading further up.
     val newest = uiState.page.messages.firstOrNull()
-    var lastNewestId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
-    LaunchedEffect(newest?.id, uiState.typingUsers.isNotEmpty()) {
-        val isNew = newest?.id != lastNewestId
-        val mine = isNew && newest?.fromMe == true
-        lastNewestId = newest?.id
-        if (newest != null && (mine || listState.firstVisibleItemIndex <= 2)) listState.animateScrollToItem(0)
+    // A new message is pinned to the bottom in the same frame it arrives. Otherwise the list keeps the old
+    // last message in place, lays the new one out under the composer, and then has to scroll up to it (a jump).
+    val lastNewest = remember(chatKey) { arrayOfNulls<MessageId>(1) }
+    val typingNow = uiState.typingUsers.isNotEmpty()
+    val lastTyping = remember(chatKey) { booleanArrayOf(false) }
+    SideEffect {
+        val newId = newest?.id
+        val isNew = newId != lastNewest[0]
+        val typingStarted = typingNow && !lastTyping[0]
+        lastNewest[0] = newId
+        lastTyping[0] = typingNow
+        val atBottom = listState.firstVisibleItemIndex <= 2
+        if (newest != null && ((isNew && (newest.fromMe || atBottom)) || (typingStarted && atBottom))) {
+            listState.requestScrollToItem(0)
+        }
     }
 
     // Trigger pagination when scrolling near oldest loaded item (end of reversed LazyColumn)
@@ -502,8 +509,7 @@ fun ConversationScreen(
     var shownInfo by remember { mutableStateOf<com.talkora.core.contracts.MessageInfo?>(null) }
     var confirmClear by remember { mutableStateOf<Boolean?>(null) }
 
-    // 1-tap message translation (with one-time E2E disclosure) & on-device voice-note transcription.
-    val canTranscribeOnDevice = remember { VoiceTranscriber.isSupportedOnDevice(context) }
+    // 1-tap message translation (with one-time E2E disclosure).
     var pendingTranslate by remember(chatKey) { mutableStateOf<Pair<Message, String?>?>(null) }
 
     fun translatableText(m: Message): String? = when (val c = m.content) {
@@ -526,11 +532,6 @@ fun ConversationScreen(
             return
         }
         runTranslate(m, targetLang)
-    }
-
-    fun transcribeVoice(m: Message) {
-        val ref = (m.content as? MessageContent.Voice)?.media?.ref ?: return
-        extras.onTranscribeVoice(m.id, ref)
     }
 
     // Messages that were here when the chat opened do not bounce in.
@@ -851,19 +852,12 @@ fun ConversationScreen(
                                     smart = run {
                                         val tr = uiState.translations[message.id]
                                         val trBusy = message.id in uiState.translatingIds
-                                        val tc = uiState.transcripts[message.id]
-                                        val tcBusy = message.id in uiState.transcribingIds
-                                        val isVoice = canTranscribeOnDevice && message.content is MessageContent.Voice && (message.content as MessageContent.Voice).media.ref != null
-                                        if (tr != null || trBusy || tc != null || tcBusy || isVoice) {
+                                        if (tr != null || trBusy) {
                                             MessageSmartState(
                                                 translation = tr,
                                                 translating = trBusy,
                                                 onChangeTranslationLang = { lang -> translateMessage(message, lang) },
                                                 onDismissTranslation = { extras.onDismissTranslation(message.id) },
-                                                transcript = tc,
-                                                transcribing = tcBusy,
-                                                onTranscribeVoice = if (isVoice) { { transcribeVoice(message) } } else null,
-                                                onDismissTranscript = { extras.onDismissTranscript(message.id) },
                                             )
                                         } else null
                                     },

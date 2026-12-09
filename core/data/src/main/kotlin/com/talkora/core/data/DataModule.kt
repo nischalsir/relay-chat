@@ -172,7 +172,9 @@ internal object DataModule {
     fun stories(
         remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account, messages: MessageRepository,
         groups: com.talkora.core.contracts.GroupRepository, e2e: com.talkora.core.data.e2e.E2e,
-    ): com.talkora.core.contracts.StoryRepository = SupabaseStoryRepository(remote, dao, engine, account, messages, groups, e2e)
+        @ApplicationContext context: Context, outbox: MediaOutbox,
+    ): com.talkora.core.contracts.StoryRepository =
+        SupabaseStoryRepository(remote, dao, engine, account, messages, groups, e2e, StoryUploads(context, dao, outbox, scope))
 
     @Provides @Singleton
     fun badges(client: SupabaseClient): com.talkora.core.contracts.Badges = SupabaseBadges(client, scope)

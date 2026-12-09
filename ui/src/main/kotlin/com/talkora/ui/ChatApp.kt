@@ -577,7 +577,7 @@ private fun AuthenticatedAppShell(
                         when (tab) {
                             MainNavTab.CHATS -> {
                                 ChatsScreen(
-                                    stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel()) },
+                                    stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.NOTES) },
                                     storyRings = chatStoryRings,
                                     onOpenStory = { chatStoryFor = it },
                                     userScope = profileState.me?.id?.value.orEmpty(),
@@ -665,6 +665,7 @@ private fun AuthenticatedAppShell(
                                     onCall = { f, video -> withCallPermission(video) { callsVm.startCall(f.user, video) } },
                                     onMyCode = { navController.navigate(Routes.MY_CODE) },
                                     onDismissFeedback = friendsVm::dismiss,
+                                    stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.STORIES) },
                                 )
                             }
 
@@ -1076,8 +1077,6 @@ private fun AuthenticatedAppShell(
                         relay = relayHooks,
                         onTranslateMessage = vm::translateMessage,
                         onDismissTranslation = vm::dismissTranslation,
-                        onTranscribeVoice = { id, ref -> vm.transcribeVoice(context, id, ref) },
-                        onDismissTranscript = vm::dismissTranscript,
                     ),
                 ) }
             }

@@ -110,16 +110,11 @@ class StoriesViewModel @Inject constructor(
         viewModelScope.launch { extras.refreshCloseFriends() }
     }
 
-    fun saveNote(text: String?, closeFriendsOnly: Boolean = false, song: NoteSong? = null) {
+    fun saveNote(text: String?, closeFriendsOnly: Boolean = false, song: NoteSong? = null, gif: com.talkora.core.contracts.NoteGif? = null) {
         viewModelScope.launch {
-            when (val res = extras.setStatusNote(text, closeFriendsOnly, song)) {
-                is AppResult.Success -> message = when {
-                    text.isNullOrBlank() && song == null -> "Note cleared."
-                    closeFriendsOnly -> "Note shared with Close Friends for 24h."
-                    else -> "Note shared for 24 hours."
-                }
-                is AppResult.Failure -> message = res.error.toUserMessage()
-            }
+            // Done quietly: the note itself shows on the strip. Only a problem is said.
+            val res = extras.setStatusNote(text, closeFriendsOnly, song, gif)
+            if (res is AppResult.Failure) message = res.error.toUserMessage()
         }
     }
 
@@ -150,10 +145,7 @@ class StoriesViewModel @Inject constructor(
             val noteText = NoteStyle.text(note.text).takeUnless { note.song != null && it.startsWith("🎵 ") }.orEmpty()
             val body = StoryReplyCodec.encodeNoteReply(noteText, note.song?.title, note.song?.artist, clean)
             when (val sent = messages.sendText(dm, body)) {
-                is AppResult.Success -> {
-                    message = "Reply sent."
-                    onDone(null)
-                }
+                is AppResult.Success -> onDone(null)
                 is AppResult.Failure -> {
                     val err = sent.error.toUserMessage()
                     message = err
@@ -163,15 +155,9 @@ class StoriesViewModel @Inject constructor(
         }
     }
 
-    private suspend fun posted(r: AppResult<Unit>, closeFriends: Boolean = false) {
-        message = when (r) {
-            is AppResult.Success -> {
-                val missing = (stories.notShownTo(closeFriends) as? AppResult.Success)?.value.orEmpty()
-                val who = if (closeFriends) "Close Friends can see it for 24 hours." else "Friends can see it for 24 hours."
-                "Added to your story. $who" + if (missing.isEmpty()) "" else " " + notShownText(missing)
-            }
-            is AppResult.Failure -> r.error.toUserMessage()
-        }
+    /** The upload goes on in the background, and the notification tells how it goes; only a failure to start is said here. */
+    private fun posted(r: AppResult<Unit>) {
+        if (r is AppResult.Failure) message = r.error.toUserMessage()
         posting = false
     }
 
@@ -189,7 +175,7 @@ class StoriesViewModel @Inject constructor(
         val caption = song?.let { StorySongTag.encode("", it.title, it.artist) }.orEmpty()
         viewModelScope.launch {
             val result = stories.post(OutgoingMedia(uri, if (video) MessageKind.VIDEO else MessageKind.IMAGE, caption = caption), closeFriends)
-            posted(result, closeFriends)
+            posted(result)
             if (result is AppResult.Success) tellMentioned(mentions, closeFriends, uri, video)
         }
     }

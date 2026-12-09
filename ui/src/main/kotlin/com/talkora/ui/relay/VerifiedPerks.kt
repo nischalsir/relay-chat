@@ -84,11 +84,6 @@ enum class VerifiedPerk(
         subtitle = "Highlighted in the Relay team inbox",
         detail = "Messages you send to the official Relay chat are marked as Verified priority for faster review.",
     ),
-    UNLIMITED_AI(
-        title = "Unlimited Relay AI",
-        subtitle = "No daily message cap (free: 20/day)",
-        detail = "Chat with Relay AI inside the Official Relay account with zero daily limits for questions, writing, coding, and app help.",
-    ),
     GLOW_RING(
         title = "Verified glow ring",
         subtitle = "Animated blue ring around your photo",

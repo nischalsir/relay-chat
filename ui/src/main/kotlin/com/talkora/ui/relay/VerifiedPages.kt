@@ -334,7 +334,6 @@ private val perkGroups = listOf(
         badgeColor = Color(0xFFF59E0B),
         icon = TalkoraIcons.Shield,
         items = listOf(
-            TalkoraIcons.ChatBubbleActive to VerifiedPerk.UNLIMITED_AI,
             TalkoraIcons.Image to VerifiedPerk.HD_MEDIA_DEFAULT,
             TalkoraIcons.Clock to VerifiedPerk.UNLIMITED_SCHEDULED,
             TalkoraIcons.Check to VerifiedPerk.PRIORITY_SUPPORT,

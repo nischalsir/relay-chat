@@ -52,7 +52,7 @@ private object NoopExtrasRepository : ExtrasRepository {
     override val notes: StateFlow<Map<UserId, StatusNote>> = MutableStateFlow(emptyMap())
     override val closeFriends: StateFlow<Set<UserId>> = MutableStateFlow(emptySet())
     override suspend fun refreshNotes(): AppResult<Unit> = AppResult.Success(Unit)
-    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: com.talkora.core.contracts.NoteSong?): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: com.talkora.core.contracts.NoteSong?, gif: com.talkora.core.contracts.NoteGif?): AppResult<Unit> = AppResult.Success(Unit)
     override suspend fun refreshCloseFriends(): AppResult<Unit> = AppResult.Success(Unit)
     override suspend fun setCloseFriend(friendId: UserId, close: Boolean): AppResult<Unit> = AppResult.Success(Unit)
     override suspend fun getMyDevices(): AppResult<List<ActiveDevice>> = AppResult.Success(emptyList())

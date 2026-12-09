@@ -30,16 +30,16 @@ class InMemoryExtrasRepository(private val b: InMemoryBackend) : ExtrasRepositor
 
     override suspend fun refreshNotes(): AppResult<Unit> = ok
 
-    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: com.talkora.core.contracts.NoteSong?): AppResult<Unit> {
+    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: com.talkora.core.contracts.NoteSong?, gif: com.talkora.core.contracts.NoteGif?): AppResult<Unit> {
         val clean = note?.trim().orEmpty()
         if (clean.length > 60) return fail(AppError.InvalidInput("text"))
-        if (clean.isEmpty() && song == null) {
+        if (clean.isEmpty() && song == null && gif == null) {
             _notes.update { it - b.me.id }
         } else {
             val now = Instant.now()
             val audience = if (closeFriendsOnly) "close_friends" else "friends"
-            val shown = clean.ifEmpty { "🎵 ${song!!.title}".take(60) }
-            _notes.update { it + (b.me.id to StatusNote(b.me.id, shown, now.plus(24, ChronoUnit.HOURS), now, audience, song)) }
+            val shown = clean.ifEmpty { song?.let { "🎵 ${it.title}".take(60) } ?: "GIF" }
+            _notes.update { it + (b.me.id to StatusNote(b.me.id, shown, now.plus(24, ChronoUnit.HOURS), now, audience, song, gif)) }
         }
         return ok
     }

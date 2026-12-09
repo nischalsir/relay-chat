@@ -120,7 +120,7 @@ fun MessageItemRow(
     relay: com.talkora.ui.relay.RelayChatHooks? = null,
     /** The newest message in the chat. */
     latest: Boolean = false,
-    /** Optional 1-tap translation & voice-note transcription state for this message. */
+    /** Optional 1-tap translation state for this message. */
     smart: MessageSmartState? = null,
 ) {
     val colors = TalkoraTheme.colors
@@ -396,10 +396,6 @@ fun MessageItemRow(
                                     onLongClick = onLongClick,
                                     selecting = selectionMode,
                                     onSelectClick = onClick,
-                                    transcript = smart?.transcript,
-                                    transcribing = smart?.transcribing == true,
-                                    onTranscribe = smart?.onTranscribeVoice,
-                                    onDismissTranscript = { smart?.onDismissTranscript?.invoke() },
                                 )
                             }
 

@@ -21,7 +21,8 @@ internal class UploadService : Service() {
         NotificationManagerCompat.from(this).createNotificationChannel(
             NotificationChannelCompat.Builder(NotificationChannels.UPLOADS, NotificationManagerCompat.IMPORTANCE_LOW).setName("Sending").build(),
         )
-        val shown = NotificationCompat.Builder(this, NotificationChannels.UPLOADS)
+        // A story going up shows its own progress here.
+        val shown = StoryUploads.current?.let { StoryUploads.progressNotification(this, it) } ?: NotificationCompat.Builder(this, NotificationChannels.UPLOADS)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("Sending photos and videos")
             .setProgress(0, 0, true)

@@ -76,10 +76,6 @@ internal fun VoiceBubbleContent(
     onSelectClick: () -> Unit = {},
     /** Plays only once: marked as such, and it cannot be skipped through. */
     once: Boolean = false,
-    transcript: String? = null,
-    transcribing: Boolean = false,
-    onTranscribe: (() -> Unit)? = null,
-    onDismissTranscript: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val isThisActive = playbackState.messageId == messageId
@@ -167,7 +163,7 @@ internal fun VoiceBubbleContent(
                 modifier = Modifier.weight(1f).padding(end = 4.dp).height(30.dp),
             )
         }
-        // Underneath, starting where the waveform starts: the length on the left, optional Aa transcribe chip, and the time/ticks on the right.
+        // Underneath, starting where the waveform starts: the length on the left and the time/ticks on the right.
         Row(Modifier.fillMaxWidth().padding(start = 92.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (attachment.transfer == TransferState.Expired) "Expired"
@@ -176,66 +172,7 @@ internal fun VoiceBubbleContent(
                 color = sub,
                 modifier = Modifier.weight(1f),
             )
-            if (!once && attachment.transfer != TransferState.Expired && onTranscribe != null) {
-                Surface(
-                    onClick = {
-                        if (selecting) onSelectClick()
-                        else if (transcript != null) onDismissTranscript()
-                        else if (!transcribing) onTranscribe()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = ink.copy(alpha = 0.12f),
-                    modifier = Modifier.padding(end = 6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        if (transcribing) {
-                            CircularProgressIndicator(
-                                color = ink,
-                                strokeWidth = 1.5.dp,
-                                modifier = Modifier.size(10.dp),
-                            )
-                        }
-                        Text(
-                            text = when {
-                                transcribing -> "…"
-                                transcript != null -> "Hide"
-                                else -> "Aa"
-                            },
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ink.copy(alpha = 0.9f),
-                        )
-                    }
-                }
-            }
             meta()
-        }
-        if (transcript != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ink.copy(alpha = 0.09f))
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Transcript",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sub,
-                )
-                Text(
-                    text = transcript,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ink,
-                )
-            }
         }
     }
 }

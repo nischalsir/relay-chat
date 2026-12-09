@@ -1,5 +1,6 @@
 package com.talkora.ui.stories
 
+import androidx.compose.runtime.collectAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +14,10 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +128,9 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
     val safeAt = if (ring != null && ring.stories.isNotEmpty()) at.coerceIn(0, ring.stories.lastIndex) else 0
     val story = ring?.stories?.getOrNull(safeAt)
     var viewers by remember(story?.message?.id) { mutableStateOf<List<Receipt>?>(null) }
+    // Viewers are friends: their photos come from the friends list.
+    val friendList by vm.allFriends.collectAsState()
+    val photos = remember(friendList) { friendList.associate { it.user to it.photo } }
     var paused by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Story?>(null) }
     var panel by remember { mutableStateOf(false) }
@@ -145,6 +153,15 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                 onClose()
             }
         }
+    }
+    // A swipe moves to the next or previous person, as on Instagram.
+    fun nextRing() {
+        val n = ((ringAt + 1) until order.size).firstOrNull { ringsByOwner[order[it]]?.stories?.isNotEmpty() == true }
+        if (n != null) { startFromEnd = false; ringAt = n } else onClose()
+    }
+    fun previousRing() {
+        val p = (ringAt - 1 downTo 0).firstOrNull { ringsByOwner[order[it]]?.stories?.isNotEmpty() == true }
+        if (p != null) { startFromEnd = false; ringAt = p }
     }
     fun previous() {
         if (safeAt > 0) {
@@ -205,6 +222,14 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
             }
         }
         BackHandler(enabled = panel) { panel = false }
+        // Finger drag on the story: down pulls it away to close, sideways moves between people.
+        var dragX by remember { mutableFloatStateOf(0f) }
+        var dragY by remember { mutableFloatStateOf(0f) }
+        var dragging by remember { mutableStateOf(false) }
+        val shownX by animateFloatAsState(dragX, if (dragging) snap() else spring(dampingRatio = 0.8f, stiffness = 500f), label = "storyDragX")
+        val shownY by animateFloatAsState(dragY, if (dragging) snap() else spring(dampingRatio = 0.8f, stiffness = 500f), label = "storyDragY")
+        // A double tap on a friend's story likes it; the place is kept for the big heart.
+        var doubleTap by remember(story.message.id) { mutableStateOf<Pair<Offset, Int>?>(null) }
         val density = LocalDensity.current
         val focusManager = LocalFocusManager.current
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -214,6 +239,15 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
             val small = ((maxHeight - sheet).value - with(density) { top.toDp().value } - 16f) / maxHeight.value
             Box(
                 Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val pull = (shownY / size.height).coerceIn(0f, 1f)
+                        translationY = shownY
+                        translationX = shownX * 0.6f
+                        scaleX = 1f - pull * 0.3f
+                        scaleY = 1f - pull * 0.3f
+                        shape = RoundedCornerShape((pull * 120).coerceAtMost(28f).dp)
+                        clip = pull > 0f
+                    }
                     .graphicsLayer {
                         val scale = 1f - (1f - small) * opened
                         scaleX = scale
@@ -227,6 +261,9 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                     .pointerInput(ring.conversation, story.message.id, panel, replyFocused) {
                         detectTapGestures(
                             onPress = { if (!panel && !replyFocused) { paused = true; tryAwaitRelease(); paused = false } },
+                            onDoubleTap = if (ring.mine || panel || replyFocused) null else { o ->
+                                doubleTap = o to ((doubleTap?.second ?: 0) + 1)
+                            },
                             onTap = { o ->
                                 when {
                                     replyFocused -> focusManager.clearFocus()
@@ -237,16 +274,40 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                             },
                         )
                     }
-                    .pointerInput(ring.mine) {
-                        if (!ring.mine) return@pointerInput
-                        var pulled = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { pulled = 0f },
+                    .pointerInput(ring.owner, ring.mine, panel, replyFocused) {
+                        if (replyFocused) return@pointerInput
+                        var dx = 0f
+                        var dy = 0f
+                        val far = 90.dp.toPx()
+                        fun settle() {
+                            dragging = false
+                            paused = false
+                            dragX = 0f
+                            dragY = 0f
+                        }
+                        detectDragGestures(
+                            onDragStart = { dx = 0f; dy = 0f; dragging = true; paused = true },
+                            onDragCancel = { settle() },
                             onDragEnd = {
-                                if (pulled < -120f) panel = true
-                                if (pulled > 120f) panel = false
+                                val vertical = abs(dy) > abs(dx)
+                                when {
+                                    panel && vertical && dy > far * 0.7f -> panel = false
+                                    panel -> Unit
+                                    vertical && dy > far -> onClose()
+                                    vertical && dy < -far * 0.7f && ring.mine -> panel = true
+                                    !vertical && dx < -far -> nextRing()
+                                    !vertical && dx > far -> previousRing()
+                                }
+                                settle()
                             },
-                        ) { change, amount -> pulled += amount; change.consume() }
+                        ) { change, amount ->
+                            change.consume()
+                            dx += amount.x
+                            dy += amount.y
+                            if (!panel) {
+                                if (abs(dy) >= abs(dx)) { dragY = dy.coerceAtLeast(0f); dragX = 0f } else { dragX = dx; dragY = 0f }
+                            }
+                        }
                     },
             ) {
                 StoryContent(
@@ -390,7 +451,7 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                         else Box(Modifier.width((24 + 14 * (seen.size.coerceAtMost(3) - 1)).dp).height(24.dp)) {
                             seen.take(3).forEachIndexed { i, r ->
                                 Box(Modifier.padding(start = (14 * i).dp).clip(CircleShape).border(1.5.dp, Color.Black, CircleShape)) {
-                                    TalkoraAvatar(name = r.name, size = 24.dp)
+                                    TalkoraAvatar(name = r.name, photo = photos[r.user], size = 24.dp)
                                 }
                             }
                         }
@@ -419,6 +480,7 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
 
                 if (opened > 0f) {
                     ViewersPanel(
+                        photos = photos,
                         viewers = viewers,
                         replays = replays,
                         reactions = story.message.reactions,
@@ -430,32 +492,48 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                     )
                 }
             } else {
-                var burst by remember(story.message.id) { mutableStateOf<Pair<String, Int>?>(null) }
-                val burstProgress = remember(burst) { Animatable(0f) }
-                LaunchedEffect(burst) {
-                    if (burst != null) {
-                        burstProgress.animateTo(1f, tween(700, easing = LinearEasing))
-                        burst = null
+                // Each like sends a fountain of hearts up out of the like button.
+                var burst by remember(story.message.id) { mutableIntStateOf(0) }
+                val effectiveMe = meId ?: rings.firstOrNull { it.mine }?.owner
+                val serverLiked = effectiveMe != null && story.message.reactions.any { (emoji, users) ->
+                    emoji.isNotBlank() && users.any { it.value.equals(effectiveMe.value, ignoreCase = true) }
+                }
+                val liked = vm.optimisticLikes[story.message.id] ?: serverLiked
+                LaunchedEffect(story.message.id, serverLiked) {
+                    if (vm.optimisticLikes[story.message.id] == serverLiked) {
+                        vm.optimisticLikes.remove(story.message.id)
                     }
                 }
-                burst?.let { (emoji, _) ->
-                    val p = burstProgress.value
-                    Text(
-                        text = emoji,
-                        fontSize = 48.sp,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .padding(bottom = 140.dp)
-                            .graphicsLayer {
-                                translationY = -p * 180f
-                                val s = 0.7f + (1f - abs(p - 0.35f)) * 0.55f
-                                scaleX = s
-                                scaleY = s
-                                alpha = (1f - p).coerceIn(0f, 1f)
+                fun setLiked(on: Boolean) {
+                    vm.react(ring, story, if (on) "❤️" else null) { err ->
+                        if (err != null) replyFeedback = err
+                    }
+                    if (on) burst++
+                }
+                // Double tap: like (never unlike) with a big heart where the finger was.
+                val bigHeart = remember(story.message.id) { Animatable(0f) }
+                LaunchedEffect(doubleTap) {
+                    if (doubleTap == null) return@LaunchedEffect
+                    if (!liked) setLiked(true) else burst++
+                    bigHeart.snapTo(0f)
+                    bigHeart.animateTo(1f, tween(750, easing = LinearEasing))
+                }
+                doubleTap?.let { (at, _) ->
+                    val p = bigHeart.value
+                    if (p in 0.001f..0.999f) {
+                        val pop = if (p < 0.25f) 0.4f + p / 0.25f * 0.85f else if (p < 0.4f) 1.25f - (p - 0.25f) / 0.15f * 0.25f else 1f
+                        Text(
+                            "❤️",
+                            fontSize = 96.sp,
+                            modifier = Modifier.graphicsLayer {
+                                translationX = at.x - 60.dp.toPx()
+                                translationY = at.y - 70.dp.toPx() - (if (p > 0.6f) (p - 0.6f) * 300f else 0f)
+                                scaleX = pop
+                                scaleY = pop
+                                alpha = if (p > 0.6f) 1f - (p - 0.6f) / 0.4f else 1f
                             },
-                    )
+                        )
+                    }
                 }
                 fun submitReply() {
                     val trimmed = replyText.trim()
@@ -511,16 +589,6 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                             onSend = ::submitReply,
                             modifier = Modifier.weight(1f),
                         )
-                        val effectiveMe = meId ?: rings.firstOrNull { it.mine }?.owner
-                        val serverLiked = effectiveMe != null && story.message.reactions.any { (emoji, users) ->
-                            emoji.isNotBlank() && users.any { it.value.equals(effectiveMe.value, ignoreCase = true) }
-                        }
-                        val liked = vm.optimisticLikes[story.message.id] ?: serverLiked
-                        LaunchedEffect(story.message.id, serverLiked) {
-                            if (vm.optimisticLikes[story.message.id] == serverLiked) {
-                                vm.optimisticLikes.remove(story.message.id)
-                            }
-                        }
                         val heartPath = remember { Path() }
                         val fillAlpha by animateFloatAsState(
                             targetValue = if (liked) 1f else 0f,
@@ -540,11 +608,7 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                 ) {
-                                    val nextLiked = !liked
-                                    vm.react(ring, story, if (nextLiked) "❤️" else null) { err ->
-                                        if (err != null) replyFeedback = err
-                                    }
-                                    if (nextLiked) burst = "❤️" to ((burst?.second ?: 0) + 1)
+                                    setLiked(!liked)
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -587,6 +651,15 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                         }
                     }
                 }
+                HeartFountain(
+                    trigger = burst,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(end = 14.dp, bottom = 12.dp)
+                        .size(44.dp),
+                )
             }
         }
         deleting?.let { gone ->
@@ -632,6 +705,7 @@ private fun StoryAction(label: String, onClick: () -> Unit, icon: @Composable ()
 /** Slides up under my story: who has seen it and reacted, newest first. Pulled down to close. */
 @Composable
 private fun ViewersPanel(
+    photos: Map<com.talkora.core.contracts.UserId, com.talkora.core.contracts.MediaRef?> = emptyMap(),
     viewers: List<Receipt>?,
     replays: Map<UserId, Int>,
     reactions: Map<String, List<UserId>>,
@@ -781,9 +855,16 @@ private fun ViewersPanel(
                             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            TalkoraAvatar(name = r.name, size = 44.dp)
+                            TalkoraAvatar(name = r.name, photo = photos[r.user], size = 48.dp, ring = com.talkora.ui.relay.verifiedRing(r.user))
                             Column(Modifier.weight(1f)) {
-                                Text(r.name, color = colors.textPrimary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        r.name, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    // The blue tick, as next to names everywhere else.
+                                    com.talkora.ui.relay.NameBadge(r.user, size = 14.dp, modifier = Modifier.padding(start = 4.dp), name = r.name, photo = photos[r.user])
+                                }
                                 r.readAt?.let { Text(it.formatChatListTime(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) }
                             }
                             replays[r.user]?.takeIf { verified.isVerified && it > 0 }?.let { extra ->
@@ -972,6 +1053,45 @@ private fun StoryReplyBar(
                         modifier = Modifier.size(18.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Hearts that float up out of the like button, spreading and fading, one fountain per like. */
+@Composable
+private fun HeartFountain(trigger: Int, modifier: Modifier = Modifier) {
+    if (trigger == 0) return
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val count = 12
+        repeat(count) { i ->
+            val p = remember(trigger, i) { Animatable(0f) }
+            LaunchedEffect(trigger, i) {
+                delay(i * 55L)
+                p.animateTo(1f, tween(1_100 + (i % 4) * 120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
+            val v = p.value
+            if (v > 0f && v < 1f) {
+                // Fixed per heart, so each one takes its own path.
+                val seed = remember(trigger, i) { kotlin.random.Random(trigger * 31 + i) }
+                val drift = remember(trigger, i) { (seed.nextFloat() - 0.5f) * 180f }
+                val rise = remember(trigger, i) { 260f + seed.nextFloat() * 260f }
+                val wobble = remember(trigger, i) { seed.nextFloat() * 6.28f }
+                val tilt = remember(trigger, i) { (seed.nextFloat() - 0.5f) * 50f }
+                val big = remember(trigger, i) { 16 + seed.nextInt(20) }
+                Text(
+                    "❤️",
+                    fontSize = big.sp,
+                    modifier = Modifier.graphicsLayer {
+                        translationX = (drift * v + kotlin.math.sin(wobble + v * 9f) * 18f).dp.toPx() / 2f - 40.dp.toPx() * v
+                        translationY = -(rise * v).dp.toPx() / 2f
+                        rotationZ = tilt * v
+                        val s = if (v < 0.15f) v / 0.15f else 1f
+                        scaleX = s
+                        scaleY = s
+                        alpha = if (v > 0.65f) 1f - (v - 0.65f) / 0.35f else 1f
+                    },
+                )
             }
         }
     }

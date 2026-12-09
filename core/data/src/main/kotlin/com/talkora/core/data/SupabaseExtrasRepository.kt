@@ -3,6 +3,7 @@ package com.talkora.core.data
 import com.talkora.core.contracts.ActiveDevice
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ExtrasRepository
+import com.talkora.core.contracts.NoteGif
 import com.talkora.core.contracts.NoteSong
 import com.talkora.core.contracts.ReferralStats
 import com.talkora.core.contracts.StatusNote
@@ -33,6 +34,9 @@ private data class StatusNoteRow(
     @SerialName("song_artwork") val songArtwork: String? = null,
     @SerialName("song_preview_url") val songPreviewUrl: String? = null,
     @SerialName("song_start_ms") val songStartMs: Int = 0,
+    @SerialName("gif_url") val gifUrl: String? = null,
+    @SerialName("gif_width") val gifWidth: Int? = null,
+    @SerialName("gif_height") val gifHeight: Int? = null,
     @SerialName("expires_at") val expiresAt: String,
     @SerialName("updated_at") val updatedAt: String,
 )
@@ -69,7 +73,7 @@ internal class SupabaseExtrasRepository(
 
     override suspend fun refreshNotes(): AppResult<Unit> = attempt {
         client.awaitSession()
-        val rows = client.postgrest.rpc("get_status_notes_v3").decodeList<StatusNoteRow>()
+        val rows = client.postgrest.rpc("get_status_notes_v4").decodeList<StatusNoteRow>()
         _notes.value = rows.associate { row ->
             val uid = UserId(row.userId)
             val song = if (!row.songTitle.isNullOrBlank() && !row.songPreviewUrl.isNullOrBlank()) {
@@ -88,16 +92,17 @@ internal class SupabaseExtrasRepository(
                 updatedAt = parseInstant(row.updatedAt),
                 audience = row.audience,
                 song = song,
+                gif = row.gifUrl?.takeIf { it.startsWith("https://") }?.let { NoteGif(it, row.gifWidth ?: 1, row.gifHeight ?: 1) },
             )
         }
     }
 
-    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: NoteSong?): AppResult<Unit> = attempt {
+    override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: NoteSong?, gif: NoteGif?): AppResult<Unit> = attempt {
         client.awaitSession()
         val clean = note?.trim().orEmpty()
         val aud = if (closeFriendsOnly) "close_friends" else "friends"
         client.postgrest.rpc(
-            "set_status_note_v3",
+            "set_status_note_v4",
             buildJsonObject {
                 put("note", clean)
                 put("audience", aud)
@@ -114,16 +119,25 @@ internal class SupabaseExtrasRepository(
                     put("song_preview_url", JsonNull)
                     put("song_start_ms", 0)
                 }
+                if (gif != null) {
+                    put("gif_url", gif.url)
+                    put("gif_width", gif.width)
+                    put("gif_height", gif.height)
+                } else {
+                    put("gif_url", JsonNull)
+                    put("gif_width", JsonNull)
+                    put("gif_height", JsonNull)
+                }
             },
         )
         client.auth.currentUserOrNull()?.id?.let { uid ->
             val userId = UserId(uid)
-            if (clean.isEmpty() && song == null) {
+            if (clean.isEmpty() && song == null && gif == null) {
                 _notes.update { it - userId }
             } else {
                 val now = Instant.now()
-                val shown = clean.ifEmpty { "🎵 ${song!!.title}".take(60) }
-                _notes.update { it + (userId to StatusNote(userId, shown, now.plus(24, ChronoUnit.HOURS), now, aud, song)) }
+                val shown = clean.ifEmpty { song?.let { "🎵 ${it.title}".take(60) } ?: "GIF" }
+                _notes.update { it + (userId to StatusNote(userId, shown, now.plus(24, ChronoUnit.HOURS), now, aud, song, gif)) }
             }
         }
         runCatching { refreshNotes() }.getOrNull()

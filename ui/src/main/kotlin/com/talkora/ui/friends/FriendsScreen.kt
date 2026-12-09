@@ -206,6 +206,8 @@ fun FriendsScreen(
     onCall: (Friend, Boolean) -> Unit,
     onMyCode: () -> Unit,
     onDismissFeedback: () -> Unit = {},
+    /** Friends' stories, drawn over the tabs. */
+    stories: @Composable () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -259,6 +261,7 @@ fun FriendsScreen(
                     bottom = 112.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 ),
             ) {
+                item(key = "stories") { stories() }
                 item(key = "tabs") {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

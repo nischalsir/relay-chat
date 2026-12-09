@@ -11,6 +11,9 @@ data class NoteSong(
     val startMs: Int = 0,
 )
 
+/** A KLIPY GIF on a note. */
+data class NoteGif(val url: String, val width: Int, val height: Int)
+
 data class StatusNote(
     val userId: UserId,
     val text: String,
@@ -18,6 +21,7 @@ data class StatusNote(
     val updatedAt: Instant,
     val audience: String = "friends",
     val song: NoteSong? = null,
+    val gif: NoteGif? = null,
 ) {
     val isCloseFriends: Boolean get() = audience == "close_friends"
 }
@@ -40,7 +44,7 @@ interface ExtrasRepository {
     val notes: StateFlow<Map<UserId, StatusNote>>
     val closeFriends: StateFlow<Set<UserId>>
     suspend fun refreshNotes(): AppResult<Unit>
-    suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean = false, song: NoteSong? = null): AppResult<Unit>
+    suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean = false, song: NoteSong? = null, gif: NoteGif? = null): AppResult<Unit>
     suspend fun refreshCloseFriends(): AppResult<Unit>
     suspend fun setCloseFriend(friendId: UserId, close: Boolean): AppResult<Unit>
     suspend fun getMyDevices(): AppResult<List<ActiveDevice>>

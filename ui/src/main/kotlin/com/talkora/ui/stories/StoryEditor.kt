@@ -1,5 +1,6 @@
 package com.talkora.ui.stories
 
+import androidx.compose.foundation.combinedClickable
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.TextureView
@@ -111,6 +112,9 @@ fun StoryEditor(
     start: StoryStart,
     closeFriendsCount: Int = 0,
     onEditCloseFriends: () -> Unit = {},
+    /** Shown on the "Your story" button, as on Instagram. */
+    myName: String = "You",
+    myPhoto: com.talkora.core.contracts.MediaRef? = null,
     onCancel: () -> Unit,
     /** Friends who can be @mentioned. */
     friends: List<com.talkora.core.contracts.Friend> = emptyList(),
@@ -269,7 +273,12 @@ fun StoryEditor(
                 EditorButton(TalkoraIcons.Close, "Discard", false) { cancelAndClose() }
                 Spacer(Modifier.weight(1f))
                 if (!drawing) {
+                    // Instagram's order: text, stickers, music, draw; then this editor's extras.
                     if (undo.isNotEmpty()) EditorButton(TalkoraIcons.Undo, "Undo", false) { draft = undo.removeAt(undo.lastIndex) }
+                    EditorButton(null, "Add text", false, glyph = "Aa") { writing = newLabel() }
+                    EditorButton(TalkoraIcons.Sticker, "Add emoji", false) { choosingEmoji = true }
+                    EditorButton(null, "Add music", selectedSong != null, glyph = "♫") { pickingMusic = true }
+                    EditorButton(TalkoraIcons.Edit, "Draw", false) { drawing = true }
                     if (isVideo) {
                         EditorButton(if (muted) TalkoraIcons.SpeakerOff else TalkoraIcons.Speaker, if (muted) "Sound is off" else "Turn sound off", muted) { muted = !muted }
                     } else {
@@ -279,10 +288,6 @@ fun StoryEditor(
                             change(draft.copy(background = if (next >= StoryArt.backgrounds.size) first else next))
                         }
                     }
-                    EditorButton(null, "Add music", selectedSong != null, glyph = "🎵") { pickingMusic = true }
-                    EditorButton(TalkoraIcons.Sticker, "Add emoji", false) { choosingEmoji = true }
-                    EditorButton(null, "Add text", false, glyph = "Aa") { writing = newLabel() }
-                    EditorButton(TalkoraIcons.Edit, "Draw", false) { drawing = true }
                 } else {
                     CropText("Done", bold = true) { drawing = false }
                 }
@@ -393,77 +398,94 @@ fun StoryEditor(
                     problem?.let {
                         Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                     }
+                    // Instagram's share bar: "Your story" with my photo, "Close Friends" with the green star, and a white arrow.
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val ready = loaded && !(start is StoryStart.Words && empty)
                         val progress = sharing
+                        val pill = Color.White.copy(alpha = 0.14f)
+                        fun busyText(p: Float) = if ((isVideo || selectedSong != null) && p > 0f) "${(p * 100).toInt()}%" else "Preparing…"
                         Surface(
                             onClick = { share(closeFriends = false) },
                             enabled = ready && sharing == null,
                             shape = CircleShape,
-                            color = if (ready) Color.White else Color.White.copy(alpha = 0.3f),
-                            modifier = Modifier.weight(1f).semantics { contentDescription = "Share to your story" },
+                            color = pill,
+                            modifier = Modifier.weight(1f).height(48.dp).semantics { contentDescription = "Share to your story" },
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                Modifier.padding(start = 8.dp, end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
                             ) {
+                                Box(Modifier.size(30.dp).clip(CircleShape).border(1.5.dp, Color.White, CircleShape).padding(2.dp)) {
+                                    com.talkora.ui.components.TalkoraAvatar(name = myName, photo = myPhoto, size = 26.dp)
+                                }
+                                Spacer(Modifier.width(8.dp))
                                 if (progress != null && !sharingCloseFriends) {
-                                    CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if ((isVideo || selectedSong != null) && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(busyText(progress), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 } else {
-                                    Text("Your story", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(TalkoraIcons.Send, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        "Your story", color = if (ready) Color.White else Color.White.copy(alpha = 0.4f),
+                                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1,
+                                    )
                                 }
                             }
                         }
                         Surface(
-                            onClick = { share(closeFriends = true) },
-                            enabled = ready && sharing == null,
                             shape = CircleShape,
-                            color = if (ready) Color(0xFF22C55E) else Color(0xFF22C55E).copy(alpha = 0.35f),
-                            modifier = Modifier.weight(1f).semantics { contentDescription = "Share to Close Friends" },
+                            color = pill,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    enabled = ready && sharing == null,
+                                    onClick = { share(closeFriends = true) },
+                                    // A long press edits who is on the list.
+                                    onLongClick = onEditCloseFriends,
+                                )
+                                .semantics { contentDescription = "Share to Close Friends" },
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                Modifier.padding(start = 8.dp, end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
                             ) {
-                                if (progress != null && sharingCloseFriends) {
-                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if ((isVideo || selectedSong != null) && progress > 0f) "${(progress * 100).toInt()}%" else "Preparing…", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                } else {
+                                Box(
+                                    Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF22C55E)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Icon(TalkoraIcons.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                if (progress != null && sharingCloseFriends) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(busyText(progress), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                } else {
                                     Text(
-                                        if (closeFriendsCount > 0) "Close Friends ($closeFriendsCount)" else "Close Friends",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
+                                        "Close Friends",
+                                        color = if (ready) Color.White else Color.White.copy(alpha = 0.4f),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
                         }
-                        if (closeFriendsCount > 0) {
-                            Surface(
-                                onClick = onEditCloseFriends,
-                                enabled = sharing == null,
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier.size(42.dp).semantics { contentDescription = "Edit Close Friends list" },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(TalkoraIcons.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
+                        Surface(
+                            onClick = { share(closeFriends = false) },
+                            enabled = ready && sharing == null,
+                            shape = CircleShape,
+                            color = if (ready) Color.White else Color.White.copy(alpha = 0.3f),
+                            modifier = Modifier.size(48.dp).semantics { contentDescription = "Share" },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = Color.Black, modifier = Modifier.size(22.dp))
                             }
                         }
                     }

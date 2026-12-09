@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const DAILY_FREE_LIMIT = 20
+// No daily limit: everyone can ask as much as they like (0 means none in relay_ai_context).
+const DAILY_LIMIT = 0
 // Any OpenAI-compatible chat API. The owner sets the key (and can change model/URL) in the app: Relay admin → AI.
 const DEFAULT_MODEL = 'nvidia/nemotron-3.5-bolt-e4b'
 const DEFAULT_BASE_URL = 'https://integrate.api.nvidia.com/v1'
@@ -30,6 +31,20 @@ type AiFacts = {
   latestAt?: string | null
   myAppVersion?: string | null
   openRequest?: { status: string; plan: string; amount?: number | string | null; reason?: string | null } | null
+  account?: {
+    verified?: boolean
+    verifiedSince?: string | null
+    verifiedUntil?: string | null
+    daysLeft?: number | null
+    expiredOn?: string | null
+    plan?: string | null
+    onTrial?: boolean
+    trialUsed?: boolean
+    lastPaidOn?: string | null
+    lastPaidAmount?: number | string | null
+    joined?: string | null
+    friends?: number | null
+  } | null
 }
 
 type AiContext = {
@@ -96,7 +111,7 @@ CHATS
 - Long-press a message: react, reply, forward, copy, star, pin, translate, edit, delete.
 - Edit a message: within 15 minutes of sending it.
 - Delete for everyone or delete for me. Call history can only be deleted for you.
-- Voice notes can be transcribed on the phone; messages can be translated with one tap.
+- Messages can be translated with one tap.
 - Disappearing messages: open the chat → name → Disappearing messages (24 hours, 7 days, 90 days or off).
 - Scheduled messages: long-press the Send button → Schedule (free: 2 waiting; Verified: unlimited).
 - Pin chats to the top: long-press a chat in the list (free: 3; Verified: 10). Archive, mute, mark unread also there.
@@ -133,7 +148,7 @@ SETTINGS
 RELAY VERIFIED (paid badge)
 - Plans: 1 month, 3 months (15% off) and 1 year (30% off). First-timers can get a free 1-month trial.
 - How to buy: type "Get verified" here, or Settings → Relay Verified. Payment is one-time in this chat (no auto-charge); the Relay team confirms it.
-- Perks: blue Verified badge; animated glow ring around your photo in a colour you choose (Verified page → Profile ring colour: blue, gold, rose, emerald, sunset, violet, rainbow or silver); unlimited Relay AI; exclusive chat themes and photo wallpapers; custom quick reactions; custom app icons; pin 10 chats; 60-second video stories; 120-character notes; 300-character bio; username change every 3 days; HD media by default; unlimited scheduled messages; story viewer search and replay counts; a log of everyone who @mentioned you; message effects (long-press Send for confetti, hearts, fireworks or balloons); priority support.
+- Perks: blue Verified badge; animated glow ring around your photo in a colour you choose (Verified page → Profile ring colour: blue, gold, rose, emerald, sunset, violet, rainbow or silver); exclusive chat themes and photo wallpapers; custom quick reactions; custom app icons; pin 10 chats; 60-second video stories; 120-character notes; 300-character bio; username change every 3 days; HD media by default; unlimited scheduled messages; story viewer search and replay counts; a log of everyone who @mentioned you; message effects (long-press Send for confetti, hearts, fireworks or balloons); priority support.
 `.trim()
 
 /** The one reply for anything that isn't about Relay. */
@@ -143,6 +158,21 @@ const OFF_TOPIC_REPLY =
 function factsBlock(ctx: AiContext, facts: AiFacts): string {
   const curr = facts.currency ?? ctx.currency ?? 'NPR'
   const lines: string[] = []
+  const acc = facts.account
+  if (acc) {
+    const day = (d?: string | null) => (d ? d.slice(0, 10) : null)
+    if (acc.verified) {
+      const left = acc.daysLeft != null ? `${acc.daysLeft} day${acc.daysLeft === 1 ? '' : 's'} left` : 'no end date'
+      const kind = acc.onTrial ? 'free 1-month trial' : acc.plan ? `${acc.plan} plan` : 'Verified'
+      lines.push(`- This user's Relay Verified: ACTIVE, ${kind}, ${left}${acc.verifiedUntil ? ` (ends ${day(acc.verifiedUntil)})` : ''}${acc.verifiedSince ? `, verified since ${day(acc.verifiedSince)}` : ''}.`)
+    } else if (acc.expiredOn) {
+      lines.push(`- This user's Relay Verified: NOT active; it ended on ${day(acc.expiredOn)}.${acc.trialUsed ? ' Free trial already used.' : ' Free trial still available.'}`)
+    } else {
+      lines.push(`- This user's Relay Verified: never had it.${acc.trialUsed ? ' Free trial already used.' : ' Free 1-month trial available.'}`)
+    }
+    if (acc.lastPaidOn) lines.push(`- Last Verified payment approved on ${day(acc.lastPaidOn)}${acc.lastPaidAmount != null ? ` (${curr} ${acc.lastPaidAmount})` : ''}.`)
+    if (acc.joined) lines.push(`- Joined Relay on ${day(acc.joined)}; ${acc.friends ?? 0} friend${acc.friends === 1 ? '' : 's'} (Relay itself counts as one).`)
+  }
   if (facts.plans?.length) {
     const plans = facts.plans.map((p) => `${p.label} ${curr} ${p.price}`).join(', ')
     lines.push(`- Relay Verified plans (one-time payment via ${facts.paymentMethod ?? 'eSewa'}, no auto-renew): ${plans}. These are the only plans; there is no 2-year, 6-month or lifetime plan.`)
@@ -168,8 +198,8 @@ function factsBlock(ctx: AiContext, facts: AiFacts): string {
 
 function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
   const statusLine = ctx.verified
-    ? `Verified (active${ctx.verifiedUntil ? ` until ${ctx.verifiedUntil.slice(0, 10)}` : ''}). Unlimited Relay AI.`
-    : `Free account. ${ctx.remaining ?? 0} of ${ctx.dailyLimit ?? DAILY_FREE_LIMIT} free Relay AI replies left today. ${ctx.trialEligible ? 'Can start a free 1-month Verified trial.' : 'Free trial already used.'}`
+    ? `Verified (active${ctx.verifiedUntil ? ` until ${ctx.verifiedUntil.slice(0, 10)}` : ''}).`
+    : `Free account. ${ctx.trialEligible ? 'Can start a free 1-month Verified trial.' : 'Free trial already used.'}`
 
   const faqBlock = (ctx.faq ?? [])
     .slice(0, 15)
@@ -191,6 +221,8 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     "- Short and friendly for a phone screen: a few short lines or a compact list. No markdown headings, tables or code blocks.",
     "- Reply in the user's language (English, Nepali or Romanized Nepali, etc.).",
     '- Use only the facts below, the app guide and the FAQ. Never invent features, prices, versions or dates. If you are not sure, say so and suggest "Talk to a person".',
+    "- Questions about the user's own account (days left on Verified, when it ends, their plan, trial, last payment, when they joined) are answered from \"Relay facts (live)\" exactly, with the number of days and the date.",
+    '- Remember the earlier messages in this chat and follow on from them; do not repeat yourself or ask again for something already said.',
     '- You cannot change accounts, confirm payments or read other chats. Point to the right button or shortcut instead.',
     '',
     'Current user:',
@@ -229,7 +261,7 @@ function pickChips(userText: string, replyText: string, ctx: AiContext): string[
 function historyMessages(recent: RecentTurn[]): ChatMessage[] {
   return recent
     .slice(0, -1)
-    .slice(-10)
+    .slice(-30)
     .filter((t) => t.text?.trim())
     .map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.text.slice(0, 2000) }))
 }
@@ -301,7 +333,7 @@ Deno.serve(async (req) => {
 
   const { data: ctxData, error: ctxErr } = await db.rpc('relay_ai_context', {
     p_user_id: userId,
-    p_daily_limit: DAILY_FREE_LIMIT,
+    p_daily_limit: DAILY_LIMIT,
   })
   if (ctxErr || !ctxData) {
     console.error('relay_ai_context failed', ctxErr)
@@ -316,8 +348,8 @@ Deno.serve(async (req) => {
   if (ctx.limitReached) {
     const cta = ctx.trialEligible ? 'Try free for 1 month' : 'Get verified'
     const limitMsg = ctx.trialEligible
-      ? `You've used all ${ctx.dailyLimit ?? DAILY_FREE_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nWant unlimited Relay AI plus the blue Verified badge and all Verified perks? Start your 1-month free trial below.`
-      : `You've used all ${ctx.dailyLimit ?? DAILY_FREE_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nRelay Verified gives you unlimited Relay AI and all Verified perks.`
+      ? `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nWant unlimited Relay AI plus the blue Verified badge and all Verified perks? Start your 1-month free trial below.`
+      : `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nRelay Verified gives you unlimited Relay AI and all Verified perks.`
     await db.rpc('relay_ai_reply', {
       p_user_id: userId,
       p_text: limitMsg,
@@ -375,11 +407,6 @@ Deno.serve(async (req) => {
 
   if (!replyText) {
     replyText = "I couldn't come up with an answer for that. Could you say it another way?"
-  }
-
-  // A heads-up on the user's last free reply of the day.
-  if (!ctx.verified && ctx.remaining === 0) {
-    replyText += `\n\n(That was your last free Relay AI message for today. It resets at midnight UTC, or get unlimited AI with Relay Verified.)`
   }
 
   const chips = replyText.startsWith('Sorry, I can only help with the Relay app') ? ['menu'] : pickChips(userText, replyText, ctx)

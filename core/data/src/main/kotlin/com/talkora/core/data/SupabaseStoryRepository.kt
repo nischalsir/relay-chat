@@ -39,6 +39,7 @@ internal class SupabaseStoryRepository(
     private val messages: MessageRepository,
     private val groups: GroupRepository,
     private val e2e: com.talkora.core.data.e2e.E2e,
+    private val uploads: StoryUploads? = null,
 ) : StoryRepository {
     private val making = Mutex()
 
@@ -112,7 +113,11 @@ internal class SupabaseStoryRepository(
     override suspend fun post(media: OutgoingMedia, closeFriends: Boolean): AppResult<Unit> {
         val id = when (val r = mine(closeFriends)) { is AppResult.Success -> r.value; is AppResult.Failure -> return r }
         return when (val sent = messages.sendMedia(id, listOf(media.copy(once = false, sticker = false)))) {
-            is AppResult.Success -> AppResult.Success(Unit)
+            is AppResult.Success -> {
+                // It uploads in the background; the notification shows how it goes.
+                uploads?.track(sent.value.map { it.value }, closeFriends)
+                AppResult.Success(Unit)
+            }
             is AppResult.Failure -> sent
         }
     }

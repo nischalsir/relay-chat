@@ -117,8 +117,6 @@ data class ConversationUiState(
     val pendingPlace: com.talkora.core.contracts.Place? = null,
     val translations: Map<MessageId, TranslationResult> = emptyMap(),
     val translatingIds: Set<MessageId> = emptySet(),
-    val transcripts: Map<MessageId, String> = emptyMap(),
-    val transcribingIds: Set<MessageId> = emptySet(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,8 +165,6 @@ class ConversationViewModel @Inject constructor(
         val optimisticReactions: Map<MessageId, Map<String, List<UserId>>> = emptyMap(),
         val translations: Map<MessageId, TranslationResult> = emptyMap(),
         val translatingIds: Set<MessageId> = emptySet(),
-        val transcripts: Map<MessageId, String> = emptyMap(),
-        val transcribingIds: Set<MessageId> = emptySet(),
     )
 
     private val summaryFlow = conversationRepository.observe(conversationId)
@@ -346,8 +342,6 @@ class ConversationViewModel @Inject constructor(
             error = local.error ?: thread.page.error?.toUserMessage(),
             translations = local.translations,
             translatingIds = local.translatingIds,
-            transcripts = local.transcripts,
-            transcribingIds = local.transcribingIds,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -958,7 +952,6 @@ class ConversationViewModel @Inject constructor(
     }
 
     private val translateJobs = mutableMapOf<MessageId, kotlinx.coroutines.Job>()
-    private val transcribeJobs = mutableMapOf<MessageId, kotlinx.coroutines.Job>()
 
     fun translateMessage(messageId: MessageId, text: String, targetLang: String) {
         translateJobs[messageId]?.cancel()
@@ -980,39 +973,6 @@ class ConversationViewModel @Inject constructor(
     fun dismissTranslation(messageId: MessageId) {
         translateJobs.remove(messageId)?.cancel()
         localState.update { it.copy(translations = it.translations - messageId, translatingIds = it.translatingIds - messageId) }
-    }
-
-    fun transcribeVoice(context: android.content.Context, messageId: MessageId, ref: MediaRef) {
-        if (messageId in localState.value.transcribingIds) return
-        val appContext = context.applicationContext
-        localState.update { it.copy(transcribingIds = it.transcribingIds + messageId) }
-        transcribeJobs[messageId] = viewModelScope.launch {
-            val downloaded = mediaRepository.download(ref)
-            val uri = when (downloaded) {
-                is AppResult.Success -> downloaded.value
-                is AppResult.Failure -> {
-                    localState.update {
-                        it.copy(transcribingIds = it.transcribingIds - messageId, error = downloaded.error.toUserMessage())
-                    }
-                    transcribeJobs.remove(messageId)
-                    return@launch
-                }
-            }
-            val res = VoiceTranscriber.transcribe(appContext, uri)
-            localState.update { state ->
-                val nextBusy = state.transcribingIds - messageId
-                res.fold(
-                    onSuccess = { state.copy(transcribingIds = nextBusy, transcripts = state.transcripts + (messageId to it)) },
-                    onFailure = { state.copy(transcribingIds = nextBusy, error = it.message ?: "Couldn't transcribe voice note.") },
-                )
-            }
-            transcribeJobs.remove(messageId)
-        }
-    }
-
-    fun dismissTranscript(messageId: MessageId) {
-        transcribeJobs.remove(messageId)?.cancel()
-        localState.update { it.copy(transcripts = it.transcripts - messageId, transcribingIds = it.transcribingIds - messageId) }
     }
 
     fun reportUser(messageId: MessageId?, reason: String, targetUserId: UserId? = null) {
