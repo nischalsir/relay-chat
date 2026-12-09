@@ -5,7 +5,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +50,21 @@ class UpdateViewModel @Inject constructor(private val updates: AppUpdates) : Vie
 
     fun check() {
         viewModelScope.launch { updates.check() }
+    }
+
+    /** Null before the first "Check now"; then whether GitHub answered. */
+    private val _checked = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
+    val checked = _checked
+    private val _checking = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val checking = _checking
+
+    fun checkNow() {
+        if (_checking.value) return
+        viewModelScope.launch {
+            _checking.value = true
+            _checked.value = updates.check(force = true)
+            _checking.value = false
+        }
     }
 
     fun later() = updates.later()
@@ -115,6 +134,65 @@ fun UpdateCard(
                     }
                 }
             }
+        }
+    }
+}
+
+
+/** Profile → App updates: this version, a "Check now" button, and the update with its download progress. */
+@Composable
+fun AppUpdatesScreen(vm: UpdateViewModel, onBack: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val update by vm.available.collectAsStateWithLifecycle()
+    val progress by vm.progress.collectAsStateWithLifecycle()
+    val checked by vm.checked.collectAsStateWithLifecycle()
+    val checking by vm.checking.collectAsStateWithLifecycle()
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (update == null) vm.checkNow() }
+    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+            androidx.compose.material3.IconButton(onClick = onBack) {
+                androidx.compose.material3.Icon(com.talkora.ui.icons.TalkoraIcons.Back, contentDescription = "Back", tint = colors.textPrimary)
+            }
+            Text("App updates", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceElevated, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("You have Relay $version", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Text(
+                        when {
+                            checking -> "Checking for a newer version…"
+                            update != null -> "A newer version is ready below."
+                            checked == false -> "Couldn't reach GitHub. Check your connection and try again."
+                            checked == true -> "This is the newest Relay."
+                            else -> "Relay looks for updates by itself every few hours."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (checked == false && !checking) colors.destructive else colors.textSecondary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                        androidx.compose.material3.OutlinedButton(onClick = vm::checkNow, enabled = !checking, shape = CircleShape) {
+                            Text(if (checking) "Checking…" else "Check now")
+                        }
+                    }
+                }
+            }
+            UpdateCard(
+                update = update,
+                onUpdate = { if (!vm.get(it)) runCatching { uriHandler.openUri(it.downloadUrl) } },
+                onLater = vm::later,
+                progress = progress,
+            )
+            Text(
+                "Updates download inside Relay from Relay's GitHub page. Relay checks that the file is Relay, newer, and signed with the same key before Android's install screen opens. Your chats stay.",
+                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }

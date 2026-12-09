@@ -94,6 +94,18 @@ class PacksViewModel @Inject constructor(private val packs: ContentPacks) : View
         viewModelScope.launch { packs.remove(id) }
     }
 
+    /** A bundle: its packs one after another, so the whole festival arrives together. */
+    fun downloadAll(ids: List<String>) {
+        viewModelScope.launch {
+            val failed = ids.map { packs.download(it) }.any { it is AppResult.Failure }
+            if (failed) _error.value = "Part of that bundle didn't download. Tap Download to try again."
+        }
+    }
+
+    fun removeAll(ids: List<String>) {
+        viewModelScope.launch { ids.forEach { packs.remove(it) } }
+    }
+
     fun dismissError() {
         _error.value = null
     }
@@ -152,15 +164,25 @@ fun PacksScreen(vm: PacksViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            PackKind.entries.forEach { kind ->
-                val packs = catalog.filter { it.kind == kind }
-                if (packs.isEmpty()) return@forEach
-                item(key = "head_${kind.name}") {
-                    Text(
-                        kind.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-                        modifier = Modifier.padding(start = 4.dp, top = 10.dp),
+            val (bundles, loose) = com.talkora.core.contracts.bundlesOf(catalog)
+            if (bundles.isNotEmpty()) {
+                item(key = "head_bundles") { SectionHead("Festival bundles") }
+                items(bundles, key = { "bundle_" + it.key }) { bundle ->
+                    BundleCard(
+                        bundle = bundle,
+                        have = have,
+                        downloading = downloading,
+                        verifiedUser = verified.isVerified,
+                        onDownload = { ids -> vm.downloadAll(ids) },
+                        onRemove = { ids -> vm.removeAll(ids) },
+                        onLocked = verified.onOpenVerifiedPage,
                     )
                 }
+            }
+            PackKind.entries.forEach { kind ->
+                val packs = loose.filter { it.kind == kind }
+                if (packs.isEmpty()) return@forEach
+                item(key = "head_${kind.name}") { SectionHead(kind.label) }
                 items(packs, key = { it.id }) { pack ->
                     val mine = have[pack.id]
                     PackCard(
@@ -173,6 +195,118 @@ fun PacksScreen(vm: PacksViewModel, onBack: () -> Unit) {
                         onLocked = verified.onOpenVerifiedPage,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHead(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = TalkoraTheme.colors.textPrimary,
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp),
+    )
+}
+
+/**
+ * A festival's stickers, wallpapers and chat themes as one card with one button. Parts only for Relay Verified
+ * are left out for everyone else, and the card says so.
+ */
+@Composable
+private fun BundleCard(
+    bundle: com.talkora.core.contracts.PackBundle,
+    have: Map<String, InstalledPack>,
+    downloading: Map<String, Float>,
+    verifiedUser: Boolean,
+    onDownload: (List<String>) -> Unit,
+    onRemove: (List<String>) -> Unit,
+    onLocked: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val open = bundle.packs.filter { !it.verifiedOnly || verifiedUser }
+    val lockedParts = bundle.packs - open.toSet()
+    val missing = open.filter { p -> have[p.id].let { it == null || it.pack.version < p.version } }
+    val installedAny = open.any { have[it.id] != null }
+    val busy = open.any { it.id in downloading }
+    val progress = if (busy) open.map { p -> downloading[p.id] ?: if (have[p.id] != null && p !in missing) 1f else 0f }.average().toFloat() else null
+    val stickers = bundle.packs.filter { it.kind == PackKind.STICKERS }
+    val walls = bundle.packs.filter { it.kind == PackKind.WALLPAPERS }
+    val themes = bundle.packs.filter { it.kind == PackKind.THEMES }
+    fun model(pack: ContentPack, i: Int): Any = have[pack.id]?.files?.getOrNull(i) ?: MediaRef("relay-files/${pack.files[i].path}")
+    Surface(shape = RoundedCornerShape(22.dp), color = colors.surfaceElevated, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(150.dp)) {
+                walls.flatMap { w -> w.files.indices.map { w to it } }.take(2).forEach { (w, i) ->
+                    AsyncImage(
+                        model = model(w, i), contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxHeight().aspectRatio(0.62f).clip(RoundedCornerShape(14.dp)).background(colors.surfaceSubtle),
+                    )
+                }
+                val shown = stickers.flatMap { st -> st.files.indices.map { st to it } }.take(4)
+                if (shown.isNotEmpty()) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        shown.chunked(2).forEach { row ->
+                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                row.forEach { (st, i) ->
+                                    AsyncImage(
+                                        model = model(st, i), contentDescription = null, contentScale = ContentScale.Fit,
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    )
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            val swatches = themes.flatMap { it.themes }.take(8)
+            if (swatches.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    swatches.forEach { t ->
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(t.to), Color(t.from)))))
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(bundle.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (bundle.packs.all { it.verifiedOnly }) {
+                            Spacer(Modifier.width(6.dp))
+                            com.talkora.ui.relay.VerifiedMark(size = 15.dp)
+                        }
+                    }
+                    Text(
+                        (bundle.packs.map(::packCount) + packSize(bundle.packs.sumOf { it.size })).filter { it.isNotEmpty() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                when {
+                    progress != null -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(progress = { progress }, strokeWidth = 3.dp, color = colors.accent, modifier = Modifier.size(28.dp))
+                    }
+                    open.isEmpty() -> Button(
+                        onClick = onLocked, shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    ) { Text("Verified") }
+                    missing.isEmpty() -> OutlinedButton(onClick = { onRemove(open.map { it.id }) }, shape = CircleShape) { Text("Remove", color = colors.textSecondary) }
+                    else -> Button(
+                        onClick = { onDownload(missing.map { it.id }) }, shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    ) { Text(if (installedAny) "Update" else "Download") }
+                }
+            }
+            if (lockedParts.isNotEmpty() && open.isNotEmpty()) {
+                Text(
+                    lockedParts.joinToString(" and ") { it.kind.label.lowercase() }.replaceFirstChar(Char::uppercase) + " in this bundle are for Relay Verified.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    modifier = Modifier.padding(top = 6.dp).clickable(onClick = onLocked),
+                )
             }
         }
     }

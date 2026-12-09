@@ -24,6 +24,20 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
+internal val NAME_STYLES = setOf("aurora", "sunset", "ocean", "gold", "candy")
+
+/** A profile song as the server keeps it: {"title","artist","artwork","preview","start","clip"}. */
+internal fun songOf(o: kotlinx.serialization.json.JsonObject): com.talkora.core.contracts.NoteSong? {
+    fun str(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+    val title = str("title")?.takeIf { it.isNotBlank() } ?: return null
+    val preview = str("preview")?.takeIf { it.startsWith("https://") } ?: return null
+    return com.talkora.core.contracts.NoteSong(
+        title = title, artist = str("artist").orEmpty(), artworkUrl = str("artwork")?.takeIf { it.startsWith("https://") },
+        previewUrl = preview, startMs = str("start")?.toIntOrNull() ?: 0,
+        clipDurationMs = (str("clip")?.toIntOrNull() ?: 15_000).coerceIn(5_000, 30_000),
+    )
+}
+
 @Serializable
 internal data class ProfileRow(
     val id: String,
@@ -38,6 +52,8 @@ internal data class ProfileRow(
     @SerialName("social_links") val socialLinks: List<SocialLinkRow>? = null,
     @SerialName("card_design") val cardDesign: String? = null,
     @SerialName("card_public") val cardPublic: Boolean = false,
+    @SerialName("profile_song") val profileSong: kotlinx.serialization.json.JsonObject? = null,
+    @SerialName("name_style") val nameStyle: String? = null,
 ) {
     fun toProfile() = Profile(
         id = UserId(id),
@@ -55,6 +71,8 @@ internal data class ProfileRow(
         },
         cardDesign = cardDesign ?: "mint",
         cardPublic = cardPublic,
+        song = profileSong?.let(::songOf),
+        nameStyle = nameStyle?.takeIf { it in NAME_STYLES },
     )
 }
 

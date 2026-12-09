@@ -62,7 +62,62 @@ class StoriesViewModel @Inject constructor(
     private val extras: ExtrasRepository,
     private val friendsRepo: FriendRepository,
     auth: AuthRepository,
+    private val profiles: com.talkora.core.contracts.ProfileRepository,
 ) : ViewModel() {
+    private val _myHighlights = MutableStateFlow<List<com.talkora.core.contracts.Highlight>?>(null)
+    val myHighlights: StateFlow<List<com.talkora.core.contracts.Highlight>?> = _myHighlights
+    private val _highlighting = MutableStateFlow(false)
+    val highlighting: StateFlow<Boolean> = _highlighting
+
+    fun loadMyHighlights() {
+        val me = me.value ?: return
+        viewModelScope.launch {
+            (profiles.highlights(me) as? AppResult.Success)?.let { _myHighlights.value = it.value }
+        }
+    }
+
+    /**
+     * Keeps [story] in a highlight: [into] an existing one, or a new one called [newTitle]. A photo or video is
+     * copied from this phone. [done] gets what to tell the person.
+     */
+    fun addToHighlight(story: com.talkora.core.contracts.Story, into: com.talkora.core.contracts.Highlight?, newTitle: String?, done: (String) -> Unit) {
+        if (_highlighting.value) return
+        viewModelScope.launch {
+            _highlighting.value = true
+            val result = runCatching {
+                val id = into?.id ?: when (val made = profiles.createHighlight(newTitle.orEmpty())) {
+                    is AppResult.Success -> made.value
+                    is AppResult.Failure -> error("create")
+                }
+                val content = story.message.content
+                val (kind, attachment, caption) = when (content) {
+                    is com.talkora.core.contracts.MessageContent.Image -> Triple(com.talkora.core.contracts.HighlightKind.PHOTO, content.media, StorySongTag.parse(content.caption).caption)
+                    is com.talkora.core.contracts.MessageContent.Video -> Triple(com.talkora.core.contracts.HighlightKind.VIDEO, content.media, StorySongTag.parse(content.caption).caption)
+                    is com.talkora.core.contracts.MessageContent.Text -> Triple(com.talkora.core.contracts.HighlightKind.TEXT, null, content.text)
+                    else -> error("kind")
+                }
+                var bytes: ByteArray? = null
+                var mime: String? = null
+                if (attachment != null) {
+                    val uri = attachment.localPreview ?: attachment.ref?.let { (media.download(it) as? AppResult.Success)?.value } ?: error("file")
+                    bytes = withContext(kotlinx.coroutines.Dispatchers.IO) { appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } } ?: error("file")
+                    mime = attachment.mimeType
+                }
+                when (profiles.addToHighlight(id, kind, bytes, mime, caption, attachment?.durationMs?.toInt())) {
+                    is AppResult.Success -> Unit
+                    is AppResult.Failure -> error("add")
+                }
+            }
+            _highlighting.value = false
+            if (result.isSuccess) {
+                loadMyHighlights()
+                done("Added to your highlight.")
+            } else {
+                done("That didn't add. Try again.")
+            }
+        }
+    }
+
     val rings: StateFlow<List<StoryRing>> = stories.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val me: StateFlow<UserId?> = auth.session.map { (it as? SessionState.Ready)?.userId }

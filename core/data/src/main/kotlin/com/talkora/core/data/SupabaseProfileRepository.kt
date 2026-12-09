@@ -139,6 +139,81 @@ internal class SupabaseProfileRepository(
         account.refresh()
     }
 
+    override suspend fun setProfileSong(song: com.talkora.core.contracts.NoteSong?): AppResult<Unit> = attempt {
+        rpc("set_profile_song") {
+            if (song == null) put("song", kotlinx.serialization.json.JsonNull)
+            else put("song", kotlinx.serialization.json.buildJsonObject {
+                put("title", song.title.take(120))
+                put("artist", song.artist.take(120))
+                song.artworkUrl?.takeIf { it.startsWith("https://") }?.let { put("artwork", it) }
+                put("preview", song.previewUrl)
+                put("start", song.startMs.coerceAtLeast(0))
+                put("clip", song.clipDurationMs.coerceIn(5_000, 30_000))
+            })
+        }
+        account.refresh()
+    }
+
+    override suspend fun setNameStyle(style: String?): AppResult<Unit> = attempt {
+        rpc("set_name_style") { put("style", style) }
+        account.refresh()
+    }
+
+    override suspend fun highlights(user: UserId): AppResult<List<com.talkora.core.contracts.Highlight>> = attempt {
+        val json = rpc("get_highlights") { put("user_id", user.value) }.data
+        HighlightJson.list(json)
+    }
+
+    override suspend fun createHighlight(title: String): AppResult<String> = attempt {
+        val id = java.util.UUID.randomUUID().toString()
+        rpc("save_highlight") { put("highlight_id", id); put("title", title.trim().take(24)) }
+        id
+    }
+
+    override suspend fun renameHighlight(id: String, title: String): AppResult<Unit> = attempt {
+        rpc("save_highlight") { put("highlight_id", id); put("title", title.trim().take(24)) }
+        Unit
+    }
+
+    override suspend fun addToHighlight(
+        highlightId: String, kind: com.talkora.core.contracts.HighlightKind, bytes: ByteArray?, mime: String?, caption: String, durationMs: Int?,
+    ): AppResult<Unit> = attempt {
+        val me = account.userId ?: throw IllegalStateException("signed out")
+        val item = java.util.UUID.randomUUID().toString()
+        val path = if (kind == com.talkora.core.contracts.HighlightKind.TEXT || bytes == null) null else {
+            val ext = when {
+                kind == com.talkora.core.contracts.HighlightKind.VIDEO -> "mp4"
+                mime == "image/webp" -> "webp"
+                mime == "image/png" -> "png"
+                else -> "jpg"
+            }
+            val type = when (ext) { "mp4" -> ContentType("video", "mp4"); "webp" -> ContentType("image", "webp"); "png" -> ContentType("image", "png"); else -> ContentType("image", "jpeg") }
+            "$me/$highlightId/$item.$ext".also { client.storage.from("highlights").upload(it, bytes) { contentType = type } }
+        }
+        try {
+            rpc("add_highlight_item") {
+                put("highlight_id", highlightId); put("item_id", item); put("kind", kind.key)
+                put("path", path); put("caption", caption.take(700)); put("duration_ms", durationMs)
+            }
+        } catch (e: Exception) {
+            path?.let { runCatching { client.storage.from("highlights").delete(it) } }
+            throw e
+        }
+        Unit
+    }
+
+    override suspend fun removeHighlightItem(itemId: String): AppResult<Unit> = attempt {
+        val gone = HighlightJson.paths(rpc("remove_highlight_item") { put("item_id", itemId) }.data)
+        if (gone.isNotEmpty()) runCatching { client.storage.from("highlights").delete(gone) }
+        Unit
+    }
+
+    override suspend fun deleteHighlight(id: String): AppResult<Unit> = attempt {
+        val gone = HighlightJson.paths(rpc("delete_highlight") { put("highlight_id", id) }.data)
+        if (gone.isNotEmpty()) runCatching { client.storage.from("highlights").delete(gone) }
+        Unit
+    }
+
     override suspend fun setSocialLinks(links: List<SocialLink>): AppResult<Unit> = attempt {
         rpc("set_social_links") {
             put(
@@ -204,6 +279,8 @@ internal class SupabaseProfileRepository(
         val key = me to id
         val result = attempt {
             runCatching {
+                rpc("get_profile_v4") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
+            }.recoverCatching {
                 rpc("get_profile_v3") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
             }.recoverCatching {
                 rpc("get_profile_v2") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
@@ -231,4 +308,34 @@ internal class SupabaseProfileRepository(
         client.awaitSession()
         return client.postgrest.rpc(name, buildJsonObject(arguments))
     }
+}
+
+/** The server's highlight JSON. File paths become highlights/<owner>/<highlight>/<item>.<ext>. */
+internal object HighlightJson {
+    private fun kotlinx.serialization.json.JsonObject.str(k: String) =
+        (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+
+    fun list(json: String): List<com.talkora.core.contracts.Highlight> =
+        (kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { e ->
+            val o = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val items = (o["items"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { ie ->
+                val i = ie as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                val kind = com.talkora.core.contracts.HighlightKind.entries.firstOrNull { it.key == i.str("kind") } ?: return@mapNotNull null
+                com.talkora.core.contracts.HighlightItem(
+                    id = i.str("id") ?: return@mapNotNull null,
+                    kind = kind,
+                    media = i.str("path")?.takeIf { !it.contains("..") }?.let { com.talkora.core.contracts.MediaRef("highlights/$it") },
+                    caption = i.str("caption").orEmpty(),
+                    durationMs = i.str("durationMs")?.toIntOrNull(),
+                )
+            }
+            com.talkora.core.contracts.Highlight(o.str("id") ?: return@mapNotNull null, o.str("title").orEmpty(), items)
+        }
+
+    /** A text[] answer, as JSON. */
+    fun paths(json: String): List<String> =
+        runCatching {
+            (kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        }.getOrDefault(emptyList())
 }

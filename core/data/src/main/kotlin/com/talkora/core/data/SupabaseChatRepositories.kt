@@ -58,8 +58,9 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
 
-/** Messages can be edited for 15 minutes after sending (the server checks the same). */
+/** Messages can be edited for 15 minutes after sending, an hour with Relay Verified (the server checks the same). */
 internal const val EDIT_WINDOW_MS = 15 * 60 * 1000L
+internal const val VERIFIED_EDIT_WINDOW_MS = 60 * 60 * 1000L
 
 /** `@name` as a whole word, any case (a longer @namexyz is someone else). */
 internal fun mentionRegex(username: String): Regex =
@@ -756,6 +757,10 @@ internal class SupabaseMessageRepository(
         else -> MessageContent.Text(row.text.orEmpty())
     }
 
+    /** Longer for Relay Verified; the server makes the final call. */
+    private fun editWindow(): Long =
+        if ((account.state.value as? AccountState.SignedIn)?.profile?.verifiedAt != null) VERIFIED_EDIT_WINDOW_MS else EDIT_WINDOW_MS
+
     private fun previewOf(row: MessageRow): LinkPreview? {
         if (row.unsent || row.hidden || row.type != "text") return null
         val p = row.preview?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
@@ -812,7 +817,7 @@ internal class SupabaseMessageRepository(
             sentAt = Instant.ofEpochMilli(row.sentAt),
             edited = row.edited,
             status = if (mine && row.type != "call") statusOf(row.state, row.seq, conversation) else null,
-            canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < EDIT_WINDOW_MS,
+            canEdit = mine && stored && !row.unsent && row.type == "text" && now() - row.sentAt < editWindow(),
             canDeleteForEveryone = mine && !row.unsent && row.type != "call" && (row.state == MessageRow.STORED || row.state == MessageRow.FAILED),
             starred = row.starred,
             preview = previewOf(row),

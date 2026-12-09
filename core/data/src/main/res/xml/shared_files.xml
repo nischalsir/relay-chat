@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only these two folders can be handed to other apps. -->
+<!-- Only these folders can be handed to other apps. sounds/ holds notification sounds people picked, for Android to play. -->
 <paths>
     <cache-path name="capture" path="capture/" />
     <cache-path name="shared" path="shared/" />
+    <files-path name="sounds" path="sounds/" />
 </paths>

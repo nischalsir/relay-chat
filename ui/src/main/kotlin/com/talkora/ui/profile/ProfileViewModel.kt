@@ -246,6 +246,30 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun setProfileSong(song: com.talkora.core.contracts.NoteSong?) {
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = profileRepository.setProfileSong(song)) {
+                is AppResult.Success -> message.value = if (song == null) "Profile song removed." else "Profile song saved."
+                is AppResult.Failure -> error.value = res.error.toUserMessage()
+            }
+            busy.value = false
+        }
+    }
+
+    fun setNameStyle(style: String?) {
+        viewModelScope.launch {
+            busy.value = true
+            error.value = null
+            when (val res = profileRepository.setNameStyle(style)) {
+                is AppResult.Success -> message.value = if (style == null) "Your name is plain again." else "Name style saved."
+                is AppResult.Failure -> error.value = res.error.toUserMessage()
+            }
+            busy.value = false
+        }
+    }
+
     fun removeCoverPhoto() {
         viewModelScope.launch {
             busy.value = true

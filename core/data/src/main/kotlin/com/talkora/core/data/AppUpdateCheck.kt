@@ -132,10 +132,14 @@ internal class GithubUpdates(
         return true
     }
 
-    override suspend fun check() = lock.withLock {
-        if (now() - store.getLong(CHECKED, 0) >= EVERY) {
-            fetch()?.let { json ->
-                val latest = AppUpdateRules.parse(json, abis)
+    override suspend fun check(force: Boolean): Boolean = lock.withLock {
+        var reached = true
+        if (force) store.edit().remove(LATER).remove(LATER_UNTIL).apply()
+        if (force || now() - store.getLong(CHECKED, 0) >= EVERY) {
+            val json = fetch()
+            reached = json != null
+            json?.let {
+                val latest = AppUpdateRules.parse(it, abis)
                 val edit = store.edit().putLong(CHECKED, now())
                 if (latest == null) edit.remove(VERSION)
                 else edit.putString(VERSION, latest.version).putString(NOTES, latest.notes).putString(URL_KEY, latest.downloadUrl)
@@ -143,6 +147,7 @@ internal class GithubUpdates(
             }
         }
         shown.value = current()
+        reached
     }
 
     override fun later() {

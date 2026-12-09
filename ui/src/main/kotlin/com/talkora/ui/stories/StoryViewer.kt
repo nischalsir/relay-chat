@@ -135,6 +135,7 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
     val photos = remember(friendList) { friendList.associate { it.user to it.photo } }
     var paused by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Story?>(null) }
+    var highlightFor by remember { mutableStateOf<Story?>(null) }
     var panel by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val opened by animateFloatAsState(
@@ -196,7 +197,7 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
         var replyFocused by remember(ring.owner, story.message.id) { mutableStateOf(false) }
         var sendingReply by remember(ring.owner, story.message.id) { mutableStateOf(false) }
         var replyFeedback by remember(ring.owner, story.message.id) { mutableStateOf<String?>(null) }
-        val userPaused = paused || panel || menu || deleting != null || replyFocused || replyText.isNotEmpty() || sendingReply
+        val userPaused = paused || panel || menu || deleting != null || highlightFor != null || replyFocused || replyText.isNotEmpty() || sendingReply
         val hold = userPaused || !videoReady
         LaunchedEffect(ring.owner, story.message.id, hold, videoDurationMs) {
             if (hold) return@LaunchedEffect
@@ -474,6 +475,11 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                             containerColor = TalkoraTheme.colors.surfaceElevated,
                         ) {
                             DropdownMenuItem(
+                                text = { Text("Add to highlight", color = TalkoraTheme.colors.textPrimary) },
+                                leadingIcon = { Icon(TalkoraIcons.Star, null, tint = TalkoraTheme.colors.textPrimary) },
+                                onClick = { menu = false; highlightFor = story; vm.loadMyHighlights() },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Delete story", color = TalkoraTheme.colors.destructive) },
                                 leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = TalkoraTheme.colors.destructive) },
                                 onClick = { menu = false; deleting = story },
@@ -665,6 +671,22 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                         .size(44.dp),
                 )
             }
+        }
+        highlightFor?.let { kept ->
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val mine by vm.myHighlights.collectAsStateWithLifecycle()
+            val busy by vm.highlighting.collectAsStateWithLifecycle()
+            fun finish(message: String) {
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                highlightFor = null
+            }
+            AddToHighlightDialog(
+                highlights = mine,
+                busy = busy,
+                onPick = { h -> vm.addToHighlight(kept, h, null, ::finish) },
+                onCreate = { title -> vm.addToHighlight(kept, null, title, ::finish) },
+                onDismiss = { highlightFor = null },
+            )
         }
         deleting?.let { gone ->
             AlertDialog(

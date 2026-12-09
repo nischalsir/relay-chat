@@ -305,6 +305,11 @@ interface RelayAdmin {
     /** The event app icon every phone shows (christmas, newyear, festival), or null for the normal one. */
     suspend fun eventIcon(): AppResult<String?> = AppResult.Failure(AppError.Unknown)
     suspend fun setEventIcon(icon: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Christmas, New Year, Nepali New Year and Dashain, with their greetings and switches. */
+    suspend fun occasions(): AppResult<List<Occasion>> = AppResult.Failure(AppError.Unknown)
+    /** Switches a festival on or off. Returns true when this sent its greeting. */
+    suspend fun setOccasion(id: String, live: Boolean): AppResult<Boolean> = AppResult.Failure(AppError.Unknown)
+    suspend fun saveOccasion(id: String, title: String, body: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** Removes files of [packId] from storage that [keep] doesn't list, left behind by edits. */
     suspend fun tidyPackFiles(packId: String, keep: List<String>): AppResult<Unit> = AppResult.Success(Unit)
 }

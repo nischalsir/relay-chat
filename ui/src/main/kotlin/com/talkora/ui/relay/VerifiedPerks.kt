@@ -104,6 +104,26 @@ enum class VerifiedPerk(
         subtitle = "Code, Gold and Silver card designs",
         detail = "Dress your shareable profile card in the Code, Gold or Silver trading-card designs. Your public card link shows it too.",
     ),
+    PREMIUM_PACKS(
+        title = "Verified-only packs",
+        subtitle = "Extra sticker, wallpaper & theme packs",
+        detail = "Download the sticker, wallpaper and chat-theme packs the Relay team makes only for Verified members, from Profile → Packs.",
+    ),
+    LONGER_EDITS(
+        title = "Edit messages for 1 hour",
+        subtitle = "More time to fix a typo (free: 15 min)",
+        detail = "Change a message you sent for up to an hour afterwards instead of 15 minutes.",
+    ),
+    CUSTOM_SOUNDS(
+        title = "Your own notification sounds",
+        subtitle = "Any sound from your phone",
+        detail = "Pick any audio file on your phone as the notification sound for messages, or for one chat.",
+    ),
+    NAME_STYLES(
+        title = "Name styles",
+        subtitle = "Gradient colours on your name",
+        detail = "Show your display name in a gradient style on your profile, in chats and on your profile card.",
+    ),
 }
 
 /** Launcher icon presets backed by `<activity-alias>` entries in app/AndroidManifest.xml. */

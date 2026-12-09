@@ -42,8 +42,11 @@ sealed interface UpdateProgress {
 interface AppUpdates {
     /** A newer version, unless the person said "Later" to it less than a day ago. */
     val available: kotlinx.coroutines.flow.StateFlow<AppUpdate?>
-    /** Looks for one, at most every few hours. */
-    suspend fun check()
+    /**
+     * Looks for one, at most every few hours. [force] asks GitHub now and shows a version the person said
+     * "Later" to. False when GitHub couldn't be reached.
+     */
+    suspend fun check(force: Boolean = false): Boolean
     /** Hides this version for a day. */
     fun later()
 

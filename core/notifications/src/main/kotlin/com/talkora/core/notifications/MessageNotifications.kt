@@ -50,6 +50,7 @@ internal class MessageNotifications(private val context: Context, private val so
             when {
                 sound.id == AppSounds.SILENT -> channel.setSound(null, null)
                 sound.res != null -> channel.setSound(AppSounds.uri(context, sound), attributes)
+                AppSounds.isCustom(sound.id) -> customUri(sound.id)?.let { channel.setSound(it, attributes) }
             }
             manager.createNotificationChannel(channel.build())
         }
@@ -277,6 +278,14 @@ internal class MessageNotifications(private val context: Context, private val so
             .build()
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
     }
+
+    /** Android's notification system plays a picked sound through Relay's file provider, with read access granted. */
+    private fun customUri(id: String): android.net.Uri? = runCatching {
+        val file = AppSounds.customFile(context, id) ?: return null
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        context.grantUriPermission("com.android.systemui", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        uri
+    }.getOrNull()
 
     private fun openIntent(conversationId: String): Intent =
         // A missing launcher entry must not stop the notification from showing.

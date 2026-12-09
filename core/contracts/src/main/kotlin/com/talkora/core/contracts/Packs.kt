@@ -29,6 +29,41 @@ data class ContentPack(
     val themes: List<PackTheme> = emptyList(),
     /** Admins only: whether people can see it. */
     val published: Boolean = true,
+    /** The festival this pack belongs to (christmas, newyear, nepalinewyear, dashain), or null. */
+    val occasion: String? = null,
+    /** The festival's name, for showing its packs together as one bundle (Christmas, Dashain), or null. */
+    val bundle: String? = null,
+    /** Where the bundle goes in lists: festivals in the Relay team's order. */
+    val bundleOrder: Int = 0,
+)
+
+/** A festival's packs shown together: one download for its stickers, wallpapers and chat themes. */
+data class PackBundle(val key: String, val name: String, val packs: List<ContentPack>)
+
+/** Packs of one festival together, in the Relay team's order; packs of no festival each stand alone. */
+fun bundlesOf(packs: List<ContentPack>): Pair<List<PackBundle>, List<ContentPack>> {
+    val grouped = packs.filter { it.occasion != null }.groupBy { it.occasion!! }
+        .map { (key, list) ->
+            PackBundle(key, list.firstNotNullOfOrNull { it.bundle } ?: key.replaceFirstChar(Char::uppercase), list.sortedBy { it.kind.ordinal })
+        }
+        .sortedBy { b -> b.packs.minOf { it.bundleOrder } }
+    return grouped to packs.filter { it.occasion == null }
+}
+
+/**
+ * A festival the Relay team switches on and off. On publishes its packs, sends its greeting to everyone in the
+ * Relay chat (once a year), and sets its event app icon if it has one. Off hides its packs again.
+ */
+data class Occasion(
+    val id: String,
+    val name: String,
+    val title: String,
+    val body: String,
+    val icon: String?,
+    val live: Boolean,
+    /** When the greeting last went out, epoch millis, or null if never. */
+    val greetedAt: Long?,
+    val packs: Int,
 )
 
 /** A pack on this phone: its pictures, in the pack's order. */

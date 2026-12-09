@@ -94,7 +94,18 @@ data class Profile(
     val cardDesign: String = "mint",
     /** Whether relay-chat-1fg.pages.dev/u/<username> may show the card. */
     val cardPublic: Boolean = false,
+    /** The song on the person's profile, played as a short clip. Free for everyone. */
+    val song: NoteSong? = null,
+    /** A Relay Verified gradient for the display name (aurora, sunset, ocean, gold, candy), or null. */
+    val nameStyle: String? = null,
 )
+
+enum class HighlightKind(val key: String) { PHOTO("photo"), VIDEO("video"), TEXT("text") }
+
+data class HighlightItem(val id: String, val kind: HighlightKind, val media: MediaRef?, val caption: String, val durationMs: Int?)
+
+/** Stories kept on a profile after their 24 hours. Friends can see them. */
+data class Highlight(val id: String, val title: String, val items: List<HighlightItem>)
 
 enum class SocialKind(val key: String, val label: String) {
     INSTAGRAM("instagram", "Instagram"),
@@ -124,6 +135,24 @@ interface ProfileRepository {
     suspend fun setSocialLinks(links: List<SocialLink>): AppResult<Unit> = AppResult.Success(Unit)
     /** Saves my card design (null keeps it) and whether its public page shows it. Verified designs need Verified. */
     suspend fun setProfileCard(design: String?, public: Boolean): AppResult<Unit> = AppResult.Success(Unit)
+    /** Null removes the song. */
+    suspend fun setProfileSong(song: NoteSong?): AppResult<Unit> = AppResult.Success(Unit)
+    /** Relay Verified only; null goes back to the plain name. */
+    suspend fun setNameStyle(style: String?): AppResult<Unit> = AppResult.Success(Unit)
+
+    /** [user]'s story highlights: everyone's own, and friends'. Empty for anyone else. */
+    suspend fun highlights(user: UserId): AppResult<List<Highlight>> = AppResult.Success(emptyList())
+    /** A new highlight; returns its id. */
+    suspend fun createHighlight(title: String): AppResult<String> = AppResult.Failure(AppError.Unknown)
+    suspend fun renameHighlight(id: String, title: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /**
+     * Keeps a story in highlight [highlightId]: [bytes] is a copy of the story's photo or video ([mime]),
+     * or null for a text story, whose words are [caption].
+     */
+    suspend fun addToHighlight(highlightId: String, kind: HighlightKind, bytes: ByteArray?, mime: String?, caption: String, durationMs: Int?): AppResult<Unit> =
+        AppResult.Failure(AppError.Unknown)
+    suspend fun removeHighlightItem(itemId: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    suspend fun deleteHighlight(id: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** At least 3 characters; debounce in the UI. */
     suspend fun search(usernamePrefix: String): AppResult<List<Profile>>
     fun observeBlocked(): Flow<List<Profile>>

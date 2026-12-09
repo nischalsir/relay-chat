@@ -281,6 +281,7 @@ fun ConversationScreen(
     var reactingTo by remember(chatKey) { mutableStateOf<MessageId?>(null) }
     var reactAnchor by remember(chatKey) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var moreReactions by remember(chatKey) { mutableStateOf<Message?>(null) }
+    var remindFor by remember(chatKey) { mutableStateOf<Message?>(null) }
     var reactionsOf by remember(chatKey) { mutableStateOf<Message?>(null) }
     LaunchedEffect(uiState.selectedMessageIds) {
         if (uiState.selectedMessageIds.size != 1 || reactingTo !in uiState.selectedMessageIds) {
@@ -599,6 +600,7 @@ fun ConversationScreen(
                                 })
                             }
                         }
+                        if (one != null && usable(one) && chatKey != null) add(MenuAction("Remind me") { remindFor = one; onClearSelection() })
                         if (copyText.isNotBlank()) add(MenuAction("Copy") { copyToClipboard(context, copyText); onClearSelection() })
                         if (one != null && !one.fromMe && relay == null) add(MenuAction("Report", danger = true) { reportMessageId = one.id; reportUserId = one.senderId; showReportDialog = true; onClearSelection() })
                     },
@@ -1183,6 +1185,18 @@ fun ConversationScreen(
             anchor = anchor, alignEnd = reacting.fromMe, mine = myReactions,
             onPick = { emoji -> onReact(reacting, emoji); onClearSelection() },
             onMore = { moreReactions = reacting; reactingTo = null },
+        )
+    }
+    remindFor?.let { m ->
+        RemindMeDialog(
+            onPick = { at, label ->
+                chatKey?.let { key ->
+                    MessageReminders.schedule(context, key.value, m.id.value, uiState.summary?.title ?: "Chat", reminderPreview(m), at)
+                    android.widget.Toast.makeText(context, "I'll remind you: ${label.replaceFirstChar { it.lowercase() }}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                remindFor = null
+            },
+            onDismiss = { remindFor = null },
         )
     }
     moreReactions?.let { m ->

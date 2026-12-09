@@ -11,6 +11,7 @@ import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ContentPack
 import com.talkora.core.contracts.ContentPacks
 import com.talkora.core.contracts.InstalledPack
+import com.talkora.core.contracts.Occasion
 import com.talkora.core.contracts.PackFile
 import com.talkora.core.contracts.PackKind
 import com.talkora.core.contracts.PackTheme
@@ -80,8 +81,26 @@ internal object PackJson {
             id = id, kind = kind, name = o.str("name").orEmpty().take(40), description = o.str("description").orEmpty().take(160),
             verifiedOnly = o.str("verifiedOnly") == "true", version = o.long("version").toInt().coerceAtLeast(1),
             size = o.long("size"), files = files, themes = themes, published = o.str("published") != "false",
+            occasion = o.str("occasion")?.takeIf { Regex("[a-z0-9_-]{1,24}").matches(it) },
+            bundle = o.str("bundle")?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+            bundleOrder = o.long("bundleOrder").toInt(),
         )
     }
+
+    fun occasions(json: String): List<Occasion> =
+        (Json.parseToJsonElement(json) as? JsonArray).orEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            Occasion(
+                id = o.str("id") ?: return@mapNotNull null,
+                name = o.str("name").orEmpty(),
+                title = o.str("title").orEmpty(),
+                body = o.str("body").orEmpty(),
+                icon = o.str("icon"),
+                live = o.str("live") == "true",
+                greetedAt = o.str("greetedAt")?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() },
+                packs = o.long("packs").toInt(),
+            )
+        }
 
     fun items(pack: ContentPack): JsonArray = buildJsonArray {
         if (pack.kind == PackKind.THEMES) {
@@ -102,6 +121,9 @@ internal object PackJson {
         put("version", pack.version)
         put("size", pack.size)
         put("items", items(pack))
+        pack.occasion?.let { put("occasion", it) }
+        pack.bundle?.let { put("bundle", it) }
+        put("bundleOrder", pack.bundleOrder)
     }.toString()
 
     fun list(text: String): List<ContentPack> =
@@ -279,6 +301,23 @@ internal class PackAdmin(private val context: Context, private val client: Supab
     suspend fun setEventIcon(icon: String?): AppResult<Unit> = attempt {
         client.auth.awaitInitialization()
         client.postgrest.rpc("relay_admin_set_event_icon", buildJsonObject { if (icon == null) put("icon", JsonNull) else put("icon", icon) })
+        Unit
+    }
+
+    suspend fun occasions(): AppResult<List<Occasion>> = attempt {
+        client.auth.awaitInitialization()
+        PackJson.occasions(client.postgrest.rpc("relay_admin_occasions").data)
+    }
+
+    suspend fun setOccasion(id: String, live: Boolean): AppResult<Boolean> = attempt {
+        client.auth.awaitInitialization()
+        val result = client.postgrest.rpc("relay_admin_set_occasion", buildJsonObject { put("occasion_id", id); put("live", live) }).data
+        ((Json.parseToJsonElement(result) as? JsonObject)?.get("greeted") as? JsonPrimitive)?.contentOrNull == "true"
+    }
+
+    suspend fun saveOccasion(id: String, title: String, body: String): AppResult<Unit> = attempt {
+        client.auth.awaitInitialization()
+        client.postgrest.rpc("relay_admin_save_occasion", buildJsonObject { put("occasion_id", id); put("title", title.trim()); put("body", body.trim()) })
         Unit
     }
 

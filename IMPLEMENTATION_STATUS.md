@@ -16,6 +16,24 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | 8. Security, testing, optimisation | Not started | Distribution decision |
 | 9. Production preparation | Not started | Custom SMTP, plan decision |
 
+### 2026-12-10: packs, updates and new perks (code in the chatapp folder, not yet built into an APK)
+
+| Feature | Who | State |
+|---|---|---|
+| Content packs (stickers, wallpapers, chat themes) and event app icons | Everyone; packs can be Verified only | Server live (relay_v36). Profile → Packs, Relay admin → Packs |
+| Festival switches: Christmas, New Year, Nepali New Year, Dashain | Relay admin | Server live (relay_v49). 12 packs, 41 pictures uploaded, unpublished. Switching on publishes the festival's packs, sends its greeting in the Relay chat (once a year) and sets its event icon |
+| In-app updates: download, signature check, Android install screen | Everyone | Built. Profile → App updates, plus the card on the chats list. Works from the release after the first build that has it |
+| Story highlights | Everyone (friends see them) | App built; server live (relay_v50) |
+| Profile song | Everyone | App built; server live (relay_v50). Same song search and clip picker as notes and stories |
+| Message reminders ("Remind me" on a message) | Everyone | Built, on the phone only |
+| Chat folders | Everyone | Already built (up to 6) |
+| Verified-only packs | Verified | Built (pack switch in admin) |
+| Edit messages for 1 hour (free: 15 minutes) | Verified | App built; server live (relay_v50) |
+| Own notification sound from the phone | Verified | Built, on the phone only |
+| Name styles (gradient name) | Verified | App built; server live (relay_v50) |
+
+None of these have been tried on a phone yet.
+
 Phase 2 was "Firebase configuration" in the brief. Phases 2-5 can be built and tested on a local Supabase
 stack; local email goes to a test inbox.
 

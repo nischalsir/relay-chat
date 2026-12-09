@@ -107,6 +107,7 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     onStarredClick: () -> Unit = {},
     onPacksClick: () -> Unit = {},
+    onUpdatesClick: () -> Unit = {},
     onMyCodeClick: () -> Unit = {},
     onBackupClick: () -> Unit = {},
     backupSubtitle: String = "Off",
@@ -249,13 +250,11 @@ fun ProfileScreen(
                     )
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                Text(
+                StyledName(
                     text = me?.displayName ?: "Loading...",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                    style = me?.nameStyle,
+                    textStyle = MaterialTheme.typography.headlineSmall,
                     color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 250.dp),
                 )
                 NameBadge(
@@ -303,6 +302,14 @@ fun ProfileScreen(
                     color = colors.textSecondary,
                     textAlign = TextAlign.Center,
                 )
+            }
+            me?.song?.let { song ->
+                Spacer(Modifier.height(12.dp))
+                ProfileSongCard(song, Modifier.padding(horizontal = 24.dp))
+            }
+            me?.id?.let { id ->
+                Spacer(Modifier.height(14.dp))
+                com.talkora.ui.stories.HighlightsRow(user = id, isMe = true)
             }
         }
 
@@ -453,6 +460,12 @@ fun ProfileScreen(
             title = "App permissions",
             subtitle = "Notifications, camera, microphone",
             onClick = onPermissionsClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Download,
+            title = "App updates",
+            subtitle = "Check for a newer Relay and install it here",
+            onClick = onUpdatesClick,
         )
 
         val myHandle = me?.username.orEmpty()
@@ -636,6 +649,8 @@ fun EditProfileScreen(
     onRemoveCoverPhoto: () -> Unit = {},
     onSave: (username: String, displayName: String, bio: String, links: List<SocialLink>) -> Unit,
     onDismissFeedback: () -> Unit,
+    onSetSong: (com.talkora.core.contracts.NoteSong?) -> Unit = {},
+    onSetNameStyle: (String?) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val verified = LocalVerified.current
@@ -795,6 +810,12 @@ fun EditProfileScreen(
             onPick = { pickCover() },
             onRemove = onRemoveCoverPhoto,
         )
+
+        Spacer(Modifier.height(24.dp))
+        ProfileSongField(song = me?.song, busy = uiState.busy, onSet = onSetSong)
+
+        Spacer(Modifier.height(24.dp))
+        NameStyleField(current = me?.nameStyle, name = displayName, busy = uiState.busy, onSet = onSetNameStyle)
 
         Spacer(Modifier.height(24.dp))
         SocialLinksEditor(

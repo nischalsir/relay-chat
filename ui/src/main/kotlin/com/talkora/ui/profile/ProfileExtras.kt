@@ -1,0 +1,185 @@
+package com.talkora.ui.profile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.talkora.core.contracts.NoteSong
+import com.talkora.ui.relay.LocalVerified
+import com.talkora.ui.relay.VerifiedPerk
+import com.talkora.ui.relay.VerifiedMark
+import com.talkora.ui.stories.MusicPickerMode
+import com.talkora.ui.stories.MusicPickerSheet
+import com.talkora.ui.stories.NoteMusicCard
+import com.talkora.ui.theme.TalkoraTheme
+
+/** The Relay Verified name styles, in picker order. Keys match the server. */
+internal enum class NameStyle(val key: String, val label: String, val colors: List<Color>) {
+    AURORA("aurora", "Aurora", listOf(Color(0xFF22D3EE), Color(0xFF818CF8), Color(0xFFE879F9))),
+    SUNSET("sunset", "Sunset", listOf(Color(0xFFF97316), Color(0xFFEC4899))),
+    OCEAN("ocean", "Ocean", listOf(Color(0xFF0EA5E9), Color(0xFF10B981))),
+    GOLD("gold", "Gold", listOf(Color(0xFFF59E0B), Color(0xFFFDE68A), Color(0xFFD97706))),
+    CANDY("candy", "Candy", listOf(Color(0xFFF472B6), Color(0xFFA78BFA), Color(0xFF60A5FA))),
+    ;
+
+    val brush: Brush get() = Brush.linearGradient(colors)
+
+    companion object {
+        fun of(key: String?): NameStyle? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** A display name, drawn in its gradient when the person picked a name style. */
+@Composable
+internal fun StyledName(
+    text: String,
+    style: String?,
+    textStyle: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
+) {
+    val named = NameStyle.of(style)
+    Text(
+        text = text,
+        style = if (named != null) textStyle.copy(brush = named.brush) else textStyle,
+        fontWeight = FontWeight.Bold,
+        color = if (named != null) Color.Unspecified else color,
+        textAlign = textAlign,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** Edit profile: the song on your profile. Free for everyone. */
+@Composable
+internal fun ProfileSongField(song: NoteSong?, busy: Boolean, onSet: (NoteSong?) -> Unit) {
+    val colors = TalkoraTheme.colors
+    var picking by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Text("Profile song", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+        Text(
+            "A short clip friends can play on your profile.",
+            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        if (song != null) {
+            NoteMusicCard(song = song, autoPlay = false, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { picking = true }, enabled = !busy) { Text("Change", color = colors.accent) }
+                TextButton(onClick = { onSet(null) }, enabled = !busy) { Text("Remove", color = colors.destructive) }
+            }
+        } else {
+            Surface(
+                onClick = { picking = true },
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceElevated,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "Add a song", color = colors.accent, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+        }
+    }
+    if (picking) {
+        MusicPickerSheet(
+            initialSong = song,
+            mode = MusicPickerMode.NOTE,
+            onDismiss = { picking = false },
+            onPick = { picked -> picking = false; onSet(picked) },
+        )
+    }
+}
+
+/** Edit profile: the gradient for your name. Relay Verified. */
+@Composable
+internal fun NameStyleField(current: String?, name: String, busy: Boolean, onSet: (String?) -> Unit) {
+    val colors = TalkoraTheme.colors
+    val verified = LocalVerified.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Name style", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            Spacer(Modifier.size(6.dp))
+            VerifiedMark(size = 14.dp)
+        }
+        Text(
+            if (verified.isVerified) "A gradient for your name on your profile and card."
+            else "Relay Verified members can give their name a gradient.",
+            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        StyledName(
+            text = name.ifBlank { "Your name" }, style = current,
+            textStyle = MaterialTheme.typography.titleLarge, color = colors.textPrimary,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StyleChip("Plain", null, current == null, busy) { onSet(null) }
+            NameStyle.entries.forEach { style ->
+                StyleChip(style.label, style.brush, current == style.key, busy) {
+                    if (verified.isVerified) onSet(style.key) else verified.onRequirePerk(VerifiedPerk.NAME_STYLES)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StyleChip(label: String, brush: Brush?, chosen: Boolean, busy: Boolean, onClick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .then(if (brush != null) Modifier.background(brush) else Modifier.background(colors.surfaceSubtle))
+                .then(if (chosen) Modifier.border(3.dp, colors.accent, CircleShape) else Modifier)
+                .clickable(enabled = !busy && !chosen, onClick = onClick),
+        )
+        Text(
+            label, style = MaterialTheme.typography.labelSmall,
+            color = if (chosen) colors.accent else colors.textSecondary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** On a profile: the person's song, tap to play. */
+@Composable
+internal fun ProfileSongCard(song: NoteSong?, modifier: Modifier = Modifier) {
+    if (song == null) return
+    NoteMusicCard(song = song, autoPlay = false, modifier = modifier)
+}

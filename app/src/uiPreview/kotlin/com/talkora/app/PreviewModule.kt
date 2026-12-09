@@ -67,7 +67,7 @@ object PreviewModule {
     @Provides @Singleton
     fun updates(): AppUpdates = object : AppUpdates {
         override val available = kotlinx.coroutines.flow.MutableStateFlow<AppUpdate?>(null)
-        override suspend fun check() {}
+        override suspend fun check(force: Boolean) = true
         override fun later() {}
     }
 

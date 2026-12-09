@@ -206,14 +206,12 @@ fun ConversationDetailsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.widthIn(max = 250.dp),
                 ) {
-                    Text(
+                    com.talkora.ui.profile.StyledName(
                         text = name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = peer?.nameStyle?.takeIf { summary?.nickname == null },
+                        textStyle = MaterialTheme.typography.headlineSmall,
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     NameBadge(
@@ -278,10 +276,16 @@ fun ConversationDetailsScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
+                peer.song?.let { song ->
+                    Spacer(Modifier.height(12.dp))
+                    com.talkora.ui.profile.ProfileSongCard(song, Modifier.padding(horizontal = 24.dp))
+                }
                 if (peer.socialLinks.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     com.talkora.ui.profile.SocialLinksRow(links = peer.socialLinks)
                 }
+                Spacer(Modifier.height(14.dp))
+                com.talkora.ui.stories.HighlightsRow(user = peer.id, isMe = false)
             }
         }
 

@@ -28,13 +28,22 @@ object AppSounds {
         AppSound(SILENT, "Silent (vibrate only)", null),
     )
 
-    fun message(id: String) = messages.firstOrNull { it.id == id } ?: messages.first()
+    /** A sound the person picked from their phone (Relay Verified), copied into the app as files/sounds/<id>.<ext>. */
+    const val CUSTOM_PREFIX = "custom_"
+
+    fun isCustom(id: String) = id.startsWith(CUSTOM_PREFIX) && id.length <= 40 && id.all { it.isLetterOrDigit() || it == '_' }
+
+    fun customFile(context: Context, id: String): java.io.File? =
+        if (!isCustom(id)) null else java.io.File(context.filesDir, "sounds").listFiles()?.firstOrNull { it.nameWithoutExtension == id }
+
+    fun message(id: String) =
+        if (isCustom(id)) AppSound(id, "Your sound", null) else messages.firstOrNull { it.id == id } ?: messages.first()
 
     fun ringtone(id: String) = ringtones.firstOrNull { it.id == id } ?: ringtones.first()
 
     /** By name: the number of a resource changes from one build to the next. */
     fun uri(context: Context, sound: AppSound): Uri? =
-        sound.res?.let { Uri.parse("android.resource://${context.packageName}/raw/${context.resources.getResourceEntryName(it)}") }
+        if (isCustom(sound.id)) customFile(context, sound.id)?.let(Uri::fromFile) else sound.res?.let { Uri.parse("android.resource://${context.packageName}/raw/${context.resources.getResourceEntryName(it)}") }
 }
 
 /** Kept on this device. Values are [AppSound.id]. */

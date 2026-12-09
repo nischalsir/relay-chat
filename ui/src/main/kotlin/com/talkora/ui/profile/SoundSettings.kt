@@ -1,5 +1,6 @@
 package com.talkora.ui.profile
 
+import kotlinx.coroutines.launch
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -75,6 +76,7 @@ internal fun SoundSettings() {
             ringtone = !forMessages,
             onChoose = { if (forMessages) sounds.setMessage(it) else sounds.setRingtone(it) },
             onDismiss = { choosing = null },
+            custom = forMessages,
         )
     }
 }
@@ -85,10 +87,25 @@ private fun SoundSheet(
     title: String, choices: List<AppSound>, chosen: String, ringtone: Boolean, onChoose: (String) -> Unit, onDismiss: () -> Unit,
     /** The sound a choice really plays (a "same as" choice plays the one it follows). */
     heard: (AppSound) -> AppSound = { it },
+    /** Offer "Choose from your phone" (Relay Verified). */
+    custom: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
+    val verified = com.talkora.ui.relay.LocalVerified.current
     val preview = remember { Preview() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pickAudio = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val id = copyCustomSound(context, uri)
+            if (id == null) {
+                android.widget.Toast.makeText(context, "That sound couldn't be used. Pick an audio file under 3 MB.", android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                onChoose(id)
+                preview.play(context, AppSounds.message(id), ringtone)
+            }
+        }
+    }
     DisposableEffect(Unit) { onDispose { preview.stop() } }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { preview.stop() }
     ModalBottomSheet(
@@ -128,9 +145,59 @@ private fun SoundSheet(
                     if (on) Icon(TalkoraIcons.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp).popOn(sound.id))
                 }
             }
+            if (custom) {
+                val mine = AppSounds.isCustom(chosen)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (verified.isVerified) pickAudio.launch("audio/*")
+                            else verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_SOUNDS)
+                        }
+                        .padding(horizontal = 24.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (mine) "Your sound · choose another" else "Choose from your phone",
+                        style = MaterialTheme.typography.bodyLarge, color = if (mine) colors.accent else colors.textPrimary,
+                        fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f),
+                    )
+                    com.talkora.ui.relay.VerifiedMark(size = 16.dp)
+                    if (mine) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(TalkoraIcons.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
         }
     }
 }
+
+/** Copies a picked audio file into the app, so it keeps working if the original moves. Null if it can't be used. */
+private suspend fun copyCustomSound(context: android.content.Context, uri: android.net.Uri): String? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            val type = resolver.getType(uri).orEmpty()
+            if (!type.startsWith("audio/")) return@runCatching null
+            val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf { it.all(Char::isLetterOrDigit) } ?: "ogg"
+            val bytes = resolver.openInputStream(uri)?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > 3 * 1024 * 1024) return@runCatching null
+                }
+                out.toByteArray()
+            } ?: return@runCatching null
+            val id = AppSounds.CUSTOM_PREFIX + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            val folder = java.io.File(context.filesDir, "sounds").apply { mkdirs() }
+            java.io.File(folder, "$id.$ext").writeBytes(bytes)
+            id
+        }.getOrNull()
+    }
 
 private class Preview {
     private var player: MediaPlayer? = null
@@ -203,6 +270,7 @@ internal fun ChatSoundRow(conversation: com.talkora.core.contracts.ConversationI
             onDismiss = { choosing = false },
             // Previewing "Same as other chats" plays the general sound, silence included.
             heard = { if (it.id == SAME) AppSounds.message(general) else it },
+            custom = true,
         )
     }
 }

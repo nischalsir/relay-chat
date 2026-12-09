@@ -131,6 +131,7 @@ private object Routes {
     const val SETTINGS_BACKUP = "settings_backup"
     const val RELAY_ADMIN = "relay_admin"
     const val PACKS = "packs"
+    const val UPDATES = "updates"
 
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
@@ -559,6 +560,7 @@ private fun AuthenticatedAppShell(
                         backupVm.clearNote()
                     }
                 }
+                LaunchedEffect(Unit) { com.talkora.ui.conversation.MessageReminders.restore(context) }
                 androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                     updateVm.check()
                     backupVm.refresh()
@@ -717,6 +719,7 @@ private fun AuthenticatedAppShell(
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
                                     onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },
                                     onPacksClick = { navController.navigate(Routes.PACKS) },
+                                    onUpdatesClick = { navController.navigate(Routes.UPDATES) },
                                     onNotificationsClick = { navController.navigate(Routes.SETTINGS_NOTIFICATIONS) },
                                     onPrivacyClick = { navController.navigate(Routes.SETTINGS_PRIVACY) },
                                     onBlockedUsersClick = { navController.navigate(Routes.SETTINGS_BLOCKED) },
@@ -1283,6 +1286,8 @@ private fun AuthenticatedAppShell(
                         vm.updateProfile(name, bio, username, links) { navController.popBackStack() }
                     },
                     onDismissFeedback = vm::clearFeedback,
+                    onSetSong = vm::setProfileSong,
+                    onSetNameStyle = vm::setNameStyle,
                 )
             }
 
@@ -1321,6 +1326,9 @@ private fun AuthenticatedAppShell(
                 )
             }
 
+            composable(Routes.UPDATES) {
+                com.talkora.ui.chats.AppUpdatesScreen(vm = hiltViewModel(), onBack = { navController.popBackStack() })
+            }
             composable(Routes.PACKS) {
                 com.talkora.ui.packs.PacksScreen(vm = hiltViewModel(), onBack = { navController.popBackStack() })
             }
