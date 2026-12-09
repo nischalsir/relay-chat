@@ -134,6 +134,12 @@ class InMemoryProfileRepository(private val b: InMemoryBackend) : ProfileReposit
         return ok
     }
 
+    override suspend fun setSocialLinks(links: List<com.talkora.core.contracts.SocialLink>): AppResult<Unit> {
+        if (links.size > 5) return fail(AppError.InvalidInput("links"))
+        b.myProfile.update { it.copy(socialLinks = links) }
+        return ok
+    }
+
     /** Not simulated: needs a real file store. */
     override suspend fun setPhoto(source: Uri): AppResult<Unit> = fail(AppError.Unknown)
 

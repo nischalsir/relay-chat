@@ -115,34 +115,16 @@ fun ConversationDetailsScreen(
     ) {
         // Edge-to-edge Cover Photo + overlapping avatar header (matches new Settings design)
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Cover banner
+            // Cover banner, fading into the page at the bottom
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(178.dp),
+                    .height(210.dp),
             ) {
-                if (coverPhoto != null) {
-                    AsyncImage(
-                        model = coverPhoto,
-                        contentDescription = "$name's cover photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    ChatBackdropView("doodles", Modifier.fillMaxSize())
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.36f),
-                                    Color.Transparent,
-                                    colors.background.copy(alpha = 0.85f),
-                                ),
-                            ),
-                        ),
+                com.talkora.ui.profile.FadedCover(
+                    cover = coverPhoto,
+                    height = 210.dp,
+                    contentDescription = "$name's cover photo",
                 )
                 // Top floating navigation bar
                 Row(
@@ -180,7 +162,7 @@ fun ConversationDetailsScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 128.dp)
+                    .padding(top = 134.dp)
                     .size(102.dp)
                     .clip(CircleShape)
                     .background(colors.background)
@@ -283,6 +265,10 @@ fun ConversationDetailsScreen(
                     color = colors.textSecondary,
                     textAlign = TextAlign.Center,
                 )
+            }
+            if (peer != null && peer.socialLinks.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                com.talkora.ui.profile.SocialLinksRow(links = peer.socialLinks)
             }
         }
 

@@ -12,6 +12,7 @@ import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.ReferralStats
 import com.talkora.core.contracts.SettingsRepository
+import com.talkora.core.contracts.SocialLink
 import com.talkora.core.contracts.StatusNote
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.UserSettings
@@ -131,7 +132,13 @@ class ProfileViewModel @Inject constructor(
         message.value = null
     }
 
-    fun updateProfile(displayName: String, bio: String, username: String? = null, onSuccess: () -> Unit = {}) {
+    fun updateProfile(
+        displayName: String,
+        bio: String,
+        username: String? = null,
+        links: List<SocialLink>? = null,
+        onSuccess: () -> Unit = {},
+    ) {
         viewModelScope.launch {
             busy.value = true
             error.value = null
@@ -162,6 +169,16 @@ class ProfileViewModel @Inject constructor(
                     is AppResult.Failure -> {
                         busy.value = false
                         error.value = res.error.toUserMessage()
+                        return@launch
+                    }
+                }
+            }
+            if (links != null && links != current?.socialLinks.orEmpty()) {
+                when (val res = profileRepository.setSocialLinks(links)) {
+                    is AppResult.Success -> Unit
+                    is AppResult.Failure -> {
+                        busy.value = false
+                        error.value = "Your links couldn't be saved. " + res.error.toUserMessage()
                         return@launch
                     }
                 }

@@ -6,6 +6,7 @@ import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.ProfileRepository
+import com.talkora.core.contracts.SocialLink
 import com.talkora.core.contracts.UserId
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
@@ -25,6 +26,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
@@ -116,6 +119,23 @@ internal class SupabaseProfileRepository(
         account.refresh()
     }
 
+    override suspend fun setSocialLinks(links: List<SocialLink>): AppResult<Unit> = attempt {
+        rpc("set_social_links") {
+            put(
+                "links",
+                buildJsonArray {
+                    links.forEach { link ->
+                        add(buildJsonObject {
+                            put("kind", link.kind.key)
+                            put("value", link.value)
+                        })
+                    }
+                },
+            )
+        }
+        account.refresh()
+    }
+
     override suspend fun search(usernamePrefix: String): AppResult<List<Profile>> = attempt {
         rpc("search_users") { put("prefix", usernamePrefix) }.decodeList<ProfileRow>().map { it.toProfile() }
     }
@@ -155,6 +175,8 @@ internal class SupabaseProfileRepository(
         val key = me to id
         val result = attempt {
             runCatching {
+                rpc("get_profile_v3") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
+            }.recoverCatching {
                 rpc("get_profile_v2") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
             }.getOrElse {
                 rpc("get_profile") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()

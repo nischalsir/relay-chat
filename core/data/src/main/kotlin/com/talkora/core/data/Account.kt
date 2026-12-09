@@ -3,6 +3,8 @@ package com.talkora.core.data
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Profile
+import com.talkora.core.contracts.SocialKind
+import com.talkora.core.contracts.SocialLink
 import com.talkora.core.contracts.UserId
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -33,6 +35,7 @@ internal data class ProfileRow(
     @SerialName("accent_color") val accentColor: String? = null,
     @SerialName("cover_path") val coverPath: String? = null,
     @SerialName("verified_at") val verifiedAt: String? = null,
+    @SerialName("social_links") val socialLinks: List<SocialLinkRow>? = null,
 ) {
     fun toProfile() = Profile(
         id = UserId(id),
@@ -44,8 +47,15 @@ internal data class ProfileRow(
         accentColor = accentColor,
         coverPhoto = coverPath?.let { MediaRef("covers/$it") },
         verifiedAt = verifiedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() },
+        socialLinks = socialLinks.orEmpty().mapNotNull { row ->
+            val kind = SocialKind.fromKey(row.kind) ?: return@mapNotNull null
+            row.value.trim().takeIf { it.isNotEmpty() }?.let { SocialLink(kind, it) }
+        },
     )
 }
+
+@Serializable
+internal data class SocialLinkRow(val kind: String = "", val value: String = "")
 
 internal sealed interface AccountState {
     data object Loading : AccountState

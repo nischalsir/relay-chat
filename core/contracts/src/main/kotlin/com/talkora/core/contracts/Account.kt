@@ -88,7 +88,23 @@ data class Profile(
     val accentColor: String? = null,
     val coverPhoto: MediaRef? = null,
     val verifiedAt: Instant? = null,
+    /** Public links shown on the person's About page. */
+    val socialLinks: List<SocialLink> = emptyList(),
 )
+
+enum class SocialKind(val key: String, val label: String) {
+    INSTAGRAM("instagram", "Instagram"),
+    FACEBOOK("facebook", "Facebook"),
+    OTHER("other", "Other"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SocialKind? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** For Instagram and Facebook [value] is the username; for [SocialKind.OTHER] it is a full http(s) link. */
+data class SocialLink(val kind: SocialKind, val value: String)
 
 interface ProfileRepository {
     fun observeMe(): Flow<Profile?>
@@ -99,6 +115,8 @@ interface ProfileRepository {
     suspend fun removePhoto(): AppResult<Unit>
     suspend fun setCoverPhoto(source: Uri): AppResult<Unit> = AppResult.Success(Unit)
     suspend fun removeCoverPhoto(): AppResult<Unit> = AppResult.Success(Unit)
+    /** Replaces all my social links (at most 5). */
+    suspend fun setSocialLinks(links: List<SocialLink>): AppResult<Unit> = AppResult.Success(Unit)
     /** At least 3 characters; debounce in the UI. */
     suspend fun search(usernamePrefix: String): AppResult<List<Profile>>
     fun observeBlocked(): Flow<List<Profile>>

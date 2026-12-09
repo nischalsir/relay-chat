@@ -674,8 +674,6 @@ private fun AuthenticatedAppShell(
                                     onSwitchAccountClick = { showSwitcher = true },
                                     onLoadReferrals = profileVm::loadReferrals,
                                     onClaimReferral = profileVm::claimReferral,
-                                    onPickCoverPhoto = profileVm::setCoverPhoto,
-                                    onRemoveCoverPhoto = profileVm::removeCoverPhoto,
                                     onLoadPasskeys = profileVm::loadPasskeys,
                                     onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
                                 )
@@ -1213,8 +1211,8 @@ private fun AuthenticatedAppShell(
                     onRemovePhoto = vm::removePhoto,
                     onPickCoverPhoto = vm::setCoverPhoto,
                     onRemoveCoverPhoto = vm::removeCoverPhoto,
-                    onSave = { username, name, bio ->
-                        vm.updateProfile(name, bio, username) { navController.popBackStack() }
+                    onSave = { username, name, bio, links ->
+                        vm.updateProfile(name, bio, username, links) { navController.popBackStack() }
                     },
                     onDismissFeedback = vm::clearFeedback,
                 )
