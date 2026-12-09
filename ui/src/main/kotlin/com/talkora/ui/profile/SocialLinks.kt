@@ -622,8 +622,13 @@ private fun SocialPlatformSheet(
 /** The person's links as tappable chips, for their About page. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SocialLinksRow(links: List<SocialLink>, modifier: Modifier = Modifier) {
-    if (links.isEmpty()) return
+fun SocialLinksRow(
+    links: List<SocialLink>,
+    modifier: Modifier = Modifier,
+    /** Goes first in the same row, such as the profile song pill, so the pills sit side by side. */
+    leading: (@Composable () -> Unit)? = null,
+) {
+    if (links.isEmpty() && leading == null) return
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     FlowRow(
@@ -631,6 +636,7 @@ fun SocialLinksRow(links: List<SocialLink>, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        leading?.invoke()
         links.forEach { link ->
             val platform = SocialLinkRules.platformOf(link)
             Surface(

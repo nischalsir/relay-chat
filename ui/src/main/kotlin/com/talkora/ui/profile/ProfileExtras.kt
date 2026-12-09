@@ -237,16 +237,16 @@ internal fun ProfileSongCard(
         onClick = { open = true },
         shape = CircleShape,
         color = colors.surfaceSubtle,
-        border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
+        border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider.copy(alpha = 0.65f)),
         modifier = modifier,
     ) {
         Row(
-            modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
-                Modifier.size(24.dp).clip(CircleShape).background(colors.accentSoft),
+                Modifier.size(22.dp).clip(CircleShape).background(colors.accentSoft),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(com.talkora.ui.icons.TalkoraIcons.MusicNote, contentDescription = null, tint = colors.accent, modifier = Modifier.size(13.dp))
@@ -254,11 +254,10 @@ internal fun ProfileSongCard(
             Text(
                 song.title,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 220.dp),
+                modifier = Modifier.widthIn(max = 180.dp),
             )
         }
     }

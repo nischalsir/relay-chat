@@ -305,16 +305,20 @@ fun ProfileScreen(
                     textAlign = TextAlign.Center,
                 )
             }
-            me?.song?.let { song ->
+            // The song and social links as one row of pills, side by side.
+            if (me != null && (me.song != null || me.socialLinks.isNotEmpty())) {
                 Spacer(Modifier.height(12.dp))
-                ProfileSongCard(
-                    song, name = me.displayName, photo = me.photo,
-                    onEdit = onEditProfile, onRemove = onRemoveSong,
+                SocialLinksRow(
+                    links = me.socialLinks,
+                    leading = me.song?.let { song ->
+                        {
+                            ProfileSongCard(
+                                song, name = me.displayName, photo = me.photo,
+                                onEdit = onEditProfile, onRemove = onRemoveSong,
+                            )
+                        }
+                    },
                 )
-            }
-            if (me != null && me.socialLinks.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                SocialLinksRow(links = me.socialLinks)
             }
             me?.id?.let { id ->
                 Spacer(Modifier.height(14.dp))

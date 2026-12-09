@@ -276,13 +276,15 @@ fun ConversationDetailsScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
-                peer.song?.let { song ->
+                // The song and social links as one row of pills, side by side.
+                if (peer.song != null || peer.socialLinks.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    com.talkora.ui.profile.ProfileSongCard(song, name = peer.displayName, photo = photo)
-                }
-                if (peer.socialLinks.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    com.talkora.ui.profile.SocialLinksRow(links = peer.socialLinks)
+                    com.talkora.ui.profile.SocialLinksRow(
+                        links = peer.socialLinks,
+                        leading = peer.song?.let { song ->
+                            { com.talkora.ui.profile.ProfileSongCard(song, name = peer.displayName, photo = photo) }
+                        },
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
                 com.talkora.ui.stories.HighlightsRow(user = peer.id, isMe = false)
