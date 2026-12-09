@@ -92,6 +92,8 @@ data class RelayInfo(
     val updatePushes: Boolean,
     val verifiedAt: Instant? = null,
     val verifiedUntil: Instant? = null,
+    /** The paid plan (1, 3 or 12 months) behind an active badge; null for a free trial or a granted badge. */
+    val planMonths: Int? = null,
     val trialEligible: Boolean = false,
     val trialUsed: Boolean = false,
     val fee: Double? = null,

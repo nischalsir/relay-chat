@@ -275,6 +275,7 @@ internal class SupabaseRelay(
                 updatePushes = o.obj("prefs")?.str("updates")?.toBooleanStrictOrNull() ?: true,
                 verifiedAt = o.time("verifiedAt"),
                 verifiedUntil = o.time("verifiedUntil"),
+                planMonths = o.num("planMonths")?.toInt(),
                 trialEligible = o.bool("trialEligible"),
                 trialUsed = o.bool("trialUsed"),
                 fee = o.num("fee"),
