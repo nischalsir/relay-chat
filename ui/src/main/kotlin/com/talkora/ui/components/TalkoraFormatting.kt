@@ -137,6 +137,7 @@ fun MessageContent.previewSummary(): String = when (this) {
     }
     MessageContent.Deleted -> "Message unsent"
     MessageContent.Waiting -> "Waiting for this message"
+    MessageContent.Unavailable -> "Message unavailable on this phone"
     is MessageContent.Official -> message.title ?: message.text
 }
 
@@ -189,6 +190,8 @@ fun AppError.toUserMessage(): String = when (this) {
         "text" -> "Message must be between 1 and 4000 characters."
         "humanCheck" -> "Couldn't confirm you're a person. Check your connection and try again."
         "pin" -> "The PIN is 6 digits."
+        "invalidCard" -> "That card design isn't available."
+        "verifiedRequired" -> "That needs Relay Verified."
         "needsUpdate" -> "Someone you picked has an older version of Relay. They need to update before they can join a group."
         "notAdmin" -> "Only group admins can do that."
         "notMember" -> "You're no longer in this group."

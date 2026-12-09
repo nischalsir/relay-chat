@@ -76,6 +76,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -105,7 +108,21 @@ class FriendsViewModel @Inject constructor(
     private val friends: FriendRepository,
     private val profiles: ProfileRepository,
     private val conversations: ConversationRepository,
+    private val presence: PresenceRepository,
 ) : ViewModel() {
+    /** Friends who are online, chat or no chat (the Chats tab only knows people it has a chat with). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val online: StateFlow<Set<UserId>> = friends.observe()
+        .map { all -> all.orEmpty().filter { it.state == FriendState.FRIEND && !it.user.isRelay }.map { it.user }.distinct().sortedBy { it.value } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(emptySet())
+            else combine(ids.map { id -> presence.observe(id).map { id to (it is com.talkora.core.contracts.Presence.Online) } }) { pairs ->
+                pairs.filter { it.second }.map { it.first }.toSet()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     private val query = MutableStateFlow("")
     private val results = MutableStateFlow<List<Profile>>(emptyList())
     private val searching = MutableStateFlow(false)
@@ -115,7 +132,7 @@ class FriendsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            query.debounce(260).distinctUntilChanged().collect { raw ->
+            query.debounce(260).collect { raw ->
                 val clean = raw.trim().removePrefix("@").lowercase()
                 if (clean.length < 3) {
                     results.value = emptyList()
@@ -244,7 +261,7 @@ fun FriendsScreen(
         ) {
             Text("Friends", style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SoftCircleIconButton(icon = TalkoraIcons.Camera, contentDescription = "My code", onClick = onMyCode)
+                SoftCircleIconButton(icon = TalkoraIcons.QrCode, contentDescription = "My code", onClick = onMyCode)
                 SoftCircleIconButton(icon = TalkoraIcons.PersonAdd, contentDescription = "Add friend", onClick = onAddFriend)
             }
         }
@@ -369,8 +386,10 @@ fun FriendsScreen(
                 SettingsRow(icon = TalkoraIcons.ChatBubble, title = "Message", showChevron = false, onClick = { picked = null; onOpen(f) })
                 // Relay is the app's own account: it takes no calls and always stays.
                 if (!f.user.isRelay) {
-                    SettingsRow(icon = TalkoraIcons.Phone, title = "Voice call", showChevron = false, onClick = { picked = null; onCall(f, false) })
-                    SettingsRow(icon = TalkoraIcons.Video, title = "Video call", showChevron = false, onClick = { picked = null; onCall(f, true) })
+                    if (com.talkora.ui.LocalFeatures.current.calls) {
+                        SettingsRow(icon = TalkoraIcons.Phone, title = "Voice call", showChevron = false, onClick = { picked = null; onCall(f, false) })
+                        SettingsRow(icon = TalkoraIcons.Video, title = "Video call", showChevron = false, onClick = { picked = null; onCall(f, true) })
+                    }
                     SettingsRow(icon = TalkoraIcons.Trash, title = "Remove friend", showChevron = false, onClick = { picked = null; removing = f })
                 }
             }

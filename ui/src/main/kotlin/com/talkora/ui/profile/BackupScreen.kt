@@ -207,7 +207,7 @@ fun BackupScreen(
                 SettingsRow(
                     icon = TalkoraIcons.Refresh,
                     title = if (status.running) "Backing up…" else "Back up now",
-                    subtitle = "Last: " + backupSummary(status),
+                    subtitle = if (status.running) "This can take a minute" else "Last: " + backupSummary(status),
                     onClick = { if (!busy && !status.running) onBackUpNow() },
                     showChevron = false,
                     showDivider = true,
@@ -323,7 +323,10 @@ private fun NewPinDialog(title: String, onDone: (String) -> Unit, onCancel: () -
         },
         confirmButton = {
             TextButton(onClick = ::next, enabled = pin.length == ChatBackups.PIN_LENGTH) {
-                Text(if (first == null) "Next" else "Done", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (first == null) "Next" else "Done", fontWeight = FontWeight.SemiBold,
+                    color = if (pin.length == ChatBackups.PIN_LENGTH) colors.accent else colors.textMuted,
+                )
             }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel", color = colors.textSecondary) } },
@@ -469,7 +472,7 @@ private fun RestoreDialog(offer: BackupOffer, problem: String?, onRestore: (Stri
         },
         confirmButton = {
             TextButton(enabled = pin.length == ChatBackups.PIN_LENGTH, onClick = { onRestore(pin) }) {
-                Text("Restore", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                Text("Restore", color = if (pin.length == ChatBackups.PIN_LENGTH) colors.accent else colors.textMuted, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel", color = colors.textSecondary) } },

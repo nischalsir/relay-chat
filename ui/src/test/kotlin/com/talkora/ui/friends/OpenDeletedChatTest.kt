@@ -32,7 +32,7 @@ class OpenDeletedChatTest {
         val backend = InMemoryBackend(backgroundScope)
         val conversations = InMemoryConversationRepository(backend)
         val friends = InMemoryFriends(backend)
-        val vm = FriendsViewModel(friends, InMemoryProfileRepository(backend), conversations)
+        val vm = FriendsViewModel(friends, InMemoryProfileRepository(backend), conversations, com.talkora.core.testing.InMemoryPresenceRepository(backend))
         // The friends list still knows the chat from before it was deleted.
         val friend = friends.observe().first()!!.first { it.conversation != null }
         val chat = friend.conversation!!
@@ -52,7 +52,7 @@ class OpenDeletedChatTest {
         val backend = InMemoryBackend(backgroundScope)
         val conversations = InMemoryConversationRepository(backend)
         val friends = InMemoryFriends(backend)
-        val vm = FriendsViewModel(friends, InMemoryProfileRepository(backend), conversations)
+        val vm = FriendsViewModel(friends, InMemoryProfileRepository(backend), conversations, com.talkora.core.testing.InMemoryPresenceRepository(backend))
         val friend = friends.observe().first()!!.first { it.conversation != null }
 
         var opened: ConversationId? = null

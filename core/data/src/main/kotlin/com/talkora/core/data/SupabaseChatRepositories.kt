@@ -749,6 +749,7 @@ internal class SupabaseMessageRepository(
             )
         } ?: MessageContent.Deleted
         row.type == "gif" -> gifOf(row)?.let { MessageContent.Gif(it) } ?: MessageContent.Deleted
+        row.type == "encrypted" && row.e2eTries >= MessageRow.E2E_LOST -> MessageContent.Unavailable
         row.type == "encrypted" -> MessageContent.Waiting
         row.type == "notice" -> MessageContent.System(noticeText(row.text, who, account.userId))
         row.type == "relay" -> MessageContent.Official(officialOf(row.text, row.media))

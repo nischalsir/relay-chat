@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,13 +115,14 @@ internal fun VoiceBubbleContent(
 
     Column(Modifier.widthIn(min = 216.dp, max = 270.dp).fillMaxWidth().padding(top = 2.dp)) {
         // One line: who spoke (or the speed while it plays), play or pause, and the waveform, all centred together.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+            // Grows with large text instead of cutting the speed off.
+            Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), contentAlignment = Alignment.Center) {
                 if (isThisActive) {
                     Surface(onClick = onSpeedCycle, shape = RoundedCornerShape(14.dp), color = ink.copy(alpha = 0.14f)) {
                         Text(
                             if (playbackState.speed % 1f == 0f) "${playbackState.speed.toInt()}×" else "${playbackState.speed}×",
-                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink,
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }

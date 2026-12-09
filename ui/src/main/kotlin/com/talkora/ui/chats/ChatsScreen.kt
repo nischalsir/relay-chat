@@ -111,6 +111,7 @@ fun ChatsScreen(
     drafts: Map<ConversationId, com.talkora.core.contracts.Draft> = emptyMap(),
     update: com.talkora.core.contracts.AppUpdate? = null,
     onUpdate: (com.talkora.core.contracts.AppUpdate) -> Unit = {},
+    updateProgress: com.talkora.core.contracts.UpdateProgress = com.talkora.core.contracts.UpdateProgress.Idle,
     onUpdateLater: () -> Unit = {},
     /** Another card under the update card, such as the offer to restore a backup. */
     extraCard: @Composable () -> Unit = {},
@@ -373,7 +374,7 @@ fun ChatsScreen(
                 }
             }
             item(key = "update") {
-                UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), updateProgress)
             }
             item(key = "extra") { extraCard() }
             item(key = "delivery") { DeliveryHelp(onFixDelivery) }
@@ -724,7 +725,7 @@ private fun ChatRow(
                 }
                 // A call with them going on now is shown instead of the last message.
                 if (call != null) {
-                    val green = androidx.compose.ui.graphics.Color(0xFF2FB463)
+                    val green = colors.online
                     Icon(
                         if (call.video) TalkoraIcons.Video else TalkoraIcons.Phone, contentDescription = null, tint = green,
                         modifier = Modifier.padding(end = 5.dp).size(15.dp),
@@ -736,13 +737,14 @@ private fun ChatRow(
                     Text(
                         text = " · " + com.talkora.ui.calls.rememberCallStatus(call),
                         style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 } else if (draft != null) {
                     // Something left unsent here, as WhatsApp shows it.
                     Text(
                         "Draft: ", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                        color = androidx.compose.ui.graphics.Color(0xFF2FB463), maxLines = 1,
+                        color = colors.online, maxLines = 1,
                     )
                     if (draft.text.isBlank() && draft.voice != null) {
                         Icon(TalkoraIcons.Mic, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.padding(end = 3.dp).size(15.dp))

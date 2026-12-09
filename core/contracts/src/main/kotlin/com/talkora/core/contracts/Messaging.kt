@@ -118,6 +118,8 @@ sealed interface MessageContent {
     data class Official(val message: OfficialMessage) : MessageContent
     /** An end-to-end encrypted message this phone has not been able to open yet; it was asked for again. */
     data object Waiting : MessageContent
+    /** An encrypted message no phone can send to this one again: it went out before this phone was set up. */
+    data object Unavailable : MessageContent
     data object Deleted : MessageContent
 }
 

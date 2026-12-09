@@ -72,6 +72,17 @@ object PreviewModule {
     }
 
     @Provides @Singleton
+    fun contentPacks(): com.talkora.core.contracts.ContentPacks = object : com.talkora.core.contracts.ContentPacks {
+        override val catalog = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.talkora.core.contracts.ContentPack>())
+        override val installed = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.talkora.core.contracts.InstalledPack>())
+        override val downloading = kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, Float>())
+        override val eventIcon = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        override suspend fun refresh(force: Boolean) = com.talkora.core.contracts.AppResult.Success(Unit)
+        override suspend fun download(id: String) = com.talkora.core.contracts.AppResult.Success(Unit)
+        override suspend fun remove(id: String) {}
+    }
+
+    @Provides @Singleton
     fun safetyNumbers(): com.talkora.core.contracts.SafetyNumbers = com.talkora.core.testing.InMemorySafety()
 
     @Provides @Singleton

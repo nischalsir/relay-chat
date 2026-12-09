@@ -28,7 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -182,7 +185,9 @@ internal fun MediaThumbnailCard(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+        // The stand-in icon and name go once the picture is in, so they don't show through a see-through photo.
+        var pictureShown by remember(attachment.localPreview, attachment.ref, attachment.thumbnail) { mutableStateOf(false) }
+        if (!pictureShown) Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(12.dp),
@@ -210,6 +215,7 @@ internal fun MediaThumbnailCard(
                 model = model,
                 contentDescription = attachment.fileName,
                 contentScale = ContentScale.Crop,
+                onSuccess = { pictureShown = true },
                 // The small preview is softened, as a hint of what comes on tap.
                 modifier = Modifier.fillMaxSize().then(if (!full && attachment.localPreview == null && !isVideo) Modifier.blur(6.dp) else Modifier),
             )

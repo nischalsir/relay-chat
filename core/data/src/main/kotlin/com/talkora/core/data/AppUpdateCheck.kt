@@ -3,6 +3,12 @@ package com.talkora.core.data
 import android.content.Context
 import com.talkora.core.contracts.AppUpdate
 import com.talkora.core.contracts.AppUpdates
+import com.talkora.core.contracts.UpdateProgress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,9 +69,9 @@ internal object AppUpdateRules {
         latest?.takeIf { isNewer(it.version, current) && !(it.version == laterVersion && now < laterUntil) }
 }
 
-/** Asks GitHub for the newest release. Nothing about the person is sent. */
+/** Asks GitHub for the newest release, and downloads it when asked. Nothing about the person is sent. */
 internal class GithubUpdates(
-    context: Context,
+    private val context: Context,
     private val config: UpdateConfig,
     private val abis: List<String>,
     private val now: () -> Long = System::currentTimeMillis,
@@ -74,6 +80,57 @@ internal class GithubUpdates(
     private val lock = Mutex()
     private val shown = MutableStateFlow(current())
     override val available: StateFlow<AppUpdate?> = shown.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val installer = ApkInstaller(context)
+    private val getting = MutableStateFlow<UpdateProgress>(UpdateProgress.Idle)
+    override val progress: StateFlow<UpdateProgress> = getting.asStateFlow()
+    private var job: Job? = null
+    /** Downloaded and checked, for this version. */
+    private var ready: Pair<String, File>? = null
+
+    init {
+        // Android's answer comes back through the receiver.
+        scope.launch {
+            InstallStatus.failure.collect { message ->
+                if (message != null) {
+                    getting.value = UpdateProgress.Failed(message)
+                    InstallStatus.failure.value = null
+                }
+            }
+        }
+    }
+
+    override fun get(update: AppUpdate): Boolean {
+        if (!update.downloadUrl.endsWith(".apk")) return false
+        if (job?.isActive == true) return true
+        job = scope.launch {
+            ready?.takeIf { it.first == update.version && it.second.exists() }?.let { (_, apk) ->
+                // Already checked: Android's screen was closed, so just open it again.
+                runCatching { getting.value = UpdateProgress.Installing; installer.install(apk) }
+                    .onFailure { getting.value = UpdateProgress.Failed("The update didn't install. Try again.") }
+                return@launch
+            }
+            getting.value = UpdateProgress.Downloading(null)
+            try {
+                val apk = installer.download(update.downloadUrl, File(context.cacheDir, "updates")) { getting.value = UpdateProgress.Downloading(it) }
+                val problem = installer.problem(apk)
+                if (problem != null) {
+                    apk.delete()
+                    getting.value = UpdateProgress.Failed(problem)
+                    return@launch
+                }
+                ready = update.version to apk
+                getting.value = UpdateProgress.Installing
+                installer.install(apk)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                getting.value = UpdateProgress.Failed("The update didn't download. Check your connection and try again.")
+            }
+        }
+        return true
+    }
 
     override suspend fun check() = lock.withLock {
         if (now() - store.getLong(CHECKED, 0) >= EVERY) {

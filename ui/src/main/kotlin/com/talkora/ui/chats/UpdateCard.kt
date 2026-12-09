@@ -30,6 +30,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.AppUpdate
 import com.talkora.core.contracts.AppUpdates
+import com.talkora.core.contracts.UpdateProgress
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -38,6 +39,10 @@ import javax.inject.Inject
 @HiltViewModel
 class UpdateViewModel @Inject constructor(private val updates: AppUpdates) : ViewModel() {
     val available = updates.available
+    val progress = updates.progress
+
+    /** False when this update can only be got from its web page. */
+    fun get(update: AppUpdate): Boolean = updates.get(update)
 
     fun check() {
         viewModelScope.launch { updates.check() }
@@ -52,7 +57,10 @@ internal fun updateSummary(update: AppUpdate): String =
         ?: "Tap Update to get it. Your chats stay."
 
 @Composable
-fun UpdateCard(update: AppUpdate?, onUpdate: (AppUpdate) -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier) {
+fun UpdateCard(
+    update: AppUpdate?, onUpdate: (AppUpdate) -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier,
+    progress: UpdateProgress = UpdateProgress.Idle,
+) {
     val colors = TalkoraTheme.colors
     var last by remember { mutableStateOf(update) }
     if (update != null) last = update
@@ -61,17 +69,50 @@ fun UpdateCard(update: AppUpdate?, onUpdate: (AppUpdate) -> Unit, onLater: () ->
         Surface(shape = RoundedCornerShape(20.dp), color = colors.accentSoft, modifier = modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 10.dp, bottom = 8.dp)) {
                 Text("Relay ${shown.version} is out", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                val busy = progress is UpdateProgress.Downloading || progress is UpdateProgress.Installing
                 Text(
-                    updateSummary(shown), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    when (progress) {
+                        is UpdateProgress.Downloading -> progress.fraction?.let { "Downloading… ${(it * 100).toInt()}%" } ?: "Downloading…"
+                        UpdateProgress.Installing -> "Downloaded and checked. Tap Install on Android's screen. Your chats stay."
+                        is UpdateProgress.Failed -> progress.message
+                        UpdateProgress.Idle -> updateSummary(shown)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (progress is UpdateProgress.Failed) colors.destructive else colors.textSecondary,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp),
                 )
+                if (progress is UpdateProgress.Downloading) {
+                    val fraction = progress.fraction
+                    val track = colors.accent.copy(alpha = 0.18f)
+                    if (fraction == null) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            color = colors.accent, trackColor = track,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 6.dp),
+                        )
+                    } else {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { fraction }, color = colors.accent, trackColor = track,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 6.dp),
+                        )
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, androidx.compose.ui.Alignment.End)) {
-                    TextButton(onClick = onLater) { Text("Later", color = colors.textSecondary) }
+                    if (!busy) TextButton(onClick = onLater) { Text("Later", color = colors.textSecondary) }
                     Button(
                         onClick = { onUpdate(shown) },
+                        enabled = progress !is UpdateProgress.Downloading,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-                    ) { Text("Update") }
+                    ) {
+                        Text(
+                            when (progress) {
+                                is UpdateProgress.Downloading -> "Downloading"
+                                UpdateProgress.Installing -> "Install"
+                                is UpdateProgress.Failed -> "Try again"
+                                UpdateProgress.Idle -> "Update"
+                            },
+                        )
+                    }
                 }
             }
         }

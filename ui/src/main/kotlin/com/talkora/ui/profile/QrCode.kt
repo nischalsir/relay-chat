@@ -166,56 +166,6 @@ internal fun qrBitmap(text: String, size: Int): Bitmap {
     return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
 }
 
-@Composable
-fun MyCodeScreen(name: String, username: String, photo: com.talkora.core.contracts.MediaRef?, onBack: () -> Unit, onScan: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    val context = LocalContext.current
-    val link = Invite.link(username)
-    val code = remember(link) { qrBitmap(link, 720).asImageBitmap() }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        SubScreenTopBar(title = "My QR code", onBack = onBack)
-        Spacer(Modifier.height(24.dp))
-        Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceElevated, shadowElevation = 3.dp) {
-            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                TalkoraAvatar(name = name, photo = photo, size = 64.dp)
-                Spacer(Modifier.height(10.dp))
-                Text(name, style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
-                Text("@$username", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-                Spacer(Modifier.height(18.dp))
-                Image(code, contentDescription = "QR code for @$username", modifier = Modifier.size(240.dp).clip(RoundedCornerShape(12.dp)))
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Friends scan this in Relay (Settings → My QR code → Scan a code) to start a chat with you.",
-            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(
-                onClick = {
-                    val webUrl = Invite.webLink(username)
-                    val text = "Chat with me on Relay (@$username): $webUrl"
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share your Relay link"))
-                },
-                shape = RoundedCornerShape(24.dp), color = colors.surfaceSubtle, modifier = Modifier.weight(1f).height(52.dp),
-            ) { Box(contentAlignment = Alignment.Center) { Text("Share link", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary) } }
-            Surface(onClick = onScan, shape = RoundedCornerShape(24.dp), color = colors.accent, modifier = Modifier.weight(1f).height(52.dp)) {
-                Box(contentAlignment = Alignment.Center) { Text("Scan a code", style = MaterialTheme.typography.titleSmall, color = colors.onAccent) }
-            }
-        }
-    }
-}
-
 /** The camera, looking for a Relay code. */
 @Composable
 fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOpened: (ConversationId) -> Unit) {

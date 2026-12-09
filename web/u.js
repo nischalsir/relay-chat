@@ -1,16 +1,284 @@
+// The public profile card at /u/<username>. The card comes from the profile-card Edge Function, which
+// answers only for people who turned "Public card" on in Relay. Everyone else gets the plain invite.
+// Everything is built with DOM calls (no innerHTML): the page's CSP allows no inline code or styles.
 (() => {
+  const API = 'https://mewtlobdjevshyhpsobp.supabase.co/functions/v1/profile-card';
+  const SITE = 'https://relay-chat-1fg.pages.dev';
+  const DESIGNS = ['mint', 'bloom', 'pop', 'code', 'gold', 'silver'];
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  const $ = (id) => document.getElementById(id);
   const parts = location.pathname.split('/').filter(Boolean);
   const raw = (parts[1] || new URLSearchParams(location.search).get('u') || '').replace(/^@/, '').toLowerCase();
-  const valid = /^[a-z0-9_]{3,20}$/.test(raw);
-  const handle = document.getElementById('handle');
-  const openBtn = document.getElementById('openBtn');
-  if (valid) {
-    handle.textContent = '@' + raw;
-    openBtn.href = 'relay://add/' + encodeURIComponent(raw);
-    document.title = '@' + raw + ' on Relay';
+  const name = /^[a-z0-9_]{3,20}$/.test(raw) ? raw : null;
+  const link = name ? `${SITE}/u/${name}` : SITE;
+
+  const stage = $('stage');
+  const status = $('status');
+  const openBtn = $('openBtn');
+  const copyBtn = $('copyBtn');
+  const retryBtn = $('retryBtn');
+
+  // ---- Small DOM helpers ----
+  function h(tag, cls, ...kids) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    for (const kid of kids) if (kid != null) el.append(kid);
+    return el;
+  }
+  function s(tag, attrs, ...kids) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+    for (const kid of kids) if (kid) el.append(kid);
+    return el;
+  }
+  const text = (cls, value) => h('span', cls, value);
+  const mark = (cls) => h('span', 'mark ' + (cls || ''));
+  const linkLabel = (url) => url.replace(/^https:\/\//, '');
+
+  function initials(full) {
+    const words = full.trim().split(/\s+/).filter(Boolean).slice(0, 2);
+    return words.map((w) => w[0].toUpperCase()).join('') || 'R';
+  }
+
+  function tick() {
+    const seal = s('svg', { viewBox: '0 0 24 24', class: 'tick', role: 'img', 'aria-label': 'Verified' });
+    const points = [];
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 ? 10.2 : 12;
+      const a = (Math.PI * 2 * i) / 16;
+      points.push(`${(12 + Math.cos(a) * r).toFixed(2)},${(12 + Math.sin(a) * r).toFixed(2)}`);
+    }
+    seal.append(s('polygon', { points: points.join(' '), fill: '#0095F6' }));
+    seal.append(s('path', { d: 'M7.5 12.4l3 3 6-6.4', fill: 'none', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    return seal;
+  }
+
+  // The QR from the function, as one crisp path.
+  function qrSvg(qr) {
+    let d = '';
+    qr.rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) if (row[x] === '1') d += `M${x} ${y}h1v1h-1z`;
+    });
+    const svg = s('svg', { viewBox: `0 0 ${qr.size} ${qr.size}`, 'shape-rendering': 'crispEdges', role: 'img', 'aria-label': `QR code for ${link}` });
+    svg.append(s('path', { d, fill: '#111318' }));
+    return svg;
+  }
+  const qrTile = (card, cls) => h('div', 'qr ' + (cls || ''), qrSvg(card.qr));
+
+  function photo(card, cls) {
+    const box = h('div', 'photo ' + (cls || ''), text('initials', initials(card.displayName)));
+    if (card.photo) {
+      const img = new Image();
+      img.alt = '';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => img.remove();
+      img.src = card.photo;
+      box.append(img);
+    }
+    return box;
+  }
+
+  const corners = (cls) => ['tl', 'tr', 'bl', 'br'].map((c) => h('i', `corner ${c} ${cls || ''}`));
+
+  // ---- Team 1: Mint and Code ----
+  function framed(card, mono) {
+    const tag = h('div', 'tag', text('', '@' + card.username));
+    if (!mono) tag.prepend(pointer());
+    const bar = h('div', 'bar', text('name fit', card.displayName), card.verified ? tick() : null);
+    const copy = h(
+      'div',
+      'copy',
+      text('label', mono ? '//scan_me' : '◆  Scan to connect'),
+      text('line', mono ? '({add me on Relay})' : 'Add me on Relay'),
+      text('link', linkLabel(card.link)),
+    );
+    const qrBox = h('div', 'qr-box', qrTile(card), ...(mono ? [] : corners('small')));
+    return [
+      h('div', 'bg'),
+      h('div', 'holo'),
+      photo(card, 'window'),
+      h('div', 'title', bar, ...(mono ? [] : corners())),
+      tag,
+      h('div', 'panel', h('div', 'box', qrBox, copy), ...(mono ? [] : corners('big'))),
+      h('div', 'logo', mark('dark')),
+    ];
+  }
+
+  function pointer() {
+    const svg = s('svg', { viewBox: '0 0 20 20', class: 'pointer', 'aria-hidden': 'true' });
+    svg.append(s('path', { d: 'M3 2L17 9L10.5 11L8 17.5Z', fill: '#C7B9FF', stroke: '#7C3DDD', 'stroke-width': 1.4, 'stroke-linejoin': 'round' }));
+    return svg;
+  }
+
+  // ---- Team 2: Gold and Silver ----
+  function metal(card) {
+    return [
+      h('div', 'bg'),
+      h('div', 'sheen'),
+      h(
+        'div',
+        'col',
+        h('div', 'head', mark('ink'), text('name fit', card.displayName), card.verified ? tick() : null),
+        h('div', 'shot', h('div', 'bevel', photo(card)), h('div', 'medal', mark('ink'))),
+        h(
+          'div',
+          'panel',
+          h('div', 'inner',
+            text('title', 'Scan to connect'),
+            h('div', 'rule'),
+            h('div', 'row',
+              qrTile(card),
+              h('div', 'copy', text('user fit', '@' + card.username), text('line', 'Add me on Relay'), text('link', linkLabel(card.link))),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  // ---- Personal: Bloom and Pop ----
+  function play(card) {
+    const shapes = s('svg', { viewBox: '0 0 330 512', class: 'shapes', 'aria-hidden': 'true', preserveAspectRatio: 'none' });
+    const g = s('g', { class: 'fill' });
+    for (let i = 0; i < 6; i++) {
+      const a = ((i * 60 - 15) * Math.PI) / 180;
+      g.append(s('circle', { cx: 162 + Math.cos(a) * 47.3, cy: 22 + Math.sin(a) * 47.3, r: 36 }));
+    }
+    g.append(s('circle', { cx: 162, cy: 22, r: 36 }));
+    g.append(s('circle', { cx: 72, cy: 356, r: 50 }));
+    g.append(s('ellipse', { cx: 72, cy: 356, rx: 80, ry: 16, transform: 'rotate(-25 72 356)', class: 'ring' }));
+    g.append(s('path', { d: 'M240 537.5C142.5 477.5 172.5 402.5 240 443.75C307.5 402.5 337.5 477.5 240 537.5Z' }));
+    shapes.append(g);
+
+    const deco = s('svg', { viewBox: '0 0 330 512', class: 'deco', 'aria-hidden': 'true' });
+    deco.append(s('path', { d: sparkle(267, 106, 32), class: 'spark' }));
+    deco.append(s('path', { d: sparkle(278, 90, 16), class: 'spark-line' }));
+    deco.append(s('path', { d: star(59, 291, 23, 11), class: 'star', transform: 'rotate(-15 59 291)' }));
+
+    const pills = h('div', 'pills');
+    if (card.verified) pills.append(h('span', 'pill', tick()));
+    pills.append(h('span', 'pill', mark('dark')));
+
+    const scan = h('div', 'scan', ...[0, 1, 2].map((i) => text(`s${i}`, 'SCAN')));
+    return [
+      h('div', 'bg'),
+      shapes,
+      pills,
+      h('div', 'shadow'),
+      h('div', 'frame', photo(card)),
+      deco,
+      text('first fit', card.displayName.toUpperCase()),
+      text('last fit', ('@' + card.username).toUpperCase()),
+      h(
+        'div',
+        'bottom',
+        h('div', 'scanbox', h('div', 'paper', qrTile(card)), scan),
+        h('div', 'facts',
+          h('div', 'slider'),
+          h('div', 'fact', text('label', 'Add me on Relay!'), text('user fit', '@' + card.username), text('link', linkLabel(card.link))),
+        ),
+      ),
+    ];
+  }
+
+  function sparkle(x, y, size) {
+    const c = size / 2;
+    return `M${x + c} ${y}Q${x + c} ${y + c} ${x + size} ${y + c}Q${x + c} ${y + c} ${x + c} ${y + size}` +
+      `Q${x + c} ${y + c} ${x} ${y + c}Q${x + c} ${y + c} ${x + c} ${y}Z`;
+  }
+
+  function star(cx, cy, outer, inner) {
+    let d = '';
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? inner : outer;
+      const a = ((-90 + i * 36) * Math.PI) / 180;
+      d += `${i ? 'L' : 'M'}${(cx + Math.cos(a) * r).toFixed(2)} ${(cy + Math.sin(a) * r).toFixed(2)}`;
+    }
+    return d + 'Z';
+  }
+
+  // Shrinks one-line text until it fits, like the app's auto-sizing names.
+  function fitAll(root) {
+    root.querySelectorAll('.fit').forEach((el) => {
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      let size = base;
+      while (el.scrollWidth > el.clientWidth + 1 && size > base * 0.4) {
+        size *= 0.92;
+        el.style.fontSize = size + 'px';
+      }
+    });
+  }
+
+  function renderCard(card) {
+    const design = DESIGNS.includes(card.design) ? card.design : 'mint';
+    const family = design === 'mint' || design === 'code' ? 'framed' : design === 'gold' || design === 'silver' ? 'metal' : 'play';
+    const parts = family === 'framed' ? framed(card, design === 'code') : family === 'metal' ? metal(card) : play(card);
+    const el = h('article', `tc tc-${family} tc-${design}`, ...parts);
+    el.setAttribute('aria-label', `${card.displayName} (@${card.username}) on Relay`);
+    const wrap = h('div', 'tc-wrap', el);
+    stage.replaceChildren(wrap);
+    fitAll(el);
+    window.addEventListener('resize', () => {
+      el.querySelectorAll('.fit').forEach((f) => (f.style.fontSize = ''));
+      fitAll(el);
+    });
+  }
+
+  // ---- Page states ----
+  function showInvite(lead) {
+    stage.replaceChildren();
+    stage.hidden = true;
+    if (lead) $('lead').textContent = lead;
+  }
+
+  function showError() {
+    stage.hidden = false;
+    stage.replaceChildren(h('p', 'status error', "Couldn't load this card. Check your connection and try again."));
+    retryBtn.hidden = false;
+  }
+
+  async function load() {
+    retryBtn.hidden = true;
+    stage.hidden = false;
+    stage.replaceChildren(h('div', 'tc-wrap', h('div', 'tc tc-skeleton')), h('p', 'status', 'Loading card…'));
+    try {
+      const response = await fetch(`${API}?u=${encodeURIComponent(name)}`, { headers: { accept: 'application/json' } });
+      if (response.status === 404) return showInvite('Tap below to add them directly in Relay.');
+      if (!response.ok) return showError();
+      const card = await response.json();
+      if (!card || !card.qr || !Array.isArray(card.qr.rows)) return showError();
+      document.title = `${card.displayName} (@${card.username}) on Relay`;
+      $('handle').textContent = card.displayName;
+      $('lead').textContent = `@${card.username} · Scan the card in Relay or tap below to add them.`;
+      renderCard(card);
+    } catch {
+      showError();
+    }
+  }
+
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copyBtn.textContent = 'Copied';
+    } catch {
+      copyBtn.textContent = link;
+    }
+    setTimeout(() => (copyBtn.textContent = 'Copy link'), 1800);
+  });
+  retryBtn.addEventListener('click', load);
+
+  if (name) {
+    $('handle').textContent = '@' + name;
+    openBtn.href = 'relay://add/' + encodeURIComponent(name);
+    document.title = '@' + name + ' on Relay';
+    load();
   } else {
-    handle.textContent = 'Relay';
+    $('handle').textContent = 'Relay';
     openBtn.href = '/';
     openBtn.textContent = 'Download Relay';
+    copyBtn.hidden = true;
+    showInvite("That link doesn't look right. Get Relay and add friends by username.");
   }
 })();

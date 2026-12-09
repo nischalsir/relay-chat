@@ -269,19 +269,19 @@
       // Number of characters used in the email OTP.
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
-      "otp_expiry": 3600,
+      "otp_expiry": 600,
       // Custom email templates used for 6-digit OTP flows (signup, password reset, password change).
       "template": {
         "confirmation": {
-          "subject": "Confirm your Relay email",
+          "subject": "{{ .Token }} is your Relay verification code",
           "content_path": "./supabase/templates/confirmation.html"
         },
         "recovery": {
-          "subject": "Reset your Relay password",
+          "subject": "{{ .Token }} is your Relay password reset code",
           "content_path": "./supabase/templates/recovery.html"
         },
         "reauthentication": {
-          "subject": "{{ .Token }} is your Relay verification code",
+          "subject": "{{ .Token }} is your Relay security code",
           "content_path": "./supabase/templates/reauthentication.html"
         }
       },
@@ -469,7 +469,9 @@
     "push-dispatch": { "verify_jwt": false },
     "storage-cleanup": { "verify_jwt": false },
     // Called by Supabase Auth with its own signed hook secret, checked inside.
-    "signup-check": { "verify_jwt": false }
+    "signup-check": { "verify_jwt": false },
+    // The public profile card page: anyone with the link, answers only for public cards.
+    "profile-card": { "verify_jwt": false }
   },
   "edge_runtime": {
     "enabled": true,

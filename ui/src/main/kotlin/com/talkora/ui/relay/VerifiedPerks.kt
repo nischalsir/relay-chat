@@ -99,6 +99,11 @@ enum class VerifiedPerk(
         subtitle = "Send with confetti, hearts, fireworks…",
         detail = "Long-press send to add a full-screen effect that plays when your friend opens the message. Anyone can see effects; only Verified can send them.",
     ),
+    TRADING_CARDS(
+        title = "Premium profile cards",
+        subtitle = "Code, Gold and Silver card designs",
+        detail = "Dress your shareable profile card in the Code, Gold or Silver trading-card designs. Your public card link shows it too.",
+    ),
 }
 
 /** Launcher icon presets backed by `<activity-alias>` entries in app/AndroidManifest.xml. */
@@ -108,16 +113,24 @@ enum class RelayAppIcon(
     val aliasClass: String,
     val previewColor: Color,
     val verifiedOnly: Boolean,
+    /** Set for everyone by the Relay team for an event, from Relay admin; never offered in the icon picker. */
+    val event: Boolean = false,
 ) {
     CLASSIC("classic", "Classic", "com.talkora.app.MainActivityClassic", Color(0xFF007AFF), false),
     MIDNIGHT("midnight", "Midnight", "com.talkora.app.MainActivityMidnight", Color(0xFF141824), true),
     EMERALD("emerald", "Emerald", "com.talkora.app.MainActivityEmerald", Color(0xFF10B981), true),
     GOLD("gold", "Gold", "com.talkora.app.MainActivityGold", Color(0xFFF59E0B), true),
     ROSE("rose", "Rose", "com.talkora.app.MainActivityRose", Color(0xFFEC4899), true),
+    CHRISTMAS("christmas", "Christmas", "com.talkora.app.MainActivityChristmas", Color(0xFF1F8A4C), false, event = true),
+    NEW_YEAR("newyear", "New Year", "com.talkora.app.MainActivityNewYear", Color(0xFF2B1F6E), false, event = true),
+    FESTIVAL("festival", "Dashain & Tihar", "com.talkora.app.MainActivityFestival", Color(0xFFFF9F1C), false, event = true),
     ;
 
     companion object {
-        fun of(id: String?): RelayAppIcon = entries.firstOrNull { it.id == id } ?: CLASSIC
+        /** Someone's own choice: never an event icon. */
+        fun of(id: String?): RelayAppIcon = entries.firstOrNull { it.id == id && !it.event } ?: CLASSIC
+        val choices: List<RelayAppIcon> get() = entries.filter { !it.event }
+        val events: List<RelayAppIcon> get() = entries.filter { it.event }
     }
 }
 
@@ -127,6 +140,7 @@ object VerifiedPrefs {
     private const val KEY_HD = "hd_default"
     private const val KEY_REACTIONS = "quick_reactions"
     private const val KEY_ICON = "app_icon"
+    private const val KEY_EVENT = "event_icon"
 
     val defaultReactions = listOf("❤️", "😂", "😮", "😢", "😡", "👍")
     val reactionPalette = listOf(
@@ -191,6 +205,35 @@ object VerifiedPrefs {
     /** Switches the enabled launcher activity/alias. Safe no-op in preview/test builds where aliases don't exist. */
     fun setAppIcon(context: Context, icon: RelayAppIcon): Boolean {
         val app = context.applicationContext
+        val ok = switchAlias(app, icon)
+        if (ok) {
+            // Their own choice wins over an event icon.
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_ICON, icon.id).remove(KEY_EVENT).apply()
+            _appIcon.value = icon
+        }
+        return ok
+    }
+
+    /**
+     * The Relay team's event icon ([eventId] christmas, newyear or festival; null when there's no event). It
+     * replaces only the normal icon: someone who chose their own keeps it. When the event ends, the normal one
+     * comes back. Nothing happens when it's already showing.
+     */
+    fun applyEvent(context: Context, eventId: String?) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val event = RelayAppIcon.events.firstOrNull { it.id == eventId }
+        val showing = prefs.getString(KEY_EVENT, null)
+        val own = RelayAppIcon.of(prefs.getString(KEY_ICON, null))
+        val wanted = if (own == RelayAppIcon.CLASSIC) event else null
+        if (wanted?.id == showing) return
+        if (switchAlias(app, wanted ?: own)) {
+            prefs.edit().apply { if (wanted == null) remove(KEY_EVENT) else putString(KEY_EVENT, wanted.id) }.apply()
+        }
+    }
+
+    private fun switchAlias(app: Context, icon: RelayAppIcon): Boolean {
         val pm = app.packageManager
         val pkg = app.packageName
         val ok = runCatching {
@@ -214,11 +257,6 @@ object VerifiedPrefs {
             }
             true
         }.getOrDefault(false)
-        if (ok) {
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY_ICON, icon.id).apply()
-            _appIcon.value = icon
-        }
         return ok
     }
 }

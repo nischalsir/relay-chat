@@ -94,6 +94,11 @@ class NewGroupViewModel @Inject constructor(
         private set
     var error by mutableStateOf<String?>(null)
 
+    /** People who joined meanwhile can't be picked twice (or count twice against the limit). */
+    fun forget(already: Set<UserId>) {
+        if (picked.any { it in already }) picked = picked - already
+    }
+
     fun toggle(user: UserId, existingCount: Int = 1) {
         val limit = (GroupRepository.MAX - existingCount).coerceAtLeast(0)
         if (user in picked) {
@@ -147,6 +152,7 @@ fun NewGroupScreen(
     val colors = TalkoraTheme.colors
     val all by vm.friends.collectAsStateWithLifecycle()
     val friends = all?.filterNot { it.user in already }
+    LaunchedEffect(already) { vm.forget(already) }
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
@@ -316,7 +322,10 @@ fun GroupInfoScreen(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 TalkoraAvatar(name = summary?.title.orEmpty(), photo = summary?.photo, size = 88.dp)
                 Spacer(Modifier.height(10.dp))
-                Text(summary?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+                Text(
+                    summary?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
                 Text(
                     if (group?.left == true) "You're no longer in this group" else "${group?.members?.size ?: 0} members",
                     style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
@@ -349,15 +358,16 @@ fun GroupInfoScreen(
                     Box {
                         Row(
                             Modifier.fillMaxWidth().clip(CircleShape)
-                                .clickable { if (!isMe) menuFor = m.profile.id }
+                                .clickable(enabled = !isMe) { menuFor = m.profile.id }
                                 .padding(horizontal = 4.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            TalkoraAvatar(name = m.profile.displayName, photo = m.profile.photo, size = 44.dp)
+                            val shownName = m.profile.displayName.ifBlank { m.profile.username }
+                            TalkoraAvatar(name = shownName, photo = m.profile.photo, size = 44.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (isMe) "You" else m.profile.displayName, color = colors.textPrimary,
+                                    if (isMe) "You" else shownName, color = colors.textPrimary,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (m.profile.username.isNotEmpty()) {
@@ -370,7 +380,7 @@ fun GroupInfoScreen(
                         }
                         DropdownMenu(expanded = menuFor == m.profile.id, onDismissRequest = { menuFor = null }, containerColor = colors.surfaceElevated) {
                             DropdownMenuItem(
-                                text = { Text("Message ${m.profile.displayName.substringBefore(' ')}", color = colors.textPrimary) },
+                                text = { Text("Message ${m.profile.displayName.ifBlank { m.profile.username }.substringBefore(' ')}", color = colors.textPrimary) },
                                 onClick = { menuFor = null; vm.message(m.profile.id, onOpenChat) },
                             )
                             if (admin) DropdownMenuItem(

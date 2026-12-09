@@ -169,6 +169,9 @@ fun AppearanceScreen(
     val currentIcon by com.talkora.ui.relay.VerifiedPrefs.appIcon.collectAsStateWithLifecycle()
     val hdDefault by com.talkora.ui.relay.VerifiedPrefs.hdDefault.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPhoto) }
+    val packsVm: com.talkora.ui.packs.PacksViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val installedPacks by packsVm.installed.collectAsStateWithLifecycle()
+    val openPacks = com.talkora.ui.packs.LocalOpenPacks.current
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     BoxWithConstraints(
         modifier = Modifier
@@ -217,6 +220,20 @@ fun AppearanceScreen(
                             else onTheme(theme.id)
                         }
                     }
+                    val downloadedThemes = ChatThemes.downloaded
+                    if (downloadedThemes.isNotEmpty()) {
+                        Spacer(Modifier.height(18.dp))
+                        Heading("Downloaded")
+                        Rows(downloadedThemes, 4) { theme, modifier ->
+                            val chosen = theme.id == uiState.look.theme
+                            val locked = theme.verifiedOnly && !verified.isVerified
+                            val resolved = theme.resolve(colors.isDark)
+                            Swatch(theme.name, chosen, locked, resolved.text, Brush.verticalGradient(listOf(resolved.to, resolved.from)), theme.id, modifier) {
+                                if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.EXCLUSIVE_THEMES)
+                                else onTheme(theme.id)
+                            }
+                        }
+                    }
                 } else {
                     // Wallpapers by category, each sliding sideways.
                     val photo = uiState.look.background.startsWith(ChatBackdrops.PHOTO)
@@ -255,6 +272,25 @@ fun AppearanceScreen(
                             }
                         }
                     }
+                    installedPacks.filter { it.pack.kind == com.talkora.core.contracts.PackKind.WALLPAPERS }.forEach { have ->
+                        val locked = have.pack.verifiedOnly && !verified.isVerified
+                        Spacer(Modifier.height(18.dp))
+                        Heading(have.pack.name)
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(have.files.size, key = { have.files[it].path }) { i ->
+                                val value = ChatBackdrops.PHOTO + have.files[i].path
+                                Tile("", uiState.look.background == value, {
+                                    if (locked) verified.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.CUSTOM_WALLPAPERS)
+                                    else onBackground(value)
+                                }, Modifier.width(WALL_TILE)) {
+                                    coil3.compose.AsyncImage(
+                                        model = have.files[i], contentDescription = null,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     ChatBackdrops.categories().forEach { (title, backdrops) ->
                         Spacer(Modifier.height(18.dp))
                         Heading(title)
@@ -267,6 +303,15 @@ fun AppearanceScreen(
                                 }
                             }
                         }
+                    }
+                }
+                if (openPacks != null) {
+                    Spacer(Modifier.height(16.dp))
+                    androidx.compose.material3.TextButton(onClick = openPacks) {
+                        Text(
+                            if (tab == 0) "Get more chat themes" else "Get more wallpapers",
+                            color = colors.accent, style = MaterialTheme.typography.titleSmall,
+                        )
                     }
                 }
                 if (vm.general) {

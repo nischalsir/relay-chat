@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -170,8 +171,14 @@ internal fun StickerPanel(
 ) {
     val colors = TalkoraTheme.colors
     val gifVm: GifViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
-    // Emoji, GIFs, Stickers, Memes, then one's own.
+    val packsVm: com.talkora.ui.packs.PacksViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val installed by packsVm.installed.collectAsStateWithLifecycle()
+    val stickerPacks = installed.filter { it.pack.kind == com.talkora.core.contracts.PackKind.STICKERS }
+    val verified = com.talkora.ui.relay.LocalVerified.current
+    val openPacks = com.talkora.ui.packs.LocalOpenPacks.current
+    // Emoji, GIFs, Stickers, Memes, one's own, then downloaded packs.
     var tab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(if (mine.isNotEmpty()) 4 else 0) }
+    if (tab >= 5 + stickerPacks.size) tab = 4
     var removing by remember { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onCreate) }
     Column(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 360.dp)) {
@@ -179,7 +186,7 @@ internal fun StickerPanel(
             Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine").forEachIndexed { index, label ->
+            (listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine") + stickerPacks.map { it.pack.name }).forEachIndexed { index, label ->
                 val chosen = tab == index
                 val interaction = remember { MutableInteractionSource() }
                 Surface(
@@ -193,11 +200,42 @@ internal fun StickerPanel(
                     )
                 }
             }
+            if (openPacks != null) {
+                Surface(onClick = openPacks, shape = CircleShape, color = Color.Transparent, border = BorderStroke(1.dp, colors.surfaceBorder)) {
+                    Text(
+                        "+ More", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.accent,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
         Crossfade(tab, label = "stickerTab") { current ->
             if (current in 1..3) {
                 val kind = listOf(com.talkora.core.contracts.GifKind.GIF, com.talkora.core.contracts.GifKind.STICKER, com.talkora.core.contracts.GifKind.MEME)[current - 1]
                 GifShelfView(kind, gifVm, onGif)
+                return@Crossfade
+            }
+            stickerPacks.getOrNull(current - 5)?.let { have ->
+                val locked = have.pack.verifiedOnly && !verified.isVerified
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(have.files, key = { it.path }) { file ->
+                        val interaction = remember { MutableInteractionSource() }
+                        AsyncImage(
+                            model = file, contentDescription = "Sticker", contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .padding(6.dp)
+                                .aspectRatio(1f)
+                                .pressScale(interaction, 0.85f)
+                                .clickable(interactionSource = interaction, indication = null) {
+                                    if (locked) verified.onOpenVerifiedPage() else onSticker(android.net.Uri.fromFile(file))
+                                },
+                        )
+                    }
+                }
                 return@Crossfade
             }
             val showOwn = current == 4

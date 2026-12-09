@@ -184,6 +184,12 @@ internal class E2eRemote(private val client: SupabaseClient, private val r2: com
         envelopes.forEach { e -> add(buildJsonObject { put("user", e.user); put("device", e.device); put("kind", e.kind); put("body", e.body) }) }
     }
 
+    /** Of the messages this phone asked for, those no phone of the sender can send again. */
+    suspend fun unanswerable(device: Int, messages: List<String>): List<String> = rpc("e2e_unanswerable") {
+        put("device_id", device)
+        put("message_ids", JsonArray(messages.map(::JsonPrimitive)))
+    }.decodeList<String>()
+
     suspend fun asked(device: Int): List<AskedCard> = rpc("e2e_asked") { put("device_id", device) }.decodeList()
 
     suspend fun sendAgain(device: Int, message: String, user: String, toDevice: Int, kind: Int, body: String) {

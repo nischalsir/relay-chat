@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +124,12 @@ class RecentMediaViewModel @Inject constructor(@param:ApplicationContext private
         if (album == _album.value) return
         _album.value = album
         load()
+    }
+
+    /** Each opening starts from Recents: a folder picked last time doesn't carry over (or into the camera). */
+    fun reset(limit: Int? = null) {
+        _album.value = null
+        load(limit)
     }
 
     private fun query(bucket: String?, maxItems: Int? = null): Pair<List<RecentMedia>, List<MediaAlbum>> {
@@ -204,7 +211,8 @@ private val thumbnails = object : LruCache<Long, Bitmap>(16 * 1024) {
 @Composable
 fun MediaThumb(item: RecentMedia, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    Box(modifier.background(Color.White.copy(alpha = 0.08f))) {
+    // Grey shows on both the dark camera and the light sheet while the thumbnail loads.
+    Box(modifier.background(Color.Gray.copy(alpha = 0.18f))) {
         if (Build.VERSION.SDK_INT >= 29) {
             val picture by produceState(thumbnails.get(item.id), item.id) {
                 if (value == null) {
@@ -261,7 +269,19 @@ fun AttachSheet(
         fullAccess = MediaAccess.full(context)
         vm.load()
     }
-    LaunchedEffect(Unit) { vm.load() }
+    LaunchedEffect(Unit) { vm.reset() }
+    DisposableEffect(Unit) { onDispose { vm.choose(null) } }
+    // Access changed in Settings (or "Allow all photos" granted) shows as soon as they come back.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val nowAny = MediaAccess.any(context)
+        val nowFull = MediaAccess.full(context)
+        if (nowAny != access || nowFull != fullAccess) {
+            access = nowAny
+            fullAccess = nowFull
+            vm.load()
+        }
+        onPauseOrDispose { }
+    }
     val sheet = rememberModalBottomSheetState()
     // Picking the first one pulls the sheet up, so the caption and send button are in view.
     LaunchedEffect(chosen.isNotEmpty()) { if (chosen.isNotEmpty() && sheet.currentValue != SheetValue.Expanded) runCatching { sheet.expand() } }
@@ -291,7 +311,10 @@ fun AttachSheet(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(album?.name ?: "Recents", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1)
+                            Text(
+                                album?.name ?: "Recents", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            )
                             if (albums.isNotEmpty()) Text("  ▾", color = colors.textSecondary, fontSize = 14.sp)
                         }
                         androidx.compose.material3.DropdownMenu(expanded = folders, onDismissRequest = { folders = false }, containerColor = colors.surfaceElevated) {
@@ -301,7 +324,7 @@ fun AttachSheet(
                             )
                             albums.forEach { a ->
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("${a.name}  ·  ${a.count}", color = colors.textPrimary) },
+                                    text = { Text("${a.name}  ·  ${a.count}", color = colors.textPrimary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                     onClick = { folders = false; vm.choose(a) },
                                 )
                             }

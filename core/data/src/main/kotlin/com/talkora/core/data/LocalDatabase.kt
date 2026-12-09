@@ -118,6 +118,9 @@ internal data class MessageRow(
 
         /** Shown already; the picked file is still being copied in. */
         const val PREPARING = 3
+
+        /** [e2eTries] of an encrypted message that no phone can send here again. */
+        const val E2E_LOST = 99
     }
 }
 
@@ -260,6 +263,10 @@ internal interface ChatDao {
 
     @Query("UPDATE messages SET e2eTries = e2eTries + 1 WHERE id = :id")
     suspend fun triedToOpen(id: String)
+
+    /** Nothing will ever open these here: they stop asking and say so. */
+    @Query("UPDATE messages SET e2eTries = ${MessageRow.E2E_LOST} WHERE type = 'encrypted' AND id IN (:ids)")
+    suspend fun cannotOpen(ids: List<String>)
 
     /** Replies to a message that was just opened can now quote it. */
     @Query("UPDATE messages SET replyText = :text, replyType = :type WHERE replyToId = :id AND replyText IS NULL")

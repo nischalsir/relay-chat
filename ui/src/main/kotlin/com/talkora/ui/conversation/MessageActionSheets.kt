@@ -231,7 +231,7 @@ fun ReportDialog(
                 enabled = reason.isNotBlank(),
                 onClick = { onSubmit(reason); onDismiss() },
             ) {
-                Text("Report", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                Text("Report", color = if (reason.isNotBlank()) colors.destructive else colors.destructive.copy(alpha = 0.38f), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

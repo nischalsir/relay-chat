@@ -251,6 +251,16 @@ internal class SupabaseRelay(
 ) : RelayService, RelayAdmin {
     private val _info = MutableStateFlow<RelayInfo?>(null)
     override val info: StateFlow<RelayInfo?> = _info.asStateFlow()
+    private val packAdmin = PackAdmin(context, client)
+
+    override suspend fun packs() = packAdmin.packs()
+    override suspend fun uploadPackFile(packId: String, kind: com.talkora.core.contracts.PackKind, file: Uri) = packAdmin.upload(packId, kind, file)
+    override suspend fun savePack(pack: com.talkora.core.contracts.ContentPack) = packAdmin.save(pack)
+    override suspend fun publishPack(id: String, publish: Boolean) = packAdmin.publish(id, publish)
+    override suspend fun deletePack(id: String) = packAdmin.delete(id)
+    override suspend fun eventIcon() = packAdmin.eventIcon()
+    override suspend fun setEventIcon(icon: String?) = packAdmin.setEventIcon(icon)
+    override suspend fun tidyPackFiles(packId: String, keep: List<String>): AppResult<Unit> = attempt { packAdmin.tidy(packId, keep) }
 
     /** Drops cached account-specific Relay state on sign-out or account switch. */
     fun clear() {

@@ -375,6 +375,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         if (waiting.isEmpty() && edits.isEmpty()) return@withLock
         val envelopes = remote.envelopes(local.deviceId, (waiting + edits).map { it.id }).associateBy { it.messageId }
         val opened = mutableListOf<String>()
+        val unopened = mutableListOf<String>()
         for (row in edits) {
             val e = envelopes[row.id] ?: continue
             val sender = e.senderId ?: row.senderId ?: continue
@@ -416,12 +417,20 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
                 chats.opened(row.id, type, textOf(content), previewOf(content), media?.toString())
                 chats.quoteOpened(row.id, type, (textOf(content) ?: media?.get("file_name")?.jsonPrimitive?.contentOrNull)?.take(200))
                 opened += row.id
-            } else if (row.e2eTries < MAX_TRIES && !(row.senderId == me && e == null && row.e2eTries > 0)) {
-                chats.triedToOpen(row.id)
-                runCatching { remote.askAgain(local.deviceId, row.id) }
+            } else {
+                if (row.e2eTries < MAX_TRIES && !(row.senderId == me && e == null && row.e2eTries > 0)) {
+                    chats.triedToOpen(row.id)
+                    runCatching { remote.askAgain(local.deviceId, row.id) }
+                }
+                if (row.e2eTries in 1 until MessageRow.E2E_LOST) unopened += row.id
             }
         }
         if (opened.isNotEmpty()) remote.ack(local.deviceId, opened)
+        // Sent before this phone was set up, and no phone that had it is left: say so instead of waiting forever.
+        if (unopened.isNotEmpty()) {
+            runCatching { remote.unanswerable(local.deviceId, unopened) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { chats.cannotOpen(it) }
+        }
     }
 
     private fun decrypt(store: SignalStore, sender: String, e: EnvelopeCard): ByteArray {

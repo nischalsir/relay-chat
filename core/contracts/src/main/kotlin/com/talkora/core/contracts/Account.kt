@@ -90,6 +90,10 @@ data class Profile(
     val verifiedAt: Instant? = null,
     /** Public links shown on the person's About page. */
     val socialLinks: List<SocialLink> = emptyList(),
+    /** The saved trading-card design key (mint, bloom, pop, code, gold, silver). */
+    val cardDesign: String = "mint",
+    /** Whether relay-chat-1fg.pages.dev/u/<username> may show the card. */
+    val cardPublic: Boolean = false,
 )
 
 enum class SocialKind(val key: String, val label: String) {
@@ -118,6 +122,8 @@ interface ProfileRepository {
     suspend fun removeCoverPhoto(): AppResult<Unit> = AppResult.Success(Unit)
     /** Replaces all my social links (at most 5). */
     suspend fun setSocialLinks(links: List<SocialLink>): AppResult<Unit> = AppResult.Success(Unit)
+    /** Saves my card design (null keeps it) and whether its public page shows it. Verified designs need Verified. */
+    suspend fun setProfileCard(design: String?, public: Boolean): AppResult<Unit> = AppResult.Success(Unit)
     /** At least 3 characters; debounce in the UI. */
     suspend fun search(usernamePrefix: String): AppResult<List<Profile>>
     fun observeBlocked(): Flow<List<Profile>>

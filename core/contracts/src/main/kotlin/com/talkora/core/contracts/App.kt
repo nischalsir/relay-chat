@@ -28,7 +28,17 @@ object AppWindow {
 /** A newer Relay than the one installed. [downloadUrl] is the APK for this phone, or the release page. */
 data class AppUpdate(val version: String, val notes: String, val downloadUrl: String)
 
-/** Tells the person when a newer version is out. */
+/** Getting an update inside the app. */
+sealed interface UpdateProgress {
+    data object Idle : UpdateProgress
+    /** [fraction] 0..1, or null while the size isn't known yet. */
+    data class Downloading(val fraction: Float?) : UpdateProgress
+    /** Checked and handed to Android, whose install screen is up. */
+    data object Installing : UpdateProgress
+    data class Failed(val message: String) : UpdateProgress
+}
+
+/** Tells the person when a newer version is out, and gets it. */
 interface AppUpdates {
     /** A newer version, unless the person said "Later" to it less than a day ago. */
     val available: kotlinx.coroutines.flow.StateFlow<AppUpdate?>
@@ -36,4 +46,13 @@ interface AppUpdates {
     suspend fun check()
     /** Hides this version for a day. */
     fun later()
+
+    val progress: kotlinx.coroutines.flow.StateFlow<UpdateProgress> get() = idleProgress
+    /**
+     * Downloads [update] inside the app, checks it is Relay signed with the same key and newer, then opens Android's
+     * install screen. False when there's no APK to get, so the release page should open instead.
+     */
+    fun get(update: AppUpdate): Boolean = false
 }
+
+private val idleProgress = kotlinx.coroutines.flow.MutableStateFlow<UpdateProgress>(UpdateProgress.Idle)

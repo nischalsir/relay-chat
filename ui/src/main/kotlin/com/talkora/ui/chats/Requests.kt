@@ -26,7 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -135,6 +137,25 @@ fun RequestsScreen(
     loading: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
+    // Deleting a request can't be undone, so it asks first.
+    var confirmDelete by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    confirmDelete?.let { id ->
+        val who = requests.firstOrNull { it.id.value == id }?.title
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Delete this request?", color = colors.textPrimary) },
+            text = { Text((who?.let { "$it's messages" } ?: "The messages") + " leave your requests.", color = colors.textSecondary) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmDelete = null; onDecline(ConversationId(id)) }) {
+                    Text("Delete", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmDelete = null }) { Text("Cancel", color = colors.textPrimary) }
+            },
+        )
+    }
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
     ) {
@@ -226,7 +247,7 @@ fun RequestsScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ChoiceButton("Delete", colors.surfaceSubtle, colors.textPrimary, Modifier.weight(1f)) { onDecline(request.id) }
+                        ChoiceButton("Delete", colors.surfaceSubtle, colors.textPrimary, Modifier.weight(1f)) { confirmDelete = request.id.value }
                         ChoiceButton("Accept", colors.accent, colors.onAccent, Modifier.weight(1f)) { onAccept(request.id) }
                     }
                 }

@@ -36,6 +36,8 @@ internal data class ProfileRow(
     @SerialName("cover_path") val coverPath: String? = null,
     @SerialName("verified_at") val verifiedAt: String? = null,
     @SerialName("social_links") val socialLinks: List<SocialLinkRow>? = null,
+    @SerialName("card_design") val cardDesign: String? = null,
+    @SerialName("card_public") val cardPublic: Boolean = false,
 ) {
     fun toProfile() = Profile(
         id = UserId(id),
@@ -51,6 +53,8 @@ internal data class ProfileRow(
             val kind = SocialKind.fromKey(row.kind) ?: return@mapNotNull null
             row.value.trim().takeIf { it.isNotEmpty() }?.let { SocialLink(kind, it) }
         },
+        cardDesign = cardDesign ?: "mint",
+        cardPublic = cardPublic,
     )
 }
 

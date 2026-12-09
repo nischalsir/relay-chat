@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -51,7 +50,6 @@ class SearchAndNewChatViewModel @Inject constructor(
         viewModelScope.launch {
             queryFlow
                 .debounce(260)
-                .distinctUntilChanged()
                 .collectLatest { raw ->
                     val clean = raw.trim().removePrefix("@").lowercase()
                     if (clean.length < 3) {
@@ -123,6 +121,9 @@ class SearchAndNewChatViewModel @Inject constructor(
     )
 
     fun onQueryChange(value: String) {
+        val clean = value.trim().removePrefix("@").lowercase()
+        // Searching from the first keystroke, so "No users found" doesn't flash while the search waits to start.
+        if (clean.length >= 3 && clean != queryFlow.value.trim().removePrefix("@").lowercase()) searchingUsers.value = true
         queryFlow.value = value
     }
 

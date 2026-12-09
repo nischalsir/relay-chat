@@ -131,6 +131,14 @@ internal class SupabaseProfileRepository(
         account.refresh()
     }
 
+    override suspend fun setProfileCard(design: String?, public: Boolean): AppResult<Unit> = attempt {
+        rpc("set_profile_card") {
+            put("design", design)
+            put("is_public", public)
+        }
+        account.refresh()
+    }
+
     override suspend fun setSocialLinks(links: List<SocialLink>): AppResult<Unit> = attempt {
         rpc("set_social_links") {
             put(

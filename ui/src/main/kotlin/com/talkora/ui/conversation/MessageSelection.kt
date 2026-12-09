@@ -122,12 +122,12 @@ internal fun MessageActionBar(
             maxLines = 1,
         )
         onReply?.let { BarIcon(TalkoraIcons.Reply, "Reply", it) }
-        onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", it) }
+        onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", tint = if (starred) colors.accent else null, onClick = it) }
         BarIcon(TalkoraIcons.Trash, "Delete", onDelete)
         onForward?.let { BarIcon(TalkoraIcons.Forward, "Forward", it) }
         if (overflowMenu.isNotEmpty()) {
             Box {
-                BarIcon(TalkoraIcons.MoreVertical, "More options") { open = true }
+                BarIcon(TalkoraIcons.MoreVertical, "More options", { open = true })
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.surfaceElevated) {
                     overflowMenu.forEach { item ->
                         DropdownMenuItem(
@@ -142,11 +142,12 @@ internal fun MessageActionBar(
 }
 
 @Composable
-private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color? = null) {
+    // 44dp each, so six of them still leave room for the count on a 320dp phone.
     Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(25.dp)) }
+    ) { Icon(icon, contentDescription = null, tint = tint ?: TalkoraTheme.colors.textPrimary, modifier = Modifier.size(24.dp)) }
 }
 
 internal val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
@@ -192,7 +193,7 @@ internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, o
                     ) { Text(emoji, fontSize = 26.sp) }
                 }
                 Box(
-                    Modifier.padding(start = 2.dp).size(36.dp).clip(CircleShape).background(colors.surfaceSubtle).clickable(onClick = onMore)
+                    Modifier.padding(start = 2.dp).size(40.dp).clip(CircleShape).background(colors.surfaceSubtle).clickable(onClick = onMore)
                         .semantics { contentDescription = "More reactions" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(TalkoraIcons.Plus, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) }

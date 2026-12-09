@@ -106,6 +106,7 @@ fun ProfileScreen(
     onAccountSecurityClick: () -> Unit,
     onSignOut: () -> Unit,
     onStarredClick: () -> Unit = {},
+    onPacksClick: () -> Unit = {},
     onMyCodeClick: () -> Unit = {},
     onBackupClick: () -> Unit = {},
     backupSubtitle: String = "Off",
@@ -418,6 +419,12 @@ fun ProfileScreen(
             title = "Appearance",
             subtitle = "Chat themes, wallpapers, app icon, quick reactions",
             onClick = onAppearanceClick,
+        )
+        WhatsAppSettingRow(
+            icon = TalkoraIcons.Sticker,
+            title = "Packs",
+            subtitle = "Download stickers, wallpapers and chat themes",
+            onClick = onPacksClick,
         )
         WhatsAppSettingRow(
             icon = TalkoraIcons.Star,

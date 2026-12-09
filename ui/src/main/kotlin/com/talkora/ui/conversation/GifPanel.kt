@@ -211,10 +211,12 @@ internal fun GifShelfView(kind: GifKind, vm: GifViewModel, onPick: (Gif) -> Unit
                     )
                 }
                 if (shelf.query.isNotEmpty()) {
-                    Icon(
-                        TalkoraIcons.Close, contentDescription = "Clear", tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp).clip(CircleShape).combinedClickable(onClick = { vm.type(kind, "") }),
-                    )
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).combinedClickable(onClick = { vm.type(kind, "") }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Close, contentDescription = "Clear", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -250,11 +252,20 @@ internal fun GifShelfView(kind: GifKind, vm: GifViewModel, onPick: (Gif) -> Unit
                         }
                     }
                 }
+                // A failed next page says so at the end of the grid, not on top of the GIFs already shown.
+                if (shelf.error != null && shelf.items.isNotEmpty()) {
+                    item(key = "error_footer", span = StaggeredGridItemSpan.FullLine) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(shelf.error, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                            if (vm.available) TextButton(onClick = { vm.retry(kind) }) { Text("Try again", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
             }
             when {
                 shelf.loading && shelf.items.isEmpty() ->
                     com.talkora.ui.components.MediaGridSkeleton(columns = 2, rows = 3, modifier = Modifier.fillMaxSize())
-                shelf.error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                shelf.error != null && shelf.items.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(shelf.error, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     if (vm.available) TextButton(onClick = { vm.retry(kind) }) { Text("Try again", color = colors.accent, fontWeight = FontWeight.SemiBold) }
                 }

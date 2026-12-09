@@ -735,6 +735,32 @@ object TalkoraIcons {
         }
     }
 
+    /** A QR code: three corner squares and a few dots. */
+    val QrCode: ImageVector by lazy {
+        strokeIcon("QrCode") {
+            for ((x, y) in listOf(4f to 4f, 14f to 4f, 4f to 14f)) {
+                strokePath {
+                    moveTo(x + 1f, y); lineTo(x + 5f, y)
+                    curveTo(x + 5.6f, y, x + 6f, y + 0.4f, x + 6f, y + 1f)
+                    lineTo(x + 6f, y + 5f)
+                    curveTo(x + 6f, y + 5.6f, x + 5.6f, y + 6f, x + 5f, y + 6f)
+                    lineTo(x + 1f, y + 6f)
+                    curveTo(x + 0.4f, y + 6f, x, y + 5.6f, x, y + 5f)
+                    lineTo(x, y + 1f)
+                    curveTo(x, y + 0.4f, x + 0.4f, y, x + 1f, y)
+                    close()
+                }
+            }
+            strokePath {
+                moveTo(14f, 14f); lineTo(14f, 16.5f)
+                moveTo(17f, 14f); lineTo(20f, 14f)
+                moveTo(17f, 17f); lineTo(17f, 20f)
+                moveTo(20f, 17f); lineTo(20f, 20f)
+                moveTo(14f, 19.5f); lineTo(14f, 20f)
+            }
+        }
+    }
+
     val CameraSwitch: ImageVector by lazy {
         strokeIcon("CameraSwitch") {
             strokePath {

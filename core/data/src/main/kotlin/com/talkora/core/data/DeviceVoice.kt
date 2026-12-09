@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import androidx.media3.common.AudioAttributes
@@ -63,12 +64,14 @@ internal class DeviceVoiceRecorder(
         val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         return try {
             made.apply {
-                setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                // The plain microphone. VOICE_COMMUNICATION is tuned for calls: on many phones its echo canceller and
+                // gain control need a second or two to settle (a silent start) and then keep the level low.
+                setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioChannels(1)
                 setAudioSamplingRate(44_100)
-                setAudioEncodingBitRate(48_000)
+                setAudioEncodingBitRate(64_000)
                 setMaxDuration(MAX_MS)
                 setOnInfoListener { _, what, _ ->
                     if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
@@ -199,10 +202,30 @@ internal class DeviceVoicePlayer(
     private var ticker: Job? = null
     private var loading: Job? = null
     private var source: String? = null
+    private var louder: LoudnessEnhancer? = null
+
+    /**
+     * Voice messages are often recorded quietly (and older ones were recorded through the call-tuned source), so
+     * playback gets a loudness boost. LoudnessEnhancer limits the peaks, so loud messages do not clip.
+     */
+    private fun boost(session: Int) {
+        louder?.let { runCatching { it.release() } }
+        louder = null
+        if (session == C.AUDIO_SESSION_ID_UNSET) return
+        louder = runCatching {
+            LoudnessEnhancer(session).apply {
+                setTargetGain(BOOST_MB)
+                enabled = true
+            }
+        }.getOrNull()
+    }
 
     private fun player(): ExoPlayer = player ?: ExoPlayer.Builder(context).build().also { made ->
         made.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+        boost(made.audioSessionId)
         made.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = boost(audioSessionId)
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.update { it.copy(playing = isPlaying) }
                 if (isPlaying) tick() else ticker?.cancel()
@@ -288,11 +311,18 @@ internal class DeviceVoicePlayer(
         loading?.cancel()
         scope.launch(Dispatchers.Main) {
             ticker?.cancel()
+            louder?.let { runCatching { it.release() } }
+            louder = null
             player?.release()
             player = null
             source = null
             _state.value = PlaybackState(null, false, false, 0, 0, _state.value.speed, null)
         }
+    }
+
+    private companion object {
+        /** +8 dB. */
+        const val BOOST_MB = 800
     }
 
     private fun tick() {

@@ -105,7 +105,7 @@ import javax.inject.Inject
 
 enum class AdminTab(val label: String) {
     OVERVIEW("Overview"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"),
-    ANNOUNCEMENTS("Announcements"), FAQ("FAQ"), SETTINGS("Settings"), ADMINS("Admins"),
+    ANNOUNCEMENTS("Announcements"), FAQ("FAQ"), PACKS("Packs"), SETTINGS("Settings"), ADMINS("Admins"),
 }
 
 data class AdminUiState(
@@ -182,6 +182,8 @@ class RelayAdminViewModel @Inject constructor(
                 viewModelScope.launch { (admin.aiSettings() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } } }
             }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
+            // The Packs tab loads through its own view model.
+            AdminTab.PACKS -> Unit
         }
     }
 
@@ -332,6 +334,7 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
                 AdminTab.TICKETS -> TicketsTab(state, vm)
                 AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
                 AdminTab.FAQ -> FaqTab(state, vm)
+                AdminTab.PACKS -> com.talkora.ui.packs.PacksAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
                 AdminTab.SETTINGS -> SettingsTab(state, vm)
                 AdminTab.ADMINS -> AdminsTab(state, vm)
             }

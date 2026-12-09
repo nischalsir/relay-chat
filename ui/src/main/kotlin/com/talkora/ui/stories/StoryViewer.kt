@@ -67,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -236,7 +238,7 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
             val sheet = maxHeight * 0.6f
             val top = with(density) { WindowInsets.statusBars.getTop(this).toFloat() + 12.dp.toPx() }
             // With the list open the story sits small above it, as a card.
-            val small = ((maxHeight - sheet).value - with(density) { top.toDp().value } - 16f) / maxHeight.value
+            val small = (((maxHeight - sheet).value - with(density) { top.toDp().value } - 16f) / maxHeight.value).coerceIn(0.2f, 1f)
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer {
@@ -392,10 +394,14 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                             Text(story.message.sentAt.formatChatListTime(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Icon(
-                        TalkoraIcons.Close, contentDescription = "Close", tint = Color.White,
-                        modifier = Modifier.size(28.dp).clickable(onClick = onClose),
-                    )
+                    // 44dp to tap, and not tappable while the viewers list hides it.
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = opened < 0.5f, onClick = onClose)
+                            .semantics { contentDescription = "Close" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
                 }
             }
 

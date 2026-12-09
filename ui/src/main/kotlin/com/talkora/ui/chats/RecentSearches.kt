@@ -128,7 +128,7 @@ internal fun CompactSearchField(
             )
         }
         if (value.isNotEmpty()) {
-            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(40.dp)) {
                 Icon(TalkoraIcons.Close, contentDescription = "Clear", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
             }
         } else {

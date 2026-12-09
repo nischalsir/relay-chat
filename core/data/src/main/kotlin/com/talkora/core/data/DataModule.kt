@@ -358,6 +358,10 @@ internal object DataModule {
         GithubUpdates(context, config, android.os.Build.SUPPORTED_ABIS.toList())
 
     @Provides @Singleton
+    fun contentPacks(@ApplicationContext context: Context, client: SupabaseClient): com.talkora.core.contracts.ContentPacks =
+        RelayPacks(context, client)
+
+    @Provides @Singleton
     fun gifs(config: KlipyConfig): com.talkora.core.contracts.GifSearch = KlipyGifs(config, animated = android.os.Build.VERSION.SDK_INT >= 28)
 
     /** Sync runs from the start of the process, not from the first screen that shows chats. */

@@ -441,6 +441,16 @@ fun MessageItemRow(
                                     )
                                 }
                             }
+
+                            // No phone can send it here again: it went out before this phone was signed in.
+                            MessageContent.Unavailable -> {
+                                Text(
+                                    text = "This message was sent before you signed in on this phone and can't be shown here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontStyle = FontStyle.Italic,
+                                    color = textColor.copy(alpha = 0.8f),
+                                )
+                            }
                         }
                         if (smart != null && (smart.translating || smart.translation != null)) {
                             InlineTranslationBlock(

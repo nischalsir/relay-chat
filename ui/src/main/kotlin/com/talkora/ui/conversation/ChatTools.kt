@@ -1,6 +1,9 @@
 package com.talkora.ui.conversation
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -302,7 +305,7 @@ fun PinnedBar(text: String?, onOpen: () -> Unit, onUnpin: () -> Unit) {
                     Text("Pinned message", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                     Text(text.orEmpty(), style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Surface(onClick = onUnpin, shape = RoundedCornerShape(16.dp), color = colors.surfaceSubtle, modifier = Modifier.size(36.dp)) {
+                Surface(onClick = onUnpin, shape = RoundedCornerShape(20.dp), color = colors.surfaceSubtle, modifier = Modifier.size(40.dp)) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(TalkoraIcons.Close, contentDescription = "Unpin", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
                     }
@@ -354,7 +357,7 @@ fun StarredScreen(vm: StarredViewModel, lockedChats: Set<String>, onBack: () -> 
         when {
             shown == null -> com.talkora.ui.components.SearchResultsSkeleton(rows = 6, modifier = Modifier.padding(top = 8.dp))
             shown.isEmpty() -> TalkoraEmptyState(
-                icon = TalkoraIcons.PinOutline,
+                icon = TalkoraIcons.Star,
                 title = "No starred messages",
                 subtitle = error ?: "Hold a message and tap Star to keep it here.",
             )
@@ -379,9 +382,12 @@ fun StarredScreen(vm: StarredViewModel, lockedChats: Set<String>, onBack: () -> 
                                 color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Surface(onClick = { vm.unstar(item) }, shape = RoundedCornerShape(18.dp), color = colors.surfaceSubtle, modifier = Modifier.size(36.dp)) {
+                        Surface(
+                            onClick = { vm.unstar(item) }, shape = RoundedCornerShape(20.dp), color = colors.surfaceSubtle,
+                            modifier = Modifier.size(40.dp).semantics { contentDescription = "Unstar" },
+                        ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("★", color = colors.accent)
+                                Text("★", color = colors.accent, modifier = Modifier.clearAndSetSemantics { })
                             }
                         }
                     }
@@ -624,7 +630,7 @@ fun LinkPreviewDraft(preview: com.talkora.core.contracts.LinkPreview, onRemove: 
                     )
                 }
             }
-            Surface(onClick = onRemove, shape = RoundedCornerShape(16.dp), color = Color.Transparent, modifier = Modifier.size(36.dp)) {
+            Surface(onClick = onRemove, shape = RoundedCornerShape(20.dp), color = Color.Transparent, modifier = Modifier.size(40.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Close, contentDescription = "Remove preview", tint = colors.textSecondary, modifier = Modifier.size(16.dp)) }
             }
         }
@@ -666,7 +672,7 @@ fun LinkPreviewLoadingBar(onCancel: () -> Unit) {
                     brush = brush,
                 )
             }
-            Surface(onClick = onCancel, shape = RoundedCornerShape(16.dp), color = Color.Transparent, modifier = Modifier.size(32.dp)) {
+            Surface(onClick = onCancel, shape = RoundedCornerShape(20.dp), color = Color.Transparent, modifier = Modifier.size(40.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(TalkoraIcons.Close, contentDescription = "Cancel preview", tint = colors.textSecondary, modifier = Modifier.size(15.dp)) }
             }
         }

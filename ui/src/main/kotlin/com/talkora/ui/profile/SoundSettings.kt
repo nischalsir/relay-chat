@@ -83,6 +83,8 @@ internal fun SoundSettings() {
 @Composable
 private fun SoundSheet(
     title: String, choices: List<AppSound>, chosen: String, ringtone: Boolean, onChoose: (String) -> Unit, onDismiss: () -> Unit,
+    /** The sound a choice really plays (a "same as" choice plays the one it follows). */
+    heard: (AppSound) -> AppSound = { it },
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -112,7 +114,7 @@ private fun SoundSheet(
                         .fillMaxWidth()
                         .clickable(role = Role.RadioButton) {
                             onChoose(sound.id)
-                            preview.play(context, sound, ringtone)
+                            preview.play(context, heard(sound), ringtone)
                         }
                         .semantics { selected = on }
                         .padding(horizontal = 24.dp, vertical = 15.dp),
@@ -199,6 +201,8 @@ internal fun ChatSoundRow(conversation: com.talkora.core.contracts.ConversationI
             ringtone = false,
             onChoose = { sounds.setChat(conversation, it.takeIf { id -> id != SAME }) },
             onDismiss = { choosing = false },
+            // Previewing "Same as other chats" plays the general sound, silence included.
+            heard = { if (it.id == SAME) AppSounds.message(general) else it },
         )
     }
 }

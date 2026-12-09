@@ -1,0 +1,26 @@
+<!-- Relay New Year: midnight sky, gold sparkles. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endColor="#FF0B0A26"
+                android:endX="92"
+                android:endY="100"
+                android:startColor="#FF2B1F6E"
+                android:startX="18"
+                android:startY="10"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFFFD45C"
+        android:pathData="M22,19.5Q22,24 26.5,24Q22,24 22,28.5Q22,24 17.5,24Q22,24 22,19.5ZM84,18.5Q84,22 87.5,22Q84,22 84,25.5Q84,22 80.5,22Q84,22 84,18.5ZM90,49.4Q90,52 92.6,52Q90,52 90,54.6Q90,52 87.4,52Q90,52 90,49.4ZM16,53.2Q16,56 18.8,56Q16,56 16,58.8Q16,56 13.2,56Q16,56 16,53.2ZM30,82.8Q30,86 33.2,86Q30,86 30,89.2Q30,86 26.8,86Q30,86 30,82.8ZM80,80Q80,84 84,84Q80,84 80,88Q80,84 76,84Q80,84 80,80ZM56,11.6Q56,14 58.4,14Q56,14 56,16.4Q56,14 53.6,14Q56,14 56,11.6ZM70,93.8Q70,96 72.2,96Q70,96 70,98.2Q70,96 67.8,96Q70,96 70,93.8ZM10,87.4Q10,90 12.6,90Q10,90 10,92.6Q10,90 7.4,90Q10,90 10,87.4ZM96,93.2Q96,96 98.8,96Q96,96 96,98.8Q96,96 93.2,96Q96,96 96,93.2Z" />
+    <path
+        android:fillColor="#FFFFE9A8"
+        android:fillAlpha="0.85"
+        android:pathData="M39.10,22.00a0.90,0.90 0 1,0 1.80,0a0.90,0.90 0 1,0 -1.80,0M71.20,30.00a0.80,0.80 0 1,0 1.60,0a0.80,0.80 0 1,0 -1.60,0M19.00,74.00a1.00,1.00 0 1,0 2.00,0a1.00,1.00 0 1,0 -2.00,0M91.10,68.00a0.90,0.90 0 1,0 1.80,0a0.90,0.90 0 1,0 -1.80,0M47.20,94.00a0.80,0.80 0 1,0 1.60,0a0.80,0.80 0 1,0 -1.60,0M63.30,10.00a0.70,0.70 0 1,0 1.40,0a0.70,0.70 0 1,0 -1.40,0M7.10,34.00a0.90,0.90 0 1,0 1.80,0a0.90,0.90 0 1,0 -1.80,0M99.20,36.00a0.80,0.80 0 1,0 1.60,0a0.80,0.80 0 1,0 -1.60,0" />
+</vector>

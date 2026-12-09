@@ -130,6 +130,7 @@ private object Routes {
     const val SETTINGS_PERMISSIONS = "settings_permissions"
     const val SETTINGS_BACKUP = "settings_backup"
     const val RELAY_ADMIN = "relay_admin"
+    const val PACKS = "packs"
 
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
@@ -358,6 +359,17 @@ private fun AuthenticatedAppShell(
     onTargetConsumed: () -> Unit,
 ) {
     val navController = rememberNavController()
+    // Packs: downloaded chat themes join the theme list, and the Relay team's event icon replaces the normal one.
+    val packsVm: com.talkora.ui.packs.PacksViewModel = hiltViewModel()
+    val installedPacks by packsVm.installed.collectAsStateWithLifecycle()
+    val eventIcon by packsVm.eventIcon.collectAsStateWithLifecycle()
+    val shellContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(installedPacks) { com.talkora.ui.theme.ChatThemes.downloaded = com.talkora.ui.packs.packThemes(installedPacks) }
+    LaunchedEffect(eventIcon) { com.talkora.ui.relay.VerifiedPrefs.applyEvent(shellContext, eventIcon) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        packsVm.refresh()
+        onPauseOrDispose { }
+    }
     // Which tab Home shows; a notification about friends opens Friends (and Requests when it's a request).
     val homeTab = rememberSaveable { mutableStateOf(MainNavTab.CHATS) }
     val friendsShowRequests = rememberSaveable { mutableStateOf(false) }
@@ -512,6 +524,7 @@ private fun AuthenticatedAppShell(
                 )
             }
         }
+        CompositionLocalProvider(com.talkora.ui.packs.LocalOpenPacks provides { navController.navigate(Routes.PACKS) }) {
         NavHost(
             modifier = Modifier.weight(1f)
                 .then(if (barCall != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
@@ -533,6 +546,7 @@ private fun AuthenticatedAppShell(
                 val chatDrafts by chatsVm.drafts.collectAsStateWithLifecycle()
                 val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
                 val update by updateVm.available.collectAsStateWithLifecycle()
+                val updateProgress by updateVm.progress.collectAsStateWithLifecycle()
                 val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 val backupVm: com.talkora.ui.profile.BackupViewModel = hiltViewModel()
                 val backupStatus by backupVm.status.collectAsStateWithLifecycle()
@@ -556,6 +570,7 @@ private fun AuthenticatedAppShell(
                 val profileState by profileVm.uiState.collectAsStateWithLifecycle()
                 val friendsVm: com.talkora.ui.friends.FriendsViewModel = hiltViewModel()
                 val friendsState by friendsVm.uiState.collectAsStateWithLifecycle()
+                val friendsOnline by friendsVm.online.collectAsStateWithLifecycle()
                 val requestsVm: RequestsViewModel = hiltViewModel()
                 val requests by requestsVm.requests.collectAsStateWithLifecycle()
                 val takePhoto = rememberPhotoToSend(chatsState.allActiveConversations) { id ->
@@ -632,7 +647,9 @@ private fun AuthenticatedAppShell(
                                     onToggleArchive = chatsVm::toggleArchive,
                                     onDismissError = chatsVm::dismissError,
                                     update = update,
-                                    onUpdate = { runCatching { uriHandler.openUri(it.downloadUrl) } },
+                                    // Downloaded and installed inside Relay; the web page only when there's no APK.
+                                    onUpdate = { if (!updateVm.get(it)) runCatching { uriHandler.openUri(it.downloadUrl) } },
+                                    updateProgress = updateProgress,
                                     onUpdateLater = updateVm::later,
                                     extraCard = {
                                         com.talkora.ui.profile.RestoreCard(
@@ -674,7 +691,7 @@ private fun AuthenticatedAppShell(
                                 }
                                 com.talkora.ui.friends.FriendsScreen(
                                     state = friendsState,
-                                    online = chatsState.onlineUsers,
+                                    online = chatsState.onlineUsers + friendsOnline,
                                     onAddFriend = { navController.navigate(Routes.ADD_FRIEND) },
                                     onOpen = openFriend,
                                     onAnswer = friendsVm::answer,
@@ -699,6 +716,7 @@ private fun AuthenticatedAppShell(
                                     uiState = profileState,
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
                                     onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },
+                                    onPacksClick = { navController.navigate(Routes.PACKS) },
                                     onNotificationsClick = { navController.navigate(Routes.SETTINGS_NOTIFICATIONS) },
                                     onPrivacyClick = { navController.navigate(Routes.SETTINGS_PRIVACY) },
                                     onBlockedUsersClick = { navController.navigate(Routes.SETTINGS_BLOCKED) },
@@ -825,6 +843,7 @@ private fun AuthenticatedAppShell(
                 if (profile != null) {
                     com.talkora.ui.profile.MyCodeScreen(
                         name = profile.displayName, username = profile.username, photo = profile.photo,
+                        cardDesign = profile.cardDesign, cardPublic = profile.cardPublic,
                         onBack = { navController.popBackStack() },
                         onScan = { navController.navigate(Routes.SCAN_CODE) },
                     )
@@ -1236,7 +1255,12 @@ private fun AuthenticatedAppShell(
                 val info: com.talkora.ui.chats.GroupInfoViewModel = hiltViewModel()
                 LaunchedEffect(id) { info.load(id) }
                 val summary by info.summary.collectAsStateWithLifecycle()
-                com.talkora.ui.chats.NewGroupScreen(
+                // Until the group is known, nobody shows as pickable (and then flashes away as already in it).
+                if (summary == null) {
+                    Box(Modifier.fillMaxSize().background(TalkoraTheme.colors.background).statusBarsPadding()) {
+                        com.talkora.ui.components.TalkoraLoadingListSkeleton(rows = 6)
+                    }
+                } else com.talkora.ui.chats.NewGroupScreen(
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
                     onCreated = {},
@@ -1295,6 +1319,10 @@ private fun AuthenticatedAppShell(
                     onUnblock = vm::unblock,
                     onDismissFeedback = vm::clearFeedback,
                 )
+            }
+
+            composable(Routes.PACKS) {
+                com.talkora.ui.packs.PacksScreen(vm = hiltViewModel(), onBack = { navController.popBackStack() })
             }
 
             composable(Routes.RELAY_ADMIN) {
@@ -1358,6 +1386,7 @@ private fun AuthenticatedAppShell(
                     ),
                 )
             }
+        }
         }
 
       }

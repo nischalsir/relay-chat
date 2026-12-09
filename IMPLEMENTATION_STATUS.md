@@ -12,7 +12,7 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | 4. Real-time messaging | Live and tested, with unsend | |
 | 5. Photo, video and voice | Photos and videos (Standard or HD), documents (unchanged, named), stickers, view once, voice messages (AAC, waveform, 1x/1.5x/2x): tested. Sending continues after leaving the app (foreground service, ends when done): tested on emulator | |
 | 6. Notifications | Real FCM delivery to a closed app tested on an emulator (message, unsend, call). Reply and Mark as read: built, untested. Not yet tested on Xiaomi | Check on the phone |
-| 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed, audio to video. Cloudflare TURN relay live (secrets set 2026-12-02): the cloud hands out relay logins during a call only, and a relay-only call carries sound both ways (RelayTest). **Not yet tested between two phones on different networks** | Two phones |
+| 7. Calls | Built. Two real WebRTC clients on one emulator: sound, picture, restart, busy, missed, audio to video. Cloudflare TURN relay live (secrets set 2026-12-02): the cloud hands out relay logins during a call only, and a relay-only call carries sound both ways (RelayTest). **Tested between two phones on different networks (owner's real calls with family, confirmed 2026-12-09)** | Two phones |
 | 8. Security, testing, optimisation | Not started | Distribution decision |
 | 9. Production preparation | Not started | Custom SMTP, plan decision |
 

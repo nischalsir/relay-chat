@@ -236,6 +236,7 @@ internal class SyncEngine(
     private suspend fun withOpenedLast(row: ConversationRow, fresh: List<MessageRow> = emptyList()): ConversationRow {
         if (row.lastType != "encrypted" || row.lastUnsent) return row
         val opened = fresh.firstOrNull { it.seq == row.lastSeq } ?: dao.messageAt(row.id, row.lastSeq)
+        if (opened?.type == "encrypted" && opened.e2eTries >= MessageRow.E2E_LOST) return row.copy(lastText = "Message unavailable on this phone")
         if (opened == null || opened.type == "encrypted") return row.copy(lastText = "Waiting for this message")
         // Described the way the server describes readable ones.
         val info = opened.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() }

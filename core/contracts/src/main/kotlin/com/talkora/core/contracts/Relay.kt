@@ -289,4 +289,22 @@ interface RelayAdmin {
     suspend fun aiSettings(): AppResult<AiSettings> = AppResult.Failure(AppError.Unknown)
     /** Owners only. A null or blank [key] keeps the current key. */
     suspend fun saveAiSettings(key: String?, model: String?, baseUrl: String?): AppResult<AiSettings> = AppResult.Failure(AppError.Unknown)
+
+    /** Every pack, published or not. */
+    suspend fun packs(): AppResult<List<ContentPack>> = AppResult.Failure(AppError.Unknown)
+    /**
+     * Shrinks a picture for pack [packId] and uploads it into the pack's folder. Stickers become 512-pixel WebP
+     * (a GIF stays as it is, so it keeps moving), wallpapers up to 1600 pixels.
+     */
+    suspend fun uploadPackFile(packId: String, kind: PackKind, file: Uri): AppResult<PackFile> = AppResult.Failure(AppError.Unknown)
+    /** Creates or changes [pack] (its id is made on the phone). Returns its version. */
+    suspend fun savePack(pack: ContentPack): AppResult<Int> = AppResult.Failure(AppError.Unknown)
+    suspend fun publishPack(id: String, publish: Boolean): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Removes the pack and its files. Phones that have it remove it at their next check. */
+    suspend fun deletePack(id: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** The event app icon every phone shows (christmas, newyear, festival), or null for the normal one. */
+    suspend fun eventIcon(): AppResult<String?> = AppResult.Failure(AppError.Unknown)
+    suspend fun setEventIcon(icon: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Removes files of [packId] from storage that [keep] doesn't list, left behind by edits. */
+    suspend fun tidyPackFiles(packId: String, keep: List<String>): AppResult<Unit> = AppResult.Success(Unit)
 }

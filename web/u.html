@@ -6,21 +6,32 @@
     <title>Connect on Relay</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/card.css" />
   </head>
-  <body>
+  <body class="card-page">
     <main>
-      <div class="brand">
-        <img src="/icon.svg" alt="Relay" />
-        <div>
-          <h1>Relay</h1>
-          <div style="color:var(--soft);font-size:14px;">Private, end-to-end encrypted chat</div>
+      <a class="brand small" href="/">
+        <img src="/icon.svg" alt="" />
+        <span>Relay</span>
+      </a>
+
+      <!-- u.js fills this with a loading card, the person's card, or nothing (plain invite). -->
+      <section id="stage" class="stage" aria-live="polite">
+        <div class="tc-wrap">
+          <div class="tc tc-skeleton" aria-hidden="true"></div>
         </div>
-      </div>
-      <section class="card" style="margin-top:28px;text-align:center;padding:28px 22px;">
-        <div id="handle" style="font-size:24px;font-weight:700;margin-bottom:8px;">@relay</div>
-        <p style="color:var(--soft);margin:0 0 22px;">Tap below to add this friend directly in Relay.</p>
+        <p id="status" class="status">Loading card…</p>
+      </section>
+
+      <section class="invite">
+        <div id="handle" class="handle">@relay</div>
+        <p id="lead" class="lead">Tap below to add this friend directly in Relay.</p>
         <a id="openBtn" class="download" href="relay://add/">Open in Relay</a>
-        <p class="meta" style="margin-top:16px;">Don't have Relay yet? <a href="/">Download the Android APK</a></p>
+        <div class="row">
+          <button id="copyBtn" class="ghost" type="button">Copy link</button>
+          <button id="retryBtn" class="ghost" type="button" hidden>Try again</button>
+        </div>
+        <p class="meta">Don't have Relay yet? <a href="/">Download the Android APK</a></p>
       </section>
     </main>
     <script src="/u.js"></script>

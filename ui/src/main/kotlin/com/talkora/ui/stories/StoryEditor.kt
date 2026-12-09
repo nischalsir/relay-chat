@@ -290,7 +290,8 @@ fun StoryEditor(
     }
 
     Dialog(
-        onDismissRequest = { if (writing == null && !choosingEmoji && !pickingMusic) cancelAndClose() },
+        // Back leaves drawing first, so a stray Back doesn't throw the whole story away.
+        onDismissRequest = { if (drawing) drawing = false else if (writing == null && !choosingEmoji && !pickingMusic) cancelAndClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
@@ -342,6 +343,8 @@ fun StoryEditor(
                         }
                     }
                 } else {
+                    // A wrong stroke can be taken back without leaving drawing.
+                    if (undo.isNotEmpty()) EditorButton(TalkoraIcons.Undo, "Undo", false) { draft = undo.removeAt(undo.lastIndex) }
                     CropText("Done", bold = true) { drawing = false }
                 }
             }
@@ -353,6 +356,7 @@ fun StoryEditor(
                         draft = draft, photo = photo, colors = StoryArt.colors(draft, photoColors), video = video,
                         part = part, muted = muted, drawing = drawing, color = color, pen = pen,
                         hint = start is StoryStart.Words && empty,
+                        paused = sharing != null || pickingMusic,
                         musicArt = musicArt,
                         onChange = { next -> change(next) },
                         onLive = { draft = it }, onEditLabel = { writing = it },
@@ -720,6 +724,8 @@ private fun StoryCanvas(
     pen: Float,
     hint: Boolean,
     musicArt: Bitmap?,
+    /** The video holds still while the story is being made or a song picked. */
+    paused: Boolean = false,
     onChange: (StoryDraft) -> Unit,
     onLive: (StoryDraft) -> Unit,
     onEditLabel: (Label) -> Unit,
@@ -752,7 +758,7 @@ private fun StoryCanvas(
         val w = min(boxW, boxH * 9f / 16f)
         val h = w * 16f / 9f
         Box(Modifier.size(with(density) { w.toDp() }, with(density) { h.toDp() }).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
-            video?.let { VideoPreview(it, part, muted, draft, w, h) }
+            video?.let { VideoPreview(it, part, muted, draft, w, h, paused) }
             androidx.compose.foundation.Canvas(
                 Modifier.fillMaxSize().pointerInput(drawing, color, pen, w, h, photo) {
                     val slop = viewConfiguration.touchSlop
@@ -924,7 +930,7 @@ private fun StoryCanvas(
 
 /** Plays the chosen part of the video over and over, fitted inside the story like the shared one will be. */
 @Composable
-private fun VideoPreview(video: StoryVideo, part: LongRange, muted: Boolean, draft: StoryDraft, w: Float, h: Float) {
+private fun VideoPreview(video: StoryVideo, part: LongRange, muted: Boolean, draft: StoryDraft, w: Float, h: Float, paused: Boolean = false) {
     val context = LocalContext.current
     val player = remember(video.uri) {
         ExoPlayer.Builder(context).build().apply {
@@ -936,7 +942,9 @@ private fun VideoPreview(video: StoryVideo, part: LongRange, muted: Boolean, dra
     }
     DisposableEffect(player) { onDispose { player.release() } }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { player.pause() }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { player.play() }
+    val stillPaused by rememberUpdatedState(paused)
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { if (!stillPaused) player.play() }
+    LaunchedEffect(paused) { if (paused) player.pause() else player.play() }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(part.first) { player.seekTo(part.first) }
     LaunchedEffect(part) {

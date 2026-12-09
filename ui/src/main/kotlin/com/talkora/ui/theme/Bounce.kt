@@ -73,6 +73,8 @@ fun Modifier.popOn(key: Any?, from: Float = 0.4f, onFirst: Boolean = true): Modi
 @Composable
 fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () -> Unit) {
     val offset = remember { Animatable(0f) }
+    // Turned off mid-drag (the message was picked, or the chat was blocked): the bubble slides back instead of staying shifted.
+    LaunchedEffect(enabled) { if (!enabled && offset.value != 0f) offset.animateTo(0f, Bounce.soft()) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val reply by rememberUpdatedState(onReply)

@@ -759,7 +759,7 @@ private fun YouAreVerifiedPage(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                RelayAppIcon.entries.forEach { icon ->
+                                RelayAppIcon.choices.forEach { icon ->
                                     val selected = currentIcon == icon
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,

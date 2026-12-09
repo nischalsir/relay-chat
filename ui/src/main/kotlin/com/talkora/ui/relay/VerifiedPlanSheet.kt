@@ -1,5 +1,10 @@
 package com.talkora.ui.relay
 
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -169,19 +174,40 @@ internal fun VerifiedPlanSheet(
         scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
     }
 
+    val listState = rememberScrollState()
+    val density = LocalDensity.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // The sheet is about as tall as the screen. Letting the plan list's scroll also drag the sheet made
+        // it bounce up and down on every swipe down; only the handle and header close it now.
+        sheetGesturesEnabled = false,
         containerColor = colors.background,
         scrimColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.32f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.divider) },
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding(),
         ) {
+            // Pull the handle or the header down to close.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        var pulled = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { pulled = 0f },
+                            onDragEnd = { if (pulled > with(density) { 72.dp.toPx() }) close() },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            pulled = (pulled + dragAmount).coerceAtLeast(0f)
+                        }
+                    },
+            ) {
+            BottomSheetDefaults.DragHandle(color = colors.divider, modifier = Modifier.align(Alignment.CenterHorizontally))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -222,6 +248,7 @@ internal fun VerifiedPlanSheet(
                     }
                 }
             }
+            }
 
             if (error != null) {
                 Surface(
@@ -236,30 +263,48 @@ internal fun VerifiedPlanSheet(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                options.forEach { option ->
-                    PlanOptionCard(
-                        option = option,
-                        selected = option.plan == selected,
-                        fee = fee,
-                        currency = currency,
-                        enabled = !busy,
-                        onSelect = { selected = option.plan },
+            Box(Modifier.weight(1f, fill = false)) {
+                // No stretch overscroll: at the top or bottom the list simply stops.
+                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(listState)
+                            .padding(horizontal = 18.dp)
+                            .padding(top = 16.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        options.forEach { option ->
+                            PlanOptionCard(
+                                option = option,
+                                selected = option.plan == selected,
+                                fee = fee,
+                                currency = currency,
+                                enabled = !busy,
+                                onSelect = { selected = option.plan },
+                            )
+                        }
+                    }
+                }
+                // While more plans sit below, fade them out above the button instead of cutting them off under it.
+                if (listState.canScrollForward) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, colors.background))),
                     )
                 }
+            }
+            if (listState.canScrollForward) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.divider.copy(alpha = 0.6f)))
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
-                    .padding(bottom = 14.dp),
+                    .padding(top = 12.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Button(

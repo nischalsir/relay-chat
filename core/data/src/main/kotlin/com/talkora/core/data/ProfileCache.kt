@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -97,6 +98,8 @@ internal object ProfileCacheCodec {
         put("accentColor", profile.accentColor?.let(::JsonPrimitive) ?: JsonNull)
         put("coverPhoto", profile.coverPhoto?.path?.let(::JsonPrimitive) ?: JsonNull)
         put("verifiedAt", profile.verifiedAt?.toEpochMilli()?.let(::JsonPrimitive) ?: JsonNull)
+        put("cardDesign", profile.cardDesign)
+        put("cardPublic", profile.cardPublic)
         put(
             "socialLinks",
             buildJsonArray {
@@ -131,6 +134,8 @@ internal object ProfileCacheCodec {
             coverPhoto = obj["coverPhoto"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let(::MediaRef),
             verifiedAt = obj["verifiedAt"]?.jsonPrimitive?.longOrNull?.let(Instant::ofEpochMilli),
             socialLinks = links,
+            cardDesign = obj["cardDesign"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "mint",
+            cardPublic = obj["cardPublic"]?.jsonPrimitive?.booleanOrNull ?: false,
         )
     }
 }

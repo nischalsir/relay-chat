@@ -76,7 +76,8 @@ class ChatsViewModel @Inject constructor(
     private val archivedInbox = conversationRepository.observeInbox(archived = true)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    private val onlineUsersFlow: Flow<Set<UserId>> = activeInbox
+    // Archived chats show the dot too.
+    private val onlineUsersFlow: Flow<Set<UserId>> = combine(activeInbox, archivedInbox) { a, b -> a + b }
         .map { list -> list.mapNotNull { it.otherUser }.distinct().sortedBy { it.value } }
         .distinctUntilChanged()
         .flatMapLatest { peerIds ->

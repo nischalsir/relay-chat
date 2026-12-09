@@ -89,6 +89,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -286,8 +288,11 @@ fun ConversationScreen(
             reactAnchor = null
         }
     }
+    // Where each message row last sat on screen. A row that doesn't move is not laid out again on a long-press,
+    // so the strip takes its place from here instead of waiting for a layout that never comes.
+    val rowBounds = remember(chatKey) { HashMap<MessageId, androidx.compose.ui.geometry.Rect>() }
     LaunchedEffect(reactingTo) {
-        if (reactingTo == null) reactAnchor = null
+        reactAnchor = reactingTo?.let { rowBounds[it] }
     }
     var reportMessageId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
     var reportUserId by remember(chatKey) { mutableStateOf<com.talkora.core.contracts.UserId?>(null) }
@@ -295,7 +300,8 @@ fun ConversationScreen(
     var headerMenuExpanded by remember(chatKey) { mutableStateOf(false) }
     var touchedId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
     var permissionRationale by remember(chatKey) { mutableStateOf<PendingPermission?>(null) }
-    var pendingCallVideo by remember(chatKey) { mutableStateOf(false) }
+    // Kept across rotation, so a video call asked for before the permission prompt stays a video call.
+    var pendingCallVideo by androidx.compose.runtime.saveable.rememberSaveable(chatKey.toString()) { mutableStateOf(false) }
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
@@ -679,7 +685,9 @@ fun ConversationScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.accent,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable(onClick = onDismissFeedback),
+                            // A 40dp tall target around the small word.
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDismissFeedback)
+                                .heightIn(min = 40.dp).padding(horizontal = 8.dp).wrapContentHeight(),
                         )
                     }
                 }
@@ -782,7 +790,11 @@ fun ConversationScreen(
                                 )
                                 Box(
                                     Modifier.background(flash).bounceIn(isNew, message.fromMe)
-                                        .onGloballyPositioned { if (message.id == reactingTo) reactAnchor = it.boundsInWindow() },
+                                        .onGloballyPositioned {
+                                            val bounds = it.boundsInWindow()
+                                            rowBounds[message.id] = bounds
+                                            if (message.id == reactingTo) reactAnchor = bounds
+                                        },
                                 ) {
                                 MessageItemRow(
                                     message = message,
@@ -808,7 +820,7 @@ fun ConversationScreen(
                                         if (selectionMode) onToggleSelect(message.id)
                                         else {
                                             onToggleSelect(message.id)
-                                            if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING) reactingTo = message.id
+                                            if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) reactingTo = message.id
                                         }
                                     },
                                     onDoubleClick = if (!selectionMode && canCompose && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
@@ -945,7 +957,7 @@ fun ConversationScreen(
                                 }
                                 IconButton(
                                     onClick = onCancelReplyOrEdit,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(40.dp),
                                 ) {
                                     Icon(
                                         TalkoraIcons.Close,

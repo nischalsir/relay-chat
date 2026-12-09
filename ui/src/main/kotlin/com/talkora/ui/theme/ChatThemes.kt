@@ -121,7 +121,11 @@ object ChatThemes {
     )
     val default = all.first()
 
-    fun of(id: String?): ChatTheme = all.firstOrNull { it.id == id } ?: default
+    /** Themes from downloaded packs, kept current at the app's root. */
+    var downloaded by androidx.compose.runtime.mutableStateOf<List<ChatTheme>>(emptyList())
+
+    /** A removed pack's theme falls back to the default. */
+    fun of(id: String?): ChatTheme = all.firstOrNull { it.id == id } ?: downloaded.firstOrNull { it.id == id } ?: default
 }
 
 enum class BackdropPattern { NONE, DOTS, WAVES, DOODLES, STARS, GRID, HEARTS, BUBBLES, LEAVES, CONFETTI, ZIGZAG, CROSSES }
