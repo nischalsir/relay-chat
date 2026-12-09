@@ -154,8 +154,9 @@ internal object DataModule {
         SupabaseFriendRepository(client, account, engine.friendHints, scope)
 
     @Provides @Singleton
-    fun conversations(remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account): ConversationRepository =
-        SupabaseConversationRepository(remote, dao, engine, account)
+    fun conversations(
+        remote: ChatRemote, dao: ChatDao, engine: SyncEngine, account: Account, @ApplicationContext context: Context,
+    ): ConversationRepository = SupabaseConversationRepository(remote, dao, engine, account, PinTimes(context))
 
     @Provides @Singleton
     fun messages(

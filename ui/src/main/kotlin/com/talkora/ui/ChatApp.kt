@@ -590,7 +590,8 @@ private fun AuthenticatedAppShell(
                                     onSearchClick = { navController.navigate(Routes.SEARCH) },
                                     onNewChatClick = { selectedTab = MainNavTab.FRIENDS },
                                     onCamera = takePhoto,
-                                    requestCount = requests.size,
+                                    // Message requests plus people asking to be friends.
+                                    requestCount = requests.size + friendsState.incoming.size,
                                     onRequests = { navController.navigate(Routes.REQUESTS) },
                                     onLockedChats = {
                                         if (AppLockState.chatsOpen.value) navController.navigate(Routes.LOCKED)
@@ -860,14 +861,19 @@ private fun AuthenticatedAppShell(
                 val vm: RequestsViewModel = hiltViewModel()
                 val requests by vm.requests.collectAsStateWithLifecycle()
                 val error by vm.error.collectAsStateWithLifecycle()
+                val friendsVm: com.talkora.ui.friends.FriendsViewModel = hiltViewModel()
+                val friendsState by friendsVm.uiState.collectAsStateWithLifecycle()
                 RequestsScreen(
                     requests = requests,
-                    error = error,
+                    error = error ?: friendsState.error,
+                    friendRequests = friendsState.incoming,
+                    busyFriends = friendsState.busy,
+                    onAnswerFriend = friendsVm::answer,
                     onBack = { navController.popBackStack() },
                     onOpen = { navController.navigate(Routes.conversation(it.value)) },
                     onAccept = { id -> vm.accept(id) { navController.navigate(Routes.conversation(id.value)) { popUpTo(Routes.HOME) } } },
                     onDecline = vm::decline,
-                    onDismissError = vm::dismissError,
+                    onDismissError = { vm.dismissError(); friendsVm.dismiss() },
                 )
             }
 

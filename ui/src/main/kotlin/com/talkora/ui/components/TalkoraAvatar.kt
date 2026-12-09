@@ -62,7 +62,9 @@ fun TalkoraAvatar(
     val fontSize = remember(size, density.fontScale) {
         with(density) { (size * 0.36f).coerceIn(10.dp, 34.dp).toSp() }
     }
-    val model: Any? = localUri?.takeIf { it != Uri.EMPTY } ?: photo
+    // Relay's own account always shows the app's logo, which ships with the app.
+    val model: Any? = localUri?.takeIf { it != Uri.EMPTY }
+        ?: if (photo?.path?.contains(com.talkora.core.contracts.RELAY_USER_ID + "/") == true) com.talkora.ui.R.drawable.relay_logo else photo
 
     Box(modifier = modifier.size(size)) {
         Box(

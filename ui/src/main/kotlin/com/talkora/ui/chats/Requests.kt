@@ -128,28 +128,75 @@ fun RequestsScreen(
     onAccept: (ConversationId) -> Unit,
     onDecline: (ConversationId) -> Unit,
     onDismissError: () -> Unit,
+    /** People asking to be friends: the only way someone new can reach you. */
+    friendRequests: List<com.talkora.core.contracts.Friend> = emptyList(),
+    busyFriends: Set<com.talkora.core.contracts.UserId> = emptySet(),
+    onAnswerFriend: (com.talkora.core.contracts.UserId, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = TalkoraTheme.colors
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
     ) {
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Message requests", onBack = onBack) }
+        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Requests", onBack = onBack) }
         error?.let { TalkoraErrorBanner(message = it, onDismiss = onDismissError, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-        if (requests.isEmpty()) {
+        if (requests.isEmpty() && friendRequests.isEmpty()) {
             TalkoraEmptyState(
                 icon = TalkoraIcons.PersonCircle,
                 title = "No requests",
-                subtitle = "When someone new writes to you, you decide here.",
+                subtitle = "When someone new asks to be your friend or writes to you, you decide here.",
             )
             return@Column
         }
-        Text(
-            "They can't call you, or see that you're online or have read this, until you accept.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-        )
         LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (friendRequests.isNotEmpty()) {
+                item(key = "h-friends") { RequestsHeader("Friend requests (${friendRequests.size})") }
+                items(friendRequests, key = { "f-" + it.user.value }) { f ->
+                    val busy = f.user in busyFriends
+                    Column(
+                        Modifier
+                            .animateItem(placementSpec = Bounce.soft())
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TalkoraAvatar(name = f.name, photo = f.photo, size = 50.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    f.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "@" + f.username + " wants to be friends", style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ChoiceButton(if (busy) "…" else "Decline", colors.surfaceSubtle, colors.textPrimary, Modifier.weight(1f)) {
+                                if (!busy) onAnswerFriend(f.user, false)
+                            }
+                            ChoiceButton(if (busy) "…" else "Accept", colors.accent, colors.onAccent, Modifier.weight(1f)) {
+                                if (!busy) onAnswerFriend(f.user, true)
+                            }
+                        }
+                    }
+                }
+            }
+            if (requests.isNotEmpty()) {
+                item(key = "h-messages") {
+                    Column {
+                        RequestsHeader("Message requests (${requests.size})")
+                        Text(
+                            "They can't call you, or see that you're online or have read this, until you accept.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
             items(requests, key = { it.id.value }) { request ->
                 Column(
                     Modifier
@@ -200,4 +247,12 @@ internal fun ChoiceButton(text: String, container: Color, content: Color, modifi
             textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(vertical = 13.dp, horizontal = 10.dp),
         )
     }
+}
+
+@Composable
+private fun RequestsHeader(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, color = TalkoraTheme.colors.textSecondary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
+    )
 }

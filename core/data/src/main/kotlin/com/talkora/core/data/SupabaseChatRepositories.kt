@@ -122,14 +122,20 @@ internal class SupabaseConversationRepository(
     private val dao: ChatDao,
     private val engine: SyncEngine,
     private val account: Account,
+    private val pins: PinTimes? = null,
 ) : ConversationRepository {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pinTimes: Flow<Map<String, Long>> = account.state
+        .map { (it as? AccountState.SignedIn)?.userId }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null || pins == null) flowOf(emptyMap()) else pins.observe(id) }
+
     override fun observeInbox(archived: Boolean): Flow<List<ConversationSummary>> =
-        combine(dao.conversations(archived), dao.waiting(), dao.people()) { rows, waiting, people ->
+        combine(dao.conversations(archived), dao.waiting(), dao.people(), pinTimes) { rows, waiting, people, times ->
             val newest = waiting.groupBy { it.conversationId }.mapValues { (_, list) -> list.last() }
             val names = people.associate { it.id to it.name }
             rows.map { summary(it, newest[it.id], names) }.sortedWith(
-                compareByDescending<ConversationSummary> { it.pinned }
-                    .thenByDescending { it.lastMessage?.sentAt ?: Instant.EPOCH },
+                pinOrder({ it.pinned }, { it.id.value }, { it.lastMessage?.sentAt?.toEpochMilli() ?: 0L }, times),
             )
         }.distinctUntilChanged()
 
@@ -179,7 +185,11 @@ internal class SupabaseConversationRepository(
         return AppResult.Success(ConversationId(id))
     }
 
-    override suspend fun setPinned(id: ConversationId, pinned: Boolean) = change(id) { it.copy(pinned = pinned) }
+    override suspend fun setPinned(id: ConversationId, pinned: Boolean): AppResult<Unit> {
+        // Noted first, so the chat lands on top of the pins as soon as it shows as pinned.
+        account.userId?.let { pins?.set(it, id.value, pinned) }
+        return change(id) { it.copy(pinned = pinned) }
+    }
 
     override suspend fun setArchived(id: ConversationId, archived: Boolean) = change(id) { it.copy(archived = archived) }
 

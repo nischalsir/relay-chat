@@ -212,6 +212,7 @@ fun FriendsScreen(
     var picked by remember { mutableStateOf<Friend?>(null) }
     var removing by remember { mutableStateOf<Friend?>(null) }
     var declining by remember { mutableStateOf<Set<UserId>>(emptySet()) }
+    var showRequests by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(state.busy) {
         declining = declining.filterTo(mutableSetOf()) { it in state.busy }
     }
@@ -258,8 +259,23 @@ fun FriendsScreen(
                     bottom = 112.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 ),
             ) {
-                if (state.incoming.isNotEmpty()) {
-                    item(key = "h-in") { Header("Friend requests (${state.incoming.size})") }
+                item(key = "tabs") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        com.talkora.ui.components.TalkoraFilterPill(
+                            label = "Friends", selected = !showRequests, compact = true, onClick = { showRequests = false },
+                        )
+                        com.talkora.ui.components.TalkoraFilterPill(
+                            label = "Requests", selected = showRequests, compact = true,
+                            badgeCount = state.incoming.size, onClick = { showRequests = true },
+                        )
+                    }
+                }
+                if (showRequests) {
+                    item(key = "h-in") { Header(if (state.incoming.isEmpty()) "Received" else "Received (${state.incoming.size})") }
+                    if (state.incoming.isEmpty()) item(key = "in-none") { Note("No one is waiting for an answer.") }
                     items(state.incoming, key = { "in-" + it.user.value }) { f ->
                         val isBusy = f.user in state.busy
                         val isDeclining = isBusy && f.user in declining
@@ -276,28 +292,37 @@ fun FriendsScreen(
                             }
                         }
                     }
-                }
-                if (state.outgoing.isNotEmpty()) {
-                    item(key = "h-out") { Header("Sent") }
+                    item(key = "h-out") { Header(if (state.outgoing.isEmpty()) "Sent" else "Sent (${state.outgoing.size})") }
+                    if (state.outgoing.isEmpty()) item(key = "out-none") { Note("Requests you send show here until they answer.") }
                     items(state.outgoing, key = { "out-" + it.user.value }) { f ->
                         PersonRow(f.name, "Waiting for an answer", f.photo, false, user = f.user) {
                             SmallButton("Cancel", busy = f.user in state.busy) { onCancel(f.user) }
                         }
                     }
-                }
-                item(key = "h-friends") { Header(if (state.friends.isEmpty()) "Friends" else "Friends (${state.friends.size})") }
-                if (state.friends.isEmpty()) item(key = "none") {
-                    Text(
-                        "Your friends show here once they accept.", color = colors.textSecondary,
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                }
-                items(state.friends, key = { "f-" + it.user.value }) { f ->
-                    PersonRow(
-                        f.name, if (f.user.isRelay) "Official account" else "@" + f.username, f.photo, f.user in online,
-                        onClick = { onOpen(f) }, onLongClick = { picked = f }, user = f.user,
-                    ) {
-                        if (f.user in state.busy) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                } else {
+                    // Official accounts (Relay) sit apart from people, as channels.
+                    val channels = state.friends.filter { it.user.isRelay }
+                    val people = state.friends.filterNot { it.user.isRelay }
+                    if (channels.isNotEmpty()) {
+                        item(key = "h-channels") { Header("Channels") }
+                        items(channels, key = { "c-" + it.user.value }) { f ->
+                            PersonRow(
+                                f.name, "Official account", f.photo, false,
+                                onClick = { onOpen(f) }, onLongClick = { picked = f }, user = f.user,
+                            ) {
+                                if (f.user in state.busy) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                    item(key = "h-friends") { Header(if (people.isEmpty()) "Friends" else "Friends (${people.size})") }
+                    if (people.isEmpty()) item(key = "none") { Note("Your friends show here once they accept.") }
+                    items(people, key = { "f-" + it.user.value }) { f ->
+                        PersonRow(
+                            f.name, "@" + f.username, f.photo, f.user in online,
+                            onClick = { onOpen(f) }, onLongClick = { picked = f }, user = f.user,
+                        ) {
+                            if (f.user in state.busy) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
@@ -385,6 +410,14 @@ fun AddFriendScreen(
             }
         }
     }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text, color = TalkoraTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

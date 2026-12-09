@@ -160,6 +160,7 @@ internal class SettingsSync(
         // The hidden-chats code stays on the phone.
         Spec("privacy_flags", vault.scopedName("privacy_flags")) { key, _ -> !key.startsWith("vault") },
         Spec("chat_folders", "chat_folders_$userId"),
+        Spec("pin_times", "pin_times_$userId"),
         Spec("perks", "relay_verified_prefs_$userId"),
         Spec("app_icon", "relay_verified_prefs") { key, _ -> key == "app_icon" },
         Spec("cards", "asked") { key, _ -> key in setOf("delivery", "relayIntroSeen", "passkeyBanner_$userId") },

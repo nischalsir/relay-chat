@@ -122,7 +122,10 @@ class ChatsViewModel @Inject constructor(
                 mutedUntil = if (f.mutedSet) f.mutedUntil else c.mutedUntil,
             )
         }
-        val combined = (rawActive + rawArchived).map(::applyOverride)
+        // A chat being pinned right now goes straight to the top of the pins, before the server answers.
+        val combined = (rawActive + rawArchived).map(::applyOverride).sortedWith(
+            compareByDescending<ConversationSummary> { it.pinned }.thenByDescending { overrides[it.id]?.pinned == true },
+        )
         val active = combined.filterNot { it.archived }
         val archived = combined.filter { it.archived }
         val open = active.filterNot { it.id.value in locked }

@@ -1,5 +1,9 @@
 package com.talkora.ui.relay
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,18 +59,63 @@ fun RelayDetailsScreen(
     val colors = TalkoraTheme.colors
     val isMuted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     Column(
-        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxSize().background(colors.background).navigationBarsPadding()
+            .verticalScroll(rememberScrollState()),
     ) {
-        SubScreenTopBar(title = "Details", onBack = onBack)
+        // The official page's banner, fading into the page, with the logo sitting on its lower edge.
+        Box(Modifier.fillMaxWidth()) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(com.talkora.ui.R.drawable.relay_cover),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(230.dp)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f),
+                                0.35f to androidx.compose.ui.graphics.Color.Transparent,
+                                0.7f to androidx.compose.ui.graphics.Color.Transparent,
+                                1f to colors.background,
+                            ),
+                        )
+                    },
+            )
+            Row(
+                Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Surface(
+                    onClick = onBack,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f),
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Icon(
+                            TalkoraIcons.Back, contentDescription = "Back",
+                            tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            TalkoraAvatar(
+                name = "Relay", photo = summary?.photo, size = 104.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(top = 178.dp)
+                    .border(4.dp, colors.background, androidx.compose.foundation.shape.CircleShape),
+            )
+        }
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) {
         if (error != null) {
             Spacer(Modifier.height(10.dp))
             TalkoraErrorBanner(message = error, onDismiss = onDismissError)
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            TalkoraAvatar(name = "Relay", photo = summary?.photo, size = 92.dp)
-            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Relay", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                 Spacer(Modifier.width(6.dp))
@@ -125,6 +174,7 @@ fun RelayDetailsScreen(
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             Text("Relay is part of the app and always stays in your friends.", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+        }
         }
     }
 }
