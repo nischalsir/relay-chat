@@ -1,5 +1,8 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,10 +89,14 @@ internal fun ConversationHeader(
     }
     val isOnline = !official && (isTyping || presence is Presence.Online)
 
+    val divider = colors.divider
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .drawBehind {
+                drawLine(divider, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = 0.66.dp.toPx())
+            }
+            .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderIcon(TalkoraIcons.Back, "Back", onBack)
@@ -104,7 +111,7 @@ internal fun ConversationHeader(
             TalkoraAvatar(
                 name = title,
                 photo = photo,
-                size = 40.dp,
+                size = 38.dp,
                 ring = if (members == null) com.talkora.ui.relay.verifiedRing(peer, 2.dp) else Modifier,
             )
             Spacer(Modifier.width(10.dp))
@@ -248,17 +255,22 @@ internal fun DateSeparator(label: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(top = 14.dp, bottom = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
+        // A small rounded card in the middle, like the bubbles around it.
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = TalkoraTheme.colors.textSecondary,
+            fontWeight = FontWeight.SemiBold,
+            color = TalkoraTheme.colors.textPrimary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(TalkoraTheme.colors.surfaceElevated.copy(alpha = 0.92f))
-                .padding(horizontal = 12.dp, vertical = 5.dp),
+                .widthIn(min = 100.dp)
+                .shadow(0.66.dp, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(TalkoraTheme.colors.surfaceElevated)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
         )
     }
 }

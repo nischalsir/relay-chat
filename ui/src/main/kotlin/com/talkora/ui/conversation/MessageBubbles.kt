@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -179,12 +180,9 @@ fun MessageItemRow(
     val gifKind = (message.content as? MessageContent.Gif)?.gif?.kind
     val sticker = media?.sticker == true || gifKind == com.talkora.core.contracts.GifKind.STICKER
     val picture = (media != null && !media.once && !sticker && storyReplyImage == null) || (gifKind != null && !sticker)
-    val bubbleShape = RoundedCornerShape(
-        topStart = 14.dp,
-        topEnd = 14.dp,
-        bottomStart = if (!isMe && showAvatar) 4.dp else 14.dp,
-        bottomEnd = if (isMe && showAvatar) 4.dp else 14.dp,
-    )
+    // The last bubble of a run gets a small tail at its bottom corner.
+    val bubbleShape = remember(isMe, showAvatar, sticker, deleted) { BubbleShape(mine = isMe, tail = showAvatar && !sticker && !deleted) }
+    val lightChat = colors.background.luminance() > 0.5f
 
     Box(
         modifier = Modifier
@@ -198,7 +196,8 @@ fun MessageItemRow(
                 onLongClick = onLongClick,
                 onDoubleClick = onDoubleClick,
             )
-            .padding(start = if (isMe) 56.dp else 10.dp, end = if (isMe) 10.dp else 56.dp, top = if (showAvatar) 2.dp else 1.dp, bottom = if (showAvatar) 4.dp else 1.dp),
+            // Bubbles of one run sit close together; a new run starts a little further down.
+            .padding(start = if (isMe) 56.dp else 16.dp, end = if (isMe) 16.dp else 56.dp, top = 1.5.dp, bottom = if (showAvatar) 9.dp else 1.5.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -241,6 +240,8 @@ fun MessageItemRow(
                     shape = bubbleShape,
                     color = if (deleted) colors.surfaceElevated else if (isMe || sticker) Color.Transparent else bubbleBg,
                     shadowElevation = if (sticker || isMe || deleted) 0.dp else 0.5.dp,
+                    // A hairline edge keeps light bubbles crisp on a light chat.
+                    border = if (!sticker && lightChat) androidx.compose.foundation.BorderStroke(0.66.dp, Color.Black.copy(alpha = 0.06f)) else null,
                     modifier = Modifier
                         .widthIn(max = if (picture) 268.dp else 300.dp)
                         .then(if (isMe && !deleted && !sticker) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
@@ -488,17 +489,17 @@ fun MessageItemRow(
                         horizontalArrangement = Arrangement.spacedBy(1.dp),
                         modifier = Modifier
                             .padding(horizontal = 10.dp)
-                            .offset(y = (-7).dp)
+                            .offset(y = (-5).dp)
                             .popOn(total, from = 0.3f)
+                            .shadow(0.66.dp, CircleShape)
                             .clip(CircleShape)
                             .background(colors.surfaceElevated)
-                            // Edged in the chat's own colour, so it looks set into the bubble.
-                            .border(2.dp, colors.background, CircleShape)
+                            .border(1.dp, colors.divider, CircleShape)
                             .clickable { onReactionClick(emojis.first()) }
                             .semantics { contentDescription = "Reactions: " + emojis.joinToString(" ") + if (total > 1) ", $total" else "" }
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        emojis.forEach { Text(text = it, fontSize = 17.sp) }
+                        emojis.forEach { Text(text = it, fontSize = 16.sp) }
                         if (total > 1) {
                             Text(
                                 text = total.toString(),
@@ -735,5 +736,46 @@ internal fun linkified(text: String, color: Color): AnnotatedString = remember(t
                 found.range.first, found.range.last + 1,
             )
         }
+    }
+}
+
+/**
+ * A message bubble: 12dp corners, and with [tail] a small tail curling out of the bottom corner on the
+ * sender's side. The tail reaches a few dp past the bubble, into the row's side padding.
+ */
+internal class BubbleShape(private val mine: Boolean, private val tail: Boolean) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val r = with(density) { 12.dp.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
+        val body = androidx.compose.ui.geometry.RoundRect(
+            0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r),
+        )
+        if (!tail) return androidx.compose.ui.graphics.Outline.Rounded(body)
+        val reach = with(density) { 7.dp.toPx() }
+        val rise = with(density) { 16.dp.toPx() }.coerceAtMost(size.height)
+        val right = mine == (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr)
+        val w = size.width
+        val h = size.height
+        val tailPath = androidx.compose.ui.graphics.Path().apply {
+            if (right) {
+                moveTo(w - r, h)
+                lineTo(w + reach, h)
+                quadraticTo(w + reach * 0.15f, h - rise * 0.2f, w, h - rise)
+                lineTo(w - r, h - rise)
+            } else {
+                moveTo(r, h)
+                lineTo(-reach, h)
+                quadraticTo(-reach * 0.15f, h - rise * 0.2f, 0f, h - rise)
+                lineTo(r, h - rise)
+            }
+            close()
+        }
+        val shape = androidx.compose.ui.graphics.Path().apply { addRoundRect(body) }
+        return androidx.compose.ui.graphics.Outline.Generic(
+            androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Union, shape, tailPath),
+        )
     }
 }

@@ -104,6 +104,8 @@ fun TalkoraFilterPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badgeCount: Int = 0,
+    /** A shorter pill, for a row of filters under a section title. */
+    compact: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     val bg by animateColorAsState(
@@ -125,16 +127,16 @@ fun TalkoraFilterPill(
         color = bg,
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.95f)
-            .heightIn(min = 40.dp),
+            .heightIn(min = if (compact) 32.dp else 40.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 14.dp else 16.dp, vertical = if (compact) 6.dp else 8.dp),
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = fg,
             )

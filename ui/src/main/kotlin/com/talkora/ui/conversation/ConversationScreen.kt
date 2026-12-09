@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.combinedClickable
@@ -897,16 +898,10 @@ fun ConversationScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .onSizeChanged { composerHeight = it.height }
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    colors.background.copy(alpha = 0f),
-                                    colors.background.copy(alpha = 0.92f),
-                                    colors.background,
-                                ),
-                            ),
-                        )
-                        .padding(top = 14.dp, bottom = 10.dp),
+                        // A panel in the chat's colour with a hairline on top, as the input bar's own surface.
+                        .background(colors.background.copy(alpha = 0.95f))
+                        .drawBehind { drawLine(colors.divider, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 0.66.dp.toPx()) }
+                        .padding(top = 2.dp, bottom = 4.dp),
                 ) {
                     // Reply / Edit Banner
                     val activeReply = uiState.replyingTo

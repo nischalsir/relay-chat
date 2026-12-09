@@ -1,5 +1,8 @@
 package com.talkora.ui.chats
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.talkora.ui.components.formatDurationMs
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -235,38 +238,74 @@ fun ChatsScreen(
                 }
             }
 
-            // Stories strip at the top, followed by All / Favorites / Unread / Archived filter pills.
-            if (mediaEnabled) {
-                item(key = "stories") { stories() }
-            }
             item(key = "search") {
                 // Looks like a search box; tapping it opens the full search page.
                 Surface(
                     onClick = onSearchClick,
-                    shape = RoundedCornerShape(28.dp),
+                    shape = CircleShape,
                     color = colors.surfaceSubtle,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .height(50.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .height(46.dp)
+                        .semantics { contentDescription = "Search chats or @username" },
                 ) {
-                    Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Text("Search chats or @username", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary, maxLines = 1)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Search", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary, maxLines = 1)
+                    }
+                }
+            }
+            // Story circles with their note bubbles, under the search.
+            if (mediaEnabled) {
+                item(key = "stories") { stories() }
+            }
+            // "Messages", with message requests on the right.
+            item(key = "messages_title") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Messages",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = onRequests,
+                        modifier = Modifier.semantics(mergeDescendants = true) {
+                            contentDescription = if (requestCount > 0) "Requests, $requestCount waiting" else "Requests"
+                        },
+                    ) {
+                        Text("Requests", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
+                        if (requestCount > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                requestCount.toString(),
+                                color = colors.accent,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                     }
                 }
             }
             item(key = "filters") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 10.dp),
+                        .padding(top = 0.dp, bottom = 8.dp),
                 ) {
                     items(ChatFilter.entries, key = { it.name }) { filter ->
                         TalkoraFilterPill(
+                            compact = true,
                             label = filter.label,
                             selected = activeFolder == null && uiState.filter == filter,
                             badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
@@ -292,11 +331,11 @@ fun ChatsScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                             ) {
                                 Text(
                                     text = folder.name,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = if (selected) colors.onAccent else colors.textPrimary,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 )
@@ -320,10 +359,10 @@ fun ChatsScreen(
                             ) {
                                 Text(
                                     text = "+ Folder",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = colors.accent,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                 )
                             }
                         }
@@ -335,11 +374,6 @@ fun ChatsScreen(
             }
             item(key = "extra") { extraCard() }
             item(key = "delivery") { DeliveryHelp(onFixDelivery) }
-            item(key = "requests") {
-                AnimatedVisibility(requestCount > 0, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    RequestsBanner(requestCount, onRequests, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                }
-            }
             item(key = "locked") {
                 AnimatedVisibility(uiState.lockedCount > 0 && uiState.filter == ChatFilter.ALL && activeFolder == null && !hideLocked, enter = expandVertically(Bounce.soft()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     LockedBanner(uiState.lockedCount, onLockedChats, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

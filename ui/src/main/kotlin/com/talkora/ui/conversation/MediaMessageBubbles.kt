@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -121,26 +122,24 @@ internal fun ReplyPreviewChip(reply: ReplyPreview, onBlue: Boolean) {
     val nameColor = if (onBlue) colors.bubbleOutgoingText else colors.accent
     val bodyColor = if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.86f) else colors.textSecondary
 
+    // A quote box: a coloured bar down its whole left side, the name in that colour, the words under it.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg),
     ) {
         Box(
             modifier = Modifier
-                .width(3.dp)
-                .height(28.dp)
-                .clip(CircleShape)
+                .width(4.dp)
+                .fillMaxHeight()
                 .background(barColor),
         )
-        Spacer(Modifier.width(8.dp))
-        Column {
+        Column(Modifier.padding(start = 9.dp, end = 9.dp, top = 7.dp, bottom = 8.dp)) {
             Text(
                 text = reply.senderName.ifBlank { "Message" },
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = nameColor,
                 maxLines = 1,
