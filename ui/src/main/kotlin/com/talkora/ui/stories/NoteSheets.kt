@@ -1,5 +1,7 @@
 package com.talkora.ui.stories
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +98,7 @@ internal fun InstagramThoughtPill(
     }
     val soft = if (tinted) noteColor.text.copy(alpha = 0.78f) else colors.textSecondary
     val big = maxLines > 2
-    val maxWidth = if (big) 220.dp else 76.dp
+    val maxWidth = if (big) 220.dp else 104.dp
     Column(horizontalAlignment = Alignment.Start) {
         Surface(
             onClick = onClick,
@@ -123,26 +125,27 @@ internal fun InstagramThoughtPill(
                     )
                 }
                 if (!songTitle.isNullOrBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Song name on top, the singer under it, both centred; each scrolls only when it doesn't fit.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         MusicBars(main, Modifier.padding(end = 4.dp))
-                        // Song name scrolls when it doesn't fit.
                         Text(
                             text = songTitle,
-                            style = small,
+                            style = small.copy(fontSize = if (big) 14.sp else 11.sp, lineHeight = if (big) 17.sp else 13.sp),
                             color = main,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1_200),
                         )
                     }
-                    // The small bubble keeps to one line: the artist shows when the note is opened.
-                    if (big && !songArtist.isNullOrBlank()) {
+                    if (!songArtist.isNullOrBlank()) {
                         Text(
                             text = songArtist,
                             style = small,
                             color = soft,
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1_800),
                         )
                     }
                 }
@@ -162,12 +165,22 @@ internal fun InstagramThoughtPill(
     }
 }
 
-/** Three little bars, the "music" mark on a note. */
+/** Three little bars, the "music" mark on a note, bouncing like a level meter while the song plays. */
 @Composable
 private fun MusicBars(tint: Color, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(1.5.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(6.dp, 10.dp, 7.dp).forEach { h ->
-            Box(Modifier.width(2.dp).height(h).clip(RoundedCornerShape(1.dp)).background(tint))
+    val beat = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
+    Row(modifier.height(10.dp), horizontalArrangement = Arrangement.spacedBy(1.5.dp), verticalAlignment = Alignment.Bottom) {
+        listOf(520, 380, 450).forEachIndexed { i, period ->
+            val f by beat.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    androidx.compose.animation.core.tween(period, delayMillis = i * 90, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                    androidx.compose.animation.core.RepeatMode.Reverse,
+                ),
+                label = "bar$i",
+            )
+            Box(Modifier.width(2.dp).fillMaxHeight(f).clip(RoundedCornerShape(1.dp)).background(tint))
         }
     }
 }
