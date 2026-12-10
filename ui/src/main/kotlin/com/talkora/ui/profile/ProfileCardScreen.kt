@@ -52,6 +52,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
@@ -157,8 +160,15 @@ fun MyCodeScreen(
     val qr = remember(link) { qrBitmap(link, 600).asImageBitmap() }
     val layer = rememberGraphicsLayer()
     var exporting by remember { mutableStateOf(false) }
+    // A locked design tapped in the gallery: shown on the big card to try it, never saved or shared.
+    var previewing by remember { mutableStateOf<CardDesign?>(null) }
+    var filter by remember { mutableStateOf(DesignFilter.ALL) }
 
     fun withCardImage(action: suspend (Bitmap) -> Unit) {
+        if (previewing != null) {
+            Toast.makeText(context, "This is a preview. Get Relay Verified to use this design.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (exporting) return
         exporting = true
         scope.launch {
@@ -193,9 +203,10 @@ fun MyCodeScreen(
                     .widthIn(max = 360.dp),
             ) {
                 TradingCard(
-                    design = shown,
+                    design = previewing ?: shown,
                     face = face,
                     qr = qr,
+                    animated = true,
                     // Recorded so Share and Save draw exactly what is on screen.
                     modifier = Modifier.drawWithContent {
                         layer.record { this@drawWithContent.drawContent() }
@@ -204,7 +215,15 @@ fun MyCodeScreen(
                 )
             }
 
-            if (shown != saved) {
+            previewing?.let { design ->
+                Spacer(Modifier.height(16.dp))
+                PreviewNotice(
+                    design,
+                    onUnlock = { verified.onRequirePerk(VerifiedPerk.TRADING_CARDS) },
+                    onClose = { previewing = null },
+                )
+            }
+            if (shown != saved && previewing == null) {
                 Spacer(Modifier.height(16.dp))
                 LapsedNotice(saved, onRenew = { verified.onRequirePerk(VerifiedPerk.TRADING_CARDS) })
             }
@@ -240,30 +259,61 @@ fun MyCodeScreen(
             Spacer(Modifier.height(26.dp))
             SectionTitle("Card design")
             Spacer(Modifier.height(10.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp),
-                modifier = Modifier.fillMaxWidth(),
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(CardDesign.entries, key = { it.key }) { design ->
-                    DesignChoice(
-                        design = design,
-                        face = face,
-                        qr = qr,
-                        selected = design == saved,
-                        locked = CardDesigns.locked(design, verified.isVerified),
-                        onClick = {
-                            when {
-                                CardDesigns.locked(design, verified.isVerified) -> verified.onRequirePerk(VerifiedPerk.TRADING_CARDS)
-                                design != saved -> vm.save(design, public)
-                            }
-                        },
-                    )
+                DesignFilter.entries.forEach { f ->
+                    val on = f == filter
+                    Surface(
+                        onClick = { filter = f },
+                        shape = CircleShape,
+                        color = if (on) colors.accent else colors.surfaceSubtle,
+                        modifier = Modifier.semantics { role = Role.Tab; selected = on },
+                    ) {
+                        Text(
+                            "${f.label} · ${CardDesign.entries.count(f.includes)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (on) colors.onAccent else colors.textPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
+            val showing = CardDesign.entries.filter(filter.includes)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                showing.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { design ->
+                            val locked = CardDesigns.locked(design, verified.isVerified)
+                            DesignChoice(
+                                design = design,
+                                face = face,
+                                qr = qr,
+                                selected = design == (previewing ?: saved),
+                                locked = locked,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    when {
+                                        locked -> previewing = design
+                                        else -> {
+                                            previewing = null
+                                            if (design != saved) vm.save(design, public)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Text(
-                "Mint, Bloom and Pop are free. Code, Gold and Silver come with Relay Verified.",
+                "Mint, Bloom and Pop are free. The other ${CardDesign.entries.count { it.premium }}, including the " +
+                    "${CardDesign.entries.count { it.holo }} holographic cards, come with Relay Verified. Tap a locked card to preview it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.fillMaxWidth(),
@@ -411,15 +461,17 @@ private fun DesignChoice(
     selected: Boolean,
     locked: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = TalkoraTheme.colors
     val shape = RoundedCornerShape(14.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.semantics {
+        modifier = modifier.semantics {
             role = Role.RadioButton
             this.selected = selected
-            contentDescription = design.label + if (locked) ", Verified design, locked" else ""
+            contentDescription = design.label + (if (design.holo) ", holographic" else "") +
+                (if (design.premium) ", Premium" else ", Free") + if (locked) ", locked, tap to preview" else ""
         },
     ) {
         Surface(
@@ -427,7 +479,7 @@ private fun DesignChoice(
             shape = shape,
             color = colors.background,
             border = BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) colors.accent else colors.surfaceBorder),
-            modifier = Modifier.width(84.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Box(Modifier.padding(5.dp)) {
                 TradingCard(design, face, qr, Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)))
@@ -451,9 +503,12 @@ private fun DesignChoice(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) colors.textPrimary else colors.textSecondary,
+            maxLines = 1,
         )
-        if (design.premium) {
-            Text("Verified", fontSize = 10.sp, color = colors.accent)
+        Spacer(Modifier.height(3.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DesignTag(if (design.premium) "Premium" else "Free", if (design.premium) colors.accent else Color(0xFF16A34A))
+            if (design.holo) DesignTag("Holo", null)
         }
     }
 }
@@ -516,4 +571,53 @@ private suspend fun saveCard(context: Context, bitmap: Bitmap, username: String)
 private fun copyLink(context: Context, link: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("Relay card link", link))
+}
+
+/** The gallery's filters. */
+private enum class DesignFilter(val label: String, val includes: (CardDesign) -> Boolean) {
+    ALL("All", { true }),
+    FREE("Free", { !it.premium }),
+    PREMIUM("Premium", { it.premium }),
+    HOLO("Holographic", { it.holo }),
+}
+
+/** A small label under a design: Free, Premium, or a rainbow Holo. */
+@Composable
+private fun DesignTag(text: String, color: Color?) {
+    val holo = Brush.linearGradient(listOf(Color(0xFFFF6B8B), Color(0xFFFFD36B), Color(0xFF6BE4FF), Color(0xFFB98BFF)))
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .then(if (color != null) Modifier.background(color.copy(alpha = 0.14f)) else Modifier.background(holo))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(text, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = color ?: Color(0xFF1A1A2E))
+    }
+}
+
+/** Shown while a locked design is on the big card. */
+@Composable
+private fun PreviewNotice(design: CardDesign, onUnlock: () -> Unit, onClose: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceSubtle, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                "Previewing ${design.label}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                (if (design.holo) "A holographic Premium design. " else "A Premium design. ") + "Get Relay Verified to use it and share it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                com.talkora.ui.components.KitPillButton("Unlock with Verified", onClick = onUnlock)
+                androidx.compose.material3.TextButton(onClick = onClose) { Text("Back to my card", color = colors.textSecondary) }
+            }
+        }
+    }
 }

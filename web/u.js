@@ -4,7 +4,12 @@
 (() => {
   const API = 'https://mewtlobdjevshyhpsobp.supabase.co/functions/v1/profile-card';
   const SITE = 'https://relay-chat-1fg.pages.dev';
-  const DESIGNS = ['mint', 'bloom', 'pop', 'code', 'gold', 'silver'];
+  // Family of each design: which builder draws it. Mirrors CardDesign in the app.
+  const FAMILY = {
+    mint: 'framed', code: 'framed', gold: 'metal', silver: 'metal', bloom: 'play', pop: 'play',
+    ember: 'collector', tide: 'collector', grove: 'collector', rainbow: 'collector', goldholo: 'goldholo', aurora: 'aurora',
+  };
+  const DESIGNS = Object.keys(FAMILY);
   const SVG = 'http://www.w3.org/2000/svg';
 
   const $ = (id) => document.getElementById(id);
@@ -199,6 +204,132 @@
     return d + 'Z';
   }
 
+  // ---- Collector cards: Ember, Tide, Grove and Rainbow Holo ----
+  const ELEMENT = { ember: 'flame', tide: 'drop', grove: 'leaf', rainbow: 'prism' };
+  const ELEMENT_LABEL = { ember: 'Ember', tide: 'Tide', grove: 'Grove', rainbow: 'Prism' };
+  function glyph(kind, cls) {
+    const svg = s('svg', { viewBox: '0 0 24 24', class: 'glyph ' + (cls || ''), 'aria-hidden': 'true' });
+    let d;
+    if (kind === 'flame') d = 'M12 2C21 10 20.5 21.5 12 22C3.5 21.5 4 13 9 9.2C9.8 12.6 11.4 12.6 12 2Z';
+    else if (kind === 'drop') d = 'M12 2C15.5 6 20 10.5 20 15.5A8 8 0 0 1 4 15.5C4 10.5 8.5 6 12 2Z';
+    else if (kind === 'leaf') d = 'M3.5 20.5C2 9 9 2.5 21 3C21.5 15 15 21.5 3.5 20.5Z';
+    else {
+      const pts = [];
+      for (let i = 0; i < 8; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 4;
+        const r = i % 2 ? 4.2 : 10;
+        pts.push(`${(12 + Math.cos(a) * r).toFixed(2)} ${(12 + Math.sin(a) * r).toFixed(2)}`);
+      }
+      d = 'M' + pts.join('L') + 'Z';
+    }
+    svg.append(s('path', { d, fill: 'currentColor' }));
+    return svg;
+  }
+  const emblem = (kind) => h('span', 'emblem', glyph(kind));
+  const cell = (label, value) => h('div', 'cell', text('k', label), text('v', value));
+
+  function collector(card, design) {
+    const kind = ELEMENT[design];
+    const holo = design === 'rainbow';
+    return [
+      h('div', 'frame'),
+      h('div', 'face', glyph(kind, 'g1'), glyph(kind, 'g2'), glyph(kind, 'g3')),
+      holo ? h('div', 'foil') : null,
+      h('div', 'head', text('name fit', card.displayName), card.verified ? tick() : null, h('span', 'grow'), text('type', ELEMENT_LABEL[design].toUpperCase()), emblem(kind)),
+      h('div', 'art', photo(card), holo ? h('div', 'art-foil') : null),
+      h('div', 'strip', text('fit', `@${card.username} · Relay member`)),
+      h(
+        'div',
+        'move',
+        h('div', 'copy',
+          h('div', 'cost', emblem(kind), emblem(kind), emblem(kind)),
+          text('title', 'Scan to connect'),
+          text('line', 'Point a camera at the code to add me on Relay.'),
+          text('link fit', linkLabel(card.link)),
+        ),
+        h('div', 'qr-wrap', qrTile(card)),
+      ),
+      h(
+        'div',
+        'foot',
+        h('div', 'cells', cell('SET', 'Relay'), cell('TYPE', ELEMENT_LABEL[design]), cell('RARITY', holo ? 'Holo rare' : 'Rare')),
+        h('div', 'base', mark('ink'), text('set', 'RELAY COLLECTION'), h('span', 'grow'), text('rarity', holo ? '★ H' : design === 'grove' ? '◆◆' : '◆')),
+      ),
+      holo ? h('div', 'shine') : null,
+    ];
+  }
+
+  // ---- Gold Holo: full art in a gold foil frame ----
+  function goldHolo(card) {
+    return [
+      photo(card, 'full'),
+      h('div', 'shade'),
+      h('div', 'gwash'),
+      h('div', 'gframe'),
+      h('div', 'gline'),
+      ...['tl', 'tr', 'bl', 'br'].map((c) => h('i', 'gem ' + c)),
+      h('div', 'plate', text('name fit', card.displayName), card.verified ? tick() : null),
+      h(
+        'div',
+        'gpanel',
+        h('div', 'copy', text('kicker', 'GOLD HOLO'), text('user fit', '@' + card.username), text('line', 'Scan to add me on Relay'), text('link fit', linkLabel(card.link))),
+        h('div', 'medal', qrTile(card)),
+      ),
+      h('div', 'gfoot', text('', '◆  RELAY COLLECTION  ·  ★ GOLD  ◆')),
+      h('div', 'shine'),
+    ];
+  }
+
+  // ---- Aurora Holo: a night sky with aurora ribbons ----
+  function aurora(card) {
+    const sky = s('svg', { viewBox: '0 0 330 512', class: 'sky', 'aria-hidden': 'true', preserveAspectRatio: 'none' });
+    const defs = s('defs');
+    const hues = ['#22d3ee', '#3b82f6', '#a855f7', '#f472b6', '#22d3ee'];
+    [0, 1].forEach((n) => {
+      const g = s('linearGradient', { id: 'aur' + n, x1: 0, x2: 1, y1: 0, y2: 0 });
+      hues.slice(n).forEach((c, i, all) => g.append(s('stop', { offset: (i / (all.length - 1)).toFixed(2), 'stop-color': c })));
+      defs.append(g);
+    });
+    sky.append(defs);
+    for (let i = 0; i < 46; i++) {
+      sky.append(s('circle', { cx: (i * 73) % 330, cy: (i * 131) % 512, r: 0.6 + (i % 3) * 0.35, fill: '#fff', 'fill-opacity': 0.35 + (i % 4) * 0.12 }));
+    }
+    for (let band = 0; band < 3; band++) {
+      const baseY = 110 + band * 70;
+      const amp = 26 - band * 5;
+      for (let layer = 0; layer < 4; layer++) {
+        const thick = 34 - layer * 7;
+        const top = [];
+        const bottom = [];
+        for (let k = 0; k <= 24; k++) {
+          const x = (330 * k) / 24;
+          const y = baseY + amp * Math.sin((k / 24) * Math.PI * 2 * 1.2 + band * 1.3);
+          top.push(`${x.toFixed(1)} ${(y - thick).toFixed(1)}`);
+          bottom.unshift(`${x.toFixed(1)} ${(y + thick * 0.4).toFixed(1)}`);
+        }
+        sky.append(s('path', { d: 'M' + top.join('L') + 'L' + bottom.join('L') + 'Z', fill: `url(#aur${band % 2})`, 'fill-opacity': (0.1 + layer * 0.05).toFixed(2) }));
+      }
+    }
+    return [
+      h('div', 'night'),
+      sky,
+      h('div', 'grid'),
+      h('div', 'ring'),
+      photo(card, 'orb'),
+      h('div', 'who', h('div', 'nm', text('name fit', card.displayName), card.verified ? tick() : null), text('user', '@' + card.username)),
+      h('div', 'rule'),
+      h(
+        'div',
+        'glass',
+        h('div', 'qr-wrap', qrTile(card)),
+        h('div', 'copy', text('kicker', 'SCAN'), text('line', 'Connect with me on Relay'), text('link fit', linkLabel(card.link))),
+      ),
+      h('div', 'afoot', mark('light'), text('', 'RELAY COLLECTION  ·  ★ AURORA')),
+      h('div', 'edge'),
+      h('div', 'shine'),
+    ];
+  }
+
   // Shrinks one-line text until it fits, like the app's auto-sizing names.
   function fitAll(root) {
     root.querySelectorAll('.fit').forEach((el) => {
@@ -213,9 +344,16 @@
 
   function renderCard(card) {
     const design = DESIGNS.includes(card.design) ? card.design : 'mint';
-    const family = design === 'mint' || design === 'code' ? 'framed' : design === 'gold' || design === 'silver' ? 'metal' : 'play';
-    const parts = family === 'framed' ? framed(card, design === 'code') : family === 'metal' ? metal(card) : play(card);
-    const el = h('article', `tc tc-${family} tc-${design}`, ...parts);
+    const family = FAMILY[design];
+    const parts =
+      family === 'framed' ? framed(card, design === 'code')
+        : family === 'metal' ? metal(card)
+          : family === 'play' ? play(card)
+            : family === 'collector' ? collector(card, design)
+              : family === 'goldholo' ? goldHolo(card)
+                : aurora(card);
+    const holo = design === 'rainbow' || design === 'goldholo' || design === 'aurora';
+    const el = h('article', `tc tc-${family} tc-${design}${holo ? ' tc-holo' : ''}`, ...parts);
     el.setAttribute('aria-label', `${card.displayName} (@${card.username}) on Relay`);
     const wrap = h('div', 'tc-wrap', el);
     stage.replaceChildren(wrap);

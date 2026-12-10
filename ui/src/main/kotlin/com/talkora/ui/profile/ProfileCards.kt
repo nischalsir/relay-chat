@@ -74,16 +74,24 @@ import kotlin.math.sin
 
 /**
  * Shareable profile trading cards, after the Figma "Trading Cards" community file: the Team 1 cards
- * (Mint, Code), the Team 2 metal cards (Gold, Silver) and the Personal cards (Bloom, Pop).
- * The public web page (web/u.html, web/card.css) draws the same six designs.
+ * (Mint, Code), the Team 2 metal cards (Gold, Silver) and the Personal cards (Bloom, Pop); and the
+ * collector cards (Ember, Tide, Grove) with three holographic ones (Rainbow, Gold Holo, Aurora), see
+ * CollectorCards.kt. Exactly three are free; the rest come with Relay Verified.
+ * The public web page (web/u.html, web/card.css) draws the same designs.
  */
-enum class CardDesign(val key: String, val label: String, val premium: Boolean) {
+enum class CardDesign(val key: String, val label: String, val premium: Boolean, val holo: Boolean = false) {
     MINT("mint", "Mint", false),
     BLOOM("bloom", "Bloom", false),
     POP("pop", "Pop", false),
     CODE("code", "Code", true),
     GOLD("gold", "Gold", true),
     SILVER("silver", "Silver", true),
+    EMBER("ember", "Ember", true),
+    TIDE("tide", "Tide", true),
+    GROVE("grove", "Grove", true),
+    RAINBOW("rainbow", "Rainbow Holo", true, holo = true),
+    GOLD_HOLO("goldholo", "Gold Holo", true, holo = true),
+    AURORA("aurora", "Aurora Holo", true, holo = true),
 }
 
 object CardDesigns {
@@ -113,14 +121,14 @@ const val CARD_RATIO = 696f / 1080f
 
 /** Cards are laid out on a 330 × 512 grid and scaled to whatever width they get. */
 @Stable
-private class CardUnits(private val unit: Dp, private val density: Density) {
+internal class CardUnits(private val unit: Dp, private val density: Density) {
     fun d(v: Float): Dp = unit * v
     fun d(v: Int): Dp = unit * v.toFloat()
     fun s(v: Float): TextUnit = with(density) { (unit * v).toSp() }
 }
 
 @Composable
-fun TradingCard(design: CardDesign, face: CardFace, qr: ImageBitmap, modifier: Modifier = Modifier) {
+fun TradingCard(design: CardDesign, face: CardFace, qr: ImageBitmap, modifier: Modifier = Modifier, animated: Boolean = false) {
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier
@@ -135,6 +143,12 @@ fun TradingCard(design: CardDesign, face: CardFace, qr: ImageBitmap, modifier: M
             CardDesign.SILVER -> MetalCard(face, qr, u, SilverMetal)
             CardDesign.BLOOM -> PlayCard(face, qr, u, BloomPlay)
             CardDesign.POP -> PlayCard(face, qr, u, PopPlay)
+            CardDesign.EMBER -> CollectorCard(face, qr, u, EmberStyle, animated)
+            CardDesign.TIDE -> CollectorCard(face, qr, u, TideStyle, animated)
+            CardDesign.GROVE -> CollectorCard(face, qr, u, GroveStyle, animated)
+            CardDesign.RAINBOW -> CollectorCard(face, qr, u, RainbowStyle, animated)
+            CardDesign.GOLD_HOLO -> GoldHoloCard(face, qr, u, animated)
+            CardDesign.AURORA -> AuroraHoloCard(face, qr, u, animated)
         }
     }
 }
@@ -143,7 +157,7 @@ fun TradingCard(design: CardDesign, face: CardFace, qr: ImageBitmap, modifier: M
 
 /** The person's photo, cropped to fill; initials on [backdrop] while it loads or when there is none. */
 @Composable
-private fun CardPhoto(face: CardFace, u: CardUnits, backdrop: Brush, modifier: Modifier = Modifier) {
+internal fun CardPhoto(face: CardFace, u: CardUnits, backdrop: Brush, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     // Software bitmaps, so the card can be drawn into a saved or shared image.
     val request = remember(face.photo) {
@@ -165,14 +179,14 @@ internal fun initialsOf(name: String): String =
 
 /** The QR on white, drawn pixel-sharp so it scans from the screen and from saved images. */
 @Composable
-private fun QrTile(qr: ImageBitmap, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(0.dp), pad: Dp = 0.dp) {
+internal fun QrTile(qr: ImageBitmap, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(0.dp), pad: Dp = 0.dp) {
     Box(modifier.size(size).clip(shape).background(Color.White).padding(pad)) {
         Image(qr, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
     }
 }
 
 @Composable
-private fun RelayMark(size: Dp, tint: Color, modifier: Modifier = Modifier) {
+internal fun RelayMark(size: Dp, tint: Color, modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(R.drawable.relay_mark),
         contentDescription = null,
@@ -181,12 +195,12 @@ private fun RelayMark(size: Dp, tint: Color, modifier: Modifier = Modifier) {
     )
 }
 
-private fun cardText(size: TextUnit, color: Color, weight: FontWeight = FontWeight.Normal, family: FontFamily = TalkoraFontFamily, italic: Boolean = false) =
+internal fun cardText(size: TextUnit, color: Color, weight: FontWeight = FontWeight.Normal, family: FontFamily = TalkoraFontFamily, italic: Boolean = false) =
     TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = family, fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal)
 
 /** One line that shrinks to fit, for names of any length. */
 @Composable
-private fun FitLine(text: String, style: TextStyle, min: TextUnit, modifier: Modifier = Modifier) {
+internal fun FitLine(text: String, style: TextStyle, min: TextUnit, modifier: Modifier = Modifier) {
     BasicText(
         text = text,
         style = style,
@@ -198,7 +212,7 @@ private fun FitLine(text: String, style: TextStyle, min: TextUnit, modifier: Mod
     )
 }
 
-private fun linkLabel(link: String) = link.removePrefix("https://")
+internal fun linkLabel(link: String) = link.removePrefix("https://")
 
 // ---- Team 1: Mint and Code ------------------------------------------------------------------------
 

@@ -101,8 +101,8 @@ enum class VerifiedPerk(
     ),
     TRADING_CARDS(
         title = "Premium profile cards",
-        subtitle = "Code, Gold and Silver card designs",
-        detail = "Dress your shareable profile card in the Code, Gold or Silver trading-card designs. Your public card link shows it too.",
+        subtitle = "9 Premium card designs, 3 of them holographic",
+        detail = "Dress your shareable profile card in any Premium trading-card design: Code, Gold, Silver, the Ember, Tide and Grove collector cards, and the Rainbow, Gold and Aurora holographic cards. Your public card link shows it too.",
     ),
     PREMIUM_PACKS(
         title = "Verified-only packs",

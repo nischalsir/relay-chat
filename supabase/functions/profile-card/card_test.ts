@@ -17,7 +17,9 @@ Deno.test('the QR holds the public card link', () => {
 
 Deno.test('unknown designs fall back to mint', () => {
   same(shownDesign('gold'), 'gold')
-  same(shownDesign('rainbow'), 'mint')
+  same(shownDesign('aurora'), 'aurora')
+  same(shownDesign('goldholo'), 'goldholo')
+  same(shownDesign('nebula'), 'mint')
   same(shownDesign(null), 'mint')
 })
 

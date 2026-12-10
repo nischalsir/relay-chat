@@ -1,7 +1,10 @@
 // Pure helpers for the public profile card, kept apart from index.ts so they can be tested offline.
 
 export const SITE = 'https://relay-chat-1fg.pages.dev'
-export const DESIGNS = ['mint', 'bloom', 'pop', 'code', 'gold', 'silver'] as const
+export const DESIGNS = [
+  'mint', 'bloom', 'pop', 'code', 'gold', 'silver',
+  'ember', 'tide', 'grove', 'rainbow', 'goldholo', 'aurora',
+] as const
 export type Design = (typeof DESIGNS)[number]
 
 /** A Relay username from the query, or null when it could not be one. */
