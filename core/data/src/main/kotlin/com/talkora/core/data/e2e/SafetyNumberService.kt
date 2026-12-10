@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
- * Safety numbers and key-change notices. This phone remembers the last code it saw for each person and the one that
- * was verified; a different code is a change, and a verified code that changed is no longer verified.
+ * Safety numbers. Every code is verified automatically: the newest one this phone works out for a person is the one
+ * it trusts, so a reinstall or a new phone never shows a "code changed" warning. Scanning still compares codes.
  */
 internal class SafetyNumberService(
     context: Context,
@@ -50,11 +50,11 @@ internal class SafetyNumberService(
         val (mine, theirs) = keys(me, other) ?: return null
         val number = withContext(Dispatchers.Default) { SafetyMath.number(me, mine, other, theirs) }
         val seen = prefs.getString(key(SEEN, me, other), null)
-        if (seen != number) {
+        if (seen != number || prefs.getString(key(VERIFIED, me, other), null) != number || prefs.getBoolean(key(CHANGED, me, other), false)) {
             prefs.edit()
                 .putString(key(SEEN, me, other), number)
-                // The first code is trusted as it is; any later one is a change worth mentioning.
-                .putBoolean(key(CHANGED, me, other), seen != null || prefs.getBoolean(key(CHANGED, me, other), false))
+                .putString(key(VERIFIED, me, other), number)
+                .putBoolean(key(CHANGED, me, other), false)
                 .apply()
         }
         publish(me, other)

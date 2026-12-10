@@ -281,10 +281,10 @@ internal fun StickerPanel(
                         items(giftCatalog, key = { it.id }) { gift ->
                             val interaction = remember { MutableInteractionSource() }
                             val spec = remember(gift.id) { com.talkora.ui.wallet.RelayStarSticker.byId(gift.id) }
+                            // The sticker stands on its own: no tile behind it.
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = colors.surfaceElevated.copy(alpha = 0.72f),
-                                border = BorderStroke(0.75.dp, colors.divider.copy(alpha = 0.6f)),
+                                color = Color.Transparent,
                                 modifier = Modifier
                                     .pressScale(interaction, 0.88f)
                                     .clip(RoundedCornerShape(16.dp))
@@ -311,18 +311,12 @@ internal fun StickerPanel(
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     )
                                     Spacer(Modifier.height(2.dp))
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color(0xFFF59E0B).copy(alpha = 0.18f),
-                                    ) {
-                                        Text(
-                                            text = "${gift.stars} ★",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFD97706),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                        )
-                                    }
+                                    Text(
+                                        text = "${gift.stars} ${if (gift.stars == 1L) "Star" else "Stars"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFF59E0B),
+                                    )
                                 }
                             }
                         }

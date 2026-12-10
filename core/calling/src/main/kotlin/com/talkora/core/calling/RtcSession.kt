@@ -19,6 +19,8 @@ import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
+import org.webrtc.RtpCapabilities
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpParameters
@@ -137,9 +139,21 @@ internal class RtcSession(
         helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
         if (video) openCamera()
         val sender = connection.addTrack(track, listOf("talkora"))
+        // Sharp picture: keeping the frame rate at any cost made WebRTC drop to a blurry resolution as soon as the
+        // network or the encoder struggled. Balanced gives up a little of each, with more room to send.
         sender.parameters = sender.parameters.apply {
-            degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-            encodings.forEach { it.maxBitrateBps = 1_700_000 }
+            degradationPreference = RtpParameters.DegradationPreference.BALANCED
+            encodings.forEach {
+                it.maxBitrateBps = MAX_VIDEO_BPS
+                it.maxFramerate = 30
+            }
+        }
+        // The phone's hardware H.264 encoder first: it keeps 720p without heating the CPU, which software VP8 does not.
+        connection.transceivers.firstOrNull { it.sender.id() == sender.id() }?.let { transceiver ->
+            runCatching {
+                val codecs = rtc.factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
+                transceiver.setCodecPreferences(codecs.sortedBy(::codecRank))
+            }
         }
         // Both sides create it, so nobody waits for the other to announce it.
         state = connection.createDataChannel("state", DataChannel.Init().apply { negotiated = true; id = 0 })
@@ -170,7 +184,7 @@ internal class RtcSession(
         }
         val sdp = describe { connection.createOffer(it, constraints) }
         apply { connection.setLocalDescription(it, sdp) }
-        sdp.description
+        Sdp.startSharp(sdp.description)
     }
 
     suspend fun answer(offer: String): String = lock.withLock {
@@ -178,7 +192,7 @@ internal class RtcSession(
         addEarly()
         val sdp = describe { connection.createAnswer(it, MediaConstraints()) }
         apply { connection.setLocalDescription(it, sdp) }
-        sdp.description
+        Sdp.startSharp(sdp.description)
     }
 
     suspend fun answered(answer: String) = lock.withLock {
@@ -423,5 +437,75 @@ internal class RtcSession(
         override fun onRemoveStream(stream: MediaStream?) = Unit
         override fun onDataChannel(channel: DataChannel?) = Unit
         override fun onRenegotiationNeeded() = Unit
+    }
+}
+
+private const val MAX_VIDEO_BPS = 2_500_000
+
+/** H.264 High first, then H.264, VP8, VP9; repair and redundancy codecs keep their place after them. */
+private fun codecRank(codec: RtpCapabilities.CodecCapability): Int = when {
+    codec.name.equals("H264", true) && codec.parameters["profile-level-id"]?.startsWith("64") == true -> 0
+    codec.name.equals("H264", true) -> 1
+    codec.name.equals("VP8", true) -> 2
+    codec.name.equals("VP9", true) -> 3
+    else -> 4
+}
+
+/** Changes to the description sent to the other phone, which reads them for what it sends back. */
+internal object Sdp {
+    private val VIDEO_CODECS = setOf("H264", "VP8", "VP9", "AV1")
+    private const val START = "x-google-start-bitrate=1500;x-google-min-bitrate=300;x-google-max-bitrate=2500"
+
+    /**
+     * Video starts at 1.5 Mbps instead of WebRTC's cautious default, so the first seconds are not a blur while it
+     * finds out what the network can carry.
+     */
+    fun startSharp(sdp: String): String {
+        val lines = sdp.split("\r\n")
+        val out = ArrayList<String>(lines.size + 8)
+        var video = false
+        var pts = emptySet<String>()
+        var withFmtp = mutableSetOf<String>()
+        val pending = ArrayList<String>()
+
+        fun flush() {
+            // Codecs that had no fmtp line get one, right after their rtpmap.
+            if (!video) { out += pending; pending.clear(); return }
+            for (line in pending) {
+                out += line
+                if (line.startsWith("a=rtpmap:")) {
+                    val pt = line.removePrefix("a=rtpmap:").substringBefore(' ')
+                    if (pt in pts && pt !in withFmtp) out += "a=fmtp:$pt $START"
+                }
+            }
+            pending.clear()
+        }
+
+        for (line in lines) {
+            if (line.startsWith("m=")) {
+                flush()
+                video = line.startsWith("m=video")
+                if (video) {
+                    val section = lines.dropWhile { it != line }.drop(1).takeWhile { !it.startsWith("m=") }
+                    pts = section.filter { it.startsWith("a=rtpmap:") }
+                        .filter { it.substringAfter(' ').substringBefore('/').uppercase() in VIDEO_CODECS }
+                        .map { it.removePrefix("a=rtpmap:").substringBefore(' ') }.toSet()
+                    withFmtp = section.filter { it.startsWith("a=fmtp:") }
+                        .map { it.removePrefix("a=fmtp:").substringBefore(' ') }.toMutableSet()
+                }
+                pending += line
+                continue
+            }
+            if (video && line.startsWith("a=fmtp:")) {
+                val pt = line.removePrefix("a=fmtp:").substringBefore(' ')
+                if (pt in pts && "x-google-start-bitrate" !in line) {
+                    pending += "$line;$START"
+                    continue
+                }
+            }
+            pending += line
+        }
+        flush()
+        return out.joinToString("\r\n")
     }
 }

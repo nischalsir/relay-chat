@@ -109,7 +109,7 @@ object RelayGiftMessage {
 
     fun previewSummary(raw: String): String? {
         val g = parse(raw) ?: return null
-        return "${g.emoji} Sent ${g.name} (${g.stars} ★)"
+        return "${g.emoji} ${g.name} · ${g.stars} ${if (g.stars == 1L) "Star" else "Stars"}"
     }
 }
 
@@ -135,36 +135,30 @@ fun GiftMessageBubble(
         } else {
             AnimatedGiftArt(emoji = gift.emoji, accent = accent, size = 110.dp)
         }
-        Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceElevated.copy(alpha = 0.92f)) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = if (fromMe) "You sent ${gift.name}" else "Sent you ${gift.name}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = if (fromMe) "${gift.stars} ★ Stars" else "+${gift.stars} ★ added to wallet",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (fromMe) StarGoldDeep else StarEmerald,
-                )
-                gift.note?.let { note ->
-                    Text(
-                        text = "“$note”",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-            }
+        // No card or pill: the sticker, its name and how many Stars, on a clear background.
+        Text(
+            text = gift.name,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "${gift.stars} ${if (gift.stars == 1L) "Star" else "Stars"}",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = StarGold,
+        )
+        gift.note?.let { note ->
+            Text(
+                text = "“$note”",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
         }
     }
 }

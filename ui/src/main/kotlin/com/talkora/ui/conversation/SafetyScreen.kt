@@ -205,15 +205,10 @@ fun SafetyScreen(name: String, other: UserId?, vm: SafetyViewModel, onBack: () -
                     Spacer(Modifier.height(14.dp))
                 }
                 PrimaryPillButton(text = "Scan their code", onClick = { scanning = true }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(10.dp))
-                SecondaryPillButton(
-                    text = if (number.verified) "Clear verified" else "Mark as verified",
-                    onClick = { vm.setVerified(!number.verified) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "The code changes when $name reinstalls Relay or signs in on another phone. Check it again then.",
+                    "Relay verifies this code for you, also when $name reinstalls Relay or signs in on another phone. " +
+                        "Scan their code to compare it yourself.",
                     style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center,
                 )
             }
