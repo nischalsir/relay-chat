@@ -312,7 +312,8 @@ internal fun GifMessageView(gif: Gif, onClick: () -> Unit, onLongClick: () -> Un
     val url = if (android.os.Build.VERSION.SDK_INT < 28) gif.gifUrl ?: gif.url else gif.url
     val request = remember(url, plays) {
         ImageRequest.Builder(context).data(url)
-            .repeatCount(if (sticker) 3 else 2)
+            // GIFs and stickers keep playing while they are on screen, as people expect.
+            .repeatCount(-1)
             // A replay starts from the first frame rather than reusing the finished one.
             .memoryCachePolicy(if (plays == 0) CachePolicy.ENABLED else CachePolicy.WRITE_ONLY)
             .build()

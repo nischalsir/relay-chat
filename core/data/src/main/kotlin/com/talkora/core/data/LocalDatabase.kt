@@ -278,8 +278,11 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE state = 1 AND type = 'text' ORDER BY sentAt, id LIMIT 1")
     fun observeNextText(): Flow<MessageRow?>
 
-    /** Uploads have their own lane, so a long video never holds up text. */
-    @Query("SELECT * FROM messages WHERE state = 1 AND type != 'text' ORDER BY sentAt, id LIMIT 1")
+    /**
+     * Uploads have their own lane, so a long video never holds up text. GIFs, stickers, memes and places have nothing
+     * to upload and are sent straight away: picked up here they were marked failed while they were still sending.
+     */
+    @Query("SELECT * FROM messages WHERE state = 1 AND type NOT IN ('text', 'gif', 'location') ORDER BY sentAt, id LIMIT 1")
     fun observeNextMedia(): Flow<MessageRow?>
 
     @Query("SELECT media FROM messages WHERE media LIKE :pattern LIMIT 1")

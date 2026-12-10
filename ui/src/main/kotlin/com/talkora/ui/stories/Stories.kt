@@ -112,11 +112,11 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                 val showCloseStar = (!ring.mine && ring.hasCloseFriends) || (ring.mine && ring.hasCloseFriends)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(if (notesMode) 80.dp else 68.dp),
+                    modifier = Modifier.width(if (notesMode) 90.dp else 68.dp),
                 ) {
                     // Instagram-style merged Note thought-bubble overlapping the top edge of the circular profile picture.
                     Box(
-                        modifier = Modifier.width(if (notesMode) 80.dp else 68.dp),
+                        modifier = Modifier.width(if (notesMode) 90.dp else 68.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         // Circular story ring + avatar sits beneath the overlapping thought bubble.
@@ -136,7 +136,7 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                             val ringShape = if (note?.gif != null) RoundedCornerShape(20.dp) else CircleShape
                             Box(
                                 Modifier
-                                    .size(62.dp)
+                                    .size(if (notesMode) 72.dp else 62.dp)
                                     .border(
                                         width = 2.5.dp,
                                         color = when {
@@ -150,7 +150,7 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                                     )
                                     .padding(4.dp),
                             ) {
-                                NoteFace(name = ring.name, photo = ring.photo, gif = note?.gif, size = 54.dp)
+                                NoteFace(name = ring.name, photo = ring.photo, gif = note?.gif, size = if (notesMode) 64.dp else 54.dp)
                             }
                             if (ring.mine && !notesMode) {
                                 Box(
@@ -224,13 +224,13 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(88.dp)
+                        .width(96.dp)
                         .clickable { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
                 ) {
-                    Box(modifier = Modifier.width(80.dp), contentAlignment = Alignment.TopCenter) {
+                    Box(modifier = Modifier.width(90.dp), contentAlignment = Alignment.TopCenter) {
                         Box(modifier = Modifier.padding(top = 26.dp)) {
-                            Box(Modifier.size(62.dp).padding(4.dp)) {
-                                NoteFace(name = friend.name, photo = friend.photo, gif = note.gif, size = 54.dp)
+                            Box(Modifier.size(72.dp).padding(4.dp)) {
+                                NoteFace(name = friend.name, photo = friend.photo, gif = note.gif, size = 64.dp)
                             }
                             if (note.isCloseFriends) {
                                 Box(

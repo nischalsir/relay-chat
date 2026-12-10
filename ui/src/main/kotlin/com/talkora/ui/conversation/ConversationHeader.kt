@@ -193,7 +193,7 @@ internal fun ConversationHeader(
             }
         }
         Spacer(Modifier.width(8.dp))
-        // The photo in a glass circle, with the green dot while they're online.
+        // The photo in a glass circle.
         Box(
             Modifier
                 .size(44.dp)
@@ -203,18 +203,8 @@ internal fun ConversationHeader(
                 .clickable(onClick = onTitleClick),
             contentAlignment = Alignment.Center,
         ) {
+            // No green dot here: "Active now" under the name already says it.
             TalkoraAvatar(name = title, photo = photo, size = 38.dp)
-            if (isOnline && !isTyping) Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 4.dp, bottom = 4.dp)
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(colors.background)
-                    .padding(1.dp)
-                    .clip(CircleShape)
-                    .background(colors.toggleOn),
-            )
         }
     }
 }
