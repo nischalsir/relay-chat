@@ -442,7 +442,9 @@ private fun PinField(pin: String, onChange: (String) -> Unit, problem: String?, 
             value = pin,
             onValueChange = { typed -> onChange(typed.filter(Char::isDigit).take(ChatBackups.PIN_LENGTH)) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+            // A plain number pad: a password field brings up the password manager's saved passwords over the PIN.
+            // The digits still only ever show as dots.
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (pin.length == ChatBackups.PIN_LENGTH) onDone() }),
             modifier = Modifier
                 .fillMaxWidth()
