@@ -1,6 +1,5 @@
 package com.talkora.ui.conversation
 
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
@@ -124,7 +123,7 @@ internal fun MessageActionBar(
                     .clip(CircleShape)
                     .background(colors.glass)
                     .border(0.5.dp, colors.glassBorder, CircleShape)
-                    .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f))
+                    .animateContentSize(androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 val style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontFeatureSettings = "tnum")
@@ -183,11 +182,10 @@ private fun AnimatedBarIcon(action: (() -> Unit)?, content: @Composable (() -> U
     }
 }
 
-/** One smooth, unbouncy spring for the pill's width, so it never overshoots and comes back. */
-private val PillSpring = androidx.compose.animation.core.spring(
-    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-    visibilityThreshold = androidx.compose.ui.unit.IntSize.VisibilityThreshold,
+/** The pill's width change: a short ease that ends cleanly (a spring crawled through its last pixels and looked stuck). */
+private val PillSpring = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntSize>(
+    durationMillis = 220,
+    easing = androidx.compose.animation.core.FastOutSlowInEasing,
 )
 
 @Composable
