@@ -104,7 +104,12 @@ fun SoftPillTextField(
         }
         Surface(
             shape = RoundedCornerShape(cornerRadius),
-            color = if (isError) colors.destructiveSoft else colors.surfaceSubtle,
+            // On a grouped (grey) page the field is the kit's white card; elsewhere the soft fill.
+            color = when {
+                isError -> colors.destructiveSoft
+                LocalGroupedPage.current -> colors.groupedCard
+                else -> colors.surfaceSubtle
+            },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(

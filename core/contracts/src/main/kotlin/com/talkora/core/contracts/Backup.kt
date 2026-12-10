@@ -11,6 +11,18 @@ data class BackupStatus(
     val running: Boolean = false,
 )
 
+/** How often this phone backs up by itself. */
+enum class BackupFrequency(val days: Int, val label: String) {
+    OFF(0, "Off"), DAILY(1, "Daily"), WEEKLY(7, "Weekly"), MONTHLY(30, "Monthly"),
+}
+
+/** When the automatic backup may run: how often, whether mobile data may be used, and whether to wait for charging. */
+data class AutoBackup(
+    val frequency: BackupFrequency = BackupFrequency.DAILY,
+    val mobileData: Boolean = false,
+    val onlyWhileCharging: Boolean = true,
+)
+
 /** A backup in the account that this phone could restore. */
 data class BackupOffer(val madeAt: Instant?, val sizeBytes: Long?, val triesLeft: Int)
 
@@ -22,8 +34,8 @@ sealed interface RestoreOutcome {
 }
 
 /**
- * Encrypted backups of messages (not photos or videos), locked with a 6-digit PIN. Made once a day on Wi-Fi while
- * charging, or when asked. A new phone can restore them after signing in.
+ * Encrypted backups of messages (not photos or videos), locked with a 6-digit PIN. Made by themselves as [auto] says
+ * (daily on Wi-Fi while charging unless changed), or when asked. A new phone can restore them after signing in.
  */
 interface ChatBackups {
     val status: StateFlow<BackupStatus>
@@ -38,6 +50,11 @@ interface ChatBackups {
     suspend fun turnOff(): AppResult<Unit>
     suspend fun restore(pin: String): AppResult<RestoreOutcome>
     fun notNow()
+
+    /** The automatic backup's settings on this phone. */
+    val auto: StateFlow<AutoBackup> get() = kotlinx.coroutines.flow.MutableStateFlow(AutoBackup())
+    /** Saves new automatic-backup settings and plans the next backup by them. */
+    fun setAuto(auto: AutoBackup) {}
 
     companion object {
         const val PIN_LENGTH = 6

@@ -249,6 +249,20 @@ object TalkoraIcons {
         }
     }
 
+    /** Three arcs over a dot. */
+    val Wifi: ImageVector by lazy {
+        strokeIcon("Wifi") {
+            strokePath {
+                moveTo(3.5f, 9.5f); curveTo(8.2f, 5.2f, 15.8f, 5.2f, 20.5f, 9.5f)
+                moveTo(6.4f, 12.6f); curveTo(9.6f, 9.8f, 14.4f, 9.8f, 17.6f, 12.6f)
+                moveTo(9.3f, 15.6f); curveTo(10.9f, 14.3f, 13.1f, 14.3f, 14.7f, 15.6f)
+            }
+            strokePath {
+                moveTo(12f, 18.6f); lineTo(12.01f, 18.6f)
+            }
+        }
+    }
+
     val Clock: ImageVector by lazy {
         strokeIcon("Clock") {
             strokePath {

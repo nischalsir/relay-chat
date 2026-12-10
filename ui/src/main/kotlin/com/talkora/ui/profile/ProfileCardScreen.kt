@@ -173,141 +173,143 @@ fun MyCodeScreen(
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        SubScreenTopBar(title = "My QR code", onBack = onBack)
-        Spacer(Modifier.height(20.dp))
-
-        TiltingCard(
+    com.talkora.ui.components.GroupedPage {
+        Column(
             Modifier
-                .fillMaxWidth(0.84f)
-                .widthIn(max = 360.dp),
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TradingCard(
-                design = shown,
-                face = face,
-                qr = qr,
-                // Recorded so Share and Save draw exactly what is on screen.
-                modifier = Modifier.drawWithContent {
-                    layer.record { this@drawWithContent.drawContent() }
-                    drawLayer(layer)
-                },
-            )
-        }
+            SubScreenTopBar(title = "My QR code", onBack = onBack)
+            Spacer(Modifier.height(20.dp))
 
-        if (shown != saved) {
-            Spacer(Modifier.height(16.dp))
-            LapsedNotice(saved, onRenew = { verified.onRequirePerk(VerifiedPerk.TRADING_CARDS) })
-        }
-        vm.problem?.let { problem ->
-            Spacer(Modifier.height(12.dp))
-            Text(
-                problem,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.destructive,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Spacer(Modifier.height(22.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CardAction(TalkoraIcons.Forward, "Share card", busy = exporting, modifier = Modifier.weight(1f)) {
-                withCardImage { bitmap -> shareCard(context, bitmap, username, link) }
-            }
-            CardAction(TalkoraIcons.Copy, "Copy link", modifier = Modifier.weight(1f)) {
-                copyLink(context, link)
-                val note = if (public) "Link copied" else "Link copied. Turn on Public card so it shows your card."
-                Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
-            }
-            CardAction(TalkoraIcons.Download, "Save image", busy = exporting, modifier = Modifier.weight(1f)) {
-                withCardImage { bitmap ->
-                    val ok = saveCard(context, bitmap, username)
-                    Toast.makeText(context, if (ok) "Card saved to Pictures/Relay" else "Couldn't save the card", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-        Spacer(Modifier.height(26.dp))
-        SectionTitle("Card design")
-        Spacer(Modifier.height(10.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(CardDesign.entries, key = { it.key }) { design ->
-                DesignChoice(
-                    design = design,
+            TiltingCard(
+                Modifier
+                    .fillMaxWidth(0.84f)
+                    .widthIn(max = 360.dp),
+            ) {
+                TradingCard(
+                    design = shown,
                     face = face,
                     qr = qr,
-                    selected = design == saved,
-                    locked = CardDesigns.locked(design, verified.isVerified),
-                    onClick = {
-                        when {
-                            CardDesigns.locked(design, verified.isVerified) -> verified.onRequirePerk(VerifiedPerk.TRADING_CARDS)
-                            design != saved -> vm.save(design, public)
-                        }
+                    // Recorded so Share and Save draw exactly what is on screen.
+                    modifier = Modifier.drawWithContent {
+                        layer.record { this@drawWithContent.drawContent() }
+                        drawLayer(layer)
                     },
                 )
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Mint, Bloom and Pop are free. Code, Gold and Silver come with Relay Verified.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.fillMaxWidth(),
-        )
 
-        Spacer(Modifier.height(22.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceSubtle, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Public card", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (public) {
-                            "Anyone with your link sees this card: your photo, name and @username."
-                        } else {
-                            "Off: your link only shows @$username. Turn on to show this card on the web."
+            if (shown != saved) {
+                Spacer(Modifier.height(16.dp))
+                LapsedNotice(saved, onRenew = { verified.onRequirePerk(VerifiedPerk.TRADING_CARDS) })
+            }
+            vm.problem?.let { problem ->
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    problem,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.destructive,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardAction(TalkoraIcons.Forward, "Share card", busy = exporting, modifier = Modifier.weight(1f)) {
+                    withCardImage { bitmap -> shareCard(context, bitmap, username, link) }
+                }
+                CardAction(TalkoraIcons.Copy, "Copy link", modifier = Modifier.weight(1f)) {
+                    copyLink(context, link)
+                    val note = if (public) "Link copied" else "Link copied. Turn on Public card so it shows your card."
+                    Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+                }
+                CardAction(TalkoraIcons.Download, "Save image", busy = exporting, modifier = Modifier.weight(1f)) {
+                    withCardImage { bitmap ->
+                        val ok = saveCard(context, bitmap, username)
+                        Toast.makeText(context, if (ok) "Card saved to Pictures/Relay" else "Couldn't save the card", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(26.dp))
+            SectionTitle("Card design")
+            Spacer(Modifier.height(10.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(CardDesign.entries, key = { it.key }) { design ->
+                    DesignChoice(
+                        design = design,
+                        face = face,
+                        qr = qr,
+                        selected = design == saved,
+                        locked = CardDesigns.locked(design, verified.isVerified),
+                        onClick = {
+                            when {
+                                CardDesigns.locked(design, verified.isVerified) -> verified.onRequirePerk(VerifiedPerk.TRADING_CARDS)
+                                design != saved -> vm.save(design, public)
+                            }
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                com.talkora.ui.components.IosSwitch(checked = public, onCheckedChange = { vm.save(null, it) })
             }
-        }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Mint, Bloom and Pop are free. Code, Gold and Silver come with Relay Verified.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Friends scan your card in Relay (Settings → My QR code → Scan a code), or open the link, to add you.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(16.dp))
-        Surface(
-            onClick = onScan,
-            shape = RoundedCornerShape(24.dp),
-            color = colors.accent,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("Scan a code", style = MaterialTheme.typography.titleSmall, color = colors.onAccent)
+            Spacer(Modifier.height(22.dp))
+            Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceSubtle, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Public card", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (public) {
+                                "Anyone with your link sees this card: your photo, name and @username."
+                            } else {
+                                "Off: your link only shows @$username. Turn on to show this card on the web."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    com.talkora.ui.components.IosSwitch(checked = public, onCheckedChange = { vm.save(null, it) })
+                }
             }
+
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "Friends scan your card in Relay (Settings → My QR code → Scan a code), or open the link, to add you.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            Surface(
+                onClick = onScan,
+                shape = RoundedCornerShape(24.dp),
+                color = colors.accent,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("Scan a code", style = MaterialTheme.typography.titleSmall, color = colors.onAccent)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -385,18 +387,18 @@ private fun CardAction(icon: ImageVector, label: String, modifier: Modifier = Mo
     Surface(
         onClick = onClick,
         enabled = !busy,
-        shape = RoundedCornerShape(20.dp),
-        color = colors.surfaceSubtle,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.groupedCard,
         modifier = modifier.height(72.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (busy) {
                 CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
             } else {
-                Icon(icon, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.height(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.accent)
         }
     }
 }

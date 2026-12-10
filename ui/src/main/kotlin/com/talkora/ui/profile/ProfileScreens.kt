@@ -657,173 +657,159 @@ fun EditProfileScreen(
 
     // Same layout as Set up profile: title, line of help, photo in the middle, then the fields in its order
     // (username, display name, bio), followed by the extras only an existing profile has.
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
         ) {
-            SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "Edit profile",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Update how friends see you on Relay.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(24.dp))
+            SubScreenTopBar(title = "Edit profile", onBack = onBack)
+            Spacer(Modifier.height(20.dp))
 
-        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box {
-                DashedAvatarPicker(
-                    name = displayName.ifBlank { username.ifBlank { "You" } },
-                    photo = me?.photo,
-                    localUri = null,
-                    onClick = { pickPhoto() },
-                )
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    DashedAvatarPicker(
+                        name = displayName.ifBlank { username.ifBlank { "You" } },
+                        photo = me?.photo,
+                        localUri = null,
+                        onClick = { pickPhoto() },
+                    )
+                    Surface(
+                        onClick = { pickPhoto() },
+                        shape = CircleShape,
+                        color = colors.accent,
+                        border = BorderStroke(3.dp, colors.groupedBackground),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(32.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(TalkoraIcons.Camera, contentDescription = "Change profile photo", tint = colors.onAccent, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+                // The kit's "Set New Photo" link under the picture.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    TextButton(onClick = { pickPhoto() }) {
+                        Text(if (me?.photo != null) "Set new photo" else "Add photo", color = colors.accent, fontWeight = FontWeight.Medium)
+                    }
+                    if (me?.photo != null) {
+                        TextButton(onClick = onRemovePhoto) {
+                            Text("Remove", color = colors.destructive)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            if (uiState.error != null) {
+                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+                Spacer(Modifier.height(16.dp))
+            }
+            if (uiState.message != null) {
                 Surface(
-                    onClick = { pickPhoto() },
-                    shape = CircleShape,
-                    color = colors.accent,
-                    border = BorderStroke(3.dp, colors.background),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(32.dp),
+                    onClick = onDismissFeedback,
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.accentSoft,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Camera, contentDescription = "Change profile photo", tint = colors.onAccent, modifier = Modifier.size(14.dp))
-                    }
+                    Text(
+                        text = uiState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accent,
+                        modifier = Modifier.padding(14.dp),
+                    )
                 }
+                Spacer(Modifier.height(16.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                TextButton(onClick = { pickPhoto() }) {
-                    Text(if (me?.photo != null) "Change photo" else "Add photo", color = colors.accent)
-                }
-                if (me?.photo != null) {
-                    TextButton(onClick = onRemovePhoto) {
-                        Text("Remove", color = colors.destructive)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-            Spacer(Modifier.height(16.dp))
-        }
-        if (uiState.message != null) {
-            Surface(
-                onClick = onDismissFeedback,
-                shape = RoundedCornerShape(16.dp),
-                color = colors.accentSoft,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = uiState.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.accent,
-                    modifier = Modifier.padding(14.dp),
+            SoftPillTextField(
+                value = if (usernameLocked) "@$username" else username,
+                onValueChange = { input ->
+                    if (!usernameLocked) {
+                        username = input.removePrefix("@").lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
+                    }
+                },
+                label = "Username",
+                placeholder = "your_handle",
+                enabled = !usernameLocked,
+                isError = !usernameLocked && username.isNotEmpty() && !Regex("^[a-z0-9_]{3,20}$").matches(username),
+                supportingText = usernameHint,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            )
+            if (usernameLocked && !verified.isVerified) {
+                Spacer(Modifier.height(6.dp))
+                VerifiedHintChip(
+                    text = "Change every 3 days with Verified",
+                    onClick = { verified.onRequirePerk(VerifiedPerk.FASTER_USERNAME) },
                 )
             }
-            Spacer(Modifier.height(16.dp))
-        }
+            Spacer(Modifier.height(14.dp))
+            SoftPillTextField(
+                value = displayName,
+                onValueChange = { displayName = it.take(50) },
+                label = "Display name",
+                placeholder = "How others see you",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            )
+            Spacer(Modifier.height(14.dp))
+            SoftPillTextField(
+                value = bio,
+                onValueChange = { bio = it.take(maxBio) },
+                label = "Bio (optional)",
+                placeholder = "A short note about you",
+                singleLine = false,
+                maxLines = 5,
+                cornerRadius = 20.dp,
+                supportingText = "${bio.length}/$maxBio",
+            )
+            if (!verified.isVerified && bio.length >= 130) {
+                Spacer(Modifier.height(6.dp))
+                VerifiedHintChip(
+                    text = "Unlock 300-character bio with Verified",
+                    onClick = { verified.onRequirePerk(VerifiedPerk.LONGER_BIO) },
+                )
+            }
 
-        SoftPillTextField(
-            value = if (usernameLocked) "@$username" else username,
-            onValueChange = { input ->
-                if (!usernameLocked) {
-                    username = input.removePrefix("@").lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
-                }
-            },
-            label = "Username",
-            placeholder = "your_handle",
-            enabled = !usernameLocked,
-            isError = !usernameLocked && username.isNotEmpty() && !Regex("^[a-z0-9_]{3,20}$").matches(username),
-            supportingText = usernameHint,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        )
-        if (usernameLocked && !verified.isVerified) {
-            Spacer(Modifier.height(6.dp))
-            VerifiedHintChip(
-                text = "Change every 3 days with Verified",
-                onClick = { verified.onRequirePerk(VerifiedPerk.FASTER_USERNAME) },
+            Spacer(Modifier.height(24.dp))
+            CoverPhotoField(
+                cover = me?.coverPhoto,
+                onPick = { pickCover() },
+                onRemove = onRemoveCoverPhoto,
+            )
+
+            Spacer(Modifier.height(24.dp))
+            ProfileSongField(song = me?.song, busy = uiState.busy, onSet = onSetSong)
+
+            Spacer(Modifier.height(24.dp))
+            NameStyleField(current = me?.nameStyle, name = displayName, busy = uiState.busy, onSet = onSetNameStyle)
+
+            Spacer(Modifier.height(24.dp))
+            SocialLinksEditor(
+                drafts = links,
+                errors = linkErrors,
+                onChange = {
+                    links = it
+                    linkErrors = emptyMap()
+                },
+            )
+
+            Spacer(Modifier.height(24.dp))
+            PrimaryPillButton(
+                text = "Save changes",
+                loading = uiState.busy,
+                onClick = {
+                    val result = SocialLinkRules.check(links)
+                    linkErrors = result.errors
+                    if (result.errors.isEmpty()) onSave(username, displayName, bio, result.links)
+                },
             )
         }
-        Spacer(Modifier.height(14.dp))
-        SoftPillTextField(
-            value = displayName,
-            onValueChange = { displayName = it.take(50) },
-            label = "Display name",
-            placeholder = "How others see you",
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        )
-        Spacer(Modifier.height(14.dp))
-        SoftPillTextField(
-            value = bio,
-            onValueChange = { bio = it.take(maxBio) },
-            label = "Bio (optional)",
-            placeholder = "A short note about you",
-            singleLine = false,
-            maxLines = 5,
-            cornerRadius = 20.dp,
-            supportingText = "${bio.length}/$maxBio",
-        )
-        if (!verified.isVerified && bio.length >= 130) {
-            Spacer(Modifier.height(6.dp))
-            VerifiedHintChip(
-                text = "Unlock 300-character bio with Verified",
-                onClick = { verified.onRequirePerk(VerifiedPerk.LONGER_BIO) },
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
-        CoverPhotoField(
-            cover = me?.coverPhoto,
-            onPick = { pickCover() },
-            onRemove = onRemoveCoverPhoto,
-        )
-
-        Spacer(Modifier.height(24.dp))
-        ProfileSongField(song = me?.song, busy = uiState.busy, onSet = onSetSong)
-
-        Spacer(Modifier.height(24.dp))
-        NameStyleField(current = me?.nameStyle, name = displayName, busy = uiState.busy, onSet = onSetNameStyle)
-
-        Spacer(Modifier.height(24.dp))
-        SocialLinksEditor(
-            drafts = links,
-            errors = linkErrors,
-            onChange = {
-                links = it
-                linkErrors = emptyMap()
-            },
-        )
-
-        Spacer(Modifier.height(24.dp))
-        PrimaryPillButton(
-            text = "Save changes",
-            loading = uiState.busy,
-            onClick = {
-                val result = SocialLinkRules.check(links)
-                linkErrors = result.errors
-                if (result.errors.isEmpty()) onSave(username, displayName, bio, result.links)
-            },
-        )
     }
 }
 
@@ -969,117 +955,119 @@ fun NotificationSettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        SubScreenTopBar(title = "Notifications", onBack = onBack)
-        Spacer(Modifier.height(18.dp))
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            SubScreenTopBar(title = "Notifications", onBack = onBack)
+            Spacer(Modifier.height(18.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-            Spacer(Modifier.height(12.dp))
-        }
-
-        if (!notifGranted) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = colors.accentSoft,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Notifications are off on this device",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.accent,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Allow notifications so new messages and incoming calls can alert you when Relay is closed.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textPrimary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    val mustOpenSettings = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notifDeniedOnce
-                    PrimaryPillButton(
-                        text = if (mustOpenSettings) "Open notification settings" else "Allow notifications",
-                        onClick = {
-                            if (mustOpenSettings) openNotifSettings() else showNotifRationale = true
-                        },
-                    )
-                }
+            if (uiState.error != null) {
+                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(16.dp))
-        }
 
-        SettingsSectionCard(title = "In-app preferences") {
-            SettingsToggleRow(
-                icon = TalkoraIcons.ChatBubble,
-                title = "Message notifications",
-                subtitle = "Alerts for new direct messages",
-                checked = uiState.settings.messageNotifications,
-                onCheckedChange = { checked ->
-                    onUpdateSettings { it.copy(messageNotifications = checked) }
-                },
-                showDivider = true,
-            )
-            SettingsToggleRow(
-                icon = TalkoraIcons.Phone,
-                title = "Call notifications",
-                subtitle = "Incoming and missed call alerts",
-                checked = uiState.settings.callNotifications,
-                onCheckedChange = { checked ->
-                    onUpdateSettings { it.copy(callNotifications = checked) }
-                },
-                showDivider = true,
-            )
-            SettingsToggleRow(
-                icon = TalkoraIcons.Eye,
-                title = "Show message preview",
-                subtitle = "Display sender text in notification banners",
-                checked = uiState.settings.showPreview,
-                onCheckedChange = { checked ->
-                    onUpdateSettings { it.copy(showPreview = checked) }
-                },
-            )
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        SoundSettings()
-
-        Spacer(Modifier.height(18.dp))
-
-        SettingsSectionCard(title = "Android system channels") {
-            SettingsRow(
-                icon = TalkoraIcons.Settings,
-                title = "App notification settings",
-                subtitle = "Customize sounds, vibration & channels",
-                onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            if (!notifGranted) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.accentSoft,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Notifications are off on this device",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.accent,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Allow notifications so new messages and incoming calls can alert you when Relay is closed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textPrimary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val mustOpenSettings = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notifDeniedOnce
+                        PrimaryPillButton(
+                            text = if (mustOpenSettings) "Open notification settings" else "Allow notifications",
+                            onClick = {
+                                if (mustOpenSettings) openNotifSettings() else showNotifRationale = true
+                            },
+                        )
                     }
-                    runCatching { context.startActivity(intent) }
-                },
-                showDivider = !canUseFullScreenIntent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
-            )
-            if (!canUseFullScreenIntent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                SettingsRow(
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            SettingsSectionCard(title = "In-app preferences") {
+                SettingsToggleRow(
+                    icon = TalkoraIcons.ChatBubble,
+                    title = "Message notifications",
+                    subtitle = "Alerts for new direct messages",
+                    checked = uiState.settings.messageNotifications,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(messageNotifications = checked) }
+                    },
+                    showDivider = true,
+                )
+                SettingsToggleRow(
                     icon = TalkoraIcons.Phone,
-                    title = "Full-screen incoming calls",
-                    subtitle = "Disabled — calls will appear as heads-up banners",
+                    title = "Call notifications",
+                    subtitle = "Incoming and missed call alerts",
+                    checked = uiState.settings.callNotifications,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(callNotifications = checked) }
+                    },
+                    showDivider = true,
+                )
+                SettingsToggleRow(
+                    icon = TalkoraIcons.Eye,
+                    title = "Show message preview",
+                    subtitle = "Display sender text in notification banners",
+                    checked = uiState.settings.showPreview,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(showPreview = checked) }
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            SoundSettings()
+
+            Spacer(Modifier.height(18.dp))
+
+            SettingsSectionCard(title = "Android system channels") {
+                SettingsRow(
+                    icon = TalkoraIcons.Settings,
+                    title = "App notification settings",
+                    subtitle = "Customize sounds, vibration & channels",
                     onClick = {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                            data = android.net.Uri.parse("package:${context.packageName}")
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
                         runCatching { context.startActivity(intent) }
                     },
+                    showDivider = !canUseFullScreenIntent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
                 )
+                if (!canUseFullScreenIntent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    SettingsRow(
+                        icon = TalkoraIcons.Phone,
+                        title = "Full-screen incoming calls",
+                        subtitle = "Disabled — calls will appear as heads-up banners",
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                data = android.net.Uri.parse("package:${context.packageName}")
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                    )
+                }
             }
         }
     }
@@ -1113,85 +1101,87 @@ fun PrivacySettingsScreen(
     var vaultSet by remember { mutableStateOf(PrivacyFlags.hasVaultCode(context)) }
     var editingVault by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        SubScreenTopBar(title = "Privacy", onBack = onBack)
-        Spacer(Modifier.height(18.dp))
-
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-            Spacer(Modifier.height(12.dp))
-        }
-
-        SettingsSectionCard(title = "Activity visibility") {
-            SettingsToggleRow(
-                icon = TalkoraIcons.Clock,
-                title = "Share last seen & online",
-                subtitle = "Let contacts see when you're active",
-                checked = uiState.settings.shareLastSeen,
-                onCheckedChange = { checked ->
-                    onUpdateSettings { it.copy(shareLastSeen = checked) }
-                },
-                showDivider = true,
-            )
-            SettingsToggleRow(
-                icon = TalkoraIcons.DoubleCheck,
-                title = "Read receipts",
-                subtitle = "Show blue checkmarks when you read messages",
-                checked = uiState.settings.shareReadReceipts,
-                onCheckedChange = { checked ->
-                    onUpdateSettings { it.copy(shareReadReceipts = checked) }
-                },
-            )
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        lockSettings?.let {
-            it()
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            SubScreenTopBar(title = "Privacy", onBack = onBack)
             Spacer(Modifier.height(18.dp))
-        }
 
-        SettingsSectionCard(title = "Device protection") {
-            SettingsToggleRow(
-                icon = TalkoraIcons.Shield,
-                title = "Block screenshots",
-                subtitle = "Prevent screenshots and screen recordings inside Relay",
-                checked = blockShots,
-                onCheckedChange = { checked ->
-                    blockShots = checked
-                    PrivacyFlags.setBlockScreenshots(context, checked)
-                },
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Lock,
-                title = "Hidden locked chats",
-                subtitle = if (vaultSet) {
-                    "On. Type your secret code in Chats search to open them"
-                } else {
-                    "Set a secret code to hide Locked chats from your Chats list"
-                },
-                onClick = { editingVault = true },
-            )
-        }
+            if (uiState.error != null) {
+                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+                Spacer(Modifier.height(12.dp))
+            }
 
-        Spacer(Modifier.height(18.dp))
+            SettingsSectionCard(title = "Activity visibility") {
+                SettingsToggleRow(
+                    icon = TalkoraIcons.Clock,
+                    title = "Share last seen & online",
+                    subtitle = "Let contacts see when you're active",
+                    checked = uiState.settings.shareLastSeen,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(shareLastSeen = checked) }
+                    },
+                    showDivider = true,
+                )
+                SettingsToggleRow(
+                    icon = TalkoraIcons.DoubleCheck,
+                    title = "Read receipts",
+                    subtitle = "Show blue checkmarks when you read messages",
+                    checked = uiState.settings.shareReadReceipts,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(shareReadReceipts = checked) }
+                    },
+                )
+            }
 
-        SettingsSectionCard(title = "Safety") {
-            SettingsRow(
-                icon = TalkoraIcons.Block,
-                title = "Blocked users",
-                subtitle = "${uiState.blockedUsers.size} blocked",
-                onClick = onOpenBlockedUsers,
-            )
+            Spacer(Modifier.height(18.dp))
+
+            lockSettings?.let {
+                it()
+                Spacer(Modifier.height(18.dp))
+            }
+
+            SettingsSectionCard(title = "Device protection") {
+                SettingsToggleRow(
+                    icon = TalkoraIcons.Shield,
+                    title = "Block screenshots",
+                    subtitle = "Prevent screenshots and screen recordings inside Relay",
+                    checked = blockShots,
+                    onCheckedChange = { checked ->
+                        blockShots = checked
+                        PrivacyFlags.setBlockScreenshots(context, checked)
+                    },
+                    showDivider = true,
+                )
+                SettingsRow(
+                    icon = TalkoraIcons.Lock,
+                    title = "Hidden locked chats",
+                    subtitle = if (vaultSet) {
+                        "On. Type your secret code in Chats search to open them"
+                    } else {
+                        "Set a secret code to hide Locked chats from your Chats list"
+                    },
+                    onClick = { editingVault = true },
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            SettingsSectionCard(title = "Safety") {
+                SettingsRow(
+                    icon = TalkoraIcons.Block,
+                    title = "Blocked users",
+                    subtitle = "${uiState.blockedUsers.size} blocked",
+                    onClick = onOpenBlockedUsers,
+                )
+            }
         }
     }
 
@@ -1208,56 +1198,58 @@ fun BlockedUsersScreen(
     onDismissFeedback: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        SubScreenTopBar(title = "Blocked users", onBack = onBack)
-        Spacer(Modifier.height(16.dp))
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            SubScreenTopBar(title = "Blocked users", onBack = onBack)
+            Spacer(Modifier.height(16.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-            Spacer(Modifier.height(12.dp))
-        }
+            if (uiState.error != null) {
+                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+                Spacer(Modifier.height(12.dp))
+            }
 
-        if (uiState.blockedUsers.isEmpty()) {
-            TalkoraEmptyState(
-                icon = TalkoraIcons.Block,
-                title = "No blocked users",
-                subtitle = "People you block cannot message or call you.",
-            )
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(uiState.blockedUsers, key = { it.id.value }) { user ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.surfaceSubtle,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+            if (uiState.blockedUsers.isEmpty()) {
+                TalkoraEmptyState(
+                    icon = TalkoraIcons.Block,
+                    title = "No blocked users",
+                    subtitle = "People you block cannot message or call you.",
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(uiState.blockedUsers, key = { it.id.value }) { user ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceSubtle,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            TalkoraAvatar(name = user.displayName, photo = user.photo, size = 44.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.textPrimary,
-                                )
-                                Text(
-                                    text = "@${user.username}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
-                                )
-                            }
-                            TextButton(onClick = { onUnblock(user.id) }) {
-                                Text("Unblock", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TalkoraAvatar(name = user.displayName, photo = user.photo, size = 44.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = user.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.textPrimary,
+                                    )
+                                    Text(
+                                        text = "@${user.username}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                                TextButton(onClick = { onUnblock(user.id) }) {
+                                    Text("Unblock", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -1320,109 +1312,111 @@ fun AccountSecurityScreen(
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        SubScreenTopBar(title = "Account & security", onBack = onBack)
-        Spacer(Modifier.height(18.dp))
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            SubScreenTopBar(title = "Account & security", onBack = onBack)
+            Spacer(Modifier.height(18.dp))
 
-        if (uiState.error != null) {
-            TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
-            Spacer(Modifier.height(12.dp))
-        }
-        if (uiState.message != null) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.accentSoft,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = uiState.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.accent,
-                    modifier = Modifier.padding(14.dp),
-                )
+            if (uiState.error != null) {
+                TalkoraErrorBanner(message = uiState.error, onDismiss = onDismissFeedback)
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(12.dp))
-        }
+            if (uiState.message != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.accentSoft,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = uiState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accent,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
-        SettingsSectionCard(title = "Passkeys") {
-            SettingsRow(
-                icon = TalkoraIcons.Shield,
-                title = "Add a passkey",
-                subtitle = "Sign in with your fingerprint or screen lock when logged out",
-                onClick = if (uiState.busy) null else onAddPasskey,
-                showDivider = uiState.passkeys.isNotEmpty(),
-            )
-            uiState.passkeys.forEachIndexed { idx, pk ->
-                val addedLabel = (pk.lastUsedAt ?: pk.createdAt).formatChatListTime()
-                val sub = if (pk.lastUsedAt != null) "Last used $addedLabel · Tap to remove" else "Added $addedLabel · Tap to remove"
+            SettingsSectionCard(title = "Passkeys") {
                 SettingsRow(
-                    icon = TalkoraIcons.Lock,
-                    title = pk.friendlyName?.takeIf { it.isNotBlank() } ?: "Passkey",
-                    subtitle = sub,
-                    showChevron = false,
-                    onClick = if (uiState.busy) null else ({ deletePasskeyTarget = pk }),
-                    showDivider = idx < uiState.passkeys.lastIndex,
+                    icon = TalkoraIcons.Shield,
+                    title = "Add a passkey",
+                    subtitle = "Sign in with your fingerprint or screen lock when logged out",
+                    onClick = if (uiState.busy) null else onAddPasskey,
+                    showDivider = uiState.passkeys.isNotEmpty(),
                 )
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        if (uiState.devices.isNotEmpty()) {
-            SettingsSectionCard(title = "Active devices") {
-                uiState.devices.forEachIndexed { idx, dev ->
-                    val seenLabel = dev.updatedAt.formatChatListTime()
-                    val ver = dev.appVersion.takeIf { it.isNotBlank() }?.let { "v$it · " }.orEmpty()
+                uiState.passkeys.forEachIndexed { idx, pk ->
+                    val addedLabel = (pk.lastUsedAt ?: pk.createdAt).formatChatListTime()
+                    val sub = if (pk.lastUsedAt != null) "Last used $addedLabel · Tap to remove" else "Added $addedLabel · Tap to remove"
                     SettingsRow(
-                        icon = TalkoraIcons.Smartphone,
-                        title = dev.model,
-                        subtitle = "${ver}Active $seenLabel · Tap to remove",
+                        icon = TalkoraIcons.Lock,
+                        title = pk.friendlyName?.takeIf { it.isNotBlank() } ?: "Passkey",
+                        subtitle = sub,
                         showChevron = false,
-                        onClick = if (uiState.busy) null else ({ revokeDeviceTarget = dev }),
-                        showDivider = idx < uiState.devices.lastIndex,
+                        onClick = if (uiState.busy) null else ({ deletePasskeyTarget = pk }),
+                        showDivider = idx < uiState.passkeys.lastIndex,
                     )
                 }
             }
+
             Spacer(Modifier.height(16.dp))
-        }
 
-        SettingsSectionCard(title = "Password & sessions") {
-            SettingsRow(
-                icon = TalkoraIcons.Lock,
-                title = "Change password",
-                subtitle = "Verified with your password and a 6-digit email code",
-                onClick = { showChangePassword = true },
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.SignOut,
-                title = "Sign out everywhere",
-                subtitle = "Revoke sessions on all devices",
-                showChevron = false,
-                onClick = { confirmSignOutMode = "all" },
-            )
-        }
+            if (uiState.devices.isNotEmpty()) {
+                SettingsSectionCard(title = "Active devices") {
+                    uiState.devices.forEachIndexed { idx, dev ->
+                        val seenLabel = dev.updatedAt.formatChatListTime()
+                        val ver = dev.appVersion.takeIf { it.isNotBlank() }?.let { "v$it · " }.orEmpty()
+                        SettingsRow(
+                            icon = TalkoraIcons.Smartphone,
+                            title = dev.model,
+                            subtitle = "${ver}Active $seenLabel · Tap to remove",
+                            showChevron = false,
+                            onClick = if (uiState.busy) null else ({ revokeDeviceTarget = dev }),
+                            showDivider = idx < uiState.devices.lastIndex,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
 
-        Spacer(Modifier.height(22.dp))
+            SettingsSectionCard(title = "Password & sessions") {
+                SettingsRow(
+                    icon = TalkoraIcons.Lock,
+                    title = "Change password",
+                    subtitle = "Verified with your password and a 6-digit email code",
+                    onClick = { showChangePassword = true },
+                    showDivider = true,
+                )
+                SettingsRow(
+                    icon = TalkoraIcons.SignOut,
+                    title = "Sign out everywhere",
+                    subtitle = "Revoke sessions on all devices",
+                    showChevron = false,
+                    onClick = { confirmSignOutMode = "all" },
+                )
+            }
 
-        SettingsSectionCard(title = "Danger zone") {
-            SettingsRow(
-                icon = TalkoraIcons.Trash,
-                title = "Delete account",
-                subtitle = "Permanently remove your profile and sign out",
-                destructive = true,
-                showChevron = false,
-                onClick = { showDeleteDialog = true },
-            )
+            Spacer(Modifier.height(22.dp))
+
+            SettingsSectionCard(title = "Danger zone") {
+                SettingsRow(
+                    icon = TalkoraIcons.Trash,
+                    title = "Delete account",
+                    subtitle = "Permanently remove your profile and sign out",
+                    destructive = true,
+                    showChevron = false,
+                    onClick = { showDeleteDialog = true },
+                )
+            }
         }
     }
 

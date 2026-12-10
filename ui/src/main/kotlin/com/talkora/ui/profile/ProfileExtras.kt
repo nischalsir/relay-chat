@@ -313,8 +313,10 @@ private fun ProfileSongSheet(
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 com.talkora.ui.components.TalkoraAvatar(name = name.ifBlank { song.title }, photo = photo, size = 72.dp)
@@ -391,5 +393,6 @@ private fun ProfileSongSheet(
                 }
             }
         }
+    }
     }
 }

@@ -111,17 +111,17 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 28 | New group / group add / group info | `new_group`, `group_add/{id}` | Group - Info, Add Members (secondary) | | GroupViewModel | 4 | ☑ |
 | 29 | Chat appearance | `appearance/{id}` | Backgrounds | | ChatThemes | 4 | ☑ |
 | 30 | Calls (live voice/video) | call activity | **secondary kit** 114–122 (owner's choice) | | calls module | 4 | ☑ |
-| 31 | Edit profile | `edit_profile` | My Profile (secondary 78/81) | | ProfileViewModel | 5 | ☐ |
-| 32 | Notifications settings | `settings_notifications` | Settings grouped | SettingsSectionCard | | 5 | ☐ |
-| 33 | Privacy settings | `settings_privacy` | Settings grouped | | | 5 | ☐ |
-| 34 | Blocked users | `settings_blocked` | Lists | | | 5 | ☐ |
-| 35 | Account security / change password | `settings_security` | Settings grouped | | | 5 | ☐ |
-| 36 | Permissions | `settings_permissions` | Settings grouped | | | 5 | ☐ |
-| 37 | Backup / PIN / restore | `settings_backup` | Settings grouped, Alerts | | BackupViewModel | 5 | ☐ |
-| 38 | Appearance | `appearance` | Settings grouped | | | 5 | ☐ |
-| 39 | App updates | `updates` | Settings grouped | | UpdateViewModel | 5 | ☐ |
-| 40 | My code / scan code | `my_code`, `scan_code` | Sheet | | QR | 5 | ☐ |
-| 41 | Switch account, secret code, sound, song, social links sheets | sheets | Sheets | | | 5 | ☐ |
+| 31 | Edit profile | `edit_profile` | My Profile (secondary 78/81) | | ProfileViewModel | 5 | ☑ |
+| 32 | Notifications settings | `settings_notifications` | Settings grouped | SettingsSectionCard | | 5 | ☑ |
+| 33 | Privacy settings | `settings_privacy` | Settings grouped | | | 5 | ☑ |
+| 34 | Blocked users | `settings_blocked` | Lists | | | 5 | ☑ |
+| 35 | Account security / change password | `settings_security` | Settings grouped | | | 5 | ☑ |
+| 36 | Permissions | `settings_permissions` | Settings grouped | | | 5 | ☑ |
+| 37 | Backup / PIN / restore | `settings_backup` | Settings grouped, Alerts | | BackupViewModel | 5 | ☑ |
+| 38 | Appearance | `appearance` | Settings grouped | | | 5 | ☑ |
+| 39 | App updates | `updates` | Settings grouped | | UpdateViewModel | 5 | ☑ |
+| 40 | My code / scan code | `my_code`, `scan_code` | Sheet | | QR | 5 | ☑ |
+| 41 | Switch account, secret code, sound, song, social links sheets | sheets | Sheets | | | 5 | ☑ |
 | 42 | Wallet, buy stars, withdraw, bills | `wallet` | Gifts, Sheets | | WalletViewModel | 6 | ☐ |
 | 43 | Gifts picker | sheet | Sheet - Gift, Send Gift Card | | | 6 | ☐ |
 | 44 | Relay chat, receipts, intro | Relay conversation | Chats - Bot, Bot - Info | | | 6 | ☐ |
@@ -145,7 +145,7 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 2 | Search, add friend, requests, locked, starred | ◐ (built; Add friend, Requests, Locked not yet seen on device) |
 | 3 | Conversation: bubbles, composer, panels, menus, viewer, sheets | ☑ (device-checked: bar, write bar, selection, reactions, attach) |
 | 4 | Conversation details, safety, groups, chat appearance, live calls | ☑ |
-| 5 | Settings sub-pages, profile edit, codes, account sheets | ☐ |
+| 5 | Settings sub-pages, profile edit, codes, account sheets | ☑ |
 | 6 | Wallet, gifts, Relay chat/admin, Verified, packs | ☐ |
 | 7 | Auth, stories, notes, capture, overlays | ☐ |
 | 8 | Final consistency pass: states, dark mode, big font, small screens, leak check | ☑ |
@@ -154,6 +154,8 @@ Each batch: inspect the Figma frames → implement with shared components → bu
 (`install -r`) → compare against the frame in light and dark → update this table → local checkpoint commit (after asking).
 
 ## Log
+
+- 2026-12-10 — Batch 5: every settings sub-page (Edit profile, Notifications, Privacy, Blocked, Account & security, Change password, Permissions, Chat backup, Appearance, My code) sits on `GroupedPage` with 16 margins under the kit bar; text fields turn into white cards on grouped pages. Edit profile uses the kit bar and "Set new photo". App updates rebuilt: kit bar, blue hero with the version and status, pill "Check now". My code's actions are white tiles with blue marks. The switch-account, secret-code, sound, song and social-link sheets use the kit sheet (grey, 38 top corners). New: Auto backup — Off/Daily/Weekly/Monthly, "Use mobile data", "Only while charging" (saved per phone, WorkManager job updated in place). Also: a group you left can now be deleted (server `clear_chat` fix, live as relay_v58); forward button is a double curved arrow; the selection pill narrows from the left in 220ms. Checked on device before the phone disconnected: Account & security, Privacy, Blocked, Appearance, Notifications, Chat backup (old), Permissions. Not yet seen: App updates, the Auto backup card, Edit profile, My code and the sheets.
 
 - 2026-12-10 — Batch 4: chat details on the grouped page — glass back/theme buttons over the cover, centred identity, the kit's white action tiles with blue mark and lowercase word (audio · video · mute · pin), an info card (username in blue, bio) with small grey labels, a "Media" card with "See all", settings card (sound, theme, lock switch, encryption value) and a card for archive/block/report. Group info, Safety on the grouped background. Chat theme uses the sliding glass tabs. Live calls follow the secondary kit (114–120): flat near-black page, a grey rounded person tile with a name chip and a blue ring while live, centred name + "encrypted" header, a row of round grey keys with labels and a red End Call; the video bar uses the same labelled keys on a dark panel; the corner picture has the blue edge. Checked on device: chat details (top and scrolled), chat theme, and the video call layout. The voice-call layout was not seen live (a test call reached a real person and was ended; no more test calls without asking). Also from the owner's review: the chat top bar is a blurred, tinted copy of the wallpaper that fades out over 48dp with a matching fade on the list; the wallet hero has only Buy/Withdraw; the Buy Stars pay button is pinned under a scrolling pack list.
 

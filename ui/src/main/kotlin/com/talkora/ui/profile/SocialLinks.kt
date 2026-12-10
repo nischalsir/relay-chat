@@ -551,8 +551,10 @@ private fun SocialPlatformSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -616,6 +618,7 @@ private fun SocialPlatformSheet(
                 }
             }
         }
+    }
     }
 }
 

@@ -1,5 +1,8 @@
 package com.talkora.ui.chats
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -185,36 +188,39 @@ fun AppUpdatesScreen(vm: UpdateViewModel, onBack: () -> Unit) {
     }
     HandleInAppInstall(vm)
     androidx.compose.runtime.LaunchedEffect(Unit) { if (update == null) vm.checkNow() }
-    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-            androidx.compose.material3.IconButton(onClick = onBack) {
-                androidx.compose.material3.Icon(com.talkora.ui.icons.TalkoraIcons.Back, contentDescription = "Back", tint = colors.textPrimary)
+    com.talkora.ui.components.GroupedPage {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        com.talkora.ui.profile.SubScreenTopBar(title = "App updates", onBack = onBack)
+        // The kit's hero: Relay's mark, the version, and how the check went.
+        com.talkora.ui.components.KitHeroCard(listOf(androidx.compose.ui.graphics.Color(0xFF4FA8FF), androidx.compose.ui.graphics.Color(0xFF2E7CF6), androidx.compose.ui.graphics.Color(0xFF1F5FD6))) {
+            com.talkora.ui.components.HeroArt(size = 72.dp) {
+                androidx.compose.material3.Icon(
+                    com.talkora.ui.icons.TalkoraIcons.Download, contentDescription = null,
+                    tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(34.dp),
+                )
             }
-            Text("App updates", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+            com.talkora.ui.components.HeroTitle(
+                title = "Relay $version",
+                subtitle = when {
+                    checking -> "Checking for a newer version…"
+                    update != null -> "A newer version is ready below."
+                    checked == false -> "Couldn't reach GitHub. Check your connection and try again."
+                    checked == true -> "This is the newest Relay."
+                    else -> "Relay looks for updates by itself every few hours."
+                },
+            )
         }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceElevated, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("You have Relay $version", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                    Text(
-                        when {
-                            checking -> "Checking for a newer version…"
-                            update != null -> "A newer version is ready below."
-                            checked == false -> "Couldn't reach GitHub. Check your connection and try again."
-                            checked == true -> "This is the newest Relay."
-                            else -> "Relay looks for updates by itself every few hours."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (checked == false && !checking) colors.destructive else colors.textSecondary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                        androidx.compose.material3.OutlinedButton(onClick = vm::checkNow, enabled = !checking, shape = CircleShape) {
-                            Text(if (checking) "Checking…" else "Check now")
-                        }
-                    }
-                }
-            }
+        com.talkora.ui.components.KitPillButton(
+            text = if (checking) "Checking…" else "Check now",
+            onClick = vm::checkNow,
+            enabled = !checking,
+            loading = checking,
+        )
             UpdateCard(
                 update = update,
                 onUpdate = { if (!vm.get(it)) runCatching { uriHandler.openUri(it.downloadUrl) } },
@@ -223,8 +229,8 @@ fun AppUpdatesScreen(vm: UpdateViewModel, onBack: () -> Unit) {
             )
             Text(
                 "Updates download inside Relay from Relay's GitHub page. Relay checks that the file is Relay, newer, and signed with the same key before Android's install screen opens. Your chats stay.",
-                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp),
             )
-        }
+    }
     }
 }

@@ -1442,6 +1442,8 @@ private fun AuthenticatedAppShell(
                     onBackUpNow = vm::backUpNow,
                     onTurnOff = vm::turnOff,
                     onClearNote = vm::clearNote,
+                    auto = vm.auto.collectAsStateWithLifecycle().value,
+                    onSetAuto = vm::setAuto,
                 )
             }
 

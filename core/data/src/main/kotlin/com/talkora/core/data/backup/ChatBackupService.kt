@@ -48,6 +48,26 @@ internal class ChatBackupService(
     override val status: StateFlow<BackupStatus> = _status.asStateFlow()
     private val _offer = MutableStateFlow<BackupOffer?>(null)
     override val offer: StateFlow<BackupOffer?> = _offer.asStateFlow()
+    private val _auto = MutableStateFlow(
+        com.talkora.core.contracts.AutoBackup(
+            frequency = runCatching { com.talkora.core.contracts.BackupFrequency.valueOf(prefs.getString(AUTO_FREQ, null) ?: "DAILY") }
+                .getOrDefault(com.talkora.core.contracts.BackupFrequency.DAILY),
+            mobileData = prefs.getBoolean(AUTO_MOBILE, false),
+            onlyWhileCharging = prefs.getBoolean(AUTO_CHARGING, true),
+        ),
+    )
+    override val auto: StateFlow<com.talkora.core.contracts.AutoBackup> = _auto.asStateFlow()
+
+    override fun setAuto(auto: com.talkora.core.contracts.AutoBackup) {
+        prefs.edit()
+            .putString(AUTO_FREQ, auto.frequency.name)
+            .putBoolean(AUTO_MOBILE, auto.mobileData)
+            .putBoolean(AUTO_CHARGING, auto.onlyWhileCharging)
+            .apply()
+        _auto.value = auto
+        // Only a phone that makes backups has one planned.
+        if (_status.value.on) schedule.start(auto)
+    }
 
     private suspend fun key(): ByteArray? = store.get(KEY)?.takeIf { it.isNotEmpty() }?.let { Base64.getDecoder().decode(it) }
 
@@ -68,7 +88,7 @@ internal class ChatBackupService(
                 info.instant("made_at")?.let { prefs.edit().putLong(MADE_AT, it.toEpochMilli()).apply() }
                 info.long("size")?.let { prefs.edit().putLong(SIZE, it).apply() }
                 _status.update { local(true).copy(running = it.running) }
-                schedule.start()
+                schedule.start(_auto.value)
             }
             _offer.value = null
         } else {
@@ -87,7 +107,7 @@ internal class ChatBackupService(
                 prefs.edit().remove(MADE_AT).remove(SIZE).apply()
                 _status.value = local(true)
                 _offer.value = null
-                schedule.start()
+                schedule.start(_auto.value)
             }
         }
         if (setUp is AppResult.Failure) return setUp
@@ -189,7 +209,7 @@ internal class ChatBackupService(
                 info.long("size")?.let { prefs.edit().putLong(SIZE, it).apply() }
                 _status.value = local(true)
                 _offer.value = null
-                schedule.start()
+                schedule.start(_auto.value)
                 afterRestore()
                 RestoreOutcome.Restored(count)
             }
@@ -214,6 +234,9 @@ internal class ChatBackupService(
         const val MADE_AT = "madeAt"
         const val SIZE = "size"
         const val NOT_NOW = "notNow"
+        const val AUTO_FREQ = "autoFrequency"
+        const val AUTO_MOBILE = "autoMobileData"
+        const val AUTO_CHARGING = "autoCharging"
     }
 
     private fun JsonObject.bool(name: String) = this[name]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() }
@@ -237,8 +260,8 @@ private suspend fun <T> tryBackup(block: suspend () -> T): AppResult<T> = try {
     AppResult.Failure(e.toAppError())
 }
 
-/** Once a day on Wi-Fi while charging. */
+/** The automatic backup, planned by its settings (daily on Wi-Fi while charging unless changed); off stops it. */
 internal interface BackupSchedule {
-    fun start()
+    fun start(auto: com.talkora.core.contracts.AutoBackup)
     fun stop()
 }

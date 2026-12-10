@@ -1,5 +1,6 @@
 package com.talkora.ui.profile
 
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -82,6 +83,8 @@ import javax.inject.Inject
 class BackupViewModel @Inject constructor(private val backups: ChatBackups) : ViewModel() {
     val status = backups.status
     val offer = backups.offer
+    val auto = backups.auto
+    fun setAuto(next: com.talkora.core.contracts.AutoBackup) = backups.setAuto(next)
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
     /** A line to show once: what happened, or what went wrong. */
@@ -176,79 +179,149 @@ fun BackupScreen(
     onBackUpNow: () -> Unit,
     onTurnOff: () -> Unit,
     onClearNote: () -> Unit,
+    auto: com.talkora.core.contracts.AutoBackup = com.talkora.core.contracts.AutoBackup(),
+    onSetAuto: (com.talkora.core.contracts.AutoBackup) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     var asking by remember { mutableStateOf<PinPurpose?>(null) }
+    var choosingFrequency by remember { mutableStateOf(false) }
     var confirmOff by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        SubScreenTopBar(title = "Chat backup", onBack = onBack)
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Your messages are end-to-end encrypted, so a new phone can't read old ones. A backup lets it: " +
-                "Relay saves your messages, locked with a 6-digit PIN, and a new phone restores them after you sign in.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(18.dp))
-
-        if (!status.on) {
-            PrimaryPillButton(text = "Turn on backup", onClick = { asking = PinPurpose.TurnOn }, loading = busy, enabled = !busy)
-        } else {
-            SettingsSectionCard(title = "Backup") {
-                SettingsRow(
-                    icon = TalkoraIcons.Refresh,
-                    title = if (status.running) "Backing up…" else "Back up now",
-                    subtitle = if (status.running) "This can take a minute" else "Last: " + backupSummary(status),
-                    onClick = { if (!busy && !status.running) onBackUpNow() },
-                    showChevron = false,
-                    showDivider = true,
-                )
-                SettingsRow(
-                    icon = TalkoraIcons.Lock,
-                    title = "Change PIN",
-                    subtitle = "The backup stays; only the PIN changes",
-                    onClick = { if (!busy) asking = PinPurpose.Change },
-                    showDivider = true,
-                )
-                SettingsRow(
-                    icon = TalkoraIcons.Trash,
-                    title = "Turn off and delete backup",
-                    destructive = true,
-                    showChevron = false,
-                    onClick = { if (!busy) confirmOff = true },
-                )
-            }
-        }
-
-        AnimatedVisibility(note != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            SubScreenTopBar(title = "Chat backup", onBack = onBack)
+            Spacer(Modifier.height(18.dp))
             Text(
-                note.orEmpty(),
+                "Your messages are end-to-end encrypted, so a new phone can't read old ones. A backup lets it: " +
+                    "Relay saves your messages, locked with a 6-digit PIN, and a new phone restores them after you sign in.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textPrimary,
-                modifier = Modifier.padding(top = 14.dp),
+                color = colors.textSecondary,
             )
-        }
+            Spacer(Modifier.height(18.dp))
 
-        Spacer(Modifier.height(22.dp))
-        SettingsSectionCard(title = "Good to know") {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    "Backs up once a day on Wi-Fi while your phone charges, and when you tap Back up now.",
-                    "Messages only. Photos, videos and files aren't in the backup.",
-                    "Disappearing and view-once messages are never backed up.",
-                    "If you forget the PIN, the backup can't be opened. After 10 wrong PINs in a row it is deleted.",
-                ).forEach { Text("•  $it", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
+            if (!status.on) {
+                PrimaryPillButton(text = "Turn on backup", onClick = { asking = PinPurpose.TurnOn }, loading = busy, enabled = !busy)
+            } else {
+                SettingsSectionCard(title = "Backup") {
+                    SettingsRow(
+                        icon = TalkoraIcons.Refresh,
+                        title = if (status.running) "Backing up…" else "Back up now",
+                        subtitle = if (status.running) "This can take a minute" else "Last: " + backupSummary(status),
+                        onClick = { if (!busy && !status.running) onBackUpNow() },
+                        showChevron = false,
+                        showDivider = true,
+                    )
+                    SettingsRow(
+                        icon = TalkoraIcons.Lock,
+                        title = "Change PIN",
+                        subtitle = "The backup stays; only the PIN changes",
+                        onClick = { if (!busy) asking = PinPurpose.Change },
+                        showDivider = true,
+                    )
+                    SettingsRow(
+                        icon = TalkoraIcons.Trash,
+                        title = "Turn off and delete backup",
+                        destructive = true,
+                        showChevron = false,
+                        onClick = { if (!busy) confirmOff = true },
+                    )
+                }
+                Spacer(Modifier.height(22.dp))
+                // Auto backup: how often, and on which connection; the rules show only while it is on.
+                SettingsSectionCard(
+                    title = "Auto backup",
+                    footer = autoBackupFooter(auto),
+                ) {
+                    SettingsRow(
+                        icon = TalkoraIcons.Clock,
+                        title = "Back up automatically",
+                        value = auto.frequency.label,
+                        onClick = { choosingFrequency = true },
+                        showDivider = auto.frequency != com.talkora.core.contracts.BackupFrequency.OFF,
+                    )
+                    AnimatedVisibility(
+                        auto.frequency != com.talkora.core.contracts.BackupFrequency.OFF,
+                        enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        Column {
+                            com.talkora.ui.components.SettingsToggleRow(
+                                icon = TalkoraIcons.Wifi,
+                                title = "Use mobile data",
+                                subtitle = if (auto.mobileData) "Wi-Fi or mobile data" else "Wi-Fi only",
+                                checked = auto.mobileData,
+                                onCheckedChange = { onSetAuto(auto.copy(mobileData = it)) },
+                                showDivider = true,
+                            )
+                            com.talkora.ui.components.SettingsToggleRow(
+                                icon = TalkoraIcons.FlashOn,
+                                title = "Only while charging",
+                                checked = auto.onlyWhileCharging,
+                                onCheckedChange = { onSetAuto(auto.copy(onlyWhileCharging = it)) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(note != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Text(
+                    note.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            SettingsSectionCard(title = "Good to know") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Backs up by itself as Auto backup says, and whenever you tap Back up now.",
+                        "Messages only. Photos, videos and files aren't in the backup.",
+                        "Disappearing and view-once messages are never backed up.",
+                        "If you forget the PIN, the backup can't be opened. After 10 wrong PINs in a row it is deleted.",
+                    ).forEach { Text("•  $it", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
+                }
             }
         }
+    }
+
+    if (choosingFrequency) {
+        AlertDialog(
+            onDismissRequest = { choosingFrequency = false },
+            containerColor = colors.surfaceElevated,
+            shape = RoundedCornerShape(26.dp),
+            title = { Text("Back up automatically", color = colors.textPrimary) },
+            text = {
+                Column {
+                    com.talkora.core.contracts.BackupFrequency.entries.forEach { f ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { choosingFrequency = false; onSetAuto(auto.copy(frequency = f)) }
+                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                        ) {
+                            com.talkora.ui.components.IosCheck(checked = auto.frequency == f)
+                            Spacer(Modifier.width(14.dp))
+                            Text(f.label, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosingFrequency = false }) { Text("Done", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+            },
+        )
     }
 
     asking?.let { purpose ->
@@ -285,6 +358,23 @@ fun BackupScreen(
 }
 
 private enum class PinPurpose { TurnOn, Change }
+
+/** Says in words when the next automatic backup may happen. */
+internal fun autoBackupFooter(auto: com.talkora.core.contracts.AutoBackup): String = when (auto.frequency) {
+    com.talkora.core.contracts.BackupFrequency.OFF -> "Relay backs up only when you tap Back up now."
+    else -> buildString {
+        append(
+            when (auto.frequency) {
+                com.talkora.core.contracts.BackupFrequency.DAILY -> "Once a day"
+                com.talkora.core.contracts.BackupFrequency.WEEKLY -> "Once a week"
+                else -> "Once a month"
+            },
+        )
+        append(if (auto.mobileData) ", on Wi-Fi or mobile data" else ", on Wi-Fi")
+        if (auto.onlyWhileCharging) append(", while your phone charges")
+        append(". Big backups on mobile data use your data plan.".takeIf { auto.mobileData } ?: ".")
+    }
+}
 
 /** Asks for a PIN twice. */
 @Composable

@@ -179,43 +179,45 @@ fun PermissionsScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
-        SubScreenTopBar(title = "App permissions", onBack = onBack)
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "Relay asks for these only when you use them. Change any of them here.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        SettingsSectionCard(title = "Permissions") {
-            all.forEachIndexed { index, item ->
-                PermissionRow(item, granted[index]) {
-                    if (!granted[index] && item.permissions.isNotEmpty()) {
-                        asking = item
-                        request.launch(item.permissions)
-                    } else {
-                        openSettings(item)
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            SubScreenTopBar(title = "App permissions", onBack = onBack)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Relay asks for these only when you use them. Change any of them here.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            SettingsSectionCard(title = "Permissions") {
+                all.forEachIndexed { index, item ->
+                    PermissionRow(item, granted[index]) {
+                        if (!granted[index] && item.permissions.isNotEmpty()) {
+                            asking = item
+                            request.launch(item.permissions)
+                        } else {
+                            openSettings(item)
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "Without access to photos you can still pick them with Gallery, which needs no permission.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "Without access to photos you can still pick them with Gallery, which needs no permission.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
     }
 }
 

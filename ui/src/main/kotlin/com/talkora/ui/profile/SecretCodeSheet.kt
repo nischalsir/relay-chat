@@ -92,8 +92,10 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -197,6 +199,7 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
                 }
             }
         }
+    }
     }
 
     if (confirmClear) {

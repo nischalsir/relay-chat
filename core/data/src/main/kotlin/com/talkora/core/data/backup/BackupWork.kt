@@ -10,6 +10,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.AutoBackup
+import com.talkora.core.contracts.BackupFrequency
 import com.talkora.core.contracts.ChatBackups
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -38,11 +40,19 @@ internal class WorkBackupSchedule(
     private val context: Context,
     private val workName: String = NAME,
 ) : BackupSchedule {
-    override fun start() {
-        val request = PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(true).build())
+    override fun start(auto: AutoBackup) {
+        if (auto.frequency == BackupFrequency.OFF) return stop()
+        val request = PeriodicWorkRequestBuilder<BackupWorker>(auto.frequency.days.toLong(), TimeUnit.DAYS)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(if (auto.mobileData) NetworkType.CONNECTED else NetworkType.UNMETERED)
+                    .setRequiresCharging(auto.onlyWhileCharging)
+                    .setRequiresBatteryNotLow(true)
+                    .build(),
+            )
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(workName, ExistingPeriodicWorkPolicy.KEEP, request)
+        // UPDATE keeps the timing of a backup already planned and only changes its rules.
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(workName, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     override fun stop() {
