@@ -48,6 +48,8 @@ internal class ChatBackupService(
     override val status: StateFlow<BackupStatus> = _status.asStateFlow()
     private val _offer = MutableStateFlow<BackupOffer?>(null)
     override val offer: StateFlow<BackupOffer?> = _offer.asStateFlow()
+    private val _waiting = MutableStateFlow<BackupOffer?>(null)
+    override val waiting: StateFlow<BackupOffer?> = _waiting.asStateFlow()
     private val _auto = MutableStateFlow(
         com.talkora.core.contracts.AutoBackup(
             frequency = runCatching { com.talkora.core.contracts.BackupFrequency.valueOf(prefs.getString(AUTO_FREQ, null) ?: "DAILY") }
@@ -91,9 +93,11 @@ internal class ChatBackupService(
                 schedule.start(_auto.value)
             }
             _offer.value = null
+                _waiting.value = null
         } else {
-            _offer.value = info?.takeIf { it.instant("made_at") != null && prefs.getString(NOT_NOW, null) != me }
+            _waiting.value = info?.takeIf { it.instant("made_at") != null }
                 ?.let { BackupOffer(it.instant("made_at"), it.long("size"), it.int("tries_left") ?: 0) }
+            _offer.value = _waiting.value?.takeIf { prefs.getString(NOT_NOW, null) != me }
         }
     }
 
@@ -107,6 +111,7 @@ internal class ChatBackupService(
                 prefs.edit().remove(MADE_AT).remove(SIZE).apply()
                 _status.value = local(true)
                 _offer.value = null
+                _waiting.value = null
                 schedule.start(_auto.value)
             }
         }
@@ -175,10 +180,12 @@ internal class ChatBackupService(
                 if (answer.bool("ok") != true) {
                     return@withLock if (answer.bool("deleted") == true) {
                         _offer.value = null
+                _waiting.value = null
                         RestoreOutcome.Deleted
                     } else {
                         val left = answer.int("tries_left") ?: 0
                         _offer.update { it?.copy(triesLeft = left) }
+                        _waiting.update { it?.copy(triesLeft = left) }
                         RestoreOutcome.WrongPin(left)
                     }
                 }
@@ -210,6 +217,7 @@ internal class ChatBackupService(
                 info.long("size")?.let { prefs.edit().putLong(SIZE, it).apply() }
                 _status.value = local(true)
                 _offer.value = null
+                _waiting.value = null
                 schedule.start(_auto.value)
                 afterRestore()
                 RestoreOutcome.Restored(count)

@@ -1455,6 +1455,8 @@ private fun AuthenticatedAppShell(
                     onClearNote = vm::clearNote,
                     auto = vm.auto.collectAsStateWithLifecycle().value,
                     onSetAuto = vm::setAuto,
+                    waiting = vm.waiting.collectAsStateWithLifecycle().value,
+                    onRestore = vm::restore,
                 )
             }
 

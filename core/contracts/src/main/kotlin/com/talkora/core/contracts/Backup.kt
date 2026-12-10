@@ -51,6 +51,9 @@ interface ChatBackups {
     suspend fun restore(pin: String): AppResult<RestoreOutcome>
     fun notNow()
 
+    /** A backup on the server that this phone has not restored, even after "Not now": turning on would replace it. */
+    val waiting: StateFlow<BackupOffer?> get() = offer
+
     /** The automatic backup's settings on this phone. */
     val auto: StateFlow<AutoBackup> get() = kotlinx.coroutines.flow.MutableStateFlow(AutoBackup())
     /** Saves new automatic-backup settings and plans the next backup by them. */

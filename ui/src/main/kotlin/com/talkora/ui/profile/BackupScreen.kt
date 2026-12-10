@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -83,6 +84,7 @@ import javax.inject.Inject
 class BackupViewModel @Inject constructor(private val backups: ChatBackups) : ViewModel() {
     val status = backups.status
     val offer = backups.offer
+    val waiting = backups.waiting
     val auto = backups.auto
     fun setAuto(next: com.talkora.core.contracts.AutoBackup) = backups.setAuto(next)
     private val _busy = MutableStateFlow(false)
@@ -181,9 +183,13 @@ fun BackupScreen(
     onClearNote: () -> Unit,
     auto: com.talkora.core.contracts.AutoBackup = com.talkora.core.contracts.AutoBackup(),
     onSetAuto: (com.talkora.core.contracts.AutoBackup) -> Unit = {},
+    /** A backup on the server this phone hasn't restored: offered first, and turning on warns it will be replaced. */
+    waiting: BackupOffer? = null,
+    onRestore: (String, (RestoreOutcome?) -> Unit) -> Unit = { _, _ -> },
 ) {
     val colors = TalkoraTheme.colors
     var asking by remember { mutableStateOf<PinPurpose?>(null) }
+    var confirmReplace by remember { mutableStateOf(false) }
     var choosingFrequency by remember { mutableStateOf(false) }
     var confirmOff by remember { mutableStateOf(false) }
 
@@ -208,7 +214,43 @@ fun BackupScreen(
             Spacer(Modifier.height(18.dp))
 
             if (!status.on) {
-                PrimaryPillButton(text = "Turn on backup", onClick = { asking = PinPurpose.TurnOn }, loading = busy, enabled = !busy)
+                if (waiting != null) {
+                    RestoreCard(offer = waiting, busy = busy, onRestore = onRestore, onNotNow = null,
+                        // The card brings its own 16dp side margin; this page has one already.
+                        modifier = Modifier.layout { measurable, constraints ->
+                            val extra = 32.dp.roundToPx()
+                            val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
+                            layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+                        },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                PrimaryPillButton(
+                    text = if (waiting != null) "Start a new backup" else "Turn on backup",
+                    onClick = { if (waiting != null) confirmReplace = true else asking = PinPurpose.TurnOn },
+                    loading = busy, enabled = !busy,
+                )
+                if (confirmReplace) {
+                    AlertDialog(
+                        onDismissRequest = { confirmReplace = false },
+                        containerColor = colors.surfaceElevated,
+                        title = { Text("Replace your old backup?", color = colors.textPrimary) },
+                        text = {
+                            Text(
+                                "A new backup deletes the one from " +
+                                    (waiting?.madeAt?.let { backupTime(it).replaceFirstChar(Char::lowercase) } ?: "before") +
+                                    ", and its messages can't be restored after that. Restore it first if you want them.",
+                                color = colors.textSecondary,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { confirmReplace = false; asking = PinPurpose.TurnOn }) {
+                                Text("Replace", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                            }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Cancel", color = colors.textSecondary) } },
+                    )
+                }
             } else {
                 SettingsSectionCard(title = "Backup") {
                     SettingsRow(
@@ -482,7 +524,7 @@ private fun PinField(pin: String, onChange: (String) -> Unit, problem: String?, 
 
 /** On the chat list after signing in on a phone that doesn't make the backups: offers to restore. */
 @Composable
-fun RestoreCard(offer: BackupOffer?, busy: Boolean, onRestore: (String, (RestoreOutcome?) -> Unit) -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
+fun RestoreCard(offer: BackupOffer?, busy: Boolean, onRestore: (String, (RestoreOutcome?) -> Unit) -> Unit, onNotNow: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = TalkoraTheme.colors
     var entering by remember { mutableStateOf(false) }
     // Said in the dialog when it opens again: a wrong PIN, or no connection.
@@ -526,7 +568,7 @@ fun RestoreCard(offer: BackupOffer?, busy: Boolean, onRestore: (String, (Restore
                         modifier = Modifier.padding(end = 6.dp),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                        TextButton(onClick = onNotNow) { Text("Not now", color = colors.textSecondary) }
+                        if (onNotNow != null) TextButton(onClick = onNotNow) { Text("Not now", color = colors.textSecondary) }
                         Button(
                             onClick = { problem = null; entering = true },
                             shape = CircleShape,
