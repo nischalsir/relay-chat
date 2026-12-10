@@ -34,28 +34,36 @@ internal class UploadService : Service() {
                 this, ID, shown, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
             )
         } catch (_: RuntimeException) {
-            stopSelf()
+            running = false
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
-        if (!wanted) stop()
+        running = true
+        // Sending may have finished before Android got here: only now, with the notification up, may it stop.
+        if (!wanted) stop(startId)
         return START_NOT_STICKY
     }
 
-    private fun stop() {
+    private fun stop(startId: Int? = null) {
         wanted = false
+        running = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (startId != null) stopSelf(startId) else stopSelf()
     }
 
     override fun onTimeout(startId: Int, type: Int) = stop()
 
     override fun onDestroy() {
         wanted = false
+        running = false
         super.onDestroy()
     }
 
     companion object {
         private const val ID = 4103
         @Volatile private var wanted = false
+        /** Its notification is up. Before that, stopping it makes Android close the whole app. */
+        @Volatile private var running = false
 
         fun start(context: Context) {
             if (wanted) return
@@ -67,7 +75,8 @@ internal class UploadService : Service() {
         fun stop(context: Context) {
             if (!wanted) return
             wanted = false
-            context.stopService(Intent(context, UploadService::class.java))
+            // Not yet running: it stops itself as soon as it starts (see onStartCommand).
+            if (running) context.stopService(Intent(context, UploadService::class.java))
         }
     }
 }
