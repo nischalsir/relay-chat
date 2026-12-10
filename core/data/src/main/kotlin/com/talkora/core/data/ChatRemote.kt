@@ -392,6 +392,19 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
     suspend fun lastSeen(userId: String): Instant? =
         rpc("get_last_seen") { put("user_id", userId) }.decodeAs<String?>()?.let { Instant.ofEpochMilli(millis(it)) }
 
+    /** Signing out: friends see this person offline at once, not when the last heartbeat runs out. */
+    suspend fun goOffline() {
+        rpc("go_offline")
+    }
+
+    /** When the person was last here, and whether the server still counts them online; null when hidden. */
+    suspend fun presence(userId: String): Pair<Instant, Boolean>? {
+        val o = rpc("get_presence") { put("target", userId) }.decodeAs<kotlinx.serialization.json.JsonObject?>() ?: return null
+        val at = (o["at"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return null
+        val online = (o["online"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+        return Instant.ofEpochMilli(millis(at)) to online
+    }
+
     private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
         client.awaitSession()
         return client.postgrest.rpc(name, buildJsonObject(arguments))

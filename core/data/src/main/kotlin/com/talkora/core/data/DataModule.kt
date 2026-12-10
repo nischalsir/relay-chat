@@ -103,6 +103,7 @@ internal object DataModule {
         profileCache: ProfileCache,
         vault: AccountVault,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
+        remote: ChatRemote,
     ): AuthRepository =
         SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
             engine.wipe()
@@ -112,7 +113,10 @@ internal object DataModule {
             drafts.clear()
             stickers.clear()
             profileCache.clear()
-        }, scope, afterSignOut = { vault.onActiveSignedOut() }) { before.forEach { it.run() } }
+        }, scope, afterSignOut = { vault.onActiveSignedOut() }) {
+            attempt { kotlinx.coroutines.withTimeoutOrNull(4_000) { remote.goOffline() } }
+            before.forEach { it.run() }
+        }
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context, vault: AccountVault): LocalDatabase =

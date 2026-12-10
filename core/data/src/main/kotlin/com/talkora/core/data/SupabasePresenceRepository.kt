@@ -89,12 +89,18 @@ internal class SupabasePresenceRepository(
 
     private fun room(id: ConversationId) = rooms.getOrPut("${account.userId}/${id.value}") { TypingRoom(id.value) }
 
+    // The server says who is online: a heartbeat keeps someone online for 20 minutes, and signing out ends it.
+    // Before it knew that, a person who had signed out still looked online until their last heartbeat ran out.
     private suspend fun lastSeen(userId: UserId): Presence =
-        when (val result = attempt { remote.lastSeen(userId.value) }) {
-            is AppResult.Success -> result.value?.let {
-                if (System.currentTimeMillis() - it.toEpochMilli() < ONLINE_WINDOW_MS) Presence.Online else Presence.LastSeen(it)
-            } ?: Presence.Hidden
-            is AppResult.Failure -> Presence.Hidden
+        when (val result = attempt { remote.presence(userId.value) }) {
+            is AppResult.Success -> result.value?.let { (at, online) -> if (online) Presence.Online else Presence.LastSeen(at) }
+                ?: Presence.Hidden
+            is AppResult.Failure -> when (val old = attempt { remote.lastSeen(userId.value) }) {
+                is AppResult.Success -> old.value?.let {
+                    if (System.currentTimeMillis() - it.toEpochMilli() < ONLINE_WINDOW_MS) Presence.Online else Presence.LastSeen(it)
+                } ?: Presence.Hidden
+                is AppResult.Failure -> Presence.Hidden
+            }
         }
 
     /** One channel per conversation on screen. */

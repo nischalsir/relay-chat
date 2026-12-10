@@ -333,7 +333,7 @@ internal class SupabaseRelay(
                 verifiedAt = o.time("verifiedAt"),
                 verifiedUntil = o.time("verifiedUntil"),
                 planMonths = o.num("planMonths")?.toInt(),
-                trialEligible = o.bool("trialEligible"),
+                trialEligible = false, // The free month is gone (v60); the server refuses a claim too.
                 trialUsed = o.bool("trialUsed"),
                 fee = o.num("fee"),
                 currency = o.str("currency") ?: "NPR",

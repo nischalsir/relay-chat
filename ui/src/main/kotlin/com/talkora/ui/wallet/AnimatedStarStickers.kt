@@ -1,6 +1,14 @@
 package com.talkora.ui.wallet
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -92,8 +100,9 @@ object RelayStarSticker {
 }
 
 /**
- * Renders one of Relay's multiple 60fps animated Star stickers on a Jetpack Compose Canvas.
- * Used both in the Stickers panel ("Stars") and full-size inside chat message bubbles.
+ * One of Relay's animated Star stickers, drawn like a die-cut vinyl sticker: a white border with a soft shadow,
+ * a faceted, glossy body lit from the top left, a shine that sweeps across it, and twinkling sparkles.
+ * Used in the Stickers panel ("Stars"), the gift picker and full size in chat.
  */
 @Composable
 fun AnimatedStarSticker(
@@ -102,189 +111,243 @@ fun AnimatedStarSticker(
     modifier: Modifier = Modifier,
 ) {
     val transition = rememberInfiniteTransition(label = "starSticker_${spec.id}")
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(6500, easing = LinearEasing), RepeatMode.Restart),
-        label = "spin",
+    val tilt by transition.animateFloat(
+        initialValue = -5f, targetValue = 5f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tilt",
     )
-    val pulse by transition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(tween(1150), RepeatMode.Reverse),
-        label = "pulse",
+    val breathe by transition.animateFloat(
+        initialValue = 0.96f, targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
+    )
+    val shine by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2800, delayMillis = 700, easing = LinearEasing), RepeatMode.Restart), label = "shine",
     )
     val twinkle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-        label = "twinkle",
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "twinkle",
     )
-    val bob by transition.animateFloat(
-        initialValue = -0.05f,
-        targetValue = 0.05f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
-        label = "bob",
+    val spin by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(12000, easing = LinearEasing), RepeatMode.Restart), label = "spin",
     )
 
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(size)) {
-            val s = this.size.minDimension
-            val c = Offset(this.size.width / 2f, this.size.height / 2f)
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.minDimension
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val light = lerp(spec.primary, Color.White, 0.22f)
+        val dark = lerp(spec.secondary, Color.Black, 0.12f)
+        val gold = Color(0xFFFFE07A) to Color(0xFFD97706)
 
-            // Soft atmospheric halo
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(spec.primary.copy(alpha = 0.34f), spec.secondary.copy(alpha = 0.12f), Color.Transparent),
-                    center = c,
-                    radius = s * 0.49f * pulse,
-                ),
-                radius = s * 0.49f * pulse,
-                center = c,
-            )
+        rotate(tilt, pivot = c) {
+            scale(breathe, pivot = c) {
+                when (spec.id) {
+                    "star_heart" -> {
+                        val heart = heartPath(Offset(c.x, c.y + s * 0.02f), s * 0.30f)
+                        stickerBase(heart, s)
+                        drawPath(heart, Brush.linearGradient(listOf(light, spec.primary, dark), start = Offset(c.x - s * 0.3f, c.y - s * 0.3f), end = Offset(c.x + s * 0.3f, c.y + s * 0.35f)))
+                        gloss(heart, c, s, shine)
+                        val small = Offset(c.x + s * 0.22f, c.y + s * 0.20f)
+                        val star = starPath(small, s * 0.14f, s * 0.07f, 5)
+                        stickerBase(star, s * 0.55f)
+                        facetedStar(small, s * 0.14f, s * 0.07f, 5, gold.first, gold.second)
+                    }
 
-            when (spec.id) {
-                "golden_star" -> {
-                    // Rotating golden sunburst rays + bold 5-point star + 6 orbiting sparkles
-                    rotate(spin * 0.5f, pivot = c) {
-                        for (i in 0 until 8) {
-                            val angle = i * (PI / 4.0)
-                            val start = Offset(c.x + (s * 0.28f * cos(angle)).toFloat(), c.y + (s * 0.28f * sin(angle)).toFloat())
-                            val end = Offset(c.x + (s * 0.45f * cos(angle)).toFloat(), c.y + (s * 0.45f * sin(angle)).toFloat())
-                            drawLine(spec.primary.copy(alpha = 0.55f), start, end, strokeWidth = s * 0.025f, cap = StrokeCap.Round)
+                    "shooting_star" -> {
+                        val head = Offset(c.x + s * 0.12f, c.y - s * 0.10f)
+                        val trails = listOf(-0.07f to 0.30f, 0f to 0.40f, 0.07f to 0.30f)
+                        for ((offset, length) in trails) {
+                            val from = Offset(head.x - s * length + s * offset, head.y + s * length + s * offset)
+                            drawLine(Color.White, from, head, strokeWidth = s * 0.10f, cap = StrokeCap.Round)
+                        }
+                        for ((offset, length) in trails) {
+                            val from = Offset(head.x - s * length + s * offset, head.y + s * length + s * offset)
+                            drawLine(Brush.linearGradient(listOf(spec.secondary.copy(alpha = 0f), spec.secondary, light), start = from, end = head), from, head, strokeWidth = s * 0.045f, cap = StrokeCap.Round)
+                        }
+                        val star = starPath(head, s * 0.25f, s * 0.12f, 5)
+                        stickerBase(star, s)
+                        facetedStar(head, s * 0.25f, s * 0.12f, 5, light, dark)
+                        gloss(star, head, s * 0.75f, shine)
+                    }
+
+                    "star_burst" -> {
+                        val burst = starPath(c, s * 0.40f, s * 0.29f, 12, rot = -PI / 2 + spin * PI / 180.0 * 0.25)
+                        stickerBase(burst, s)
+                        facetedStar(c, s * 0.40f, s * 0.29f, 12, light, dark, rot = -PI / 2 + spin * PI / 180.0 * 0.25)
+                        gloss(burst, c, s, shine)
+                        facetedStar(c, s * 0.20f, s * 0.095f, 5, gold.first, gold.second)
+                    }
+
+                    "star_crown" -> {
+                        val crown = crownPath(c, s)
+                        stickerBase(crown, s)
+                        drawPath(crown, Brush.verticalGradient(listOf(light, spec.primary, dark), startY = c.y - s * 0.22f, endY = c.y + s * 0.2f))
+                        drawRect(
+                            Brush.verticalGradient(listOf(dark, lerp(dark, Color.Black, 0.2f))),
+                            topLeft = Offset(c.x - s * 0.27f, c.y + s * 0.10f), size = Size(s * 0.54f, s * 0.08f),
+                        )
+                        val gems = listOf(Color(0xFFEF4444), Color(0xFF10B981), Color(0xFF3B82F6))
+                        gems.forEachIndexed { i, gem ->
+                            val at = Offset(c.x + (i - 1) * s * 0.16f, c.y + s * 0.14f)
+                            drawCircle(Color.White, s * 0.034f, at)
+                            drawCircle(Brush.radialGradient(listOf(lerp(gem, Color.White, 0.5f), gem), center = at - Offset(s * 0.01f, s * 0.01f), radius = s * 0.03f), s * 0.026f, at)
+                        }
+                        gloss(crown, c, s, shine)
+                        val tip = Offset(c.x, c.y - s * 0.28f)
+                        val star = starPath(tip, s * 0.10f, s * 0.05f, 5)
+                        stickerBase(star, s * 0.5f)
+                        facetedStar(tip, s * 0.10f, s * 0.05f, 5, Color(0xFFFFF3C4), gold.second)
+                    }
+
+                    "galaxy_star" -> {
+                        val orb = Path().apply { addOval(Rect(c, s * 0.27f)) }
+                        rotate(-22f, pivot = c) {
+                            drawArc(Color.White, 180f, 180f, false, Offset(c.x - s * 0.43f, c.y - s * 0.11f), Size(s * 0.86f, s * 0.22f), style = Stroke(s * 0.075f))
+                            drawArc(lerp(spec.secondary, Color.White, 0.3f), 180f, 180f, false, Offset(c.x - s * 0.43f, c.y - s * 0.11f), Size(s * 0.86f, s * 0.22f), style = Stroke(s * 0.03f))
+                        }
+                        stickerBase(orb, s)
+                        drawPath(orb, Brush.radialGradient(listOf(light, spec.primary, dark), center = Offset(c.x - s * 0.09f, c.y - s * 0.1f), radius = s * 0.36f))
+                        for (i in 0 until 5) {
+                            val a = i * 1.7 + 0.4
+                            val r = s * (0.08f + 0.03f * i)
+                            drawCircle(Color.White.copy(alpha = 0.35f + 0.4f * ((sin(twinkle * 2 * PI + i) + 1) / 2).toFloat()), s * 0.012f, Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat()))
+                        }
+                        gloss(orb, c, s, shine)
+                        rotate(-22f, pivot = c) {
+                            drawArc(Color.White, 0f, 180f, false, Offset(c.x - s * 0.43f, c.y - s * 0.11f), Size(s * 0.86f, s * 0.22f), style = Stroke(s * 0.075f))
+                            drawArc(lerp(spec.secondary, Color.White, 0.3f), 0f, 180f, false, Offset(c.x - s * 0.43f, c.y - s * 0.11f), Size(s * 0.86f, s * 0.22f), style = Stroke(s * 0.03f))
+                        }
+                        val small = Offset(c.x + s * 0.24f, c.y - s * 0.24f)
+                        val star = starPath(small, s * 0.11f, s * 0.055f, 5)
+                        stickerBase(star, s * 0.5f)
+                        facetedStar(small, s * 0.11f, s * 0.055f, 5, gold.first, gold.second)
+                    }
+
+                    "supernova" -> {
+                        val rot = -PI / 2 + spin * PI / 180.0 * 0.5
+                        val nova = starPath(c, s * 0.40f, s * 0.17f, 8, rot)
+                        stickerBase(nova, s)
+                        facetedStar(c, s * 0.40f, s * 0.17f, 8, light, dark, rot, alt = lerp(spec.secondary, Color.White, 0.55f) to lerp(spec.secondary, Color.Black, 0.15f))
+                        gloss(nova, c, s, shine)
+                        drawCircle(Brush.radialGradient(listOf(Color.White, Color.White.copy(alpha = 0f)), center = c, radius = s * 0.13f), s * 0.13f, c)
+                    }
+
+                    "lucky_star" -> {
+                        val star = starPath(c, s * 0.37f, s * 0.20f, 5)
+                        stickerBase(star, s)
+                        facetedStar(c, s * 0.37f, s * 0.20f, 5, light, dark)
+                        gloss(star, c, s, shine)
+                        // A little clover leaf on its point.
+                        val leaf = Offset(c.x + s * 0.20f, c.y + s * 0.20f)
+                        for (k in 0 until 4) {
+                            val a = k * PI / 2 + PI / 4
+                            drawCircle(Color.White, s * 0.062f, Offset(leaf.x + (s * 0.045f * cos(a)).toFloat(), leaf.y + (s * 0.045f * sin(a)).toFloat()))
+                        }
+                        for (k in 0 until 4) {
+                            val a = k * PI / 2 + PI / 4
+                            drawCircle(Color(0xFF22C55E), s * 0.04f, Offset(leaf.x + (s * 0.045f * cos(a)).toFloat(), leaf.y + (s * 0.045f * sin(a)).toFloat()))
                         }
                     }
-                    val starCenter = Offset(c.x, c.y + s * bob)
-                    drawStar(starCenter, s * 0.30f * pulse, s * 0.145f * pulse, 5, Brush.linearGradient(listOf(Color(0xFFFFF59D), spec.primary, spec.secondary)))
-                    drawStar(starCenter, s * 0.17f * pulse, s * 0.085f * pulse, 5, Brush.radialGradient(listOf(Color.White.copy(alpha = 0.85f), spec.primary.copy(alpha = 0.2f))))
-                    drawOrbitSparkles(c, s * 0.40f, 6, spin, twinkle, Color(0xFFFFF9C4), s * 0.055f)
-                }
 
-                "shooting_star" -> {
-                    // Sweeping comet tail + animated moving star head + trailing stardust
-                    val progress = twinkle
-                    val arcX = s * (0.20f + 0.56f * progress)
-                    val arcY = s * (0.74f - 0.50f * progress - 0.10f * sin(progress * PI).toFloat())
-                    val head = Offset(arcX, arcY)
-                    val tailStart = Offset((arcX - s * 0.36f).coerceAtLeast(s * 0.08f), (arcY + s * 0.28f).coerceAtMost(s * 0.90f))
-                    drawLine(
-                        brush = Brush.linearGradient(listOf(Color.Transparent, spec.secondary.copy(alpha = 0.7f), Color(0xFFFFF9C4)), start = tailStart, end = head),
-                        start = tailStart,
-                        end = head,
-                        strokeWidth = s * 0.095f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        brush = Brush.linearGradient(listOf(Color.Transparent, Color.White), start = tailStart, end = head),
-                        start = Offset((tailStart.x + head.x) / 2f, (tailStart.y + head.y) / 2f),
-                        end = head,
-                        strokeWidth = s * 0.035f,
-                        cap = StrokeCap.Round,
-                    )
-                    rotate(spin * 2f, pivot = head) {
-                        drawStar(head, s * 0.18f * pulse, s * 0.085f * pulse, 5, Brush.linearGradient(listOf(Color.White, spec.primary, spec.secondary)))
+                    else -> {
+                        // Golden Star
+                        val star = starPath(c, s * 0.38f, s * 0.18f, 5)
+                        stickerBase(star, s)
+                        facetedStar(c, s * 0.38f, s * 0.18f, 5, light, dark)
+                        gloss(star, c, s, shine)
                     }
-                    // Static background twinkles
-                    drawFourPointSparkle(Offset(s * 0.24f, s * 0.28f), s * 0.06f * (0.6f + 0.5f * sin(twinkle * 2f * PI).toFloat().coerceAtLeast(0f)), Color.White)
-                    drawFourPointSparkle(Offset(s * 0.78f, s * 0.68f), s * 0.055f * (0.6f + 0.5f * cos(twinkle * 2f * PI).toFloat().coerceAtLeast(0f)), spec.primary)
-                }
-
-                "star_burst" -> {
-                    // Expanding shimmer ring + bursting mini stars
-                    val ringR = s * (0.14f + 0.33f * twinkle)
-                    drawCircle(
-                        color = spec.primary.copy(alpha = (1f - twinkle) * 0.75f),
-                        radius = ringR,
-                        center = c,
-                        style = Stroke(width = s * 0.03f),
-                    )
-                    for (i in 0 until 7) {
-                        val a = (i * 2.0 * PI / 7.0) + (spin * PI / 180.0) * 0.35
-                        val r = s * (0.16f + 0.24f * twinkle)
-                        val pt = Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat())
-                        val mini = s * (0.085f * (1f - 0.35f * twinkle))
-                        val col = if (i % 2 == 0) spec.primary else spec.secondary
-                        drawStar(pt, mini, mini * 0.45f, 5, Brush.radialGradient(listOf(Color.White, col)))
-                    }
-                    drawStar(c, s * 0.20f * pulse, s * 0.095f * pulse, 5, Brush.linearGradient(listOf(Color(0xFFFFF59D), spec.secondary, spec.primary)))
-                }
-
-                "supernova" -> {
-                    // Spinning 8-point prismatic star + dual orbital rings
-                    rotate(spin, pivot = c) {
-                        drawStar(c, s * 0.34f * pulse, s * 0.12f * pulse, 8, Brush.sweepGradient(listOf(spec.primary, spec.secondary, Color(0xFFFDE047), spec.primary), center = c))
-                    }
-                    rotate(-spin * 1.4f, pivot = c) {
-                        drawStar(c, s * 0.22f, s * 0.09f, 5, Brush.radialGradient(listOf(Color.White, Color(0xFFFFF59D), spec.primary)))
-                    }
-                    drawCircle(spec.secondary.copy(alpha = 0.45f), s * 0.39f, c, style = Stroke(width = s * 0.02f))
-                    drawOrbitSparkles(c, s * 0.41f, 5, -spin, twinkle, Color.White, s * 0.05f)
-                }
-
-                "lucky_star" -> {
-                    // Playful emerald-gold bobbing star with bright 4-point glints
-                    val sc = Offset(c.x, c.y + s * bob * 1.4f)
-                    rotate(sin(twinkle * 2f * PI).toFloat() * 14f, pivot = sc) {
-                        drawStar(sc, s * 0.31f * pulse, s * 0.17f * pulse, 5, Brush.linearGradient(listOf(Color(0xFFA7F3D0), spec.primary, spec.secondary)))
-                        drawStar(sc, s * 0.16f * pulse, s * 0.09f * pulse, 5, Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), Color.Transparent)))
-                    }
-                    drawOrbitSparkles(c, s * 0.40f, 4, spin * 0.8f, twinkle, spec.secondary, s * 0.065f)
-                }
-
-                "star_heart" -> {
-                    // Pulsing rose-gold heart surrounded by orbiting mini gold stars
-                    val hc = Offset(c.x, c.y + s * bob)
-                    drawHeart(hc, s * 0.28f * pulse, Brush.linearGradient(listOf(Color(0xFFF9A8D4), spec.primary, Color(0xFFBE185D))))
-                    drawOrbitSparkles(c, s * 0.40f, 6, spin, twinkle, spec.secondary, s * 0.06f)
-                }
-
-                "star_crown" -> {
-                    // Floating royal gold crown topped with glowing star jewels
-                    val cc = Offset(c.x, c.y + s * bob * 1.2f)
-                    val crownPath = Path().apply {
-                        val w = s * 0.56f
-                        val h = s * 0.36f
-                        val left = cc.x - w / 2f
-                        val right = cc.x + w / 2f
-                        val bottom = cc.y + h * 0.52f
-                        val top = cc.y - h * 0.48f
-                        moveTo(left + w * 0.08f, bottom)
-                        lineTo(left, top + h * 0.25f)
-                        lineTo(left + w * 0.27f, cc.y + h * 0.04f)
-                        lineTo(cc.x, top)
-                        lineTo(right - w * 0.27f, cc.y + h * 0.04f)
-                        lineTo(right, top + h * 0.25f)
-                        lineTo(right - w * 0.08f, bottom)
-                        close()
-                    }
-                    drawPath(crownPath, Brush.linearGradient(listOf(Color(0xFFFEF08A), spec.primary, spec.secondary)))
-                    drawStar(Offset(cc.x, cc.y - s * 0.22f), s * 0.085f * pulse, s * 0.04f * pulse, 5, Brush.radialGradient(listOf(Color.White, Color(0xFFFDE047))))
-                    drawOrbitSparkles(c, s * 0.41f, 5, spin * 0.7f, twinkle, Color(0xFFFFF59D), s * 0.055f)
-                }
-
-                else -> {
-                    // Galaxy Star: cosmic swirl + dual orbiting bright stars
-                    rotate(spin * 0.9f, pivot = c) {
-                        drawCircle(
-                            brush = Brush.sweepGradient(listOf(Color.Transparent, spec.primary, spec.secondary, Color.Transparent), center = c),
-                            radius = s * 0.35f,
-                            center = c,
-                            style = Stroke(width = s * 0.06f, cap = StrokeCap.Round),
-                        )
-                    }
-                    rotate(-spin * 1.3f, pivot = c) {
-                        drawCircle(
-                            brush = Brush.sweepGradient(listOf(Color.Transparent, Color(0xFF38BDF8), spec.primary, Color.Transparent), center = c),
-                            radius = s * 0.24f,
-                            center = c,
-                            style = Stroke(width = s * 0.04f, cap = StrokeCap.Round),
-                        )
-                    }
-                    drawStar(c, s * 0.16f * pulse, s * 0.075f * pulse, 5, Brush.radialGradient(listOf(Color.White, Color(0xFFFDE047), spec.secondary)))
-                    drawOrbitSparkles(c, s * 0.42f, 6, spin * 1.1f, twinkle, Color.White, s * 0.05f)
                 }
             }
         }
+
+        // Sparkles twinkle around the sticker, outside the tilt so they feel like light, not part of it.
+        val spots = listOf(Offset(0.16f, 0.20f) to 0.07f, Offset(0.86f, 0.30f) to 0.055f, Offset(0.80f, 0.86f) to 0.06f, Offset(0.12f, 0.74f) to 0.045f)
+        spots.forEachIndexed { i, (at, r) ->
+            val wave = ((sin(twinkle * 2 * PI + i * 1.6) + 1) / 2).toFloat()
+            drawFourPointSparkle(Offset(at.x * s, at.y * s), s * r * wave, (if (i % 2 == 0) Color.White else light).copy(alpha = 0.5f + 0.5f * wave))
+        }
+    }
+}
+
+private fun starPath(c: Offset, outer: Float, inner: Float, points: Int, rot: Double = -PI / 2): Path = Path().apply {
+    for (i in 0 until points * 2) {
+        val r = if (i % 2 == 0) outer else inner
+        val a = rot + i * PI / points
+        val x = c.x + (r * cos(a)).toFloat()
+        val y = c.y + (r * sin(a)).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+private fun heartPath(center: Offset, r: Float): Path = Path().apply {
+    val topY = center.y - r * 0.35f
+    moveTo(center.x, center.y + r * 0.95f)
+    cubicTo(center.x - r * 1.45f, center.y + r * 0.15f, center.x - r * 1.15f, topY - r * 0.85f, center.x, topY + r * 0.05f)
+    cubicTo(center.x + r * 1.15f, topY - r * 0.85f, center.x + r * 1.45f, center.y + r * 0.15f, center.x, center.y + r * 0.95f)
+    close()
+}
+
+private fun crownPath(c: Offset, s: Float): Path = Path().apply {
+    val w = s * 0.62f
+    val h = s * 0.40f
+    val left = c.x - w / 2f
+    val right = c.x + w / 2f
+    val bottom = c.y + h * 0.45f
+    val top = c.y - h * 0.55f
+    moveTo(left + w * 0.06f, bottom)
+    lineTo(left, top + h * 0.22f)
+    lineTo(left + w * 0.28f, c.y - h * 0.02f)
+    lineTo(c.x, top)
+    lineTo(right - w * 0.28f, c.y - h * 0.02f)
+    lineTo(right, top + h * 0.22f)
+    lineTo(right - w * 0.06f, bottom)
+    close()
+}
+
+/** The sticker's white die-cut edge, with a soft shadow under it. */
+private fun DrawScope.stickerBase(shape: Path, s: Float) {
+    val edge = s * 0.075f
+    translate(top = s * 0.03f) {
+        drawPath(shape, Color.Black.copy(alpha = 0.22f), style = Stroke(edge, join = StrokeJoin.Round))
+    }
+    drawPath(shape, Color.White, style = Stroke(edge, join = StrokeJoin.Round))
+    drawPath(shape, Color.White)
+}
+
+/** Each point split into two facets, shaded by how much they face a light at the top left. */
+private fun DrawScope.facetedStar(
+    c: Offset, outer: Float, inner: Float, points: Int, light: Color, dark: Color,
+    rot: Double = -PI / 2, alt: Pair<Color, Color>? = null,
+) {
+    val lightDir = -3 * PI / 4
+    for (i in 0 until points) {
+        val (hi, lo) = if (alt != null && i % 2 == 1) alt else light to dark
+        val tipA = rot + i * 2 * PI / points
+        val tip = Offset(c.x + (outer * cos(tipA)).toFloat(), c.y + (outer * sin(tipA)).toFloat())
+        for (side in intArrayOf(-1, 1)) {
+            val ia = tipA + side * PI / points
+            val v = Offset(c.x + (inner * cos(ia)).toFloat(), c.y + (inner * sin(ia)).toFloat())
+            val facing = ((cos(tipA + side * PI / (points * 2.0) - lightDir) + 1) / 2).toFloat()
+            val bevel = if (side < 0) 0.14f else -0.14f
+            val facet = Path().apply { moveTo(c.x, c.y); lineTo(tip.x, tip.y); lineTo(v.x, v.y); close() }
+            drawPath(facet, lerp(lo, hi, (facing * 0.8f + 0.1f + bevel).coerceIn(0f, 1f)))
+        }
+    }
+}
+
+/** A soft sheen at the top left and a band of light that sweeps across. */
+private fun DrawScope.gloss(shape: Path, c: Offset, s: Float, shine: Float) {
+    clipPath(shape) {
+        drawOval(Color.White.copy(alpha = 0.22f), topLeft = Offset(c.x - s * 0.30f, c.y - s * 0.36f), size = Size(s * 0.44f, s * 0.28f))
+        val x = c.x - s * 0.9f + shine * s * 1.8f
+        drawRect(
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0f)),
+                start = Offset(x, c.y - s * 0.5f), end = Offset(x + s * 0.3f, c.y - s * 0.2f),
+            ),
+            topLeft = Offset(c.x - s, c.y - s), size = Size(s * 2, s * 2),
+        )
     }
 }
 
@@ -347,25 +410,6 @@ fun AnimatedGiftArt(
     }
 }
 
-private fun DrawScope.drawStar(
-    center: Offset,
-    outerR: Float,
-    innerR: Float,
-    points: Int,
-    brush: Brush,
-) {
-    val path = Path()
-    val total = points * 2
-    for (i in 0 until total) {
-        val r = if (i % 2 == 0) outerR else innerR
-        val angle = -PI / 2.0 + i * PI / points
-        val x = center.x + (r * cos(angle)).toFloat()
-        val y = center.y + (r * sin(angle)).toFloat()
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    drawPath(path, brush = brush)
-}
 
 private fun DrawScope.drawFourPointSparkle(center: Offset, r: Float, color: Color) {
     if (r <= 0.5f) return
@@ -401,13 +445,3 @@ private fun DrawScope.drawOrbitSparkles(
     }
 }
 
-private fun DrawScope.drawHeart(center: Offset, r: Float, brush: Brush) {
-    val path = Path().apply {
-        val topY = center.y - r * 0.35f
-        moveTo(center.x, center.y + r * 0.95f)
-        cubicTo(center.x - r * 1.45f, center.y + r * 0.15f, center.x - r * 1.15f, topY - r * 0.85f, center.x, topY + r * 0.05f)
-        cubicTo(center.x + r * 1.15f, topY - r * 0.85f, center.x + r * 1.45f, center.y + r * 0.15f, center.x, center.y + r * 0.95f)
-        close()
-    }
-    drawPath(path, brush = brush)
-}

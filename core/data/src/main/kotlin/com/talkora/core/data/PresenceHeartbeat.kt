@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -21,27 +23,41 @@ interface HeartbeatEntry {
 }
 
 /**
- * With the app closed, this phone tells the server it is still here about every 15 minutes (Android's shortest
- * background period), but only while it has internet. Friends see it online for [ONLINE_WINDOW_MS] after that, so it
- * only goes offline once the internet does.
+ * With the app closed, this phone tells the server it is still here every [PULSE_MINUTES] minutes, but only while it
+ * has internet: each run queues the next one. The server keeps it online for a little longer than that, so friends see
+ * it go offline within minutes of its internet going off. A 15-minute periodic job restarts the chain if Android
+ * ever drops it.
  */
 class PresenceHeartbeatWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         EntryPointAccessors.fromApplication(applicationContext, HeartbeatEntry::class.java).sync().heartbeat()
+        pulse(applicationContext, ExistingWorkPolicy.REPLACE)
         return Result.success()
     }
 
     companion object {
         private const val NAME = "presence-heartbeat"
+        private const val PULSE = "presence-pulse"
+        private const val PULSE_MINUTES = 1L
+        private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<PresenceHeartbeatWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(online)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            pulse(context, ExistingWorkPolicy.KEEP)
+        }
+
+        private fun pulse(context: Context, policy: ExistingWorkPolicy) {
+            val next = OneTimeWorkRequestBuilder<PresenceHeartbeatWorker>()
+                .setInitialDelay(PULSE_MINUTES, TimeUnit.MINUTES)
+                .setConstraints(online)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(PULSE, policy, next)
         }
     }
 }
 
-/** A last seen this recent counts as online: a little over one heartbeat. */
-internal const val ONLINE_WINDOW_MS = 20 * 60_000L
+/** A last seen this recent counts as online: a little over one heartbeat (the server decides it the same way). */
+internal const val ONLINE_WINDOW_MS = 2 * 60_000L

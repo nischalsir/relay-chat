@@ -116,7 +116,7 @@ object RelayGiftMessage {
 private fun parseAccentColor(hex: String, fallback: Color): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
-/** Celebratory Gift Card rendered inside chat conversations. */
+/** A Star gift in chat: the sticker itself, free of any card, with a small caption under it. */
 @Composable
 fun GiftMessageBubble(
     gift: GiftMessagePayload,
@@ -125,78 +125,45 @@ fun GiftMessageBubble(
 ) {
     val colors = TalkoraTheme.colors
     val accent = remember(gift.accentHex) { parseAccentColor(gift.accentHex, StarGold) }
-    val pulse by rememberInfiniteTransition(label = "gift").animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
-        label = "giftScale",
-    )
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = colors.surfaceElevated,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onOpenWallet != null) Modifier.clickable(onClick = onOpenWallet) else Modifier),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.then(if (onOpenWallet != null) Modifier.clickable(onClick = onOpenWallet) else Modifier),
     ) {
-        Column(
-            modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            accent.copy(alpha = if (colors.isDark) 0.24f else 0.14f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val stickerSpec = remember(gift.giftId) { RelayStarSticker.byId(gift.giftId) }
-            if (stickerSpec != null) {
-                AnimatedStarSticker(
-                    spec = stickerSpec,
-                    size = 96.dp,
-                )
-            } else {
-                AnimatedGiftArt(
-                    emoji = gift.emoji,
-                    accent = accent,
-                    size = 76.dp,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (fromMe) "You sent ${gift.name}" else "Sent you ${gift.name}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(4.dp))
-            Surface(
-                shape = CircleShape,
-                color = (if (fromMe) StarGold else StarEmerald).copy(alpha = 0.16f),
+        val stickerSpec = remember(gift.giftId) { RelayStarSticker.byId(gift.giftId) }
+        if (stickerSpec != null) {
+            AnimatedStarSticker(spec = stickerSpec, size = 150.dp)
+        } else {
+            AnimatedGiftArt(emoji = gift.emoji, accent = accent, size = 110.dp)
+        }
+        Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceElevated.copy(alpha = 0.92f)) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = if (fromMe) "-${gift.stars} ★ Stars" else "+${gift.stars} ★ added to wallet",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = if (fromMe) "You sent ${gift.name}" else "Sent you ${gift.name}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = if (fromMe) "${gift.stars} ★ Stars" else "+${gift.stars} ★ added to wallet",
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (fromMe) StarGoldDeep else StarEmerald,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                 )
-            }
-            gift.note?.let { note ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "“$note”",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                gift.note?.let { note ->
+                    Text(
+                        text = "“$note”",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
             }
         }
     }
