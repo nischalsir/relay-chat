@@ -149,6 +149,9 @@ class InMemoryCallManager(private val b: InMemoryBackend) : CallManager {
     override fun switchCamera() = change { it.copy(frontCamera = !it.frontCamera) }
     override fun setAudioRoute(route: AudioRoute) =
         change { if (route in it.availableRoutes) it.copy(audioRoute = route) else it }
+    override fun sendReaction(emoji: String) = change { it.copy(lastReaction = CallReaction(emoji, fromMe = true)) }
+    override fun startScreenShare(permissionData: android.content.Intent) = change { it.copy(screenSharing = true) }
+    override fun stopScreenShare() = change { it.copy(screenSharing = false) }
 
     override fun observeHistory(): Flow<List<CallRecord>> = b.callHistory
 

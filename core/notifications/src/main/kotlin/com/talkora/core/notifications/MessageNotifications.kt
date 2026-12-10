@@ -32,6 +32,8 @@ internal class MessageNotifications(private val context: Context, private val so
             listOf(
                 NotificationChannelCompat.Builder(NotificationChannels.CALLS_MISSED, NotificationManagerCompat.IMPORTANCE_DEFAULT)
                     .setName("Missed calls").build(),
+                NotificationChannelCompat.Builder(NotificationChannels.UPDATES, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+                    .setName("App updates").setDescription("When a new version of Relay is out").build(),
             ),
         )
     }
@@ -128,7 +130,7 @@ internal class MessageNotifications(private val context: Context, private val so
     @SuppressLint("MissingPermission")
     fun missedCall(callId: String, conversationId: String, name: String, video: Boolean, picture: Bitmap?) {
         val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
-            .setSmallIcon(R.drawable.ic_message)
+            .setSmallIcon(R.drawable.ic_relay_mark)
             .setContentTitle(name.ifBlank { "Relay" })
             .setContentText(if (video) "Missed video call" else "Missed call")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
@@ -140,6 +142,33 @@ internal class MessageNotifications(private val context: Context, private val so
         manager.notify(callId.hashCode(), notification)
     }
 
+    /** A new version is out. One notification, replaced by the next version's; a tap opens the Updates page. */
+    @SuppressLint("MissingPermission")
+    fun update(version: String, title: String, notes: String) {
+        if (!manager.areNotificationsEnabled()) return
+        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
+            .putExtra(LaunchExtras.UPDATES, true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val heading = title.ifBlank { "Relay $version is out" }
+        val body = notes.lineSequence().map { it.trim().removePrefix("-").removePrefix("*").trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }.take(4).joinToString("\n")
+            .ifBlank { "Tap to see what's new and update." }
+        val notification = NotificationCompat.Builder(context, NotificationChannels.UPDATES)
+            .setSmallIcon(R.drawable.ic_relay_mark)
+            .setColor(0xFF0A84FF.toInt())
+            .setLargeIcon(RelayPicture.of(context))
+            .setContentTitle(heading)
+            .setContentText(body.lineSequence().first())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setSubText("Update")
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(context, UPDATE_ID, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        runCatching { manager.notify(UPDATE_TAG, UPDATE_ID, notification) }
+    }
+
     /** [request]: they want to be friends (Confirm / Delete buttons + opens Requests); otherwise they accepted. */
     @SuppressLint("MissingPermission")
     fun friend(senderId: String, name: String, request: Boolean, picture: Bitmap?, accountId: String? = null) {
@@ -148,7 +177,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .putExtra(LaunchExtras.FRIENDS_REQUESTS, request)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val notification = NotificationCompat.Builder(context, channel())
-            .setSmallIcon(R.drawable.ic_message)
+            .setSmallIcon(R.drawable.ic_relay_mark)
             .setColor(0xFF0A84FF.toInt())
             .setContentTitle(name.ifBlank { "Relay" })
             .setContentText(if (request) "Sent you a friend request" else "Accepted your friend request. Say hi!")
@@ -239,9 +268,9 @@ internal class MessageNotifications(private val context: Context, private val so
             .build()
         val channel = channel(conversationId.ifBlank { null })
         val hidden = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_message).setContentTitle("Relay").setContentText("New message").build()
+            .setSmallIcon(R.drawable.ic_relay_mark).setContentTitle("Relay").setContentText("New message").build()
         val notification: Notification = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_message)
+            .setSmallIcon(R.drawable.ic_relay_mark)
             .setColor(0xFF0A84FF.toInt())
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -312,6 +341,8 @@ internal class MessageNotifications(private val context: Context, private val so
     companion object {
         const val ID = 1
         const val FRIEND_ID = 3
+        private const val UPDATE_TAG = "app_update"
+        private const val UPDATE_ID = 4242
         private const val MESSAGE = "messageId"
         private const val MAX_LINES = 8
 

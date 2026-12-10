@@ -7,4 +7,5 @@ object NotificationChannels {
     const val CALLS_ONGOING = "calls_ongoing"
     const val CALLS_MISSED = "calls_missed"
     const val UPLOADS = "uploads"
+    const val UPDATES = "app_updates"
 }

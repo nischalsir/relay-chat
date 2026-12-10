@@ -1,5 +1,6 @@
 package com.talkora.ui.profile
 
+import com.talkora.ui.components.statusBarScrim
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.Manifest
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,6 +80,8 @@ import com.talkora.ui.components.PermissionRationaleDialog
 import com.talkora.ui.components.PrimaryPillButton
 import com.talkora.ui.components.SecondaryPillButton
 import com.talkora.ui.components.SettingsRow
+import com.talkora.ui.components.SettingsTile
+import com.talkora.ui.components.SettingsTones
 import com.talkora.ui.components.SettingsSectionCard
 import com.talkora.ui.components.SettingsToggleRow
 import com.talkora.ui.components.SoftCircleIconButton
@@ -105,6 +110,8 @@ fun ProfileScreen(
     onPermissionsClick: () -> Unit,
     onAccountSecurityClick: () -> Unit,
     onSignOut: () -> Unit,
+    onWalletClick: () -> Unit = {},
+    starBalance: Long? = null,
     onStarredClick: () -> Unit = {},
     onPacksClick: () -> Unit = {},
     onUpdatesClick: () -> Unit = {},
@@ -154,12 +161,14 @@ fun ProfileScreen(
         return
     }
 
+    val scroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .statusBarScrim(scroll, colors.background)
+            .verticalScroll(scroll)
             .padding(bottom = 116.dp),
     ) {
         // Cover photo that fades into the page, with the avatar sitting on its lower part.
@@ -169,48 +178,6 @@ fun ProfileScreen(
                 height = COVER_HEIGHT,
                 contentDescription = "Cover photo",
             )
-            // Top action bar over the cover: My QR and Edit.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    onClick = onMyCodeClick,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.40f),
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = TalkoraIcons.PersonCircle,
-                            contentDescription = "My QR code",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    onClick = onEditProfile,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.40f),
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = TalkoraIcons.Edit,
-                            contentDescription = "Edit profile",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -351,147 +318,62 @@ fun ProfileScreen(
             }
         }
 
-        // WhatsApp-style dismissible "Protect your account" passkey promo card
+        // A quiet nudge to add a passkey, until there is one or it is closed.
         if (!dismissPasskeyBanner && uiState.passkeys.isEmpty()) {
             Spacer(Modifier.height(18.dp))
             Surface(
                 onClick = onAccountSecurityClick,
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0xFF10B981).copy(alpha = if (colors.isDark) 0.16f else 0.11f),
-                border = BorderStroke(0.75.dp, Color(0xFF10B981).copy(alpha = 0.28f)),
+                shape = RoundedCornerShape(22.dp),
+                color = colors.surfaceSubtle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = TalkoraIcons.Shield,
-                        contentDescription = null,
-                        tint = Color(0xFF10B981),
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(22.dp),
-                    )
+                    SettingsTile(TalkoraIcons.Shield, SettingsTones.Mint, size = 40.dp)
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "Protect your account",
+                            text = "Add a passkey",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary,
                         )
-                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Log in faster with your face, fingerprint or screen lock. Create passkey",
+                            text = "Sign in with your face, fingerprint or screen lock. No password to forget.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )
                     }
-                    Icon(
-                        imageVector = TalkoraIcons.Close,
-                        contentDescription = "Dismiss",
-                        tint = colors.textSecondary,
+                    Box(
                         modifier = Modifier
-                            .size(18.dp)
-                            .clickable { dismissPasskeyBanner = true; bannerPrefs.edit().putBoolean(bannerKey, true).apply() },
-                    )
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "Dismiss") {
+                                dismissPasskeyBanner = true
+                                bannerPrefs.edit().putBoolean(bannerKey, true).apply()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = TalkoraIcons.Close,
+                            contentDescription = "Dismiss",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-
-        // WhatsApp-style clean flat list rows
-        WhatsAppSettingRow(
-            title = if (verified.isVerified) "Relay Verified" else "Get Relay Verified",
-            subtitle = when {
-                verified.isVerified && daysLeft != null -> "Active · $daysLeft day${if (daysLeft == 1L) "" else "s"} left · Manage perks"
-                verified.isVerified -> "You're Verified · Manage perks"
-                verified.info?.trialEligible == true -> "Try free for 1 month · Badge, themes, icons & more"
-                else -> "Explore monthly Verified perks"
-            },
-            leading = { VerifiedMark(size = 22.dp) },
-            onClick = verified.onOpenVerifiedPage,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Lock,
-            title = "Account & security",
-            subtitle = "Passkeys, linked devices, password, delete account",
-            onClick = onAccountSecurityClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Shield,
-            title = "Privacy",
-            subtitle = "Last seen, read receipts, app lock",
-            onClick = onPrivacyClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Block,
-            title = "Blocked users",
-            subtitle = "${uiState.blockedUsers.size} blocked",
-            onClick = onBlockedUsersClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Image,
-            title = "Appearance",
-            subtitle = "Chat themes, wallpapers, app icon, quick reactions",
-            onClick = onAppearanceClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Sticker,
-            title = "Packs",
-            subtitle = "Download stickers, wallpapers and chat themes",
-            onClick = onPacksClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Star,
-            title = "Starred messages",
-            subtitle = "Messages you keep",
-            onClick = onStarredClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Download,
-            title = "Chat backup",
-            subtitle = backupSubtitle,
-            onClick = onBackupClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Bell,
-            title = "Notifications",
-            subtitle = if (uiState.settings.messageNotifications || uiState.settings.callNotifications) {
-                "Messages, groups & call tones"
-            } else {
-                "Muted"
-            },
-            onClick = onNotificationsClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Settings,
-            title = "App permissions",
-            subtitle = "Notifications, camera, microphone",
-            onClick = onPermissionsClick,
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Download,
-            title = "App updates",
-            subtitle = "Check for a newer Relay and install it here",
-            onClick = onUpdatesClick,
-        )
-
-        val myHandle = me?.username.orEmpty()
+        // The four things reached for most, one tap each.
+        val myHandle = me.username
         val invited = uiState.referrals.invitedCount
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.Plus,
-            title = "Invite a friend",
-            subtitle = when (invited) {
-                0 -> "Share your invite link and track who joins"
-                1 -> "1 friend joined through your invite"
-                else -> "$invited friends joined through your invite"
-            },
-            onClick = if (myHandle.isBlank()) null else ({
+        val invite = {
+            if (myHandle.isNotBlank()) {
                 val link = Invite.inviteLink(myHandle)
                 val text = "Join me on Relay — private, end-to-end encrypted messaging!\n$link"
                 context.startActivity(
@@ -500,49 +382,192 @@ fun ProfileScreen(
                         "Invite friends to Relay",
                     ),
                 )
-            }),
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            QuickAction(TalkoraIcons.Edit, "Edit profile", SettingsTones.Violet, onEditProfile, Modifier.weight(1f))
+            QuickAction(TalkoraIcons.QrCode, "My code", SettingsTones.Slate, onMyCodeClick, Modifier.weight(1f))
+            QuickAction(TalkoraIcons.Star, "Starred", SettingsTones.Amber, onStarredClick, Modifier.weight(1f))
+            QuickAction(
+                TalkoraIcons.PersonAdd, "Invite", SettingsTones.Indigo, invite, Modifier.weight(1f),
+                badge = invited.takeIf { it > 0 }?.toString(),
+            )
+        }
+
+        // Relay Verified: its own card, because it is the one thing here that is new to most people.
+        Spacer(Modifier.height(14.dp))
+        VerifiedCard(
+            verified = verified.isVerified,
+            subtitle = when {
+                verified.isVerified && daysLeft != null -> "Active · $daysLeft day${if (daysLeft == 1L) "" else "s"} left"
+                verified.isVerified -> "You're Verified"
+                verified.info?.trialEligible == true -> "Badge, themes, app icons and more. Free for a month."
+                else -> "Unlock perks instantly with Relay Stars"
+            },
+            action = when {
+                verified.isVerified -> "Manage"
+                verified.info?.trialEligible == true -> "Try free"
+                else -> "See perks"
+            },
+            onClick = verified.onOpenVerifiedPage,
         )
+
+        Spacer(Modifier.height(10.dp))
+        StarsWalletCard(
+            balance = starBalance,
+            onClick = onWalletClick,
+        )
+
+        val groups = Modifier
+            .padding(horizontal = 16.dp)
+            .padding(top = 22.dp)
+        SettingsSectionCard(title = "Account", modifier = groups) {
+            SettingsRow(
+                icon = TalkoraIcons.Lock,
+                title = "Account & security",
+                subtitle = "Passkeys, devices, password",
+                onClick = onAccountSecurityClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Shield,
+                title = "Privacy",
+                subtitle = "Last seen, read receipts, app lock",
+                onClick = onPrivacyClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Block,
+                title = "Blocked",
+                value = uiState.blockedUsers.size.takeIf { it > 0 }?.toString() ?: "None",
+                onClick = onBlockedUsersClick,
+            )
+        }
+        SettingsSectionCard(title = "Chats", modifier = groups) {
+            SettingsRow(
+                icon = TalkoraIcons.Palette,
+                title = "Appearance",
+                subtitle = "Themes, wallpapers, app icon, reactions",
+                onClick = onAppearanceClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Sticker,
+                title = "Packs",
+                subtitle = "Stickers, wallpapers and chat themes",
+                onClick = onPacksClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Bell,
+                title = "Notifications",
+                value = if (uiState.settings.messageNotifications || uiState.settings.callNotifications) null else "Muted",
+                subtitle = "Messages, groups and call tones",
+                onClick = onNotificationsClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Download,
+                title = "Chat backup",
+                subtitle = backupSubtitle.takeIf { it != "Off" },
+                value = "Off".takeIf { backupSubtitle == "Off" },
+                onClick = onBackupClick,
+            )
+        }
+        SettingsSectionCard(title = "App", modifier = groups) {
+            SettingsRow(
+                icon = TalkoraIcons.Settings,
+                title = "Permissions",
+                subtitle = "Notifications, camera, microphone",
+                onClick = onPermissionsClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Refresh,
+                title = "Updates",
+                subtitle = "Get the newest Relay",
+                onClick = onUpdatesClick,
+            )
+        }
         val referredBy = uiState.referrals.referredBy
-        if (referredBy == null) {
-            WhatsAppSettingRow(
-                icon = TalkoraIcons.PersonCircle,
-                title = "Have a friend's invite?",
-                subtitle = "Enter the @username who invited you",
-                onClick = { showReferralDialog = true },
-            )
-        } else {
-            WhatsAppSettingRow(
-                icon = TalkoraIcons.PersonCircle,
-                title = "Invited by @$referredBy",
-                subtitle = "Thanks for joining Relay",
-                onClick = null,
-            )
+        SettingsSectionCard(
+            title = "Invites",
+            modifier = groups,
+            footer = when (invited) {
+                0 -> "Tap Invite above to share your link. You'll see here who joins."
+                1 -> "1 friend joined through your invite."
+                else -> "$invited friends joined through your invite."
+            },
+        ) {
+            if (referredBy == null) {
+                SettingsRow(
+                    icon = TalkoraIcons.PersonCircle,
+                    title = "Who invited you?",
+                    subtitle = "Enter their @username",
+                    onClick = { showReferralDialog = true },
+                )
+            } else {
+                SettingsRow(
+                    icon = TalkoraIcons.PersonCircle,
+                    title = "Invited by @$referredBy",
+                    subtitle = "Thanks for joining Relay",
+                    onClick = null,
+                )
+            }
         }
 
         if (onRelayAdminClick != null) {
-            HorizontalDivider(
-                color = colors.divider.copy(alpha = 0.6f),
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-            WhatsAppSettingRow(
-                icon = TalkoraIcons.Shield,
-                title = "Relay admin",
-                subtitle = "Verification, inbox, announcements, FAQ and settings",
-                onClick = onRelayAdminClick,
-            )
+            SettingsSectionCard(title = "Relay team", modifier = groups) {
+                SettingsRow(
+                    icon = TalkoraIcons.Shield,
+                    title = "Relay admin",
+                    subtitle = "Verification, inbox, announcements, festivals",
+                    tone = SettingsTones.Amber,
+                    onClick = onRelayAdminClick,
+                )
+            }
         }
 
-        HorizontalDivider(
-            color = colors.divider.copy(alpha = 0.6f),
-            modifier = Modifier.padding(vertical = 6.dp),
-        )
-        WhatsAppSettingRow(
-            icon = TalkoraIcons.SignOut,
-            title = "Sign out",
-            subtitle = null,
-            destructive = true,
+        Spacer(Modifier.height(22.dp))
+        Surface(
             onClick = { confirmSignOut = true },
-        )
+            shape = RoundedCornerShape(22.dp),
+            color = colors.surfaceSubtle,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(54.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Sign out",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.destructive,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 18.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(TalkoraIcons.Lock, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Messages and calls are end-to-end encrypted",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+            )
+        }
     }
 
     if (showReferralDialog) {
@@ -600,53 +625,212 @@ private val AVATAR_RING = 104.dp
 /** How far the avatar hangs below the cover's bottom edge. */
 private val AVATAR_DROP = 26.dp
 
+/** One of the four shortcuts under the profile: a coloured tile over its name. */
 @Composable
-private fun WhatsAppSettingRow(
-    title: String,
-    subtitle: String?,
-    icon: ImageVector? = null,
-    leading: (@Composable () -> Unit)? = null,
-    destructive: Boolean = false,
-    onClick: (() -> Unit)?,
+private fun QuickAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tone: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
 ) {
     val colors = TalkoraTheme.colors
-    val iconTint = if (destructive) colors.destructive else colors.textSecondary
-    val titleColor = if (destructive) colors.destructive else colors.textPrimary
-    Row(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surfaceSubtle,
+        modifier = modifier.height(84.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box {
+                SettingsTile(icon, tone, size = 36.dp)
+                if (badge != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 7.dp, y = (-5).dp)
+                            .clip(CircleShape)
+                            .background(colors.background)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(badge, color = colors.onAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+/** Stars Wallet card matching Relay's VerifiedCard aesthetic. */
+@Composable
+private fun StarsWalletCard(balance: Long?, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Box(
-            modifier = Modifier.size(26.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                leading != null -> leading()
-                icon != null -> Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp),
+            modifier = Modifier
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color(0xFFB45309), Color(0xFFD97706), Color(0xFFF59E0B)),
+                    ),
                 )
+                .drawBehind {
+                    drawCircle(
+                        androidx.compose.ui.graphics.Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = 0.24f), Color.Transparent),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.9f, 0f),
+                            radius = size.width * 0.52f,
+                        ),
+                        radius = size.width * 0.52f,
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.9f, 0f),
+                    )
+                },
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 14.dp, top = 15.dp, bottom = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = TalkoraIcons.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFD97706),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = balance?.let { "Stars Wallet · $it ★" } ?: "Stars Wallet",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "Buy Stars, send gifts & view history",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.86f),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "Open",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFB45309),
+                    )
+                }
             }
         }
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = titleColor,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
+    }
+}
+
+/** Relay Verified, as a card of its own colour with one clear action. */
+@Composable
+private fun VerifiedCard(verified: Boolean, subtitle: String, action: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color(0xFF1D4ED8), Color(0xFF4F46E5), Color(0xFF7C3AED)),
+                    ),
                 )
+                .drawBehind {
+                    // A soft light in the corner, so the card isn't flat.
+                    drawCircle(
+                        androidx.compose.ui.graphics.Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.92f, 0f),
+                            radius = size.width * 0.55f,
+                        ),
+                        radius = size.width * 0.55f,
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.92f, 0f),
+                    )
+                },
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 14.dp, top = 16.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerifiedMark(size = 28.dp)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (verified) "Relay Verified" else "Get Relay Verified",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = action,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF3730A3),
+                    )
+                }
             }
         }
     }
@@ -1099,7 +1283,7 @@ fun NotificationSettingsScreen(
 
         SettingsSectionCard(title = "Android system channels") {
             SettingsRow(
-                icon = TalkoraIcons.Bell,
+                icon = TalkoraIcons.Settings,
                 title = "App notification settings",
                 subtitle = "Customize sounds, vibration & channels",
                 onClick = {
@@ -1425,7 +1609,7 @@ fun AccountSecurityScreen(
                     val seenLabel = dev.updatedAt.formatChatListTime()
                     val ver = dev.appVersion.takeIf { it.isNotBlank() }?.let { "v$it · " }.orEmpty()
                     SettingsRow(
-                        icon = TalkoraIcons.Phone,
+                        icon = TalkoraIcons.Smartphone,
                         title = dev.model,
                         subtitle = "${ver}Active $seenLabel · Tap to remove",
                         showChevron = false,

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Profile pictures for notifications. */
 interface Avatars {
-    /** A round picture, or null if there is none or it does not arrive in time. [path] is like a MediaRef's. */
+    /** A picture with rounded corners, or null if there is none or it does not arrive in time. [path] is like a MediaRef's. */
     suspend fun round(path: String?): Bitmap?
 }
 
@@ -24,7 +24,7 @@ internal class StoredAvatars(private val files: StoredFiles) : Avatars {
         return try {
             withTimeoutOrNull(3_000) {
                 val file = files.get(path)
-                withContext(Dispatchers.Default) { BitmapFactory.decodeFile(file.path)?.let(::circle) }
+                withContext(Dispatchers.Default) { BitmapFactory.decodeFile(file.path)?.let(::rounded) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -33,7 +33,7 @@ internal class StoredAvatars(private val files: StoredFiles) : Avatars {
         }
     }
 
-    private fun circle(source: Bitmap): Bitmap {
+    private fun rounded(source: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val scale = SIZE.toFloat() / minOf(source.width, source.height)
         val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
@@ -45,7 +45,9 @@ internal class StoredAvatars(private val files: StoredFiles) : Avatars {
             )
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
-        Canvas(out).drawCircle(SIZE / 2f, SIZE / 2f, SIZE / 2f, paint)
+        // A rounded square, as the owner wants pictures in notifications; the app's logo sits round at its corner.
+        val corner = SIZE * 0.26f
+        Canvas(out).drawRoundRect(android.graphics.RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat()), corner, corner, paint)
         return out
     }
 

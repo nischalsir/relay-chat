@@ -41,6 +41,8 @@ enum class OfficialKind {
     ANNOUNCEMENT,
     SYSTEM,
     VERIFICATION,
+    TOPUP,
+    WITHDRAW,
 }
 
 enum class VerificationStage { PAYMENT, MORE, RECEIVED, PENDING, APPROVED, REJECTED, CANCELLED, REMOVED }
@@ -52,8 +54,43 @@ data class OfficialMessage(
     /** Quick replies: tapping one sends its words. */
     val chips: List<String> = emptyList(),
     val verification: VerificationCard? = null,
+    val topup: TopupCard? = null,
+    val withdraw: WithdrawCard? = null,
     val announcement: AnnouncementCard? = null,
     val ticket: Long? = null,
+)
+
+data class WithdrawCard(
+    val stage: VerificationStage,
+    val request: String?,
+    val billNo: String? = null,
+    val stars: Long = 0L,
+    val method: String = "eSewa",
+    val currency: String = "NPR",
+    val gross: Double = 0.0,
+    val txFee: Double = 0.0,
+    val taxAmount: Double = 0.0,
+    val platformFee: Double = 0.0,
+    val netAmount: Double = 0.0,
+    val qr: MediaRef? = null,
+    val esewaRef: String? = null,
+    val esewaNote: String? = null,
+    val reason: String? = null,
+    val paidAt: Instant? = null,
+)
+
+data class TopupCard(
+    val stage: VerificationStage,
+    val request: String?,
+    val stars: Long = 0L,
+    val fee: String? = null,
+    val currency: String? = null,
+    val method: String? = null,
+    val note: String? = null,
+    val qr: MediaRef? = null,
+    val requirements: List<String> = emptyList(),
+    val receipt: MediaRef? = null,
+    val reason: String? = null,
 )
 
 data class VerificationCard(
@@ -98,6 +135,8 @@ data class RelayInfo(
     val trialUsed: Boolean = false,
     val fee: Double? = null,
     val currency: String = "NPR",
+    val stars: Long = 0L,
+    val openTopup: StarTopupSummary? = null,
 )
 
 /** What a person does with Relay besides writing to it. */

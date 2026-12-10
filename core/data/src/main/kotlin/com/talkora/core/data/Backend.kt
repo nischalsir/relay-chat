@@ -20,8 +20,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
-/** [key] is the publishable key. */
-data class BackendConfig(val url: String, val key: String)
+/** [key] is the publishable key. [mediaUrl] is the relay-media Worker (cloudflare/relay-media); blank for none. */
+data class BackendConfig(val url: String, val key: String, val mediaUrl: String = "")
 
 internal fun createClient(config: BackendConfig, sessions: SessionManager): SupabaseClient {
     require(config.url.isNotBlank() && config.key.isNotBlank()) {
@@ -95,6 +95,7 @@ internal fun r2Files(client: SupabaseClient, config: BackendConfig) = R2Files(
         client.awaitSession()
         client.auth.currentAccessTokenOrNull()
     },
+    worker = config.mediaUrl,
 )
 
 /** Chat backups: the database's backup functions and the chat-backup function. Backups can be large, so waits are longer. */

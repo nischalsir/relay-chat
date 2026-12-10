@@ -606,7 +606,7 @@ internal class SupabaseMessageRepository(
         val voice = row.type == "voice"
         val fullPath = "${MediaOutbox.BUCKET}/${info.path}"
         // Fetched first: a lost connection must not use up the one look.
-        val file = when (val taken = attempt { outbox.takeOnce(fullPath, if (video) ".mp4" else if (voice) ".m4a" else ".jpg") }) {
+        val file = when (val taken = attempt { outbox.takeOnce(fullPath, if (video) ".mp4" else if (voice) (if (info.mimeType == "audio/ogg") ".ogg" else ".m4a") else ".jpg") }) {
             is AppResult.Success -> taken.value
             is AppResult.Failure -> return taken
         }

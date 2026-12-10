@@ -144,11 +144,14 @@ internal object DataModule {
     @Provides @Singleton
     fun engine(
         client: SupabaseClient, remote: ChatRemote, database: LocalDatabase, account: Account, outbox: MediaOutbox,
-        e2e: com.talkora.core.data.e2e.E2e,
+        e2e: com.talkora.core.data.e2e.E2e, @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
     ): SyncEngine {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
-        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e)
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e) {
+            connectivity?.let { !it.isActiveNetworkMetered } ?: false
+        }
     }
 
     @Provides @Singleton
@@ -217,6 +220,28 @@ internal object DataModule {
             account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
                 relay.clear()
                 if (user != null) relay.refresh()
+            }
+        }
+    }
+
+    @Provides @Singleton
+    fun walletRepo(
+        @ApplicationContext context: Context,
+        client: SupabaseClient,
+        account: Account,
+        relay: SupabaseRelay,
+        badges: com.talkora.core.contracts.Badges,
+    ) = SupabaseWalletRepository(context, client, account, relay, badges)
+
+    @Provides
+    fun walletRepository(repo: SupabaseWalletRepository): com.talkora.core.contracts.WalletRepository = repo
+
+    @Provides @IntoSet
+    fun walletStartup(repo: SupabaseWalletRepository, account: Account) = AppStartup {
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
+                repo.clear()
+                if (user != null) repo.refresh()
             }
         }
     }

@@ -416,7 +416,8 @@ private fun Swatch(
     ) {
         Box(
             Modifier
-                .fillMaxWidth(0.82f)
+                // Smaller than its slot, so the names have room and the page isn't all circles.
+                .fillMaxWidth(0.7f)
                 .pressScale(interaction, pressedScale = 0.9f)
                 .aspectRatio(1f)
                 .border(BorderStroke(ring, colors.textPrimary), CircleShape)

@@ -199,6 +199,10 @@ fun RelayVerifiedDialog(
     busy: Boolean,
     error: String?,
     myUserId: String?,
+    starBalance: Long = info?.stars ?: 0L,
+    verifiedCosts: Map<Int, Long> = emptyMap(),
+    securingText: String? = null,
+    onBuyStars: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onClaimTrial: () -> Unit,
     onStartPaidVerification: (months: Int) -> Unit,
@@ -217,6 +221,10 @@ fun RelayVerifiedDialog(
                 busy = busy,
                 error = error,
                 myUserId = myUserId,
+                starBalance = starBalance,
+                verifiedCosts = verifiedCosts,
+                securingText = securingText,
+                onBuyStars = onBuyStars,
                 onDismiss = onDismiss,
                 onRenew = onStartPaidVerification,
                 onOpenAppearance = onOpenAppearance,
@@ -229,6 +237,10 @@ fun RelayVerifiedDialog(
                 aboutBadge = aboutBadge,
                 busy = busy,
                 error = error,
+                starBalance = starBalance,
+                verifiedCosts = verifiedCosts,
+                securingText = securingText,
+                onBuyStars = onBuyStars,
                 onDismiss = onDismiss,
                 onClaimTrial = onClaimTrial,
                 onStartPaidVerification = onStartPaidVerification,
@@ -243,13 +255,18 @@ private fun UnverifiedShowcasePage(
     aboutBadge: BadgeTap?,
     busy: Boolean,
     error: String?,
+    starBalance: Long,
+    verifiedCosts: Map<Int, Long>,
+    securingText: String?,
+    onBuyStars: (() -> Unit)?,
     onDismiss: () -> Unit,
     onClaimTrial: () -> Unit,
     onStartPaidVerification: (months: Int) -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val trialEligible = info?.trialEligible == true
-    val feeLabel = formatMonthlyFee(info)
+    val monthStars = verifiedCosts[1] ?: 100L
+    val feeLabel = "$monthStars ★/month"
     var expandedPerk by remember { mutableStateOf<VerifiedPerk?>(null) }
     var choosingPlan by rememberSaveable { mutableStateOf(false) }
     val pageBlur by animateDpAsState(if (choosingPlan) 14.dp else 0.dp, label = "pageBlur")
@@ -259,6 +276,10 @@ private fun UnverifiedShowcasePage(
             info = info,
             busy = busy,
             error = error,
+            starBalance = starBalance,
+            verifiedCosts = verifiedCosts,
+            securingText = securingText,
+            onBuyStars = onBuyStars,
             onDismiss = { choosingPlan = false },
             onChoose = onStartPaidVerification,
         )
@@ -535,7 +556,7 @@ private fun UnverifiedShowcasePage(
                     if (trialEligible) {
                         Text(
                             text = "Try Relay Verified free for 1 full month — no payment required today. " +
-                                "Afterwards, pick 1 month, 3 months or 1 year and pay in Relay chat.",
+                                "Afterwards, renew instantly with Relay Stars from your Wallet.",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary,
                             textAlign = TextAlign.Center,
@@ -567,7 +588,7 @@ private fun UnverifiedShowcasePage(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (trialEligible) "No auto-charge · Instant activation" else "One-time payment in Relay chat · No auto-charge",
+                        text = if (trialEligible) "No auto-charge · Instant activation" else "Instant activation with Relay Stars · No auto-charge",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary,
                     )
@@ -585,6 +606,10 @@ private fun YouAreVerifiedPage(
     busy: Boolean,
     error: String?,
     myUserId: String?,
+    starBalance: Long,
+    verifiedCosts: Map<Int, Long>,
+    securingText: String?,
+    onBuyStars: (() -> Unit)?,
     onDismiss: () -> Unit,
     onRenew: (months: Int) -> Unit,
     onOpenAppearance: () -> Unit,
@@ -617,6 +642,10 @@ private fun YouAreVerifiedPage(
             info = info,
             busy = busy,
             error = error,
+            starBalance = starBalance,
+            verifiedCosts = verifiedCosts,
+            securingText = securingText,
+            onBuyStars = onBuyStars,
             onDismiss = { choosingPlan = false },
             onChoose = onRenew,
         )
@@ -892,10 +921,10 @@ private fun YouAreVerifiedPage(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
-                        PerkActionRow("Profile ring colour", "Choose the glow around your photo", TalkoraIcons.Edit, onClick = {
+                        PerkActionRow("Profile ring colour", "Choose the glow around your photo", TalkoraIcons.Palette, onClick = {
                             choosingRing = true
                         })
-                        PerkActionRow("Your mentions", "Friends who @mentioned you in chats and stories", TalkoraIcons.Refresh, onClick = {
+                        PerkActionRow("Your mentions", "Friends who @mentioned you in chats and stories", TalkoraIcons.ChatBubble, onClick = {
                             showingMentions = true
                         })
                         PerkActionRow("Exclusive themes & photo wallpapers", "Customize your chats", TalkoraIcons.Image, onClick = {
@@ -1035,7 +1064,8 @@ private fun PerkActionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(icon, null, tint = VerifiedAccent, modifier = Modifier.size(20.dp))
+        // The same coloured tile as the rows in Settings.
+        com.talkora.ui.components.SettingsTile(icon, VerifiedAccent)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.textPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)

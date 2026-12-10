@@ -60,28 +60,17 @@ internal class DeviceVoiceRecorder(
         val dir = folder.apply { mkdirs() }
         // Sent ones were copied for sending long ago.
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
-        val target = File(dir, UUID.randomUUID().toString() + ".m4a")
-        val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
-        return try {
-            made.apply {
-                // The plain microphone. VOICE_COMMUNICATION is tuned for calls: on many phones its echo canceller and
-                // gain control need a second or two to settle (a silent start) and then keep the level low.
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioChannels(1)
-                setAudioSamplingRate(44_100)
-                setAudioEncodingBitRate(64_000)
-                setMaxDuration(MAX_MS)
-                setOnInfoListener { _, what, _ ->
-                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-                        scope.launch { stop() }
-                    }
-                }
-                setOutputFile(target.path)
-                prepare()
-                start()
+        val id = UUID.randomUUID().toString()
+        // Opus where the phone has it: speech sounds the same as AAC at twice the size, so it sends and arrives
+        // twice as fast. Every phone that runs Relay plays it. A recorder that won't do Opus falls back to AAC.
+        val (made, target) = (if (Build.VERSION.SDK_INT >= 29) recorder(File(dir, "$id.ogg"), opus = true) else null)
+            ?: recorder(File(dir, "$id.m4a"), opus = false)
+            ?: run {
+                _state.value = RecorderState.Failed(AppError.Unknown)
+                return fail(AppError.Unknown)
             }
+        return try {
+            made.start()
             recorder = made
             file = target
             started = System.currentTimeMillis()
@@ -105,6 +94,42 @@ internal class DeviceVoiceRecorder(
             target.delete()
             _state.value = RecorderState.Failed(AppError.Unknown)
             fail(AppError.Unknown)
+        }
+    }
+
+    /** A prepared recorder writing to [target], or null if this phone's recorder refused the settings. */
+    private fun recorder(target: File, opus: Boolean): Pair<MediaRecorder, File>? {
+        val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        return try {
+            made.apply {
+                // The plain microphone. VOICE_COMMUNICATION is tuned for calls: on many phones its echo canceller and
+                // gain control need a second or two to settle (a silent start) and then keep the level low.
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                if (opus && Build.VERSION.SDK_INT >= 29) {
+                    setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                    setAudioSamplingRate(48_000)
+                    setAudioEncodingBitRate(OPUS_BITRATE)
+                } else {
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioSamplingRate(44_100)
+                    setAudioEncodingBitRate(AAC_BITRATE)
+                }
+                setAudioChannels(1)
+                setMaxDuration(MAX_MS)
+                setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                        scope.launch { stop() }
+                    }
+                }
+                setOutputFile(target.path)
+                prepare()
+            } to target
+        } catch (e: Exception) {
+            made.release()
+            target.delete()
+            null
         }
     }
 
@@ -184,6 +209,9 @@ internal class DeviceVoiceRecorder(
 
     private companion object {
         const val MIN_MS = 700L
+        /** Opus at 32 kb/s: clear, full-band speech. */
+        const val OPUS_BITRATE = 32_000
+        const val AAC_BITRATE = 64_000
         const val MAX_MS = 15 * 60 * 1000
         const val BARS = 48
         const val LIVE = 60

@@ -28,14 +28,18 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Chat files in Cloudflare R2, through short-lived links from the media-link function. Paths here are the object's own
- * (conversation/sender/message/file), without the "chat-media/" prefix [StoredFiles] uses.
+ * Chat files in Cloudflare R2. Through the relay-media Worker when there is one ([worker]): one request each way, the
+ * Worker asking the database. Otherwise, or when the Worker can't be reached, through short-lived links from the
+ * media-link function. Paths here are the object's own (conversation/sender/message/file), without the "chat-media/"
+ * prefix [StoredFiles] uses.
  */
 internal class R2Files(
     private val http: OkHttpClient,
     private val baseUrl: String,
     private val apiKey: String,
     private val token: suspend () -> String?,
+    /** The relay-media Worker's address; blank for none. */
+    private val worker: String = "",
 ) {
     sealed interface Opened {
         data class Url(val url: String) : Opened
@@ -43,8 +47,77 @@ internal class R2Files(
         data object Gone : Opened
     }
 
-    /** Asks for a link, uploads, and has the server check the file arrived. Safe to repeat. */
+    /** What became of a download. */
+    enum class Fetched { DONE, LEGACY, GONE }
+
+    /** Uploads, and has the server check the file arrived. Safe to repeat. */
     suspend fun upload(path: String, file: File, mime: String, progress: (Float) -> Unit) {
+        if (worker.isNotBlank() && uploadThroughWorker(path, file, mime, progress)) {
+            progress(1f)
+            return
+        }
+        uploadWithLink(path, file, mime, progress)
+    }
+
+    /** Fetches a chat file into [target]. */
+    suspend fun download(path: String, target: File, progress: (Float) -> Unit = {}): Fetched {
+        if (worker.isNotBlank()) downloadThroughWorker(path, target, progress)?.let { return it }
+        return when (val opened = open(path)) {
+            is Opened.Url -> {
+                fetch(opened.url, target, progress)
+                Fetched.DONE
+            }
+            Opened.Legacy -> Fetched.LEGACY
+            Opened.Gone -> Fetched.GONE
+        }
+    }
+
+    /** True once the Worker has it; false if the Worker can't be used just now (the other way is tried). */
+    private suspend fun uploadThroughWorker(path: String, file: File, mime: String, progress: (Float) -> Unit): Boolean {
+        val request = Request.Builder().url("${worker.trimEnd('/')}/media/$path")
+            .apply { token()?.let { header("Authorization", "Bearer $it") } }
+            .put(ProgressBody(file, mime.toMediaType(), progress)).build()
+        val response = try {
+            call(request)
+        } catch (e: IOException) {
+            return false
+        }
+        return response.use {
+            when {
+                it.isSuccessful -> true
+                // The database's no: the other way would only hear the same.
+                it.code in 400..499 -> throw IOException("upload refused: ${it.code} ${it.body.string().take(80)}")
+                else -> false
+            }
+        }
+    }
+
+    /** Null if the Worker can't be used just now (the other way is tried). */
+    private suspend fun downloadThroughWorker(path: String, target: File, progress: (Float) -> Unit): Fetched? {
+        val request = Request.Builder().url("${worker.trimEnd('/')}/media/$path")
+            .apply { token()?.let { header("Authorization", "Bearer $it") } }
+            .get().build()
+        val response = try {
+            call(request)
+        } catch (e: IOException) {
+            return null
+        }
+        return response.use {
+            when (it.code) {
+                200 -> {
+                    save(it, target, progress)
+                    Fetched.DONE
+                }
+                409 -> Fetched.LEGACY
+                410 -> Fetched.GONE
+                in 400..499 -> throw IOException("download refused: ${it.code}")
+                else -> null
+            }
+        }
+    }
+
+    /** Asks the media-link function for a link, uploads, and has it check the file arrived. Safe to repeat. */
+    private suspend fun uploadWithLink(path: String, file: File, mime: String, progress: (Float) -> Unit) {
         val (code, answer) = ask(buildJsonObject {
             put("action", "upload")
             put("path", path)
@@ -92,6 +165,12 @@ internal class R2Files(
     suspend fun fetch(url: String, target: File, progress: (Float) -> Unit = {}) {
         call(Request.Builder().url(url).get().build()).use { response ->
             if (!response.isSuccessful) throw IOException("download ${response.code}")
+            save(response, target, progress)
+        }
+    }
+
+    private suspend fun save(response: Response, target: File, progress: (Float) -> Unit) {
+        run {
             val body = response.body
             val total = body.contentLength()
             withContext(Dispatchers.IO) {

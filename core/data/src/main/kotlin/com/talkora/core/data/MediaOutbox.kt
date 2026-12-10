@@ -39,6 +39,29 @@ internal data class MediaInfo(
     @SerialName("thumb_digest") val thumbDigest: String? = null,
 )
 
+/**
+ * Whether a message that just arrived has its file fetched straight away, so it opens or plays without a wait. Voice
+ * messages and photos always (they are small); videos and documents only on Wi-Fi and up to [ARRIVAL_BYTES_WIFI].
+ * Never one's own, a sticker, view once (that has its own way), a removed one, or anything older than [ARRIVAL_WINDOW_MS]
+ * (a chat's history coming down again after a reinstall is not "arriving").
+ */
+internal fun fetchesOnArrival(row: MessageRow, me: String, now: Long, wifi: Boolean): Boolean {
+    if (row.senderId == me || row.unsent || row.hidden || row.type == "encrypted") return false
+    if (now - row.sentAt > ARRIVAL_WINDOW_MS) return false
+    val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return false
+    if (info.path.isEmpty() || info.sticker || info.once) return false
+    return when (row.type) {
+        "voice" -> info.sizeBytes <= ARRIVAL_BYTES
+        "image" -> info.sizeBytes <= ARRIVAL_BYTES
+        "video", "file" -> wifi && info.sizeBytes in 1..ARRIVAL_BYTES_WIFI
+        else -> false
+    }
+}
+
+internal const val ARRIVAL_WINDOW_MS = 3L * 24 * 60 * 60 * 1000
+internal const val ARRIVAL_BYTES = 16L * 1024 * 1024
+internal const val ARRIVAL_BYTES_WIFI = 40L * 1024 * 1024
+
 internal val mediaJson = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
@@ -141,6 +164,14 @@ internal class MediaOutbox(
     suspend fun fetchAhead(row: MessageRow) {
         val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return
         if (info.path.isNotEmpty() && info.sizeBytes <= AHEAD_BYTES) files.get("$BUCKET/${info.path}", confirmReceipt = !info.once)
+    }
+
+    /** A voice message or photo that just arrived, fetched before anyone taps it; see [fetchesOnArrival]. */
+    suspend fun fetchOnArrival(row: MessageRow) {
+        val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return
+        if (info.path.isNotEmpty() && files.kept("$BUCKET/${info.path}") == null && !files.gone("$BUCKET/${info.path}")) {
+            files.get("$BUCKET/${info.path}")
+        }
     }
 
     suspend fun takeOnce(path: String, extension: String): File = files.takeOnce(path, extension)

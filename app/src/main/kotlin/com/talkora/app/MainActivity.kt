@@ -150,6 +150,7 @@ class MainActivity : FragmentActivity() {
         intent?.getStringExtra(LaunchExtras.CALL_ID)?.let {
             return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
         }
+        if (intent?.getBooleanExtra(LaunchExtras.UPDATES, false) == true) return StartTarget.Updates
         if (intent?.getBooleanExtra(LaunchExtras.FRIENDS, false) == true) {
             return StartTarget.Friends(requests = intent.getBooleanExtra(LaunchExtras.FRIENDS_REQUESTS, false))
         }

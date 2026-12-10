@@ -212,6 +212,13 @@ fun MessageItemRow(
                 val parsedPoll = remember((message.content as? MessageContent.Text)?.text) {
                     (message.content as? MessageContent.Text)?.let { RelayPoll.parse(it.text) }
                 }
+                val parsedGift = remember((message.content as? MessageContent.Text)?.text) {
+                    (message.content as? MessageContent.Text)?.let { com.talkora.ui.wallet.RelayGiftMessage.parse(it.text) }
+                }
+                val parsedStarSticker = remember((message.content as? MessageContent.Text)?.text) {
+                    (message.content as? MessageContent.Text)?.let { com.talkora.ui.wallet.RelayStarSticker.parse(it.text) }
+                }
+                val isSpecialVisual = parsedGift != null || parsedStarSticker != null
                 if (groupSender != null) {
                     Surface(
                         shape = CircleShape,
@@ -238,19 +245,19 @@ fun MessageItemRow(
                 }
                 Surface(
                     shape = bubbleShape,
-                    color = if (deleted) colors.surfaceElevated else if (isMe || sticker) Color.Transparent else bubbleBg,
-                    shadowElevation = if (sticker || isMe || deleted) 0.dp else 0.5.dp,
+                    color = if (isSpecialVisual) Color.Transparent else if (deleted) colors.surfaceElevated else if (isMe || sticker) Color.Transparent else bubbleBg,
+                    shadowElevation = if (isSpecialVisual || sticker || isMe || deleted) 0.dp else 0.5.dp,
                     // A hairline edge keeps light bubbles crisp on a light chat.
-                    border = if (!sticker && lightChat) androidx.compose.foundation.BorderStroke(0.66.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                    border = if (!isSpecialVisual && !sticker && lightChat) androidx.compose.foundation.BorderStroke(0.66.dp, Color.Black.copy(alpha = 0.06f)) else null,
                     modifier = Modifier
-                        .widthIn(max = if (picture) 268.dp else 300.dp)
-                        .then(if (isMe && !deleted && !sticker) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
+                        .widthIn(max = if (parsedGift != null) 256.dp else if (picture) 268.dp else 300.dp)
+                        .then(if (isMe && !deleted && !sticker && !isSpecialVisual) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
                 ) {
                     Column(
                         // Edits and unsends change size smoothly.
                         modifier = Modifier
                             .animateContentSize(TalkoraMotion.snappySpring())
-                            .padding(if (sticker) PaddingValues(0.dp) else if (picture) PaddingValues(3.dp) else PaddingValues(start = 11.dp, end = 9.dp, top = 7.dp, bottom = 5.dp)),
+                            .padding(if (isSpecialVisual || sticker) PaddingValues(0.dp) else if (picture) PaddingValues(3.dp) else PaddingValues(start = 11.dp, end = 9.dp, top = 7.dp, bottom = 5.dp)),
                     ) {
                         if (message.forwarded && message.content !is MessageContent.Deleted) {
                             Row(
@@ -280,7 +287,17 @@ fun MessageItemRow(
 
                         when (val content = message.content) {
                             is MessageContent.Text -> {
-                                if (parsedPoll != null) {
+                                if (parsedGift != null) {
+                                    com.talkora.ui.wallet.GiftMessageBubble(
+                                        gift = parsedGift,
+                                        fromMe = isMe,
+                                    )
+                                } else if (parsedStarSticker != null) {
+                                    com.talkora.ui.wallet.AnimatedStarSticker(
+                                        spec = parsedStarSticker,
+                                        size = 140.dp,
+                                    )
+                                } else if (parsedPoll != null) {
                                     PollBubbleCard(
                                         poll = parsedPoll,
                                         reactions = message.reactions,

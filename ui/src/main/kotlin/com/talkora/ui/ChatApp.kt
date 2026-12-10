@@ -129,6 +129,7 @@ private object Routes {
     const val SETTINGS_SECURITY = "settings_security"
     const val SETTINGS_PERMISSIONS = "settings_permissions"
     const val SETTINGS_BACKUP = "settings_backup"
+    const val WALLET = "wallet"
     const val RELAY_ADMIN = "relay_admin"
     const val PACKS = "packs"
     const val UPDATES = "updates"
@@ -431,6 +432,10 @@ private fun AuthenticatedAppShell(
                 friendsShowRequests.value = startTarget.requests
                 onTargetConsumed()
             }
+            StartTarget.Updates -> {
+                navController.navigate(Routes.UPDATES) { launchSingleTop = true }
+                onTargetConsumed()
+            }
             null -> Unit
         }
     }
@@ -449,15 +454,20 @@ private fun AuthenticatedAppShell(
     val badgeSource = remember(badgeMap) { com.talkora.ui.relay.BadgeSource(badgeMap, relayVm::want) }
     val relayInfo by relayVm.info.collectAsStateWithLifecycle()
     val relayUiState by relayVm.state.collectAsStateWithLifecycle()
+    val walletVm: com.talkora.ui.wallet.WalletViewModel = hiltViewModel()
+    val walletSummary by walletVm.summary.collectAsStateWithLifecycle()
+    val walletUiState by walletVm.state.collectAsStateWithLifecycle()
 
     var verifiedDialogBadge by remember { mutableStateOf<com.talkora.ui.relay.BadgeTap?>(null) }
     var showVerifiedDialog by remember { mutableStateOf(false) }
+    var showBuyStarsSheet by remember { mutableStateOf(false) }
     var officialSheetOpen by remember { mutableStateOf(false) }
     var upsellPerk by remember { mutableStateOf<com.talkora.ui.relay.VerifiedPerk?>(null) }
 
     LaunchedEffect(myUserId) {
         com.talkora.ui.relay.VerifiedPrefs.load(context, myUserId)
         relayVm.refresh()
+        walletVm.refresh()
     }
     LaunchedEffect(relayInfo?.verified, myUserId) {
         if (myUserId.isNotBlank()) {
@@ -728,6 +738,8 @@ private fun AuthenticatedAppShell(
                                     onPermissionsClick = { navController.navigate(Routes.SETTINGS_PERMISSIONS) },
                                     onAccountSecurityClick = { navController.navigate(Routes.SETTINGS_SECURITY) },
                                     onSignOut = profileVm::signOut,
+                                    onWalletClick = { navController.navigate(Routes.WALLET) },
+                                    starBalance = walletSummary?.balance ?: relayInfo?.stars,
                                     onStarredClick = { navController.navigate(Routes.STARRED) },
                                     onMyCodeClick = { navController.navigate(Routes.MY_CODE) },
                                     onBackupClick = { navController.navigate(Routes.SETTINGS_BACKUP) },
@@ -962,6 +974,8 @@ private fun AuthenticatedAppShell(
                 LaunchedEffect(peer) { peer?.let(safetyVm::watch) }
                 val relayState by relayVm.state.collectAsStateWithLifecycle()
                 var receiptFor by rememberSaveable { mutableStateOf<String?>(null) }
+                var topupReceiptFor by rememberSaveable { mutableStateOf<String?>(null) }
+                var pendingGiftId by rememberSaveable { mutableStateOf<String?>(null) }
                 var loadingVideo by remember { mutableStateOf<com.talkora.core.contracts.MediaRef?>(null) }
                 var playingVideo by remember { mutableStateOf<Uri?>(null) }
                 val relayHooks = if (peer?.isRelay == true) com.talkora.ui.relay.RelayChatHooks(relayInfo, loadingVideo = loadingVideo) { action ->
@@ -970,6 +984,8 @@ private fun AuthenticatedAppShell(
                         com.talkora.ui.relay.RelayAction.StartVerification -> relayVm.startVerification()
                         is com.talkora.ui.relay.RelayAction.UploadReceipt -> { relayVm.dismiss(); receiptFor = action.request }
                         is com.talkora.ui.relay.RelayAction.Cancel -> relayVm.cancel(action.request)
+                        is com.talkora.ui.relay.RelayAction.UploadTopupReceipt -> { walletVm.dismissFeedback(); topupReceiptFor = action.topupId }
+                        is com.talkora.ui.relay.RelayAction.CancelTopup -> walletVm.cancelTopup(action.topupId)
                         is com.talkora.ui.relay.RelayAction.OpenLink -> runCatching {
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(action.url)))
                         }.onFailure {
@@ -1031,6 +1047,43 @@ private fun AuthenticatedAppShell(
                         },
                     )
                 }
+                topupReceiptFor?.let { topupId ->
+                    com.talkora.ui.relay.ReceiptSheet(
+                        busy = walletUiState.busy,
+                        error = walletUiState.error,
+                        subtitle = "Only the Relay team can see it. Stars are added to your wallet only after our team verifies your payment.",
+                        onDismiss = { topupReceiptFor = null; walletVm.dismissFeedback() },
+                        onSubmit = { file, transaction, amount, note ->
+                            walletVm.submitTopupReceipt(topupId, file, transaction, amount, note) { topupReceiptFor = null }
+                        },
+                    )
+                }
+                if (pendingGiftId != null && peer != null && !peer.isRelay) {
+                    val friendName = state.summary?.title ?: state.peerProfile?.displayName ?: "your friend"
+                    LaunchedEffect(pendingGiftId) { walletVm.refresh() }
+                    com.talkora.ui.wallet.GiftPickerSheet(
+                        recipientName = friendName,
+                        balance = walletSummary?.balance ?: relayInfo?.stars ?: 0L,
+                        gifts = walletSummary?.gifts.orEmpty(),
+                        initialGiftId = pendingGiftId,
+                        busy = walletUiState.busy,
+                        securingText = walletUiState.securingText,
+                        error = walletUiState.error,
+                        onDismiss = { pendingGiftId = null; walletVm.dismissFeedback() },
+                        onBuyStars = {
+                            pendingGiftId = null
+                            walletVm.dismissFeedback()
+                            showBuyStarsSheet = true
+                        },
+                        onConfirmSend = { gift, note ->
+                            walletVm.sendGift(peer, gift.id, vm.conversationId, note) { result ->
+                                pendingGiftId = null
+                                vm.sendQuick(com.talkora.ui.wallet.RelayGiftMessage.encode(result, note))
+                                Toast.makeText(context, "${result.giftEmoji} Sent ${result.giftName} (-${result.stars} ★)", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
                 ChatTheming(look.look) { ConversationScreen(
                     look = look.look,
                     onAcceptRequest = vm::acceptRequest,
@@ -1066,6 +1119,7 @@ private fun AuthenticatedAppShell(
                     onUnstage = vm::unstage,
                     onDismissPendingMedia = vm::dismissPendingMedia,
                     onSendPendingMedia = vm::sendPendingMedia,
+                    onSendMediaNow = vm::sendMediaNow,
                     onSendSticker = vm::sendSticker,
                     onSendGif = vm::sendGif,
                     onReplaceDraft = vm::replaceDraft,
@@ -1122,6 +1176,16 @@ private fun AuthenticatedAppShell(
                         relay = relayHooks,
                         onTranslateMessage = vm::translateMessage,
                         onDismissTranslation = vm::dismissTranslation,
+                        starGifts = walletSummary?.gifts.orEmpty(),
+                        starBalance = walletSummary?.balance ?: relayInfo?.stars ?: 0L,
+                        onBuyStars = if (peer != null && !peer.isRelay && !state.isBlocked && state.summary?.group == null) ({
+                            walletVm.dismissFeedback()
+                            showBuyStarsSheet = true
+                        }) else null,
+                        onPickStarGift = if (peer != null && !peer.isRelay && !state.isBlocked && state.summary?.group == null) ({ gift ->
+                            walletVm.dismissFeedback()
+                            pendingGiftId = gift.id
+                        }) else null,
                     ),
                 ) }
             }
@@ -1343,6 +1407,23 @@ private fun AuthenticatedAppShell(
                 )
             }
 
+            composable(Routes.WALLET) {
+                com.talkora.ui.wallet.WalletScreen(
+                    vm = walletVm,
+                    onBack = { navController.popBackStack() },
+                    onOpenRelayChat = { cid ->
+                        navController.navigate(Routes.conversation(cid.value)) { launchSingleTop = true }
+                    },
+                    onOpenVerified = {
+                        verifiedDialogBadge = null
+                        showVerifiedDialog = true
+                        relayVm.refresh()
+                        walletVm.refresh()
+                    },
+                    relayConversationId = relayInfo?.conversation,
+                )
+            }
+
             composable(Routes.SETTINGS_BACKUP) {
                 val vm: com.talkora.ui.profile.BackupViewModel = hiltViewModel()
                 val status by vm.status.collectAsStateWithLifecycle()
@@ -1401,28 +1482,53 @@ private fun AuthenticatedAppShell(
 
       }
       if (showVerifiedDialog) {
+          LaunchedEffect(Unit) { walletVm.refresh() }
           com.talkora.ui.relay.RelayVerifiedDialog(
               info = relayInfo,
               aboutBadge = verifiedDialogBadge,
-              busy = relayUiState.busy,
-              error = relayUiState.error,
+              busy = relayUiState.busy || walletUiState.busy,
+              error = walletUiState.error ?: relayUiState.error,
               myUserId = myUserId,
+              starBalance = walletSummary?.balance ?: relayInfo?.stars ?: 0L,
+              verifiedCosts = walletSummary?.verifiedCosts.orEmpty(),
+              securingText = walletUiState.securingText,
+              onBuyStars = {
+                  showVerifiedDialog = false
+                  verifiedDialogBadge = null
+                  walletVm.dismissFeedback()
+                  showBuyStarsSheet = true
+              },
               onDismiss = {
                   showVerifiedDialog = false
                   verifiedDialogBadge = null
                   relayVm.dismiss()
+                  walletVm.dismissFeedback()
               },
               onClaimTrial = { relayVm.claimTrial() },
               onStartPaidVerification = { months ->
-                  relayVm.startVerificationPlan(months) {
-                      showVerifiedDialog = false
-                      verifiedDialogBadge = null
-                      openRelayChat()
+                  walletVm.buyVerifiedWithStars(months) {
+                      relayVm.refresh()
+                      Toast.makeText(context, "Relay Verified is now active!", Toast.LENGTH_LONG).show()
                   }
               },
               onOpenAppearance = { navController.navigate(Routes.APPEARANCE) },
               onOpenEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
               onOpenRelayChat = { openRelayChat() },
+          )
+      }
+      if (showBuyStarsSheet) {
+          LaunchedEffect(Unit) { walletVm.refresh() }
+          com.talkora.ui.wallet.BuyStarsSheet(
+              packs = walletSummary?.packs.orEmpty(),
+              busy = walletUiState.busy,
+              error = walletUiState.error,
+              onDismiss = { showBuyStarsSheet = false; walletVm.dismissFeedback() },
+              onSelectPack = { pack ->
+                  walletVm.startTopup(pack.id) { cid ->
+                      showBuyStarsSheet = false
+                      navController.navigate(Routes.conversation(cid.value)) { launchSingleTop = true }
+                  }
+              },
           )
       }
       upsellPerk?.let { perk ->
@@ -1439,7 +1545,10 @@ private fun AuthenticatedAppShell(
                           showVerifiedDialog = true
                       }
                   } else {
-                      relayVm.startVerification { openRelayChat() }
+                      verifiedDialogBadge = null
+                      showVerifiedDialog = true
+                      relayVm.refresh()
+                      walletVm.refresh()
                   }
               },
               onSeeAllPerks = {

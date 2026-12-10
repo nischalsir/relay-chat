@@ -58,6 +58,8 @@ sealed interface StartTarget {
     data class AddUser(val username: String) : StartTarget
     /** A friend request or answer. [requests] opens the Requests sub-tab directly. */
     data class Friends(val requests: Boolean = false) : StartTarget
+    /** A new version was announced: the Updates page. */
+    data object Updates : StartTarget
 }
 
 /** Extras on the app's launch intent. */
@@ -67,4 +69,5 @@ object LaunchExtras {
     const val CONVERSATION_ID = "talkora.conversation"
     const val FRIENDS = "talkora.friends"
     const val FRIENDS_REQUESTS = "talkora.friends_requests"
+    const val UPDATES = "talkora.updates"
 }

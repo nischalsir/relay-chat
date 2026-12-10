@@ -259,7 +259,7 @@ fun FriendsScreen(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Friends", style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
+            Text("Friends", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SoftCircleIconButton(icon = TalkoraIcons.QrCode, contentDescription = "My code", onClick = onMyCode)
                 SoftCircleIconButton(icon = TalkoraIcons.PersonAdd, contentDescription = "Add friend", onClick = onAddFriend)
@@ -422,7 +422,8 @@ fun AddFriendScreen(
 ) {
     val colors = TalkoraTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Where every other page's header sits.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
             Spacer(Modifier.width(12.dp))
             Text("Add friend", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))

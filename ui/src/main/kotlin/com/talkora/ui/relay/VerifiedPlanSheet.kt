@@ -157,6 +157,10 @@ internal fun VerifiedPlanSheet(
     info: RelayInfo?,
     busy: Boolean,
     error: String?,
+    starBalance: Long = info?.stars ?: 0L,
+    verifiedCosts: Map<Int, Long> = emptyMap(),
+    securingText: String? = null,
+    onBuyStars: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onChoose: (months: Int) -> Unit,
 ) {
@@ -165,8 +169,15 @@ internal fun VerifiedPlanSheet(
     val options = remember(info?.verified, info?.planMonths, info?.trialUsed) { planOptions(info) }
     var selected by rememberSaveable(options) { mutableStateOf(defaultPlan(options)) }
     val chosen = options.firstOrNull { it.plan == selected }
-    val fee = info?.fee
-    val currency = info?.currency?.ifBlank { null } ?: "NPR"
+    fun starsFor(plan: VerifiedPlan): Long =
+        verifiedCosts[plan.months] ?: when (plan) {
+            VerifiedPlan.MONTH -> 100L
+            VerifiedPlan.QUARTER -> 250L
+            VerifiedPlan.YEAR -> 850L
+        }
+    val chosenStars = chosen?.let { starsFor(it.plan) } ?: 0L
+    val canAfford = starBalance >= chosenStars
+    val deficit = (chosenStars - starBalance).coerceAtLeast(0L)
     val daysLeft = info?.verifiedUntil?.let { Duration.between(Instant.now(), it).toDays().coerceAtLeast(0L) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -238,6 +249,21 @@ internal fun VerifiedPlanSheet(
                     )
                 }
                 Surface(
+                    onClick = { if (!busy) onBuyStars?.invoke() },
+                    shape = CircleShape,
+                    color = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(TalkoraIcons.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
+                        Text("$starBalance ★", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    }
+                }
+                Surface(
                     onClick = close,
                     shape = CircleShape,
                     color = colors.surfaceSubtle,
@@ -277,8 +303,7 @@ internal fun VerifiedPlanSheet(
                             PlanOptionCard(
                                 option = option,
                                 selected = option.plan == selected,
-                                fee = fee,
-                                currency = currency,
+                                stars = starsFor(option.plan),
                                 enabled = !busy,
                                 onSelect = { selected = option.plan },
                             )
@@ -307,33 +332,60 @@ internal fun VerifiedPlanSheet(
                     .padding(top = 12.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Button(
-                    onClick = { chosen?.let { onChoose(it.plan.months) } },
-                    enabled = !busy && chosen != null && chosen.action != PlanAction.CURRENT,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.textPrimary,
-                        contentColor = colors.background,
-                        disabledContainerColor = colors.surfaceSubtle,
-                        disabledContentColor = colors.textSecondary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(color = colors.textSecondary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    } else {
+                if (chosen != null && chosen.action != PlanAction.CURRENT && !canAfford && onBuyStars != null) {
+                    Button(
+                        onClick = onBuyStars,
+                        enabled = !busy,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF59E0B),
+                            contentColor = Color(0xFF1A1200),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
                         Text(
-                            text = chosen?.let(::ctaLabel) ?: "Choose a plan",
+                            text = "Buy Stars · Need $deficit ★ more",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
+                    }
+                } else {
+                    Button(
+                        onClick = { chosen?.let { onChoose(it.plan.months) } },
+                        enabled = !busy && chosen != null && chosen.action != PlanAction.CURRENT && canAfford,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.textPrimary,
+                            contentColor = colors.background,
+                            disabledContainerColor = colors.surfaceSubtle,
+                            disabledContentColor = colors.textSecondary,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(color = colors.textSecondary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            securingText?.let { label ->
+                                Spacer(Modifier.size(8.dp))
+                                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Text(
+                                text = chosen?.let {
+                                    if (it.action == PlanAction.CURRENT) ctaLabel(it) else "${ctaLabel(it)} · $chosenStars ★"
+                                } ?: "Choose a plan",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "One-time payment in the Relay chat · No auto-charge",
+                    text = "Paid instantly with Relay Stars · No screenshot needed · No auto-charge",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary,
                     textAlign = TextAlign.Center,
@@ -347,8 +399,7 @@ internal fun VerifiedPlanSheet(
 private fun PlanOptionCard(
     option: PlanOption,
     selected: Boolean,
-    fee: Double?,
-    currency: String,
+    stars: Long,
     enabled: Boolean,
     onSelect: () -> Unit,
 ) {
@@ -403,7 +454,7 @@ private fun PlanOptionCard(
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = fee?.let { money(currency, plan.price(it)) } ?: "—",
+                    text = "$stars ★",
                     fontSize = 32.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.4).sp,
@@ -422,9 +473,8 @@ private fun PlanOptionCard(
             }
             Text(
                 text = when {
-                    fee == null -> " "
-                    plan.months == 1 -> "Paid once · no auto-charge"
-                    else -> "${money(currency, plan.price(fee) / plan.months)}/month · save ${plan.discountPercent}%"
+                    plan.months == 1 -> "Instant activation with Stars · no auto-charge"
+                    else -> "${stars / plan.months} ★/month · save ${plan.discountPercent}%"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,

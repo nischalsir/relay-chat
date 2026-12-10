@@ -67,7 +67,7 @@ internal class MediaPreparer(
                     if (!it.isNull(1)) size = it.getLong(1)
                 }
             }
-            val mime = if (kind == MessageKind.VOICE) "audio/mp4" else resolver.getType(source)
+            val mime = if (kind == MessageKind.VOICE) voiceMime(name) else resolver.getType(source)
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
                 ?: "application/octet-stream"
             val wrong = when (kind) {
@@ -355,3 +355,6 @@ internal class MediaPreparer(
         private const val HD_VIDEO_BITRATE = 10_000_000
     }
 }
+
+/** Voice messages are Ogg/Opus from phones that record it, AAC in MP4 from the rest. */
+internal fun voiceMime(name: String): String = if (name.lowercase().endsWith(".ogg")) "audio/ogg" else "audio/mp4"

@@ -848,7 +848,12 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun sendPendingMedia(caption: String, hd: Boolean = false, once: Boolean = false) {
-        val drafts = localState.value.pendingMedia.ifEmpty { return }
+        sendMediaNow(localState.value.pendingMedia, caption, hd, once)
+    }
+
+    /** Straight from the paperclip panel: nothing is staged, so the preview never flashes up. */
+    fun sendMediaNow(drafts: List<PendingMediaDraft>, caption: String, hd: Boolean = false, once: Boolean = false) {
+        if (drafts.isEmpty()) return
         val replyId = localState.value.replyingTo?.id
         localState.update { it.copy(pendingMedia = emptyList(), replyingTo = null) }
         viewModelScope.launch {

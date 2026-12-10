@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -249,7 +248,7 @@ private fun HighlightViewer(highlight: Highlight, isMe: Boolean, vm: HighlightsV
                 onDismissRequest = { renaming = false; paused = false },
                 containerColor = TalkoraTheme.colors.surfaceElevated,
                 title = { Text("Rename highlight") },
-                text = { OutlinedTextField(title, { title = it.take(24) }, singleLine = true) },
+                text = { com.talkora.ui.components.SoftPillTextField(title, { title = it.take(24) }, placeholder = "Highlight name") },
                 confirmButton = { TextButton(onClick = { vm.rename(highlight, title); renaming = false; paused = false }, enabled = title.isNotBlank()) { Text("Save") } },
                 dismissButton = { TextButton(onClick = { renaming = false; paused = false }) { Text("Cancel") } },
             )
@@ -305,8 +304,8 @@ internal fun AddToHighlightDialog(
                     }
                 }
                 if (!busy) {
-                    OutlinedTextField(
-                        title, { title = it.take(24) }, singleLine = true, label = { Text("New highlight name") },
+                    com.talkora.ui.components.SoftPillTextField(
+                        title, { title = it.take(24) }, placeholder = "New highlight name",
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
                 }

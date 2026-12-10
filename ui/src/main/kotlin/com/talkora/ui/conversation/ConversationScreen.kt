@@ -2,6 +2,9 @@ package com.talkora.ui.conversation
 
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.combinedClickable
 import com.talkora.ui.components.TalkoraAvatar
@@ -78,6 +81,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -141,7 +148,6 @@ import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.ChatLook
 import com.talkora.core.contracts.MessageStatus
 import com.talkora.core.contracts.isRelay
-import com.talkora.ui.capture.AttachSheet
 import com.talkora.ui.capture.CameraScreen
 import com.talkora.ui.chats.ChoiceButton
 import com.talkora.ui.theme.Bounce
@@ -179,6 +185,10 @@ data class ConversationExtras(
     val relay: com.talkora.ui.relay.RelayChatHooks? = null,
     val onTranslateMessage: (MessageId, String, String) -> Unit = { _, _, _ -> },
     val onDismissTranslation: (MessageId) -> Unit = {},
+    val starGifts: List<com.talkora.core.contracts.GiftItem> = emptyList(),
+    val starBalance: Long = 0L,
+    val onBuyStars: (() -> Unit)? = null,
+    val onPickStarGift: ((com.talkora.core.contracts.GiftItem) -> Unit)? = null,
 )
 
 private val IDLE_PLAYBACK = com.talkora.core.contracts.PlaybackState(null, false, false, 0L, 0L, 1f, null)
@@ -217,6 +227,10 @@ fun ConversationScreen(
     onUnstage: (PendingMediaDraft) -> Unit,
     onDismissPendingMedia: () -> Unit,
     onSendPendingMedia: (String, Boolean, Boolean) -> Unit,
+    onSendMediaNow: (List<PendingMediaDraft>, String, Boolean, Boolean) -> Unit = { drafts, caption, hd, once ->
+        onStageAll(drafts)
+        onSendPendingMedia(caption, hd, once)
+    },
     onSendSticker: (Uri) -> Unit,
     onSendGif: (com.talkora.core.contracts.Gif) -> Unit = {},
     onReplaceDraft: (PendingMediaDraft, Uri) -> Unit = { _, _ -> },
@@ -317,6 +331,43 @@ fun ConversationScreen(
     // Activity result launchers for Android Photo Picker, Document Picker, and Camera Capture
     var panel by remember(chatKey) { mutableStateOf(ComposerPanel.NONE) }
     BackHandler(enabled = panel != ComposerPanel.NONE) { panel = ComposerPanel.NONE }
+    // The paperclip panel sits exactly where the keyboard was: opened from the keyboard, the keyboard slides away
+    // and uncovers it while the message bar stays still.
+    val dock = remember(chatKey) { com.talkora.ui.capture.AttachDockState() }
+    val dockDensity = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val navInsets = WindowInsets.navigationBars
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val imeTarget = WindowInsets.imeAnimationTarget
+    var composerFocused by remember(chatKey) { mutableStateOf(false) }
+    var rootHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var rootTop by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var headerBottom by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val least = with(dockDensity) { 200.dp.toPx() }
+        androidx.compose.runtime.snapshotFlow { imeTarget.getBottom(dockDensity) }.collect { h ->
+            if (h > least) com.talkora.ui.capture.KeyboardHeight.px = h
+        }
+    }
+    val dockRest = com.talkora.ui.capture.KeyboardHeight.px.takeIf { it > 0 }?.toFloat()
+        ?: (with(dockDensity) { 300.dp.toPx() } + navInsets.getBottom(dockDensity))
+    val attachOpen = panel == ComposerPanel.ATTACH
+    val dockShown by remember(dock) { derivedStateOf { dock.reveal > 0f } }
+    LaunchedEffect(attachOpen) {
+        if (attachOpen) {
+            dock.show(keyboardUp = imeInsets.getBottom(dockDensity) > dockRest * 0.4f)
+        } else if (dock.reveal > 0f) {
+            if (composerFocused && dock.expand == 0f) {
+                // The keyboard rises over the panel; the panel goes once the keyboard covers it.
+                kotlinx.coroutines.withTimeoutOrNull(700) {
+                    androidx.compose.runtime.snapshotFlow { imeInsets.getBottom(dockDensity) }.first { it >= dockRest * 0.85f }
+                }
+                dock.drop()
+            } else {
+                dock.hide()
+            }
+        }
+    }
     val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val tools: ChatToolsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val search by tools.search.collectAsStateWithLifecycle()
@@ -557,12 +608,19 @@ fun ConversationScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .onSizeChanged { rootHeight = it.height }
+            .onGloballyPositioned { rootTop = it.positionInRoot().y },
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top bar (either Selection bar or signature Conversation header)
+            Box(Modifier.fillMaxWidth().onGloballyPositioned { headerBottom = it.positionInRoot().y + it.size.height }) {
             if (selectionMode) {
                 val picked = uiState.page.messages.filter { it.id in uiState.selectedMessageIds }
                 val one = picked.singleOrNull()
@@ -655,6 +713,7 @@ fun ConversationScreen(
                         showReportDialog = true
                     },
                 )
+            }
             }
 
             if (uiState.error != null) {
@@ -904,9 +963,7 @@ fun ConversationScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .onSizeChanged { composerHeight = it.height }
-                        // A panel in the chat's colour with a hairline on top, as the input bar's own surface.
-                        .background(colors.background.copy(alpha = 0.95f))
-                        .drawBehind { drawLine(colors.divider, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 0.66.dp.toPx()) }
+                        // No strip of its own: the field and the round button float over the chat's wallpaper.
                         .padding(top = 2.dp, bottom = 4.dp),
                 ) {
                     // Reply / Edit Banner
@@ -1136,6 +1193,7 @@ fun ConversationScreen(
                                         canAttach = canAttach,
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
+                                        onFocus = { composerFocused = it },
                                         onMic = if (relay == null && features.voice && canAttach) ({ requestVoiceRecord() }) else null,
                                         onSchedule = if (relay == null && canAttach) ({
                                             if (!verifiedCtx.isVerified && scheduledItems.size >= 2) {
@@ -1166,14 +1224,66 @@ fun ConversationScreen(
                                     onCreate = { stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
                                     onRemove = stickersVm::remove,
                                     onGif = onSendGif,
+                                    starGifts = extras.starGifts,
+                                    starBalance = extras.starBalance,
+                                    onBuyStars = extras.onBuyStars?.let { buy -> { panel = ComposerPanel.NONE; buy() } },
+                                    onPickStarGift = extras.onPickStarGift?.let { pick -> { gift -> panel = ComposerPanel.NONE; pick(gift) } },
                                 )
                             }
                         }
+                        // Room for the paperclip panel, worked out while laying out so the keyboard's slide stays smooth.
+                        Spacer(
+                            Modifier.fillMaxWidth().layout { measurable, constraints ->
+                                val h = com.talkora.ui.capture.dockLift(dockRest, dock.reveal, imeInsets.getBottom(this), navInsets.getBottom(this))
+                                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, h))
+                                layout(constraints.maxWidth, h) { placeable.place(0, 0) }
+                            },
+                        )
                     }
                 }
             }
         }
         MessageEffectPlayer(uiState.page.messages.firstOrNull())
+    }
+    if (dockShown || attachOpen) {
+        com.talkora.ui.capture.AttachDock(
+            state = dock,
+            restPx = dockRest,
+            fullPx = (rootHeight - (headerBottom - rootTop)).coerceAtLeast(dockRest),
+            draft = uiState.draftText,
+            choices = {
+                                AttachPanel(
+                                    onGallery = {
+                                        panel = ComposerPanel.NONE
+                                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    },
+                                    onCamera = { panel = ComposerPanel.NONE; camera = false },
+                                    onVideo = { panel = ComposerPanel.NONE; camera = true },
+                                    onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
+                                    onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
+                                    onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
+                                    onLocation = {
+                                        panel = ComposerPanel.NONE
+                                        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                        if (ok) onLocate() else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    },
+                                    onPoll = {
+                                        panel = ComposerPanel.NONE
+                                        showCreatePoll = true
+                                    },
+                                )
+            },
+            onClose = { panel = ComposerPanel.NONE },
+            onSend = { chosen, caption, hd, once ->
+                panel = ComposerPanel.NONE
+                onSendMediaNow(chosen.map { PendingMediaDraft(it.uri, it.kind, "") }, caption, hd, once)
+                // What was typed went out as the caption.
+                onDraftChange("")
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
     }
 
     // Quick reactions above the one picked message.
@@ -1241,39 +1351,6 @@ fun ConversationScreen(
         )
     }
 
-    if (panel == ComposerPanel.ATTACH) {
-        AttachSheet(
-            choices = {
-                                AttachPanel(
-                                    onGallery = {
-                                        panel = ComposerPanel.NONE
-                                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                    },
-                                    onCamera = { panel = ComposerPanel.NONE; camera = false },
-                                    onVideo = { panel = ComposerPanel.NONE; camera = true },
-                                    onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
-                                    onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
-                                    onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
-                                    onLocation = {
-                                        panel = ComposerPanel.NONE
-                                        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                        if (ok) onLocate() else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                                    },
-                                    onPoll = {
-                                        panel = ComposerPanel.NONE
-                                        showCreatePoll = true
-                                    },
-                                )
-            },
-            onDismiss = { panel = ComposerPanel.NONE },
-            onSend = { chosen, caption, hd, once ->
-                panel = ComposerPanel.NONE
-                onStageAll(chosen.map { PendingMediaDraft(it.uri, it.kind, "") })
-                onSendPendingMedia(caption, hd, once)
-            },
-        )
-    }
     if (showCreatePoll) {
         CreatePollSheet(
             onDismiss = { showCreatePoll = false },

@@ -31,6 +31,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
@@ -46,7 +47,13 @@ internal class SyncEngine(
     private val foreground: Flow<Boolean>,
     private val scope: CoroutineScope,
     private val e2e: com.talkora.core.data.e2e.E2e,
+    /** Whether the phone is on Wi-Fi (or another connection that isn't metered). */
+    private val wifi: () -> Boolean = { false },
 ) : CallHints, PushSync {
+    /** Chats a push or a live hint named: caught up before everything else, so their new messages show at once. */
+    private val hot: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** A few files at a time, so arrivals don't crowd out what someone taps. */
+    private val arrivals = kotlinx.coroutines.sync.Semaphore(2)
     /** When this phone last checked its encryption keys. */
     @Volatile private var keysCheckedAt = 0L
     @Volatile private var keysCheckedFor: String? = null
@@ -143,6 +150,15 @@ internal class SyncEngine(
         wake.trySend(Unit)
     }
 
+    override fun hurry(conversation: String) {
+        if (conversation.isNotBlank()) hot += conversation
+        nudge()
+    }
+
+    override suspend fun arrived(messageId: String) {
+        while (dao.message(messageId) == null) delay(250)
+    }
+
     /** One account per database: another account's leftovers are removed first. */
     private suspend fun takeOwnership(me: String) {
         if (dao.owner() == me) return
@@ -191,6 +207,17 @@ internal class SyncEngine(
         flushReads()
         // Ensure local E2E keys are ready before opening any encrypted incoming messages.
         checkKeys(me)
+        // The chat a push or a live hint named: one small request, and its new message is on the phone. A chat this
+        // phone doesn't have yet is listed by the full pass below.
+        for (id in hot.toList()) {
+            hot -= id
+            dao.conversation(id)?.let { attempt { catchUp(it) } }
+        }
+        // One chat that can't be read must not hold back the others; the pass is still tried again afterwards.
+        var trouble: AppError? = null
+        suspend fun each(block: suspend () -> Unit) {
+            (attempt { block() } as? AppResult.Failure)?.let { trouble = trouble ?: it.error }
+        }
         val existingAll = dao.allConversations()
         // Stories come with the chats; if they can't be fetched now, the ones here stay.
         val stories = attempt { remote.stories().map { it.toRow() } }
@@ -205,18 +232,23 @@ internal class SyncEngine(
             val here = before[row.id]
             if (here == null) {
                 // A chat new to this phone (a request, say): its first messages are fetched and opened before it is listed.
-                val page = remote.page(row.id, null, PAGE)
-                fetched += Triple(row, keepOpened(page.map { it.toRow() }), page.size == PAGE)
-            } else if (here.syncedChange < row.changeCounter) catchUp(here.copy(changeCounter = row.changeCounter))
+                each {
+                    val page = remote.page(row.id, null, PAGE)
+                    fetched += Triple(row, keepOpened(page.map { it.toRow() }), page.size == PAGE)
+                }
+            } else if (here.syncedChange < row.changeCounter) each { catchUp(here.copy(changeCounter = row.changeCounter)) }
         }
         dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second.orEmpty()) })
         attempt { learnPeople(before, incoming) }
         // Now that those chats are listed, they also know how far their history goes.
-        for ((row, opened, more) in fetched) dao.storeFirstPage(row.id, opened, row.changeCounter, more)
+        for ((row, opened, more) in fetched) {
+            dao.storeFirstPage(row.id, opened, row.changeCounter, more)
+            fetchOnArrival(opened)
+        }
         val currentAll = dao.allConversations()
         for (row in currentAll) {
-            if (row.syncedChange < row.changeCounter) catchUp(row)
-            confirmDelivery(row.id, me)
+            if (row.syncedChange < row.changeCounter) each { catchUp(row) }
+            each { confirmDelivery(row.id, me) }
         }
         // Encrypted messages that couldn't open inline are retried here, and resend requests are answered.
         attempt { e2e.openWaiting(me) }
@@ -224,6 +256,21 @@ internal class SyncEngine(
         for (row in currentAll) {
             if (row.lastType == "encrypted") withOpenedLast(row).takeIf { it != row }?.let { dao.put(it) }
         }
+        trouble?.let { throw ChatsBehind(it) }
+    }
+
+    /** Some chats could not be brought up to date this time; the others were. */
+    private class ChatsBehind(val error: AppError) : java.io.IOException("chats behind: $error")
+
+    /** Voice messages and photos that just came in are fetched now, so they play or open without a wait. */
+    private fun fetchOnArrival(rows: List<MessageRow>) {
+        val me = account.userId ?: return
+        val now = System.currentTimeMillis()
+        val onWifi = runCatching { wifi() }.getOrDefault(false)
+        rows.filter { fetchesOnArrival(it, me, now, onWifi) }
+            // The newest first: that's the one about to be looked at.
+            .sortedByDescending { it.sentAt }
+            .forEach { row -> scope.launch { arrivals.withPermit { attempt { media.fetchOnArrival(row) } } } }
     }
 
     /** Once the newest message of a chat is opened, the chat list says what it is. */
@@ -339,9 +386,11 @@ internal class SyncEngine(
     private suspend fun catchUp(row: ConversationRow) {
         if (row.syncedChange == 0L) {
             val page = remote.page(row.id, null, PAGE)
-            dao.storeFirstPage(row.id, keepOpened(page.map { it.toRow() }), row.changeCounter, more = page.size == PAGE)
+            val opened = keepOpened(page.map { it.toRow() })
+            dao.storeFirstPage(row.id, opened, row.changeCounter, more = page.size == PAGE)
             listOpened(row.id)
             fetchAhead(page)
+            fetchOnArrival(opened)
             return
         }
         var after = row.syncedChange
@@ -355,9 +404,11 @@ internal class SyncEngine(
             // Changes to history older than what is loaded wait for that page. Opening them now would use up their
             // envelopes (an edit is sent once to each phone) for rows that are then not kept.
             val floor = dao.conversation(row.id)?.floorSeq ?: 0
-            dao.storeChanges(row.id, keepOpened(changes.map { it.toRow() }.filter { (it.seq ?: 0) >= floor }), complete)
+            val opened = keepOpened(changes.map { it.toRow() }.filter { (it.seq ?: 0) >= floor })
+            dao.storeChanges(row.id, opened, complete)
             listOpened(row.id)
             fetchAhead(changes)
+            fetchOnArrival(opened)
             if (changes.size < SYNC_ROWS) break
             after = complete
         }
@@ -413,7 +464,10 @@ internal class SyncEngine(
                 coroutineScope {
                     launch {
                         merge(channel.broadcastFlow<JsonObject>("message"), channel.broadcastFlow<JsonObject>("receipt"))
-                            .collect { nudge() }
+                            .collect { hint ->
+                                val chat = (hint["conversation_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                                if (chat != null) hurry(chat) else nudge()
+                            }
                     }
                     launch { channel.broadcastFlow<JsonObject>("call").collect { callHints.emit(CallHint.CALL) } }
                     launch { channel.broadcastFlow<JsonObject>("signal").collect { callHints.emit(CallHint.SIGNAL) } }

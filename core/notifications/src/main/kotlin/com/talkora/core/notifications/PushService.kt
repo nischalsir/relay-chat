@@ -34,6 +34,7 @@ internal class PushService : FirebaseMessagingService() {
 }
 
 internal class PushHandler @Inject constructor(
+    @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val auth: AuthRepository,
     private val notifications: MessageNotifications,
     private val openChat: OpenChat,
@@ -52,7 +53,7 @@ internal class PushHandler @Inject constructor(
         val conversation = data["conversationId"].orEmpty()
         when (data["kind"]) {
             "message" -> coroutineScope {
-                sync.nudge()
+                sync.hurry(conversation)
                 // At once, and whatever else happens: the sender should see that it arrived.
                 val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(15_000) { sync.delivered(conversation, seq) } } }
                 if (conversation.isNotBlank() && AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
@@ -70,17 +71,24 @@ internal class PushHandler @Inject constructor(
                         else if (data["type"] == "encrypted") opened ?: "New message"
                         else MessageNotifications.describe(data["type"], data["preview"].orEmpty()),
                         data["sentAt"]?.toLongOrNull() ?: System.currentTimeMillis(),
-                        if (hidden) null else avatarOf(data["senderAvatar"]), request || hidden,
+                        when {
+                            hidden -> null
+                            data["senderId"] == com.talkora.core.contracts.RELAY_USER_ID -> RelayPicture.of(context)
+                            else -> avatarOf(data["senderAvatar"])
+                        },
+                        request || hidden,
                         group = data["groupName"]?.takeIf { !hidden && it.isNotBlank() },
                         accountId = me.userId.value,
                     ),
                 )
+                // Kept awake until the message is stored, so opening the chat from the notification shows it.
+                val stored = async { withTimeoutOrNull(8_000) { sync.arrived(data["messageId"].orEmpty()) } }
                 confirming?.await()
-                delay(1_000) // Long enough to fetch it, so opening the chat is instant.
+                stored.await()
             }
             "unsent" -> {
                 notifications.remove(conversation, data["messageId"] ?: return)
-                sync.nudge()
+                sync.hurry(conversation)
                 delay(2_000)
             }
             "read" -> notifications.clear(conversation)
@@ -93,6 +101,12 @@ internal class PushHandler @Inject constructor(
                     picture = avatarOf(data["senderAvatar"]),
                     accountId = me.userId.value,
                 )
+            }
+            // Sent by the server when a release is published. A phone already on it, or newer, shows nothing.
+            "update" -> {
+                val version = data["version"]?.removePrefix("v").orEmpty()
+                if (version.isBlank() || !newer(version, currentVersion())) return
+                notifications.update(version, data["title"].orEmpty(), data["notes"].orEmpty())
             }
             "call" -> {
                 if (data["missed"] == "true") return missed(data)
@@ -110,6 +124,22 @@ internal class PushHandler @Inject constructor(
                 delay(2_000)
             }
         }
+    }
+
+    private fun currentVersion(): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull().orEmpty()
+
+    private fun newer(latest: String, current: String): Boolean {
+        fun parts(v: String): List<Int>? = v.trim().removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: return null }
+        val a = parts(latest) ?: return false
+        val b = parts(current) ?: return true
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
     }
 
     private suspend fun avatarOf(path: String?) = path?.takeIf { it.isNotBlank() }?.let { avatars.round("avatars/$it") }

@@ -156,7 +156,7 @@ fun NewGroupScreen(
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             SubScreenTopBar(if (adding != null) "Add people" else "New group", onBack)
         }
         if (adding == null) {

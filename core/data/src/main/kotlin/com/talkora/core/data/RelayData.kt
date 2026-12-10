@@ -35,7 +35,10 @@ import com.talkora.core.contracts.RelayInfo
 import com.talkora.core.contracts.RelayService
 import com.talkora.core.contracts.RelaySettings
 import com.talkora.core.contracts.RelayUpload
+import com.talkora.core.contracts.StarTopupSummary
+import com.talkora.core.contracts.TopupCard
 import com.talkora.core.contracts.UserId
+import com.talkora.core.contracts.WithdrawCard
 import com.talkora.core.contracts.VerificationCard
 import com.talkora.core.contracts.VerificationRequest
 import com.talkora.core.contracts.VerificationStage
@@ -92,6 +95,8 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
         "admin" -> OfficialKind.ADMIN
         "announcement" -> OfficialKind.ANNOUNCEMENT
         "verification" -> OfficialKind.VERIFICATION
+        "topup" -> OfficialKind.TOPUP
+        "withdraw" -> OfficialKind.WITHDRAW
         "system" -> OfficialKind.SYSTEM
         else -> OfficialKind.AUTO
     }
@@ -110,6 +115,43 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
             reason = p.str("reason"),
         )
     } else null
+    val topup = if (kind == OfficialKind.TOPUP) {
+        val stage = VerificationStage.entries.firstOrNull { it.name.equals(p.str("stage"), ignoreCase = true) } ?: VerificationStage.PENDING
+        TopupCard(
+            stage = stage,
+            request = p.str("request"),
+            stars = p.str("stars")?.toLongOrNull() ?: p.num("stars")?.toLong() ?: 0L,
+            fee = p.str("fee")?.let { f -> f.toDoubleOrNull()?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: f },
+            currency = p.str("currency"),
+            method = p.str("method"),
+            note = p.str("note")?.takeIf { it.isNotBlank() },
+            qr = p.str("qr")?.let { MediaRef("relay-files/$it") },
+            requirements = p.strings("requirements"),
+            receipt = p.str("receipt")?.let { MediaRef("relay-receipts/$it") },
+            reason = p.str("reason"),
+        )
+    } else null
+    val withdraw = if (kind == OfficialKind.WITHDRAW) {
+        val stage = VerificationStage.entries.firstOrNull { it.name.equals(p.str("stage"), ignoreCase = true) } ?: VerificationStage.PENDING
+        WithdrawCard(
+            stage = stage,
+            request = p.str("request"),
+            billNo = p.str("billNo"),
+            stars = p.str("stars")?.toLongOrNull() ?: p.num("stars")?.toLong() ?: 0L,
+            method = p.str("method") ?: "eSewa",
+            currency = p.str("currency") ?: "NPR",
+            gross = p.num("gross") ?: 0.0,
+            txFee = p.num("txFee") ?: 0.0,
+            taxAmount = p.num("taxAmount") ?: 0.0,
+            platformFee = p.num("platformFee") ?: 0.0,
+            netAmount = p.num("netAmount") ?: 0.0,
+            qr = p.str("qr")?.let { MediaRef("relay-receipts/$it") },
+            esewaRef = p.str("esewaRef"),
+            esewaNote = p.str("esewaNote"),
+            reason = p.str("reason"),
+            paidAt = p.time("paidAt"),
+        )
+    } else null
     val announcement = if (kind == OfficialKind.ANNOUNCEMENT) {
         AnnouncementCard(
             id = p.str("id").orEmpty(),
@@ -124,7 +166,7 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
     val body = if (kind == OfficialKind.ANNOUNCEMENT) p.str("body") ?: text.orEmpty() else text.orEmpty()
     return OfficialMessage(
         kind = kind, text = body, title = p.str("title"), chips = p.strings("chips").take(6),
-        verification = verification, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
+        verification = verification, topup = topup, withdraw = withdraw, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
     )
 }
 
@@ -295,6 +337,18 @@ internal class SupabaseRelay(
                 trialUsed = o.bool("trialUsed"),
                 fee = o.num("fee"),
                 currency = o.str("currency") ?: "NPR",
+                stars = o.str("stars")?.toLongOrNull() ?: o.num("stars")?.toLong() ?: 0L,
+                openTopup = o.obj("openTopup")?.let { t ->
+                    StarTopupSummary(
+                        id = t.str("id").orEmpty(),
+                        packId = t.str("packId").orEmpty(),
+                        stars = t.str("stars")?.toLongOrNull() ?: t.num("stars")?.toLong() ?: 0L,
+                        amount = t.num("amount") ?: 0.0,
+                        currency = t.str("currency") ?: "NPR",
+                        status = t.str("status").orEmpty(),
+                        reason = t.str("reason"),
+                    )
+                },
             ).also {
                 if (account.userId == who) _info.value = it
             }

@@ -1,0 +1,15 @@
+# Deployed through the Cloudflare API (wrangler is not logged in on this machine); kept here so the setup is written down.
+name = "relay-media"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[vars]
+SUPABASE_URL = "https://mewtlobdjevshyhpsobp.supabase.co"
+# SUPABASE_KEY: the app's publishable key (talkora.supabaseKey in local.properties).
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "relay-media-apac"
+
+# Secrets: WORKER_KEY (the database's vault secret relay_worker_key), FCM_SERVICE_ACCOUNT (Firebase service account JSON).

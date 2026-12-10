@@ -19,13 +19,15 @@ android {
         applicationId = "com.talkora.com"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 59
-        versionName = "0.26.0"
+        versionCode = 63
+        versionName = "0.29.0"
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
         for ((name, key) in listOf("APP_ID" to "fcmAppId", "API_KEY" to "fcmApiKey", "PROJECT" to "fcmProject", "SENDER" to "fcmSender")) {
             buildConfigField("String", "FCM_$name", "\"${localProperties.getProperty("talkora.$key", "")}\"")
         }
         buildConfigField("String", "SUPABASE_KEY", "\"${localProperties.getProperty("talkora.supabaseKey", "")}\"")
+        // The relay-media Worker (cloudflare/relay-media). Blank turns it off: files then go through media-link.
+        buildConfigField("String", "MEDIA_URL", "\"${localProperties.getProperty("talkora.mediaUrl", "https://relay-media.nischalpandey-dev.workers.dev")}\"")
         // KLIPY wants each phone to ask it directly, so its key is in the app. Without one, GIFs say they are not set up.
         buildConfigField("String", "KLIPY_KEY", "\"${localProperties.getProperty("talkora.klipyKey", "")}\"")
     }

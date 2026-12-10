@@ -98,17 +98,17 @@ internal class StoredFiles(
         try {
             val chat = FileHome.isChat(path)
             val objectPath = path.substringAfter('/')
-            val opened = if (chat && r2 != null) r2.open(objectPath) else R2Files.Opened.Legacy
-            when (opened) {
-                is R2Files.Opened.Url -> r2!!.fetch(opened.url, part) { done ->
-                    _transfers.update { it + (path to TransferState.InProgress(done)) }
-                }
-                R2Files.Opened.Gone -> {
+            val fetched = if (chat && r2 != null) {
+                r2.download(objectPath, part) { done -> _transfers.update { it + (path to TransferState.InProgress(done)) } }
+            } else R2Files.Fetched.LEGACY
+            when (fetched) {
+                R2Files.Fetched.DONE -> Unit
+                R2Files.Fetched.GONE -> {
                     home.markGone(path)
                     _version.update { it + 1 }
                     throw MediaGone()
                 }
-                R2Files.Opened.Legacy -> fetchFromSupabase(path, part)
+                R2Files.Fetched.LEGACY -> fetchFromSupabase(path, part)
             }
             if (part.length() == 0L) throw IOException("empty")
             val file = home.fileFor(path)

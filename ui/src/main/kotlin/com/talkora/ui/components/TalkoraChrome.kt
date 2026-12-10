@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +62,27 @@ import com.talkora.ui.theme.pressScale
 /**
  * 42dp soft circular icon button matching the Chats & Conversation header buttons in the mockup.
  */
+/**
+ * For pages that run under the status bar (a cover photo at the top): once scrolled past [after], the page's
+ * colour fades in behind the status bar, so text never slides under the clock. Put it before verticalScroll.
+ */
+@Composable
+fun Modifier.statusBarScrim(scroll: androidx.compose.foundation.ScrollState, color: Color, after: Dp = 110.dp): Modifier {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val top = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density)
+    val start = with(density) { after.toPx() }
+    val span = with(density) { 60.dp.toPx() }
+    return this.then(
+        Modifier.drawWithContent {
+            drawContent()
+            val shown = ((scroll.value - start) / span).coerceIn(0f, 1f)
+            if (shown > 0f && top > 0) {
+                drawRect(color.copy(alpha = color.alpha * shown), size = androidx.compose.ui.geometry.Size(size.width, top.toFloat()))
+            }
+        },
+    )
+}
+
 @Composable
 fun SoftCircleIconButton(
     icon: ImageVector,

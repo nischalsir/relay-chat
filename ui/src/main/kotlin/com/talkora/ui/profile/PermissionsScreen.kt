@@ -233,7 +233,7 @@ private fun PermissionRow(item: AppPermission, granted: Boolean, onClick: () -> 
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(item.icon, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
+        com.talkora.ui.components.SettingsTile(item.icon, com.talkora.ui.components.settingsTone(item.icon))
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(item.title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)

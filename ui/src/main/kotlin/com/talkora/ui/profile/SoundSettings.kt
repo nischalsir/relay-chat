@@ -60,7 +60,7 @@ internal fun SoundSettings() {
 
     SettingsSectionCard(title = "Sounds") {
         SettingsRow(
-            icon = TalkoraIcons.Bell, title = "Message sound", subtitle = AppSounds.message(message).name,
+            icon = TalkoraIcons.MusicNote, title = "Message sound", subtitle = AppSounds.message(message).name,
             onClick = { choosing = true }, showDivider = true,
         )
         SettingsRow(

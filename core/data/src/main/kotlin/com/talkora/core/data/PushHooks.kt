@@ -7,6 +7,12 @@ interface PushSync {
     /** Fetch what is new. */
     fun nudge()
 
+    /** Fetch what is new, this chat first. */
+    fun hurry(conversation: String) = nudge()
+
+    /** Returns once the message is on this phone (callers put a time limit on it). */
+    suspend fun arrived(messageId: String) {}
+
     /** Tells the sender that this phone has the message. Keeps trying for a few seconds. */
     suspend fun delivered(conversation: String, seq: Long)
 

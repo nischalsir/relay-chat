@@ -1,6 +1,14 @@
 package com.talkora.ui.conversation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -76,6 +84,7 @@ internal fun TextComposerRow(
     onMic: (() -> Unit)? = null,
     onSchedule: (() -> Unit)? = null,
     onSendWithEffect: ((MessageEffect) -> Unit)? = null,
+    onFocus: (Boolean) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     var sendOptions by remember { mutableStateOf(false) }
@@ -93,21 +102,16 @@ internal fun TextComposerRow(
             onPanel(wanted)
         }
     }
-    // + on the left, a rounded field with stickers inside it, then camera and mic (send once there is text).
+    // One rounded field: stickers on the left, the paperclip and camera on the right; then the round mic (send once there is text).
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 8.dp),
+            .padding(start = 8.dp, end = 8.dp),
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (canAttach) {
-            ComposerIcon(TalkoraIcons.Plus, "Attach", panel == ComposerPanel.ATTACH, tint = colors.textPrimary) { toggle(ComposerPanel.ATTACH) }
-        } else {
-            Spacer(Modifier.width(8.dp))
-        }
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = colors.surfaceElevated,
             border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider),
             modifier = Modifier
@@ -115,10 +119,15 @@ internal fun TextComposerRow(
                 .padding(vertical = 6.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
+                if (canAttach) {
+                    ComposerIcon(
+                        TalkoraIcons.Sticker, "Stickers", panel == ComposerPanel.STICKERS, Modifier.padding(start = 4.dp), compact = true,
+                    ) { toggle(ComposerPanel.STICKERS) }
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = if (canAttach) 2.dp else 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 ) {
                     if (draftText.isEmpty()) {
                         Text(
@@ -136,32 +145,34 @@ internal fun TextComposerRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focus)
-                            .onFocusChanged { if (it.isFocused) onPanel(ComposerPanel.NONE) },
+                            .onFocusChanged {
+                                onFocus(it.isFocused)
+                                if (it.isFocused) onPanel(ComposerPanel.NONE)
+                            },
                     )
                 }
-                if (canAttach) ComposerIcon(
-                    TalkoraIcons.Sticker, "Stickers", panel == ComposerPanel.STICKERS, Modifier.padding(end = 2.dp), compact = true,
-                ) { toggle(ComposerPanel.STICKERS) }
-            }
-        }
-        if (canAttach) {
-            AnimatedVisibility(
-                draftText.isEmpty(),
-                enter = expandHorizontally(Bounce.soft()) + fadeIn(), exit = shrinkHorizontally() + fadeOut(tween(90)),
-            ) {
-                ComposerIcon(TalkoraIcons.Camera, "Camera", false, tint = colors.textPrimary, onClick = onCamera)
+                if (canAttach) {
+                    ComposerIcon(
+                        TalkoraIcons.Paperclip, "Attach", panel == ComposerPanel.ATTACH, compact = true, ring = true,
+                    ) { toggle(ComposerPanel.ATTACH) }
+                    AnimatedVisibility(
+                        draftText.isEmpty(),
+                        enter = expandHorizontally(Bounce.soft()) + fadeIn(),
+                        exit = shrinkHorizontally(tween(160)) + fadeOut(tween(90)),
+                    ) {
+                        ComposerIcon(TalkoraIcons.Camera, "Camera", false, Modifier.padding(end = 4.dp), compact = true, onClick = onCamera)
+                    }
+                }
+                if (!canAttach) Spacer(Modifier.width(8.dp))
             }
         }
 
         val sendInteraction = remember { MutableInteractionSource() }
         val mic = draftText.isBlank() && onMic != null
-        val ready by animateFloatAsState(if (draftText.isNotBlank() || mic) 1f else 0.94f, tween(140), label = "sendReady")
+        val live = draftText.isNotBlank() || mic
+        val ready by animateFloatAsState(if (live) 1f else 0.94f, tween(140), label = "sendReady")
         val sendColor by animateColorAsState(
-            targetValue = when {
-                mic -> Color.Transparent
-                draftText.isNotBlank() -> colors.accent
-                else -> colors.accent.copy(alpha = 0.45f)
-            },
+            targetValue = if (live) colors.accent else colors.accent.copy(alpha = 0.45f),
             animationSpec = tween(160),
             label = "sendColor",
         )
@@ -171,13 +182,13 @@ internal fun TextComposerRow(
             modifier = Modifier
                 .pressScale(sendInteraction, pressedScale = 0.86f)
                 .graphicsLayer { scaleX = ready; scaleY = ready }
-                .padding(vertical = 4.dp)
-                .size(44.dp)
+                .padding(vertical = 6.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .combinedClickable(
                     interactionSource = sendInteraction,
                     indication = null,
-                    enabled = draftText.isNotBlank() || mic,
+                    enabled = live,
                     onLongClick = when {
                         mic -> null
                         onSendWithEffect != null -> ({ sendOptions = true })
@@ -193,12 +204,23 @@ internal fun TextComposerRow(
                 },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (mic) TalkoraIcons.Mic else TalkoraIcons.Send,
-                    contentDescription = if (mic) "Record voice message" else "Send message",
-                    tint = if (mic) colors.textPrimary else colors.onAccent,
-                    modifier = Modifier.size(if (mic) 24.dp else 20.dp),
-                )
+                // The mic turns into the arrow as the first letter goes in, and back when the field empties.
+                AnimatedContent(
+                    targetState = mic,
+                    transitionSpec = {
+                        (scaleIn(spring(dampingRatio = 0.6f, stiffness = 700f), initialScale = 0.4f) + fadeIn(tween(120)) +
+                            if (targetState) EnterTransition.None else slideInHorizontally(tween(160)) { -it / 3 })
+                            .togetherWith(scaleOut(tween(110), targetScale = 0.4f) + fadeOut(tween(90)))
+                    },
+                    label = "micToSend",
+                ) { showMic ->
+                    Icon(
+                        imageVector = if (showMic) TalkoraIcons.Mic else TalkoraIcons.Send,
+                        contentDescription = if (showMic) "Record voice message" else "Send message",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(if (showMic) 24.dp else 21.dp),
+                    )
+                }
                 androidx.compose.material3.DropdownMenu(expanded = sendOptions, onDismissRequest = { sendOptions = false }) {
                     if (onSendWithEffect != null) {
                         MessageEffect.entries.forEach { effect ->
@@ -229,6 +251,8 @@ internal fun ComposerIcon(
     tint: Color? = null,
     /** Inside the text field: a smaller touch box. */
     compact: Boolean = false,
+    /** While its panel is open, a soft circle sits behind it. */
+    ring: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -241,8 +265,18 @@ internal fun ComposerIcon(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        if (ring) {
+            val shown by animateFloatAsState(if (active) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "ring")
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .graphicsLayer { scaleX = 0.6f + 0.4f * shown; scaleY = 0.6f + 0.4f * shown; alpha = shown }
+                    .clip(CircleShape)
+                    .background(colors.textPrimary.copy(alpha = 0.12f)),
+            )
+        }
         Icon(
-            icon, contentDescription = label, tint = if (active) colors.accent else tint ?: colors.textSecondary,
+            icon, contentDescription = label, tint = if (active && !ring) colors.accent else if (active) colors.textPrimary else tint ?: colors.textSecondary,
             modifier = Modifier.size(24.dp).popOn(active, from = 0.7f, onFirst = false),
         )
     }
@@ -262,25 +296,31 @@ internal fun VoiceRecorderPanel(
     onSend: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = colors.surfaceElevated,
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth(),
+    // No panel of its own: a floating pill with the time and the moving bars, and floating buttons below, over the wallpaper.
+    Column(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = colors.surfaceElevated,
+            border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).graphicsLayer { alpha = if (state.paused) 0.35f else 1f }.clip(CircleShape).background(colors.destructive))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     formatDurationMs(state.elapsedMs),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleLarge,
                     color = if (state.paused) colors.textSecondary else colors.textPrimary,
                 )
-                Spacer(Modifier.weight(0.25f))
+                Spacer(Modifier.width(14.dp))
                 LiveVoiceBars(
                     state.levels, if (state.paused) colors.textSecondary else colors.textPrimary.copy(alpha = 0.7f),
-                    colors.textSecondary.copy(alpha = 0.45f), Modifier.weight(0.75f).height(40.dp),
+                    colors.textSecondary.copy(alpha = 0.45f), Modifier.weight(1f).height(36.dp),
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(6.dp))
                 Surface(
                     onClick = onOnce,
                     shape = CircleShape,
@@ -290,40 +330,43 @@ internal fun VoiceRecorderPanel(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             TalkoraIcons.Once, contentDescription = if (once) "Play once: on" else "Play once: off",
-                            tint = if (once) colors.onAccent else colors.textPrimary, modifier = Modifier.size(26.dp),
+                            tint = if (once) colors.onAccent else colors.textPrimary, modifier = Modifier.size(24.dp),
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(onClick = onCancel, shape = CircleShape, color = colors.destructiveSoft, modifier = Modifier.size(58.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Trash, contentDescription = "Delete recording", tint = colors.destructive, modifier = Modifier.size(26.dp))
-                    }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                onClick = onCancel, shape = CircleShape, color = colors.surfaceElevated,
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider), modifier = Modifier.size(52.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(TalkoraIcons.Trash, contentDescription = "Delete recording", tint = colors.destructive, modifier = Modifier.size(24.dp))
                 }
-                Surface(
-                    onClick = onPauseResume,
-                    shape = CircleShape,
-                    color = colors.surfaceSubtle,
-                    modifier = Modifier.weight(1f).height(58.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (state.paused) TalkoraIcons.Mic else TalkoraIcons.Pause, contentDescription = null,
-                            tint = if (state.paused) colors.destructive else colors.textPrimary, modifier = Modifier.size(24.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            if (state.paused) "Resume" else "Pause", style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-                        )
-                    }
+            }
+            Surface(
+                onClick = onPauseResume,
+                shape = CircleShape,
+                color = colors.surfaceElevated,
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider),
+                modifier = Modifier.weight(1f).height(52.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (state.paused) TalkoraIcons.Mic else TalkoraIcons.Pause, contentDescription = null,
+                        tint = if (state.paused) colors.destructive else colors.textPrimary, modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (state.paused) "Resume" else "Pause", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
+                    )
                 }
-                Surface(onClick = onSend, shape = CircleShape, color = colors.accent, modifier = Modifier.size(58.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = colors.onAccent, modifier = Modifier.size(24.dp))
-                    }
+            }
+            Surface(onClick = onSend, shape = CircleShape, color = colors.accent, modifier = Modifier.size(52.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(TalkoraIcons.Send, contentDescription = "Send voice message", tint = colors.onAccent, modifier = Modifier.size(22.dp))
                 }
             }
         }

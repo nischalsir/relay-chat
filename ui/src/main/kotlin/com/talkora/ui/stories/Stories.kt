@@ -438,7 +438,7 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { manageCloseFriends = false },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E), contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth(),
                 ) {

@@ -100,7 +100,9 @@ fun Presence.formatLabel(now: Instant = Instant.now()): String? = when (this) {
 }
 
 fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (kind) {
-    MessageKind.TEXT -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
+    MessageKind.TEXT -> com.talkora.ui.wallet.RelayGiftMessage.previewSummary(text)
+        ?: com.talkora.ui.wallet.RelayStarSticker.previewSummary(text)
+        ?: com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
         ?: com.talkora.ui.conversation.RelayPoll.summaryOf(text)
         ?: text.ifBlank { "Message deleted" }
     MessageKind.IMAGE -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
@@ -117,7 +119,9 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
-    is MessageContent.Text -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
+    is MessageContent.Text -> com.talkora.ui.wallet.RelayGiftMessage.previewSummary(text)
+        ?: com.talkora.ui.wallet.RelayStarSticker.previewSummary(text)
+        ?: com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
         ?: com.talkora.ui.conversation.RelayPoll.summaryOf(text)
         ?: text
     is MessageContent.Image -> if (media.once) "\u2460 View once"

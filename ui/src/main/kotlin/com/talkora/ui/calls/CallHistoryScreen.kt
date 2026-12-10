@@ -109,7 +109,7 @@ fun CallHistoryScreen(
         ) {
             Text(
                 text = "Calls",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 color = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )

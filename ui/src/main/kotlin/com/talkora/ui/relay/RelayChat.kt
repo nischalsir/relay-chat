@@ -54,7 +54,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,9 +93,11 @@ import com.talkora.core.contracts.OfficialKind
 import com.talkora.core.contracts.OfficialMessage
 import com.talkora.core.contracts.RelayInfo
 import com.talkora.core.contracts.RelayService
+import com.talkora.core.contracts.TopupCard
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.VerificationCard
 import com.talkora.core.contracts.VerificationStage
+import com.talkora.core.contracts.WithdrawCard
 import com.talkora.ui.components.formatMessageClock
 import com.talkora.ui.components.toUserMessage
 import com.talkora.ui.icons.TalkoraIcons
@@ -276,6 +277,8 @@ sealed interface RelayAction {
     data object StartVerification : RelayAction
     data class UploadReceipt(val request: String) : RelayAction
     data class Cancel(val request: String) : RelayAction
+    data class UploadTopupReceipt(val topupId: String) : RelayAction
+    data class CancelTopup(val topupId: String) : RelayAction
     data class OpenLink(val url: String) : RelayAction
     data class OpenVideo(val ref: MediaRef) : RelayAction
 }
@@ -358,6 +361,8 @@ private fun labelOf(m: OfficialMessage): String = when (m.kind) {
     }
     OfficialKind.SYSTEM -> "Relay"
     OfficialKind.VERIFICATION -> "Verification"
+    OfficialKind.TOPUP -> "Stars Top-up"
+    OfficialKind.WITHDRAW -> "eSewa Payout"
 }
 
 /** A message from Relay: always on the left, labelled with who or what wrote it. */
@@ -431,7 +436,7 @@ fun OfficialBubble(
                     OutlinedButton(
                         onClick = { onAction(RelayAction.OpenVideo(ref)) },
                         enabled = loadingVideo == null,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         colors = outlineColors,
                         border = outlineBorder,
                     ) {
@@ -450,7 +455,7 @@ fun OfficialBubble(
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { onAction(RelayAction.OpenLink(url)) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         colors = outlineColors,
                         border = outlineBorder,
                     ) {
@@ -459,6 +464,12 @@ fun OfficialBubble(
                 }
                 official.verification?.let { card ->
                     VerificationPart(card, info, onAction, onImage = { bigImage = it to true }, onLongClick = onLongClick)
+                }
+                official.topup?.let { card ->
+                    TopupPart(card, info, onAction, onImage = { bigImage = it to true }, onLongClick = onLongClick)
+                }
+                official.withdraw?.let { card ->
+                    WithdrawPart(card, onImage = { bigImage = it to true }, onLongClick = onLongClick)
                 }
                 official.ticket?.let {
                     Spacer(Modifier.height(6.dp))
@@ -519,7 +530,7 @@ fun OfficialBubble(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 340.dp)) {
                 official.chips.forEach { chip ->
                     Surface(
-                        onClick = { if (chip == "Get verified" && info?.verificationOpen == true && info.request == null) onAction(RelayAction.StartVerification) else onAction(RelayAction.Say(chip)) },
+                        onClick = { onAction(RelayAction.Say(chip)) },
                         // The outline belongs to the Surface, not the modifier: a tappable Surface reserves a 48dp touch
                         // area, and a modifier border would be drawn around that instead of around the pill.
                         shape = RoundedCornerShape(50), color = colors.surfaceElevated,
@@ -605,7 +616,7 @@ private fun VerificationPart(
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { onAction(RelayAction.UploadReceipt(req)) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -649,6 +660,231 @@ private fun VerificationPart(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TopupPart(
+    card: TopupCard,
+    info: RelayInfo?,
+    onAction: (RelayAction) -> Unit,
+    onImage: (MediaRef) -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    var confirmCancel by remember { mutableStateOf<String?>(null) }
+    val req = card.request
+    val current = req != null && info?.openTopup?.id == req
+    val open = current && info?.openTopup?.status in setOf("awaiting_payment", "needs_more")
+    when (card.stage) {
+        VerificationStage.PAYMENT, VerificationStage.MORE -> {
+            if (card.fee != null || card.stars > 0L) {
+                Spacer(Modifier.height(10.dp))
+                Surface(color = colors.surfaceSubtle, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Star pack", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                        Text(
+                            text = buildString {
+                                if (card.stars > 0L) append("${card.stars} ★ Stars")
+                                if (card.fee != null) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("${card.currency.orEmpty()} ${card.fee}".trim())
+                                }
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                        )
+                        card.method?.let { Text("Pay with $it", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
+                        card.note?.let { Spacer(Modifier.height(4.dp)); Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary) }
+                    }
+                }
+            }
+            if (card.requirements.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Payment steps", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                card.requirements.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = colors.bubbleIncomingText) }
+            }
+            card.qr?.let { qr ->
+                Spacer(Modifier.height(10.dp))
+                Surface(color = Color.White, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = qr, contentDescription = "Payment QR code", contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp)
+                            .combinedClickable(onClick = { onImage(qr) }, onLongClick = onLongClick),
+                    )
+                }
+                Text("Tap the code to make it bigger.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            }
+            if (open) {
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { onAction(RelayAction.UploadTopupReceipt(req)) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Upload payment screenshot")
+                }
+                TextButton(onClick = { confirmCancel = req }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel top-up", color = colors.textSecondary)
+                }
+            }
+        }
+        VerificationStage.RECEIVED, VerificationStage.PENDING -> StagePill("Waiting for payment review", colors.textSecondary)
+        VerificationStage.APPROVED -> StagePill(
+            text = if (card.stars > 0L) "+${card.stars} ★ added to wallet" else "Stars added",
+            color = Color(0xFF10B981),
+        )
+        VerificationStage.REJECTED -> {
+            StagePill("Not approved", colors.destructive)
+            card.reason?.let { Text("Reason: $it", style = MaterialTheme.typography.bodySmall, color = colors.bubbleIncomingText, modifier = Modifier.padding(top = 4.dp)) }
+        }
+        VerificationStage.CANCELLED -> StagePill("Cancelled", colors.textSecondary)
+        VerificationStage.REMOVED -> StagePill("Closed", colors.textSecondary)
+    }
+    confirmCancel?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmCancel = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Cancel Star top-up?", color = colors.textPrimary) },
+            text = { Text("You can buy Stars again anytime from your Wallet.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { confirmCancel = null; onAction(RelayAction.CancelTopup(id)) }) {
+                    Text("Cancel top-up", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCancel = null }) {
+                    Text("Keep", color = colors.textSecondary)
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WithdrawPart(
+    card: WithdrawCard,
+    onImage: (MediaRef) -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val esewaGreen = Color(0xFF60BB46)
+    val currency = card.currency.ifBlank { "NPR" }
+    fun fmtMoney(amount: Double?): String {
+        val v = amount ?: 0.0
+        return "$currency ${if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v)}"
+    }
+
+    when (card.stage) {
+        VerificationStage.APPROVED -> {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = colors.surfaceElevated,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, esewaGreen.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Relay Payout Bill",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(shape = CircleShape, color = esewaGreen.copy(alpha = 0.16f)) {
+                            Text(
+                                text = "Paid · ${card.method}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = esewaGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    card.billNo?.let {
+                        Text("Bill #$it", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                    }
+                    WithdrawFeeLine("Stars redeemed", "${card.stars} ★", colors.textPrimary)
+                    if (card.gross > 0.0) WithdrawFeeLine("Gross amount", fmtMoney(card.gross), colors.textPrimary)
+                    if (card.txFee > 0.0) WithdrawFeeLine("Transaction fee", "-${fmtMoney(card.txFee)}", colors.textSecondary)
+                    if (card.taxAmount > 0.0) WithdrawFeeLine("Tax (5%)", "-${fmtMoney(card.taxAmount)}", colors.textSecondary)
+                    if (card.platformFee > 0.0) WithdrawFeeLine("Platform fee (10%)", "-${fmtMoney(card.platformFee)}", colors.textSecondary)
+                    if (card.netAmount > 0.0) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Net paid to ${card.method}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = fmtMoney(card.netAmount),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = esewaGreen,
+                            )
+                        }
+                    }
+                    card.esewaRef?.let {
+                        Text("eSewa Ref: $it", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                    }
+                }
+            }
+        }
+        VerificationStage.PENDING, VerificationStage.RECEIVED -> {
+            card.qr?.let { qr ->
+                Spacer(Modifier.height(10.dp))
+                Surface(color = Color.White, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = qr,
+                        contentDescription = "Your eSewa QR",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .padding(8.dp)
+                            .combinedClickable(onClick = { onImage(qr) }, onLongClick = onLongClick),
+                    )
+                }
+            }
+            if (card.stars > 0L && card.netAmount > 0.0) {
+                Spacer(Modifier.height(8.dp))
+                Surface(color = colors.surfaceSubtle, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        WithdrawFeeLine("Stars withdrawn", "${card.stars} ★", colors.textPrimary)
+                        if (card.txFee > 0.0) WithdrawFeeLine("Transaction fee", "-${fmtMoney(card.txFee)}", colors.textSecondary)
+                        if (card.taxAmount > 0.0) WithdrawFeeLine("Tax (5%)", "-${fmtMoney(card.taxAmount)}", colors.textSecondary)
+                        if (card.platformFee > 0.0) WithdrawFeeLine("Platform fee (10%)", "-${fmtMoney(card.platformFee)}", colors.textSecondary)
+                        WithdrawFeeLine("Net to ${card.method}", fmtMoney(card.netAmount), esewaGreen, bold = true)
+                    }
+                }
+            }
+            StagePill("Processing ${card.method} payout", Color(0xFFF59E0B))
+        }
+        VerificationStage.REJECTED -> {
+            StagePill("Refunded to wallet", colors.destructive)
+            card.reason?.let {
+                Text("Reason: $it", style = MaterialTheme.typography.bodySmall, color = colors.bubbleIncomingText, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        else -> StagePill("eSewa Payout", colors.textSecondary)
+    }
+}
+
+@Composable
+private fun WithdrawFeeLine(label: String, value: String, valueColor: Color, bold: Boolean = false) {
+    val colors = TalkoraTheme.colors
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.labelSmall, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, color = valueColor)
+    }
+}
+
 @Composable
 private fun StagePill(text: String, color: Color) {
     Spacer(Modifier.height(8.dp))
@@ -677,7 +913,13 @@ fun RelayPinnedBar(text: String, onOpen: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit: (Uri, String, String, String) -> Unit) {
+fun ReceiptSheet(
+    busy: Boolean,
+    error: String?,
+    subtitle: String = "Only the Relay team can see it. Someone checks every receipt by hand before you're verified.",
+    onDismiss: () -> Unit,
+    onSubmit: (Uri, String, String, String) -> Unit,
+) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     var file by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -700,7 +942,7 @@ fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit:
             Text("Send your receipt", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Only the Relay team can see it. Someone checks every receipt by hand before you're verified.",
+                subtitle,
                 style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
             )
             Spacer(Modifier.height(14.dp))
@@ -723,27 +965,34 @@ fun ReceiptSheet(busy: Boolean, error: String?, onDismiss: () -> Unit, onSubmit:
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !busy, shape = RoundedCornerShape(12.dp), colors = outlineColors, border = outlineBorder,
+                    enabled = !busy, shape = CircleShape, colors = outlineColors, border = outlineBorder,
                 ) {
                     Text(if (file == null) "Choose screenshot" else "Change")
                 }
                 OutlinedButton(
                     onClick = { pickPdf.launch(arrayOf("application/pdf")) },
-                    enabled = !busy, shape = RoundedCornerShape(12.dp), colors = outlineColors, border = outlineBorder,
+                    enabled = !busy, shape = CircleShape, colors = outlineColors, border = outlineBorder,
                 ) { Text("PDF") }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(transaction, { transaction = it.take(64) }, label = { Text("Transaction ID (optional)") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(12) }, label = { Text("Amount paid (optional)") }, singleLine = true, enabled = !busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(note, { note = it.take(500) }, label = { Text("Note (optional)") }, enabled = !busy, maxLines = 3, modifier = Modifier.fillMaxWidth())
+            // The app's own fields, with room between them.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.talkora.ui.components.SoftPillTextField(
+                    transaction, { transaction = it.take(64) }, placeholder = "Transaction ID (optional)", enabled = !busy, cornerRadius = 18.dp,
+                )
+                com.talkora.ui.components.SoftPillTextField(
+                    amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(12) }, placeholder = "Amount paid (optional)", enabled = !busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), cornerRadius = 18.dp,
+                )
+                com.talkora.ui.components.SoftPillTextField(
+                    note, { note = it.take(500) }, placeholder = "Note (optional)", enabled = !busy, singleLine = false, maxLines = 3, cornerRadius = 18.dp,
+                )
+            }
             error?.let { Text(it, color = colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = { file?.let { onSubmit(it, transaction, amount, note) } }, enabled = file != null && !busy,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = CircleShape, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
                 if (busy) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.onAccent, modifier = Modifier.size(20.dp)) else Text("Send receipt")

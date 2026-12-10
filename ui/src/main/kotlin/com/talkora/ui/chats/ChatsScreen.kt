@@ -153,7 +153,7 @@ fun ChatsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -163,14 +163,13 @@ fun ChatsScreen(
                 color = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (LocalFeatures.current.media) androidx.compose.material3.IconButton(onClick = onCamera) {
-                    Icon(TalkoraIcons.Camera, contentDescription = "Take a photo to send", tint = colors.textPrimary, modifier = Modifier.size(24.dp))
+            // The same round buttons as the other tabs' headers.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (LocalFeatures.current.media) {
+                    com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.Camera, contentDescription = "Take a photo to send", onClick = onCamera)
                 }
                 Box {
-                    androidx.compose.material3.IconButton(onClick = { menuExpanded = true }) {
-                        Icon(TalkoraIcons.MoreVertical, contentDescription = "More options", tint = colors.textPrimary, modifier = Modifier.size(24.dp))
-                    }
+                    com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.MoreVertical, contentDescription = "More options", onClick = { menuExpanded = true })
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },

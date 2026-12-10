@@ -340,6 +340,28 @@ object TalkoraIcons {
         }
     }
 
+    /** A handset: a device, not a call. */
+    val Smartphone: ImageVector by lazy {
+        strokeIcon("Smartphone") {
+            strokePath {
+                moveTo(8.5f, 3.5f)
+                lineTo(15.5f, 3.5f)
+                curveTo(16.6f, 3.5f, 17.5f, 4.4f, 17.5f, 5.5f)
+                lineTo(17.5f, 18.5f)
+                curveTo(17.5f, 19.6f, 16.6f, 20.5f, 15.5f, 20.5f)
+                lineTo(8.5f, 20.5f)
+                curveTo(7.4f, 20.5f, 6.5f, 19.6f, 6.5f, 18.5f)
+                lineTo(6.5f, 5.5f)
+                curveTo(6.5f, 4.4f, 7.4f, 3.5f, 8.5f, 3.5f)
+                close()
+            }
+            strokePath {
+                moveTo(10.5f, 17.5f)
+                lineTo(13.5f, 17.5f)
+            }
+        }
+    }
+
     val Phone: ImageVector by lazy {
         strokeIcon("Phone") {
             strokePath {
@@ -1141,4 +1163,22 @@ object TalkoraIcons {
             }
         }
     }
+    // Calls --------------------------------------------------------------------------------------------------------
+    val ScreenShare: ImageVector by lazy {
+        lined("ScreenShare", "M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3", "M8 21h8", "M12 17v4", "M17 8l5-5", "M17 3h5v5")
+    }
+    val ScreenShareOff: ImageVector by lazy {
+        lined("ScreenShareOff", "M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3", "M8 21h8", "M12 17v4", "M22 3l-5 5", "M17 3l5 5")
+    }
+    val Bluetooth: ImageVector by lazy { lined("Bluetooth", "M7 7l10 10-5 5V2l5 5L7 17") }
+    val Headphones: ImageVector by lazy {
+        lined("Headphones", "M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3")
+    }
+    val Ear: ImageVector by lazy {
+        lined("Ear", "M6 8.5a6.5 6.5 0 1 1 13 0c0 6-6 6-6 10a3.5 3.5 0 1 1-7 0", "M15 8.5a2.5 2.5 0 0 0-5 0v1a2 2 0 1 1 0 4")
+    }
+    val Smile: ImageVector by lazy {
+        lined("Smile", "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01")
+    }
+    val ChevronDown: ImageVector by lazy { lined("ChevronDown", "M6 9l6 6 6-6") }
 }

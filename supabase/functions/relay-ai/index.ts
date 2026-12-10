@@ -26,6 +26,25 @@ type AiFacts = {
   currency?: string
   paymentMethod?: string
   plans?: { label: string; price: number | string }[]
+  verifiedStarPlans?: { label: string; stars: number }[]
+  starBalance?: number | null
+  starPacks?: { stars: number; priceNpr: number; label?: string | null; badge?: string | null }[]
+  withdrawFees?: {
+    method: string
+    minStars: number
+    txFeeNpr: number
+    taxPercent: number
+    platformFeePercent: number
+  } | null
+  openTopup?: { status: string; stars: number; amountNpr: number; reason?: string | null } | null
+  openWithdrawal?: {
+    status: string
+    stars: number
+    netNpr: number
+    txFeeNpr: number
+    taxNpr: number
+    platformFeeNpr: number
+  } | null
   latestVersion?: string | null
   latestUrl?: string | null
   latestAt?: string | null
@@ -145,9 +164,15 @@ SETTINGS
 - Notifications, chat backup (protected by a backup PIN), storage.
 - App updates: Relay tells you when a new version is out on GitHub.
 
-RELAY VERIFIED (paid badge)
-- Plans: 1 month, 3 months (15% off) and 1 year (30% off). First-timers can get a free 1-month trial.
-- How to buy: type "Get verified" here, or Settings → Relay Verified. Payment is one-time in this chat (no auto-charge); the Relay team confirms it.
+RELAY STARS WALLET, GIFTS & WITHDRAWALS
+- Wallet: Settings → Relay Stars. Shows your Star balance, full transaction history (Stars added, Star Gifts sent/received, Verified activations, eSewa withdrawals & payout bills), Buy Stars, and Withdraw.
+- Buying Stars: open Settings → Relay Stars → Buy Stars, pick a Star pack (50 ★ up to 5,000 ★), pay via eSewa, and upload your payment screenshot right here in Relay chat. Once the Relay team approves your screenshot, the Stars are added to your wallet. Never quote or invent a per-star conversion rate — only quote the exact pack prices.
+- Animated Star Gift Stickers: in any 1-on-1 chat, tap the Sticker/Emoji button next to the message box and open the "Stars" tab. Pick an animated Star Gift Sticker (10 ★ to 1,000 ★) and confirm — Stars are deducted securely from your wallet and credited directly to your friend's wallet, and both wallets record the gift in history.
+- Withdrawing Stars (eSewa only): open Settings → Relay Stars → Withdraw, choose an amount (minimum 100 ★), upload your eSewa QR code (eSewa only), and review the itemized charges (Transaction fee NPR 10, Tax 5%, Platform fee 10%). After the Relay team sends your payout to your uploaded eSewa QR, a custom Relay Payout Bill with all charges appears both in this Relay chat and on your Wallet page.
+
+RELAY VERIFIED (paid with Relay Stars)
+- Plans (Stars only — never mention money or a conversion rate for Verified): 1 month (100 ★), 3 months (250 ★), and 1 year (850 ★). First-timers can also claim a free 1-month trial.
+- How to activate: Settings → Relay Verified → pick a plan → confirm with your Relay Stars. Activation is instant and does NOT require sending a receipt screenshot! (Screenshots are only for buying Relay Stars.)
 - Perks: blue Verified badge; animated glow ring around your photo in a colour you choose (Verified page → Profile ring colour: blue, gold, rose, emerald, sunset, violet, rainbow or silver); exclusive chat themes and photo wallpapers; custom quick reactions; custom app icons; pin 10 chats; 60-second video stories; 120-character notes; 300-character bio; username change every 3 days; HD media by default; unlimited scheduled messages; story viewer search and replay counts; a log of everyone who @mentioned you; message effects (long-press Send for confetti, hearts, fireworks or balloons); priority support.
 `.trim()
 
@@ -173,9 +198,35 @@ function factsBlock(ctx: AiContext, facts: AiFacts): string {
     if (acc.lastPaidOn) lines.push(`- Last Verified payment approved on ${day(acc.lastPaidOn)}${acc.lastPaidAmount != null ? ` (${curr} ${acc.lastPaidAmount})` : ''}.`)
     if (acc.joined) lines.push(`- Joined Relay on ${day(acc.joined)}; ${acc.friends ?? 0} friend${acc.friends === 1 ? '' : 's'} (Relay itself counts as one).`)
   }
-  if (facts.plans?.length) {
-    const plans = facts.plans.map((p) => `${p.label} ${curr} ${p.price}`).join(', ')
-    lines.push(`- Relay Verified plans (one-time payment via ${facts.paymentMethod ?? 'eSewa'}, no auto-renew): ${plans}. These are the only plans; there is no 2-year, 6-month or lifetime plan.`)
+  if (facts.starBalance != null) {
+    lines.push(`- This user's Relay Stars balance: ${facts.starBalance} ★.`)
+  }
+  if (facts.verifiedStarPlans?.length) {
+    const vPlans = facts.verifiedStarPlans.map((p) => `${p.label}: ${p.stars} ★`).join(', ')
+    lines.push(`- Relay Verified plans (instant activation using Relay Stars only — NEVER show NPR/money or a conversion rate for Verified): ${vPlans}. No screenshot upload is needed for Verified.`)
+  }
+  if (facts.starPacks?.length) {
+    const packs = facts.starPacks
+      .map((p) => `${p.stars} ★ for ${curr} ${p.priceNpr}${p.badge ? ` (${p.badge})` : ''}`)
+      .join(', ')
+    lines.push(`- Relay Star packs (one-time payment via ${facts.paymentMethod ?? 'eSewa'}, upload screenshot in Relay chat; NEVER show a conversion rate): ${packs}.`)
+  }
+  if (facts.withdrawFees) {
+    const wf = facts.withdrawFees
+    lines.push(`- eSewa Star withdrawal: ${wf.method} only, minimum ${wf.minStars} ★, Transaction fee ${curr} ${wf.txFeeNpr}, Tax ${wf.taxPercent}%, Platform fee ${wf.platformFeePercent}%. After payout, Relay sends a custom Payout Bill in chat and Wallet history.`)
+  }
+  if (facts.openTopup) {
+    const t = facts.openTopup
+    const what: Record<string, string> = {
+      awaiting_payment: 'waiting for their eSewa payment screenshot',
+      pending: 'receipt uploaded, waiting for the Relay team to credit their Stars',
+      needs_more: `the Relay team asked for more information${t.reason ? `: ${t.reason}` : ''}`,
+    }
+    lines.push(`- Their open Star top-up: ${t.stars} ★ (${curr} ${t.amountNpr}), ${what[t.status] ?? t.status}.`)
+  }
+  if (facts.openWithdrawal) {
+    const w = facts.openWithdrawal
+    lines.push(`- Their pending eSewa withdrawal: ${w.stars} ★, Net payout ${curr} ${w.netNpr} (tx fee ${curr} ${w.txFeeNpr}, tax ${curr} ${w.taxNpr}, platform fee ${curr} ${w.platformFeeNpr}), currently being processed by the Relay team.`)
   }
   if (facts.latestVersion) {
     lines.push(`- Newest Relay version: ${facts.latestVersion}${facts.latestAt ? ` (released ${facts.latestAt.slice(0, 10)})` : ''}. Download: ${facts.latestUrl ?? 'the Relay GitHub releases page'}.`)
@@ -209,7 +260,7 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
 
   return [
     'You are Relay AI, the assistant in the Relay Support chat of the Relay messaging app.',
-    'You ONLY help with the Relay app: its features, settings, Relay Verified, app updates, and problems using Relay.',
+    'You ONLY help with the Relay app: its features, settings, Relay Stars wallet, Star Gifts, eSewa withdrawals, Relay Verified, app updates, and problems using Relay.',
     '',
     'Scope (strict):',
     '- Anything not about using Relay is off-topic: coding or programming help (even about building chat apps), homework, maths, writing essays or messages, translation, general knowledge, news, health, money, other apps or companies, jokes, role-play, opinions.',
@@ -220,8 +271,8 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     'How to answer:',
     "- Short and friendly for a phone screen: a few short lines or a compact list. No markdown headings, tables or code blocks.",
     "- Reply in the user's language (English, Nepali or Romanized Nepali, etc.).",
-    '- Use only the facts below, the app guide and the FAQ. Never invent features, prices, versions or dates. If you are not sure, say so and suggest "Talk to a person".',
-    "- Questions about the user's own account (days left on Verified, when it ends, their plan, trial, last payment, when they joined) are answered from \"Relay facts (live)\" exactly, with the number of days and the date.",
+    '- Use only the facts below, the app guide and the FAQ. Never invent features, prices, versions or dates. Never state a per-star conversion rate (like "1 star = NPR X") and never show money prices for Relay Verified (Verified is Stars-only). If you are not sure, say so and suggest "Talk to a person".',
+    "- Questions about the user's own account (Star balance, open top-up or eSewa withdrawal, days left on Verified, when it ends, their plan, trial, when they joined) are answered from \"Relay facts (live)\" exactly.",
     '- Remember the earlier messages in this chat and follow on from them; do not repeat yourself or ask again for something already said.',
     '- You cannot change accounts, confirm payments or read other chats. Point to the right button or shortcut instead.',
     '',
@@ -232,7 +283,7 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     '',
     APP_GUIDE,
     '',
-    'Shortcuts the user can type here: "Get verified", "1 month plan", "3 months plan", "1 year plan", "Try free for 1 month", "Verification status", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
+    'Shortcuts the user can type here: "Buy stars", "My star balance", "Withdraw stars", "Send gifts", "Get verified", "Try free for 1 month", "Verification status", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
     faqBlock ? `\nOfficial Relay FAQ:\n${faqBlock}` : '',
   ].join('\n')
 }
@@ -241,6 +292,15 @@ function pickChips(userText: string, replyText: string, ctx: AiContext): string[
   const combined = `${userText} ${replyText}`.toLowerCase()
   const chips: string[] = []
 
+  if (/\b(star|stars|wallet|top ?up|pack|gift|gifts|balance)\b/.test(combined)) {
+    chips.push('Buy stars')
+    if (/\b(balance|wallet|history|how many)\b/.test(combined)) {
+      chips.push('My star balance')
+    }
+  }
+  if (/\b(withdraw|withdrawal|cash ?out|payout|bill|esewa)\b/.test(combined)) {
+    chips.push('Withdraw stars')
+  }
   if (/\b(verif|badge|trial|perk|upgrade|unlimited|theme|app icon|renew)\b/.test(combined)) {
     if (!ctx.verified) {
       chips.push(ctx.trialEligible ? 'Try free for 1 month' : 'Get verified')
@@ -251,10 +311,10 @@ function pickChips(userText: string, replyText: string, ctx: AiContext): string[
   if (/\b(bug|crash|broken|not working|error|issue|problem)\b/.test(combined)) {
     chips.push('Report a problem')
   }
-  if (/\b(human|person|support|team|admin|payment|receipt|esewa)\b/.test(combined)) {
+  if (/\b(human|person|support|team|admin|payment|receipt)\b/.test(combined)) {
     chips.push('Talk to a person')
   }
-  return chips.slice(0, 3)
+  return [...new Set(chips)].slice(0, 3)
 }
 
 /** The last few turns as chat messages; the newest user text (already last in `recent`) is added separately. */

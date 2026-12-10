@@ -12,7 +12,7 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 object LiveModule {
     @Provides
-    fun config() = BackendConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY)
+    fun config() = BackendConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY, BuildConfig.MEDIA_URL)
 
     @Provides
     fun klipy() = com.talkora.core.data.KlipyConfig(BuildConfig.KLIPY_KEY)
