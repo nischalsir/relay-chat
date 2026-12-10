@@ -134,7 +134,7 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 51 | Notes sheets | sheets | Sheets | | | 7 | ☑ |
 | 52 | Camera, photo editor, photo position | full-screen | – | | capture | 7 | ☑ |
 | 53 | App lock, human check, permission dialogs | overlays | Alerts | | | 7 | ☑ |
-| 54 | Empty, error, loading/skeleton states | everywhere | – | TalkoraFeedback | | 8 | ☐ |
+| 54 | Empty, error, loading/skeleton states | everywhere | – | TalkoraFeedback | | 8 | ☑ |
 
 ## Batches
 
@@ -154,6 +154,8 @@ Each batch: inspect the Figma frames → implement with shared components → bu
 (`install -r`) → compare against the frame in light and dark → update this table → local checkpoint commit (after asking).
 
 ## Log
+
+- 2026-12-10 — Batch 8 (final pass): the last seven sheets (folders, chat list, chat tools, selection/forward, polls, friends) are kit sheets, so no sheet keeps the old card colour. Empty state: bigger circle, accent icon, white circle on grey kit pages, semibold title. The paper-plane doodle in the chat wallpaper pattern is a star. Main tabs, people lists (New group, Add friend, Requests, Starred) and the conversation stay plain white lists as in the kit. Light (F2F2F7/white) and dark grouped colours checked in the palette; no hard-coded dark colours in kit parts. On the phone: Settings, Chat backup with Auto backup, App updates and the note bubble checked. Light mode and big font not switched on the phone (owner's settings).
 
 - 2026-12-10 — Batch 7: Log in, Register, Verify email, Reset password and Profile setup on `GroupedPage` (grey page, 16 margins, fields as white cards). Note composer and bubble editor on the grouped background; the plain note sheet and the stories sheet are kit sheets; every other sheet in notes, music picker, story editor, mentions and photo editor keeps its colour (dark over media) and takes the 38 top corners. Story viewer, camera and photo editor stay full-screen dark. App lock cover on the grouped background with a white icon circle and the kit pill button; Locked chats on `GroupedPage`. Human check already matches the kit alert. Built only; the phone disconnected before install.
 

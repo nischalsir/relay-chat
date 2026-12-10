@@ -378,8 +378,10 @@ fun FriendsScreen(
         ModalBottomSheet(
             onDismissRequest = { picked = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surfaceElevated,
+            containerColor = colors.groupedBackground,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 24.dp)) {
                 Text(f.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 SettingsRow(icon = TalkoraIcons.ChatBubble, title = "Message", showChevron = false, onClick = { picked = null; onOpen(f) })
@@ -393,6 +395,7 @@ fun FriendsScreen(
                 }
             }
         }
+    }
     }
     removing?.let { f ->
         AlertDialog(

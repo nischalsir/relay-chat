@@ -382,8 +382,10 @@ fun ChatsScreen(
         ModalBottomSheet(
             onDismissRequest = { actionTarget = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surfaceElevated,
+            containerColor = colors.groupedBackground,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
             Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 24.dp)) {
                 Text(
                     text = target.title,
@@ -453,6 +455,7 @@ fun ChatsScreen(
                 )
             }
         }
+    }
     }
 
     confirmDelete?.let { target ->

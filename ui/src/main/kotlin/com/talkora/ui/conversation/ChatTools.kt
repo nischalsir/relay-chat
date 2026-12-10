@@ -553,7 +553,8 @@ fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Uni
 @Composable
 fun ScheduledSheet(items: List<com.talkora.core.contracts.ScheduledMessage>, onCancel: (MessageId) -> Unit, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 28.dp)) {
             Text("Scheduled messages", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (items.isEmpty()) {
@@ -575,6 +576,7 @@ fun ScheduledSheet(items: List<com.talkora.core.contracts.ScheduledMessage>, onC
                 }
             }
         }
+    }
     }
 }
 

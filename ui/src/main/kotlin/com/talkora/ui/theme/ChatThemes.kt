@@ -420,12 +420,15 @@ private fun DrawScope.drawPattern(pattern: BackdropPattern, color: Color) {
                         drawPath(path, color, style = stroke)
                     }
                     2 -> drawCircle(color, r * 0.75f, Offset(x, y), style = stroke)
-                    3 -> { // a paper plane
+                    3 -> { // a star
                         val path = Path().apply {
-                            moveTo(x - r, y - r * 0.2f)
-                            lineTo(x + r, y - r)
-                            lineTo(x + r * 0.1f, y + r)
-                            lineTo(x - r * 0.2f, y + r * 0.1f)
+                            for (i in 0 until 10) {
+                                val angle = Math.toRadians((i * 36 - 90).toDouble())
+                                val radius = if (i % 2 == 0) r else r * 0.45f
+                                val px = x + (radius * kotlin.math.cos(angle)).toFloat()
+                                val py = y + (radius * kotlin.math.sin(angle)).toFloat()
+                                if (i == 0) moveTo(px, py) else lineTo(px, py)
+                            }
                             close()
                         }
                         drawPath(path, color, style = stroke)

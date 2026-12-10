@@ -448,8 +448,10 @@ internal fun MoreReactionsSheet(onPick: (String) -> Unit, onDismiss: () -> Unit)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -608,6 +610,7 @@ internal fun MoreReactionsSheet(onPick: (String) -> Unit, onDismiss: () -> Unit)
             Spacer(Modifier.height(12.dp))
         }
     }
+    }
 }
 
 /** Who reacted with what; a tap on one's own removes it. */
@@ -624,7 +627,8 @@ internal fun ReactionsSheet(
     var selectedEmoji by androidx.compose.runtime.remember(message.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val allRows = message.reactions.flatMap { (emoji, people) -> people.map { it to emoji } }
     val shownRows = if (selectedEmoji == null) allRows else allRows.filter { it.second == selectedEmoji }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceElevated) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp)) {
             Text(
                 if (allRows.size == 1) "1 reaction" else "${allRows.size} reactions",
@@ -694,5 +698,6 @@ internal fun ReactionsSheet(
                 }
             }
         }
+    }
     }
 }

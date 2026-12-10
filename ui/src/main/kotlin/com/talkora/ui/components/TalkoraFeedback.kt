@@ -61,24 +61,26 @@ fun TalkoraEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // A white circle on the grey kit pages, a soft one on plain pages; the icon in the accent, as in the kit.
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(72.dp)
                 .clip(CircleShape)
-                .background(colors.surfaceSubtle),
+                .background(if (LocalGroupedPage.current) colors.groupedCard else colors.accentSoft),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = colors.textSecondary,
-                modifier = Modifier.size(28.dp),
+                tint = colors.accent,
+                modifier = Modifier.size(32.dp),
             )
         }
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             textAlign = TextAlign.Center,
         )
