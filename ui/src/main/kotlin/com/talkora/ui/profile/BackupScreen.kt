@@ -429,6 +429,14 @@ private fun PinField(pin: String, onChange: (String) -> Unit, problem: String?, 
     val colors = TalkoraTheme.colors
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // The sixth digit goes on by itself, a beat after its dot shows: no need to press Done.
+    val latestDone by androidx.compose.runtime.rememberUpdatedState(onDone)
+    LaunchedEffect(pin) {
+        if (pin.length == ChatBackups.PIN_LENGTH) {
+            kotlinx.coroutines.delay(150)
+            latestDone()
+        }
+    }
     Column {
         BasicTextField(
             value = pin,

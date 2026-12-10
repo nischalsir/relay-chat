@@ -40,6 +40,9 @@ private data class StatusNoteRow(
     @SerialName("gif_height") val gifHeight: Int? = null,
     @SerialName("expires_at") val expiresAt: String,
     @SerialName("updated_at") val updatedAt: String,
+    @SerialName("liked_by_me") val likedByMe: Boolean = false,
+    @SerialName("like_count") val likeCount: Int = 0,
+    val likers: List<String> = emptyList(),
 )
 
 @Serializable
@@ -74,7 +77,7 @@ internal class SupabaseExtrasRepository(
 
     override suspend fun refreshNotes(): AppResult<Unit> = attempt {
         client.awaitSession()
-        val rows = client.postgrest.rpc("get_status_notes_v5").decodeList<StatusNoteRow>()
+        val rows = client.postgrest.rpc("get_status_notes_v6").decodeList<StatusNoteRow>()
         _notes.value = rows.associate { row ->
             val uid = UserId(row.userId)
             val song = if (!row.songTitle.isNullOrBlank() && !row.songPreviewUrl.isNullOrBlank()) {
@@ -95,8 +98,26 @@ internal class SupabaseExtrasRepository(
                 audience = row.audience,
                 song = song,
                 gif = row.gifUrl?.takeIf { it.startsWith("https://") }?.let { NoteGif(it, row.gifWidth ?: 1, row.gifHeight ?: 1) },
+                likedByMe = row.likedByMe,
+                likeCount = row.likeCount,
+                likers = row.likers.map(::UserId),
             )
         }
+    }
+
+    override suspend fun setNoteLike(owner: UserId, liked: Boolean): AppResult<Unit> {
+        // Shown at once; put back if the server says no.
+        val before = _notes.value[owner]
+        if (before != null && before.likedByMe != liked) {
+            _notes.value = _notes.value + (owner to before.copy(likedByMe = liked, likeCount = (before.likeCount + if (liked) 1 else -1).coerceAtLeast(0)))
+        }
+        val result = attempt {
+            client.awaitSession()
+            client.postgrest.rpc("set_note_like", buildJsonObject { put("owner", owner.value); put("liked", liked) })
+            Unit
+        }
+        if (result is AppResult.Failure && before != null) _notes.value = _notes.value + (owner to before)
+        return result
     }
 
     override suspend fun setStatusNote(note: String?, closeFriendsOnly: Boolean, song: NoteSong?, gif: NoteGif?): AppResult<Unit> = attempt {

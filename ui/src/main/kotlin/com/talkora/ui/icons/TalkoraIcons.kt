@@ -206,6 +206,27 @@ object TalkoraIcons {
         }
     }
 
+    /** The heart, filled: a like that is on. Tint it (red) where it is used. */
+    val HeartFilled: ImageVector by lazy {
+        androidx.compose.ui.graphics.vector.ImageVector.Builder(
+            name = "HeartFilled", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = androidx.compose.ui.graphics.vector.PathBuilder().apply {
+                moveTo(12f, 20.5f)
+                curveTo(12f, 20.5f, 3.5f, 15.1f, 3.5f, 9.2f)
+                curveTo(3.5f, 6.2f, 5.8f, 4f, 8.6f, 4f)
+                curveTo(10.3f, 4f, 11.4f, 4.9f, 12f, 6f)
+                curveTo(12.6f, 4.9f, 13.7f, 4f, 15.4f, 4f)
+                curveTo(18.2f, 4f, 20.5f, 6.2f, 20.5f, 9.2f)
+                curveTo(20.5f, 15.1f, 12f, 20.5f, 12f, 20.5f)
+                close()
+                }.nodes,
+                fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+            )
+        }.build()
+    }
+
     val Plus: ImageVector by lazy {
         strokeIcon("Plus") {
             strokePath {

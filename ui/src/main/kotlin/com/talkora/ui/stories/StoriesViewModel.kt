@@ -184,6 +184,15 @@ class StoriesViewModel @Inject constructor(
         }
     }
 
+    /** A heart on a friend's note: a like, never a message. */
+    fun toggleNoteLike(owner: UserId) {
+        val liked = extras.notes.value[owner]?.likedByMe == true
+        viewModelScope.launch {
+            val res = extras.setNoteLike(owner, !liked)
+            if (res is AppResult.Failure) message = res.error.toUserMessage()
+        }
+    }
+
     fun replyToNote(owner: UserId, note: StatusNote, reply: String, onDone: (String?) -> Unit) {
         val clean = reply.trim()
         if (clean.isEmpty()) return onDone(null)

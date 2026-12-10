@@ -346,6 +346,8 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                 vm.replyToNote(ownerId, note, txt) {}
             },
             onDismiss = { viewingNote = null },
+            liked = notes[ownerId]?.likedByMe == true,
+            onToggleLike = { vm.toggleNoteLike(ownerId) },
         )
     }
 

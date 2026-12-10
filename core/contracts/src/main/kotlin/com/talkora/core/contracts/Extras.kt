@@ -24,6 +24,11 @@ data class StatusNote(
     val audience: String = "friends",
     val song: NoteSong? = null,
     val gif: NoteGif? = null,
+    /** Whether I like this version of the note. */
+    val likedByMe: Boolean = false,
+    val likeCount: Int = 0,
+    /** Who likes it, newest first: filled in on my own note only. */
+    val likers: List<UserId> = emptyList(),
 ) {
     val isCloseFriends: Boolean get() = audience == "close_friends"
 }
@@ -54,4 +59,6 @@ interface ExtrasRepository {
     suspend fun setProfileAccent(hex: String?): AppResult<Unit>
     suspend fun claimReferral(referrerUsername: String): AppResult<Unit>
     suspend fun getReferralStats(): AppResult<ReferralStats>
+    /** Likes or unlikes a friend's note: just a heart, no message. */
+    suspend fun setNoteLike(owner: UserId, liked: Boolean): AppResult<Unit> = AppResult.Success(Unit)
 }

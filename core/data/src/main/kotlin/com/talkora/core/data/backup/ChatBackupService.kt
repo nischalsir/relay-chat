@@ -195,7 +195,8 @@ internal class ChatBackupService(
                         val pObj = msg.preview?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
                         com.talkora.core.data.e2e.E2e.fileKeysOf(mObj, pObj)
                     }
-                    if (restoredKeys.isNotEmpty()) e2eDao?.putFileKeys(restoredKeys)
+                    // A blocking database call: never on the main thread, where Android refuses it and the restore failed.
+                    if (restoredKeys.isNotEmpty()) withContext(Dispatchers.IO) { e2eDao?.putFileKeys(restoredKeys) }
                     dao.applyRestored()
                     dao.pruneRestored()
                     contents.nicknames.forEach { (chat, name) ->
@@ -253,10 +254,13 @@ private suspend fun <T> tryBackup(block: suspend () -> T): AppResult<T> = try {
 } catch (e: BackupRefused) {
     AppResult.Failure(e.error)
 } catch (e: java.security.GeneralSecurityException) {
+    android.util.Log.w("ChatBackup", "backup failed", e)
     AppResult.Failure(AppError.Unknown)
 } catch (e: IllegalArgumentException) {
+    android.util.Log.w("ChatBackup", "backup failed", e)
     AppResult.Failure(AppError.Unknown)
 } catch (e: Exception) {
+    android.util.Log.w("ChatBackup", "backup failed", e)
     AppResult.Failure(e.toAppError())
 }
 

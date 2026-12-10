@@ -1266,6 +1266,8 @@ internal fun FriendNoteSheet(
     note: com.talkora.core.contracts.StatusNote,
     onSendReply: (String) -> Unit,
     onDismiss: () -> Unit,
+    liked: Boolean = false,
+    onToggleLike: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val audio = rememberNoteAudioPlayback(note.song)
@@ -1557,20 +1559,27 @@ internal fun FriendNoteSheet(
                     }
                 }
 
-                // Trailing Heart quick reaction button
+                // The heart likes the note (no message is sent); it fills red and pops.
+                val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+                androidx.compose.runtime.LaunchedEffect(liked) {
+                    if (liked) {
+                        pop.snapTo(0.7f)
+                        pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f))
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .clickable { onSendReply("❤️") }
-                        .semantics { contentDescription = "Like note" },
+                        .clickable { onToggleLike() }
+                        .semantics { contentDescription = if (liked) "Unlike note" else "Like note" },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = TalkoraIcons.Heart,
+                        imageVector = if (liked) TalkoraIcons.HeartFilled else TalkoraIcons.Heart,
                         contentDescription = null,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(26.dp),
+                        tint = if (liked) Color(0xFFFF3B5C) else colors.textPrimary,
+                        modifier = Modifier.size(26.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
                     )
                 }
             }
