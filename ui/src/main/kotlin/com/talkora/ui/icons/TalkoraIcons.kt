@@ -872,11 +872,15 @@ object TalkoraIcons {
     }
 
     val Forward: ImageVector by lazy {
+        // Two curved arrows turning up and to the right: the iOS "reply all" mark, mirrored.
         strokeIcon("Forward") {
             strokePath {
-                moveTo(14.5f, 7f); lineTo(19.5f, 12f); lineTo(14.5f, 17f)
-                moveTo(19f, 12f); lineTo(9.5f, 12f)
-                curveTo(6.5f, 12f, 4.5f, 14f, 4.5f, 17f)
+                // The arrow: its head, and a shaft that curves down to the lower left.
+                moveTo(12.2f, 5.4f); lineTo(16.2f, 9.4f); lineTo(12.2f, 13.4f)
+                moveTo(15.7f, 9.4f)
+                curveTo(9.5f, 9.4f, 4.6f, 11.4f, 4.2f, 18.8f)
+                // The second head, just ahead of the first.
+                moveTo(16.4f, 5.4f); lineTo(20.4f, 9.4f); lineTo(16.4f, 13.4f)
             }
         }
     }

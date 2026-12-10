@@ -1,5 +1,8 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import android.content.Context
 import androidx.compose.foundation.background
@@ -114,22 +117,39 @@ internal fun MessageActionBar(
         com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.Close, contentDescription = "Done", onClick = onClose)
         // The count in its own glass capsule, so it reads clearly over any wallpaper.
         Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            Text(
-                text = "$count selected", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            // The number rolls up as more are picked (down as fewer), and the capsule grows with it.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colors.glass)
                     .border(0.5.dp, colors.glassBorder, CircleShape)
+                    .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-            )
+            ) {
+                val style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontFeatureSettings = "tnum")
+                androidx.compose.animation.AnimatedContent(
+                    targetState = count,
+                    transitionSpec = {
+                        val up = targetState > initialState
+                        (androidx.compose.animation.slideInVertically { if (up) it else -it } + androidx.compose.animation.fadeIn()) togetherWith
+                            (androidx.compose.animation.slideOutVertically { if (up) -it else it } + androidx.compose.animation.fadeOut()) using
+                            androidx.compose.animation.SizeTransform(clip = false)
+                    },
+                    label = "count",
+                ) { n ->
+                    Text("$n", style = style, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
+                }
+                Text(" selected", style = style, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
+            }
         }
+        // Buttons that only fit one message (Reply) narrow away when a second is picked: the pill's right edge stays put
+        // and its left edge draws in, with nothing sliding about.
         com.talkora.ui.components.GlassButtonGroup {
-            onReply?.let { BarIcon(TalkoraIcons.Reply, "Reply", it) }
-            onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", tint = if (starred) colors.accent else null, onClick = it) }
+            AnimatedBarIcon(onReply) { BarIcon(TalkoraIcons.Reply, "Reply", it) }
+            AnimatedBarIcon(onStar) { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", tint = if (starred) colors.accent else null, onClick = it) }
             BarIcon(TalkoraIcons.Trash, "Delete", onDelete, tint = colors.destructive)
-            onForward?.let { BarIcon(TalkoraIcons.Forward, "Forward", it) }
+            AnimatedBarIcon(onForward) { BarIcon(TalkoraIcons.Forward, "Forward", it) }
             if (overflowMenu.isNotEmpty()) {
                 Box {
                     BarIcon(TalkoraIcons.MoreHorizontal, "More options", { open = true })
@@ -146,6 +166,29 @@ internal fun MessageActionBar(
         }
     }
 }
+
+/** Shows [content] while [action] exists, popping in and out instead of jumping. Keeps the last action while leaving. */
+@Composable
+private fun AnimatedBarIcon(action: (() -> Unit)?, content: @Composable (() -> Unit) -> Unit) {
+    var last by remember { mutableStateOf(action) }
+    if (action != null) last = action
+    androidx.compose.animation.AnimatedVisibility(
+        visible = action != null,
+        enter = androidx.compose.animation.expandHorizontally(PillSpring, expandFrom = Alignment.End) +
+            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160, delayMillis = 60)),
+        exit = androidx.compose.animation.shrinkHorizontally(PillSpring, shrinkTowards = Alignment.End) +
+            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
+    ) {
+        last?.let { content(it) }
+    }
+}
+
+/** One smooth, unbouncy spring for the pill's width, so it never overshoots and comes back. */
+private val PillSpring = androidx.compose.animation.core.spring(
+    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+    visibilityThreshold = androidx.compose.ui.unit.IntSize.VisibilityThreshold,
+)
 
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color? = null) {
