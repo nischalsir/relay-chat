@@ -75,8 +75,8 @@ import kotlin.math.sin
 /**
  * Shareable profile trading cards, after the Figma "Trading Cards" community file: the Team 1 cards
  * (Mint, Code), the Team 2 metal cards (Gold, Silver) and the Personal cards (Bloom, Pop); and the
- * collector cards (Ember, Tide, Grove) with three holographic ones (Rainbow, Gold Holo, Aurora), see
- * CollectorCards.kt. Exactly three are free; the rest come with Relay Verified.
+ * collector cards (Ember, Tide, Grove) and six holographic ones (Rainbow, Gold Holo, Aurora in CollectorCards.kt;
+ * Crystal, Neon, Opal in HoloCards.kt). Exactly three are free; the rest come with Relay Verified.
  * The public web page (web/u.html, web/card.css) draws the same designs.
  */
 enum class CardDesign(val key: String, val label: String, val premium: Boolean, val holo: Boolean = false) {
@@ -92,6 +92,9 @@ enum class CardDesign(val key: String, val label: String, val premium: Boolean, 
     RAINBOW("rainbow", "Rainbow Holo", true, holo = true),
     GOLD_HOLO("goldholo", "Gold Holo", true, holo = true),
     AURORA("aurora", "Aurora Holo", true, holo = true),
+    CRYSTAL("crystal", "Crystal Holo", true, holo = true),
+    NEON("neon", "Neon Holo", true, holo = true),
+    OPAL("opal", "Opal Holo", true, holo = true),
 }
 
 object CardDesigns {
@@ -149,6 +152,9 @@ fun TradingCard(design: CardDesign, face: CardFace, qr: ImageBitmap, modifier: M
             CardDesign.RAINBOW -> CollectorCard(face, qr, u, RainbowStyle, animated)
             CardDesign.GOLD_HOLO -> GoldHoloCard(face, qr, u, animated)
             CardDesign.AURORA -> AuroraHoloCard(face, qr, u, animated)
+            CardDesign.CRYSTAL -> CrystalHoloCard(face, qr, u, animated)
+            CardDesign.NEON -> NeonHoloCard(face, qr, u, animated)
+            CardDesign.OPAL -> OpalHoloCard(face, qr, u, animated)
         }
     }
 }

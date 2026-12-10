@@ -52,6 +52,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
@@ -184,37 +187,23 @@ fun MyCodeScreen(
     }
 
     com.talkora.ui.components.GroupedPage {
+        val scroll = rememberScrollState()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        // The card sits above the page and shrinks as the page scrolls, down to [CARD_SMALLEST] of its size,
+        // so it stays in view while picking a design. The page starts below the full-size card.
+        var headHeight by remember { mutableIntStateOf(0) }
+        var cardHeight by remember { mutableIntStateOf(0) }
+        Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
         Column(
             Modifier
                 .fillMaxSize()
-                .background(colors.groupedBackground)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+                .verticalScroll(scroll)
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            SubScreenTopBar(title = "My QR code", onBack = onBack)
-            Spacer(Modifier.height(20.dp))
-
-            TiltingCard(
-                Modifier
-                    .fillMaxWidth(0.84f)
-                    .widthIn(max = 360.dp),
-            ) {
-                TradingCard(
-                    design = previewing ?: shown,
-                    face = face,
-                    qr = qr,
-                    animated = true,
-                    // Recorded so Share and Save draw exactly what is on screen.
-                    modifier = Modifier.drawWithContent {
-                        layer.record { this@drawWithContent.drawContent() }
-                        drawLayer(layer)
-                    },
-                )
-            }
-
+            Spacer(Modifier.height(with(density) { (headHeight + cardHeight).toDp() }))
             previewing?.let { design ->
                 Spacer(Modifier.height(16.dp))
                 PreviewNotice(
@@ -283,31 +272,28 @@ fun MyCodeScreen(
             }
             Spacer(Modifier.height(14.dp))
             val showing = CardDesign.entries.filter(filter.includes)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                showing.chunked(3).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { design ->
-                            val locked = CardDesigns.locked(design, verified.isVerified)
-                            DesignChoice(
-                                design = design,
-                                face = face,
-                                qr = qr,
-                                selected = design == (previewing ?: saved),
-                                locked = locked,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    when {
-                                        locked -> previewing = design
-                                        else -> {
-                                            previewing = null
-                                            if (design != saved) vm.save(design, public)
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
+            LazyRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(showing, key = { it.key }) { design ->
+                    val locked = CardDesigns.locked(design, verified.isVerified)
+                    DesignChoice(
+                        design = design,
+                        face = face,
+                        qr = qr,
+                        selected = design == (previewing ?: saved),
+                        locked = locked,
+                        modifier = Modifier.width(104.dp),
+                        onClick = {
+                            if (locked) {
+                                previewing = design
+                            } else {
+                                previewing = null
+                                if (design != saved) vm.save(design, public)
+                            }
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -360,8 +346,57 @@ fun MyCodeScreen(
             }
             Spacer(Modifier.height(8.dp))
         }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.onSizeChanged { headHeight = it.height }.padding(top = 6.dp)) {
+                SubScreenTopBar(title = "My QR code", onBack = onBack)
+                Spacer(Modifier.height(20.dp))
+            }
+            TiltingCard(
+                Modifier
+                    .fillMaxWidth(0.84f)
+                    .widthIn(max = 360.dp)
+                    // Scroll is read while laying out, so scrolling only re-measures this box.
+                    .layout { measurable, constraints ->
+                        val card = measurable.measure(constraints)
+                        val full = card.height
+                        val taken = scroll.value.coerceIn(0, (full * (1f - CARD_SMALLEST)).toInt())
+                        val scale = if (full > 0) (full - taken) / full.toFloat() else 1f
+                        layout(card.width, full - taken) {
+                            card.placeWithLayer(0, 0) {
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                            }
+                        }
+                    }
+                    .onSizeChanged { cardHeight = it.height },
+            ) {
+                TradingCard(
+                    design = previewing ?: shown,
+                    face = face,
+                    qr = qr,
+                    animated = true,
+                    // Recorded so Share and Save draw exactly what is on screen.
+                    modifier = Modifier.drawWithContent {
+                        layer.record { this@drawWithContent.drawContent() }
+                        drawLayer(layer)
+                    },
+                )
+            }
+        }
+        }
     }
 }
+
+/** How small the card gets while scrolling the page, as a share of its full size. */
+private const val CARD_SMALLEST = 0.42f
 
 /** Leans toward the finger while dragged, and springs back flat. */
 @Composable

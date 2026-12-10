@@ -8,6 +8,7 @@
   const FAMILY = {
     mint: 'framed', code: 'framed', gold: 'metal', silver: 'metal', bloom: 'play', pop: 'play',
     ember: 'collector', tide: 'collector', grove: 'collector', rainbow: 'collector', goldholo: 'goldholo', aurora: 'aurora',
+    crystal: 'crystal', neon: 'neon', opal: 'opal',
   };
   const DESIGNS = Object.keys(FAMILY);
   const SVG = 'http://www.w3.org/2000/svg';
@@ -330,6 +331,89 @@
     ];
   }
 
+  const nameRow = (card) => h('div', 'nm', text('name fit', card.displayName), card.verified ? tick() : null);
+  const holoFoot = (label) => h('div', 'hfoot', mark('light'), text('', `RELAY COLLECTION  ·  ★ ${label}`));
+  const scanCopy = (kicker, card, lead) =>
+    h('div', 'copy', text('kicker', kicker), text('title', lead), text('line', 'Add me on Relay'), text('link fit', linkLabel(card.link)));
+  const PRISM = ['#ff6b8b', '#ffb36b', '#fff27a', '#7cffb2', '#6be4ff', '#8c8bff', '#e38bff'];
+
+  // ---- Crystal Holo: ice facets and a hexagon photo ----
+  function crystal(card) {
+    const svg = s('svg', { viewBox: '0 0 330 512', class: 'facets', 'aria-hidden': 'true', preserveAspectRatio: 'none' });
+    const cw = 55, ch = 51.2;
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 6; c++) {
+      const x = c * cw, y = r * ch, flip = (r + c) % 2 === 0;
+      const a = flip ? `M${x} ${y}H${x + cw}L${x} ${y + ch}Z` : `M${x} ${y}H${x + cw}V${y + ch}Z`;
+      const b = flip ? `M${x + cw} ${y}V${y + ch}H${x}Z` : `M${x} ${y}L${x + cw} ${y + ch}H${x}Z`;
+      svg.append(s('path', { d: a, fill: PRISM[(r * 3 + c * 5) % 7], 'fill-opacity': (0.1 + ((r * 7 + c * 3) % 5) * 0.03).toFixed(2), stroke: '#fff', 'stroke-opacity': 0.45, 'stroke-width': 0.7 }));
+      svg.append(s('path', { d: b, fill: '#fff', 'fill-opacity': (0.1 + ((r * 5 + c * 7) % 4) * 0.06).toFixed(2) }));
+    }
+    return [
+      h('div', 'frame'),
+      h('div', 'ice', svg),
+      h('div', 'glow'),
+      h('div', 'hex', photo(card)),
+      h('div', 'bar', nameRow(card), text('user', '@' + card.username)),
+      h('div', 'panel', h('div', 'qr-wrap', qrTile(card)), scanCopy('CRYSTAL HOLO', card, 'Scan to connect')),
+      holoFoot('CRYSTAL'),
+      h('div', 'shine'),
+    ];
+  }
+
+  // ---- Neon Holo: a synthwave sun and a grid floor ----
+  function neon(card) {
+    const svg = s('svg', { viewBox: '0 0 330 512', class: 'scene', 'aria-hidden': 'true', preserveAspectRatio: 'none' });
+    const defs = s('defs');
+    const sun = s('linearGradient', { id: 'neonSun', x1: 0, x2: 0, y1: 0, y2: 1 });
+    [['0', '#ffe66d'], ['0.5', '#ff7a59'], ['1', '#ff2bd6']].forEach(([o, c]) => sun.append(s('stop', { offset: o, 'stop-color': c })));
+    const clip = s('clipPath', { id: 'neonDisc' }, s('circle', { cx: 165, cy: 160, r: 120 }));
+    defs.append(sun, clip);
+    svg.append(defs);
+    svg.append(s('circle', { cx: 165, cy: 160, r: 120, fill: 'url(#neonSun)' }));
+    const stripes = s('g', { 'clip-path': 'url(#neonDisc)' });
+    for (let i = 0; i < 7; i++) stripes.append(s('rect', { x: 45, y: 172 + i * 16.8, width: 240, height: 1.5 + i * 1.3, fill: '#2a0845' }));
+    svg.append(stripes);
+    svg.append(s('rect', { x: 0, y: 300, width: 330, height: 212, fill: '#0b0221' }));
+    for (let i = -9; i <= 9; i++) svg.append(s('line', { x1: 165, y1: 300, x2: 165 + i * 60, y2: 512, stroke: '#ff2bd6', 'stroke-opacity': 0.55, 'stroke-width': 1.2 }));
+    for (let i = 1; i < 10; i++) {
+      const t = i / 10, y = 300 + 212 * t * t;
+      svg.append(s('line', { x1: 0, y1: y, x2: 330, y2: y, stroke: '#ff2bd6', 'stroke-opacity': (0.25 + 0.5 * t).toFixed(2), 'stroke-width': 1.2 }));
+    }
+    svg.append(s('line', { x1: 0, y1: 300, x2: 330, y2: 300, stroke: '#2ef2ff', 'stroke-width': 1.6 }));
+    return [
+      h('div', 'sky'),
+      svg,
+      h('div', 'tube'),
+      photo(card, 'pic'),
+      h('div', 'who', nameRow(card), text('user', '@' + card.username)),
+      h('div', 'panel', h('div', 'qr-wrap', qrTile(card)), scanCopy('NEON HOLO', card, 'Scan to connect')),
+      holoFoot('NEON'),
+      h('div', 'shine'),
+    ];
+  }
+
+  // ---- Opal Holo: a pastel sunburst and an arched photo ----
+  function opal(card) {
+    const svg = s('svg', { viewBox: '0 0 330 512', class: 'burst', 'aria-hidden': 'true', preserveAspectRatio: 'none' });
+    const pastels = ['#ffd1e8', '#d6f5e8', '#e2d9ff', '#ffe6cc', '#cdebff'];
+    const cx = 165, cy = 160, far = 700;
+    for (let i = 0; i < 36; i++) {
+      const a0 = (i * 2 * Math.PI) / 36, a1 = ((i + 1) * 2 * Math.PI) / 36;
+      const d = `M${cx} ${cy}L${(cx + far * Math.cos(a0)).toFixed(1)} ${(cy + far * Math.sin(a0)).toFixed(1)}L${(cx + far * Math.cos(a1)).toFixed(1)} ${(cy + far * Math.sin(a1)).toFixed(1)}Z`;
+      svg.append(s('path', { d, fill: pastels[i % 5], 'fill-opacity': 0.8 }));
+    }
+    for (let r = 14; r < far; r += 14) svg.append(s('circle', { cx, cy, r, fill: 'none', stroke: '#fff', 'stroke-opacity': 0.28, 'stroke-width': 1 }));
+    return [
+      h('div', 'frame'),
+      h('div', 'face', svg),
+      h('div', 'arch', photo(card)),
+      h('div', 'ribbon', nameRow(card)),
+      h('div', 'panel', h('div', 'copy', text('kicker', 'OPAL HOLO'), text('user fit', '@' + card.username), text('line', 'Scan to add me on Relay'), text('link fit', linkLabel(card.link))), h('div', 'qr-wrap', qrTile(card))),
+      holoFoot('OPAL'),
+      h('div', 'shine'),
+    ];
+  }
+
   // Shrinks one-line text until it fits, like the app's auto-sizing names.
   function fitAll(root) {
     root.querySelectorAll('.fit').forEach((el) => {
@@ -351,8 +435,11 @@
           : family === 'play' ? play(card)
             : family === 'collector' ? collector(card, design)
               : family === 'goldholo' ? goldHolo(card)
-                : aurora(card);
-    const holo = design === 'rainbow' || design === 'goldholo' || design === 'aurora';
+                : family === 'crystal' ? crystal(card)
+                  : family === 'neon' ? neon(card)
+                    : family === 'opal' ? opal(card)
+                      : aurora(card);
+    const holo = ['rainbow', 'goldholo', 'aurora', 'crystal', 'neon', 'opal'].includes(design);
     const el = h('article', `tc tc-${family} tc-${design}${holo ? ' tc-holo' : ''}`, ...parts);
     el.setAttribute('aria-label', `${card.displayName} (@${card.username}) on Relay`);
     const wrap = h('div', 'tc-wrap', el);

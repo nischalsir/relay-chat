@@ -68,12 +68,12 @@ import kotlin.math.sin
  */
 
 /** Places a child at grid position ([x], [y]) with size [w] x [h]. */
-private fun Modifier.place(u: CardUnits, x: Float, y: Float, w: Float, h: Float) =
+internal fun Modifier.place(u: CardUnits, x: Float, y: Float, w: Float, h: Float) =
     this.offset(u.d(x), u.d(y)).size(u.d(w), u.d(h))
 
 /** How far the light has travelled across a holographic card, 0..1. Still cards sit where the foil looks best. */
 @Composable
-private fun lightPhase(animated: Boolean): State<Float> {
+internal fun lightPhase(animated: Boolean): State<Float> {
     if (!animated) return remember { mutableFloatStateOf(0.34f) }
     return rememberInfiniteTransition(label = "holo").animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -82,7 +82,7 @@ private fun lightPhase(animated: Boolean): State<Float> {
     )
 }
 
-private val Prism = listOf(
+internal val Prism = listOf(
     Color(0xFFFF6B8B), Color(0xFFFFB36B), Color(0xFFFFF27A), Color(0xFF7CFFB2),
     Color(0xFF6BE4FF), Color(0xFF8C8BFF), Color(0xFFE38BFF), Color(0xFFFF6B8B),
 )
@@ -97,7 +97,7 @@ private val AuroraHues = listOf(Color(0xFF22D3EE), Color(0xFF3B82F6), Color(0xFF
 // ---- Shared foil layers -------------------------------------------------------------------------
 
 /** Rainbow foil: a repeating iridescent wash, at an angle, sliding with the light. */
-private fun DrawScope.prismWash(phase: Float, alpha: Float) {
+internal fun DrawScope.prismWash(phase: Float, alpha: Float) {
     val w = size.width
     val shift = phase * w * 1.4f
     drawRect(
@@ -110,7 +110,7 @@ private fun DrawScope.prismWash(phase: Float, alpha: Float) {
 }
 
 /** A band of light crossing the card diagonally. */
-private fun DrawScope.lightBand(phase: Float, color: Color, alpha: Float, width: Float = 0.28f) {
+internal fun DrawScope.lightBand(phase: Float, color: Color, alpha: Float, width: Float = 0.28f) {
     val w = size.width
     val x = -w * 0.6f + phase * w * 2.2f
     drawRect(
@@ -122,7 +122,7 @@ private fun DrawScope.lightBand(phase: Float, color: Color, alpha: Float, width:
 }
 
 /** Fine diagonal lines, the etched texture of foil. */
-private fun DrawScope.etch(color: Color, gap: Float, angleUp: Boolean = true) {
+internal fun DrawScope.etch(color: Color, gap: Float, angleUp: Boolean = true) {
     val h = size.height
     var x = -h
     while (x < size.width) {
@@ -143,7 +143,7 @@ private fun sparklePath(c: Offset, r: Float): Path = Path().apply {
 }
 
 /** Sparkles at fixed spots, each twinkling with the light. */
-private fun DrawScope.sparkles(spots: List<Triple<Float, Float, Float>>, phase: Float, color: Color) {
+internal fun DrawScope.sparkles(spots: List<Triple<Float, Float, Float>>, phase: Float, color: Color) {
     val k = size.width / 330f
     spots.forEachIndexed { i, (x, y, r) ->
         val wave = 0.55f + 0.45f * ((sin(phase * 2 * PI * 2 + i * 1.7) + 1) / 2).toFloat()

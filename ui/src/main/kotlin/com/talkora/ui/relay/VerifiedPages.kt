@@ -768,7 +768,8 @@ private fun YouAreVerifiedPage(
                                                 ),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("R", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                            // The real Relay mark, as on the launcher icon.
+                                            com.talkora.ui.profile.RelayMark(26.dp, Color.White)
                                         }
                                         Spacer(Modifier.height(4.dp))
                                         Text(
@@ -826,23 +827,23 @@ private fun YouAreVerifiedPage(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
-                        PerkActionRow("Profile ring colour", "Choose the glow around your photo", TalkoraIcons.Palette, onClick = {
+                        PerkActionRow("Profile ring colour", "Choose the glow around your photo", TalkoraIcons.Palette, Color(0xFFFF2D55), onClick = {
                             choosingRing = true
                         })
-                        PerkActionRow("Your mentions", "Friends who @mentioned you in chats and stories", TalkoraIcons.ChatBubble, onClick = {
+                        PerkActionRow("Your mentions", "Friends who @mentioned you in chats and stories", TalkoraIcons.ChatBubble, Color(0xFF34C759), onClick = {
                             showingMentions = true
                         })
-                        PerkActionRow("Exclusive themes & photo wallpapers", "Customize your chats", TalkoraIcons.Image, onClick = {
+                        PerkActionRow("Exclusive themes & photo wallpapers", "Customize your chats", TalkoraIcons.Image, Color(0xFFFF9500), onClick = {
                             onDismiss()
                             onOpenAppearance()
                         })
                         HorizontalDivider(color = colors.surfaceBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 52.dp))
-                        PerkActionRow("300-char bio & 3-day username changes", "Edit your profile", TalkoraIcons.Edit, onClick = {
+                        PerkActionRow("300-char bio & 3-day username changes", "Edit your profile", TalkoraIcons.PersonCircle, Color(0xFF5856D6), onClick = {
                             onDismiss()
                             onOpenEditProfile()
                         })
                         HorizontalDivider(color = colors.surfaceBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 52.dp))
-                        PerkActionRow("Priority Relay support", "Message the Relay team", TalkoraIcons.Shield, onClick = {
+                        PerkActionRow("Priority Relay support", "Message the Relay team", TalkoraIcons.Headphones, Color(0xFF30B0C7), onClick = {
                             onDismiss()
                             onOpenRelayChat()
                         })
@@ -959,6 +960,7 @@ private fun PerkActionRow(
     title: String,
     subtitle: String,
     icon: ImageVector,
+    tint: Color,
     onClick: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -971,7 +973,7 @@ private fun PerkActionRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // The same coloured tile as the rows in Settings.
-        com.talkora.ui.components.SettingsTile(icon, VerifiedAccent)
+        com.talkora.ui.components.SettingsTile(icon, tint)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.textPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)

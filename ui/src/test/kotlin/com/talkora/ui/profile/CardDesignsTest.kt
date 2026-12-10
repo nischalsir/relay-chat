@@ -10,14 +10,14 @@ class CardDesignsTest {
     fun exactlyThreeFreeDesigns() {
         assertEquals(listOf("mint", "bloom", "pop"), CardDesign.entries.filter { !it.premium }.map { it.key })
         assertEquals(
-            listOf("code", "gold", "silver", "ember", "tide", "grove", "rainbow", "goldholo", "aurora"),
+            listOf("code", "gold", "silver", "ember", "tide", "grove", "rainbow", "goldholo", "aurora", "crystal", "neon", "opal"),
             CardDesign.entries.filter { it.premium }.map { it.key },
         )
     }
 
     @Test
-    fun exactlyThreeHolographicDesignsAllPremium() {
-        assertEquals(listOf("rainbow", "goldholo", "aurora"), CardDesign.entries.filter { it.holo }.map { it.key })
+    fun sixHolographicDesignsAllPremium() {
+        assertEquals(listOf("rainbow", "goldholo", "aurora", "crystal", "neon", "opal"), CardDesign.entries.filter { it.holo }.map { it.key })
         assertTrue(CardDesign.entries.filter { it.holo }.all { it.premium })
     }
 

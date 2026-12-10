@@ -3,7 +3,7 @@
 export const SITE = 'https://relay-chat-1fg.pages.dev'
 export const DESIGNS = [
   'mint', 'bloom', 'pop', 'code', 'gold', 'silver',
-  'ember', 'tide', 'grove', 'rainbow', 'goldholo', 'aurora',
+  'ember', 'tide', 'grove', 'rainbow', 'goldholo', 'aurora', 'crystal', 'neon', 'opal',
 ] as const
 export type Design = (typeof DESIGNS)[number]
 
