@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.draw.drawBehind
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -91,6 +92,7 @@ import com.talkora.ui.components.SoftCircleIconButton
 import com.talkora.ui.components.SoftPillTextField
 import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.formatFileSize
+import com.talkora.ui.components.formatMessageClock
 import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.popIn
@@ -106,25 +108,30 @@ fun ForwardMessageSheet(
 ) {
     val colors = TalkoraTheme.colors
     var selected by remember { mutableStateOf(emptySet<ConversationId>()) }
+    val divider = colors.surfaceBorder
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
+            // The kit's sheet title: centred, 17 semibold.
             Text(
                 text = "Forward to",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             if (conversations.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxWidth().height(160.dp),
@@ -141,7 +148,9 @@ fun ForwardMessageSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(280.dp),
+                        .height(300.dp)
+                        .clip(com.talkora.ui.components.GroupedCardShape)
+                        .background(colors.groupedCard),
                 ) {
                     items(conversations, key = { it.id.value }) { chat ->
                         val checked = chat.id in selected
@@ -151,26 +160,25 @@ fun ForwardMessageSheet(
                                 .clickable {
                                     selected = if (checked) selected - chat.id else selected + chat.id
                                 }
-                                .padding(vertical = 8.dp),
+                                .then(if (chat != conversations.last()) Modifier.drawBehind {
+                                    val x = 70.dp.toPx()
+                                    drawLine(divider, androidx.compose.ui.geometry.Offset(x, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 0.5.dp.toPx())
+                                } else Modifier)
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             TalkoraAvatar(name = chat.title, photo = chat.photo, size = 42.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 text = chat.title,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                 color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    selected = if (it) selected + chat.id else selected - chat.id
-                                },
-                                colors = CheckboxDefaults.colors(checkedColor = colors.accent),
-                            )
+                            com.talkora.ui.components.IosCheck(checked)
                         }
                     }
                 }
@@ -546,61 +554,22 @@ fun FullScreenMediaViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Column(
+        // The iOS viewer: the picture fills the black screen; glass bars float over soft dark fades, and one tap hides them.
+        var chrome by remember(message.id) { mutableStateOf(true) }
+        val shareRef = attachment.ref?.takeIf { canPassOn(attachment.transfer) }
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF090B0E))
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .background(Color.Black),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SoftCircleIconButton(
-                    icon = TalkoraIcons.Close,
-                    contentDescription = "Close viewer",
-                    containerColor = Color.White.copy(alpha = 0.14f),
-                    iconTint = Color.White,
-                    onClick = onDismiss,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = attachment.fileName.ifBlank { "Media" },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = formatFileSize(attachment.sizeBytes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.7f),
-                    )
-                }
-                // An expired file is not on this phone and cannot be fetched: nothing to save.
-                attachment.ref?.takeIf { canPassOn(attachment.transfer) }?.let { ref ->
-                    SoftCircleIconButton(
-                        icon = TalkoraIcons.Download,
-                        contentDescription = "Save to device",
-                        containerColor = Color.White.copy(alpha = 0.14f),
-                        iconTint = Color.White,
-                        onClick = { onSaveToDevice(ref, attachment.fileName.ifBlank { "media" }) },
-                    )
-                }
-            }
-
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .onSizeChanged { boxSize = it }
                     .pointerInput(message.id, isImage) {
                         if (!isImage) return@pointerInput
                         detectTapGestures(
+                            onTap = { chrome = !chrome },
                             onDoubleTap = {
                                 if (scale > 1.05f) {
                                     scale = 1f
@@ -788,23 +757,138 @@ fun FullScreenMediaViewerDialog(
                 }
             }
 
-            if (caption.isNotBlank()) {
-                Box(
+            // Top: close, and what this is, in a centred glass capsule.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = chrome,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it / 3 },
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it / 3 },
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 140.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+                        .statusBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.Close,
+                        contentDescription = "Close viewer",
+                        containerColor = Color.Black.copy(alpha = 0.35f),
+                        iconTint = Color.White,
+                        onClick = onDismiss,
                     )
+                    Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                        Column(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.35f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                                .padding(horizontal = 16.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = when { isImage -> "Photo"; isVideo -> "Video"; else -> attachment.fileName.ifBlank { "File" } },
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${message.sentAt.formatMessageClock()} · ${formatFileSize(attachment.sizeBytes)}",
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.7f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.size(44.dp))
                 }
             }
+
+            // Bottom: the caption, then Share and Save in one glass bar.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = chrome && (caption.isNotBlank() || shareRef != null) && !isVideo,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 3 },
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 3 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                        .navigationBarsPadding()
+                        .padding(top = 28.dp, bottom = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (caption.isNotBlank()) {
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 140.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (shareRef != null) {
+                        Row(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.38f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ViewerAction(TalkoraIcons.Share, "Share") {
+                                onDownload(shareRef) { uri, err ->
+                                    if (uri == null) { downloadError = err ?: "Could not prepare it."; return@onDownload }
+                                    val send = Intent(Intent.ACTION_SEND)
+                                        .setType(attachment.mimeType.ifBlank { "*/*" })
+                                        .putExtra(Intent.EXTRA_STREAM, uri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                                }
+                            }
+                            ViewerAction(TalkoraIcons.Download, "Save") { onSaveToDevice(shareRef, attachment.fileName.ifBlank { "media" }) }
+                        }
+                    }
+                }
+            }
+            // A video keeps its own controls at the bottom; Save sits at the top right for it.
+            if (isVideo && shareRef != null) androidx.compose.animation.AnimatedVisibility(
+                visible = chrome,
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 16.dp, top = 6.dp),
+            ) {
+                SoftCircleIconButton(
+                    icon = TalkoraIcons.Download,
+                    contentDescription = "Save to device",
+                    containerColor = Color.Black.copy(alpha = 0.35f),
+                    iconTint = Color.White,
+                    onClick = { onSaveToDevice(shareRef, attachment.fileName.ifBlank { "media" }) },
+                )
+            }
         }
+    }
+}
+
+/** One button on the viewer's glass bar: a white mark over a short word. */
+@Composable
+private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 10.5.sp, color = Color.White, fontWeight = FontWeight.Medium)
     }
 }

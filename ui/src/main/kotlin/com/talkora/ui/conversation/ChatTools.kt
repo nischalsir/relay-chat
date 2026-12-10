@@ -352,7 +352,7 @@ fun StarredScreen(vm: StarredViewModel, lockedChats: Set<String>, onBack: () -> 
     val items by vm.items.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) {
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Starred messages", onBack = onBack) }
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Starred messages", onBack = onBack) }
         val shown = items?.filterNot { it.conversationId.value in lockedChats }
         when {
             shown == null -> com.talkora.ui.components.SearchResultsSkeleton(rows = 6, modifier = Modifier.padding(top = 8.dp))
@@ -364,7 +364,7 @@ fun StarredScreen(vm: StarredViewModel, lockedChats: Set<String>, onBack: () -> 
             else -> LazyColumn(contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(shown, key = { it.message.id.value }) { item ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(item.conversationId) }.padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 44.dp),
+                        Modifier.fillMaxWidth().clickable { onOpen(item.conversationId) }.padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 44.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

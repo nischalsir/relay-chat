@@ -1,5 +1,8 @@
 package com.talkora.ui.chats
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -104,35 +107,42 @@ internal fun CompactSearchField(
     val colors = TalkoraTheme.colors
     val focus = remember { FocusRequester() }
     if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // The kit's search field: a 44-high glass capsule with the magnifier, the words, and a round clear button.
     Row(
         modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(colors.surfaceSubtle)
-            .padding(start = 16.dp, end = 4.dp),
+            .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.glass)
+            .border(0.5.dp, colors.glassBorder, RoundedCornerShape(22.dp))
+            .padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+        Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, fontSize = 13.sp, color = colors.textSecondary, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder, fontSize = 15.5.sp, color = colors.textSecondary, maxLines = 1)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = colors.textPrimary, fontSize = 14.sp),
+                textStyle = TextStyle(color = colors.textPrimary, fontSize = 15.5.sp, fontFamily = com.talkora.ui.theme.TalkoraFontFamily),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
         if (value.isNotEmpty()) {
-            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(40.dp)) {
-                Icon(TalkoraIcons.Close, contentDescription = "Clear", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
+            Box(
+                Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(colors.textMuted.copy(alpha = 0.55f))
+                    .clickable(onClickLabel = "Clear") { onValueChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(TalkoraIcons.Close, contentDescription = "Clear", tint = colors.background, modifier = Modifier.size(11.dp))
             }
-        } else {
-            Spacer(Modifier.width(8.dp))
         }
     }
 }

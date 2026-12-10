@@ -289,71 +289,32 @@ private fun UnverifiedShowcasePage(
         modifier = Modifier
             .fillMaxSize()
             .blur(pageBlur)
-            .background(colors.background),
+            .background(colors.groupedBackground),
     ) {
-        // Subtle atmospheric glow at the top (Meta One aesthetic)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            VerifiedAccent.copy(alpha = if (colors.isDark) 0.24f else 0.14f),
-                            Color(0xFF8B5CF6).copy(alpha = if (colors.isDark) 0.10f else 0.05f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Top bar with circular close button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    color = colors.surfaceElevated.copy(alpha = 0.85f),
-                    border = BorderStroke(0.75.dp, colors.divider),
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Close, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                if (trialEligible) {
-                    Surface(
-                        shape = CircleShape,
-                        color = VerifiedAccent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, VerifiedAccent.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = "1 month free",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = VerifiedAccent,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
+            // The kit's sheet bar: glass close, the title centred, the free month as a tag.
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp).height(44.dp)) {
+                com.talkora.ui.components.SoftCircleIconButton(
+                    icon = TalkoraIcons.Close, contentDescription = "Close", onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+                Text(
+                    "Relay Verified", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary, modifier = Modifier.align(Alignment.Center),
+                )
+                if (trialEligible) com.talkora.ui.components.KitTag("1 month free", VerifiedAccent, Modifier.align(Alignment.CenterEnd))
             }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // "About this verified account" card when opened from a friend's badge
@@ -362,39 +323,23 @@ private fun UnverifiedShowcasePage(
                     Spacer(Modifier.height(18.dp))
                 }
 
-                // Hero title: Relay Verified
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = colors.textPrimary, fontWeight = FontWeight.Bold)) {
-                                append("Relay ")
-                            }
-                            withStyle(SpanStyle(color = VerifiedAccent, fontWeight = FontWeight.Bold)) {
-                                append("Verified")
-                            }
-                        },
-                        fontSize = 30.sp,
-                        letterSpacing = (-0.5).sp,
-                    )
-                    VerifiedMark(size = 26.dp)
+                // The kit's hero, in Verified blue.
+                com.talkora.ui.components.KitHeroCard(colors = listOf(Color(0xFF4FA8FF), VerifiedAccent, Color(0xFF1F5FD6))) {
+                    com.talkora.ui.components.HeroArt {
+                        Icon(TalkoraIcons.Verified, contentDescription = null, tint = Color.White, modifier = Modifier.size(46.dp))
+                    }
+                    com.talkora.ui.components.HeroTitle(title = "Relay Verified", subtitle = "Express yourself in new ways.")
+                    Spacer(Modifier.height(10.dp))
+                    Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.2f)) {
+                        Text(
+                            text = if (trialEligible) "Free for 1 month · then from $feeLabel" else "From $feeLabel · 1 month, 3 months or 1 year",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Express yourself in new ways.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textPrimary.copy(alpha = 0.9f),
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (trialEligible) "Free for 1 month · Then from $feeLabel" else "From $feeLabel · 1 month, 3 months or 1 year",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
 
                 if (error != null) {
                     Spacer(Modifier.height(12.dp))
@@ -417,8 +362,8 @@ private fun UnverifiedShowcasePage(
                 // Meta One–style grouped perk cards
                 perkGroups.forEach { group ->
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.surfaceElevated,
+                        shape = com.talkora.ui.components.GroupedCardShape,
+                        color = colors.groupedCard,
                         border = BorderStroke(0.75.dp, colors.divider),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -502,8 +447,8 @@ private fun UnverifiedShowcasePage(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.surfaceElevated,
+                    shape = com.talkora.ui.components.GroupedCardShape,
+                    color = colors.groupedCard,
                     border = BorderStroke(0.75.dp, colors.divider),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -542,8 +487,7 @@ private fun UnverifiedShowcasePage(
 
             // Sticky bottom CTA bar (Meta One style)
             Surface(
-                color = colors.background,
-                shadowElevation = 8.dp,
+                color = colors.groupedBackground,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -552,7 +496,6 @@ private fun UnverifiedShowcasePage(
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    HorizontalDivider(color = colors.divider.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 10.dp))
                     if (trialEligible) {
                         Text(
                             text = "Try Relay Verified free for 1 full month — no payment required today. " +
@@ -564,28 +507,13 @@ private fun UnverifiedShowcasePage(
                         Spacer(Modifier.height(10.dp))
                     }
                     // No trial left (or the plan ended): Subscribe opens the plan sheet.
-                    Button(
+                    com.talkora.ui.components.KitPillButton(
+                        text = if (trialEligible) "Try free for 1 month" else planButtonLabel(info),
                         onClick = { if (trialEligible) onClaimTrial() else choosingPlan = true },
-                        enabled = !busy,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = VerifiedAccent, contentColor = Color.White),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                        } else {
-                            Text(
-                                text = when {
-                                    trialEligible -> "Try free for 1 month"
-                                    else -> planButtonLabel(info)
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
+                        loading = busy,
+                        container = VerifiedAccent,
+                        content = Color.White,
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (trialEligible) "No auto-charge · Instant activation" else "Instant activation with Relay Stars · No auto-charge",
@@ -655,22 +583,8 @@ private fun YouAreVerifiedPage(
         modifier = Modifier
             .fillMaxSize()
             .blur(pageBlur)
-            .background(colors.background),
+            .background(colors.groupedBackground),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            VerifiedAccent.copy(alpha = if (colors.isDark) 0.28f else 0.16f),
-                            Color(0xFF10B981).copy(alpha = if (colors.isDark) 0.10f else 0.05f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
-        )
 
         Column(
             modifier = Modifier
@@ -678,65 +592,63 @@ private fun YouAreVerifiedPage(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    color = colors.surfaceElevated.copy(alpha = 0.85f),
-                    border = BorderStroke(0.75.dp, colors.divider),
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Close, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0xFF10B981).copy(alpha = 0.16f),
-                ) {
-                    Text(
-                        text = "Active",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF10B981),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
+            // The kit's sheet bar: glass close, the title centred, "Active" on the right.
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp).height(44.dp)) {
+                com.talkora.ui.components.SoftCircleIconButton(
+                    icon = TalkoraIcons.Close, contentDescription = "Close", onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+                Text(
+                    "Relay Verified", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary, modifier = Modifier.align(Alignment.Center),
+                )
+                com.talkora.ui.components.KitTag("Active", Color(0xFF10B981), Modifier.align(Alignment.CenterEnd))
             }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+              com.talkora.ui.components.GroupedPage {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (aboutBadge != null && !aboutBadge.isMe && !aboutBadge.official) {
                     AboutVerifiedAccountBanner(aboutBadge)
                     Spacer(Modifier.height(16.dp))
                 }
 
-                VerifiedMark(size = 56.dp)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "You're Verified",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "All Relay Verified perks are unlocked on your account.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
+                // The kit's hero, in Verified blue: the seal, the days left, and the perks one tap away.
+                com.talkora.ui.components.KitHeroCard(colors = listOf(Color(0xFF4FA8FF), VerifiedAccent, Color(0xFF1F5FD6))) {
+                    com.talkora.ui.components.HeroArt {
+                        Icon(TalkoraIcons.Verified, contentDescription = null, tint = Color.White, modifier = Modifier.size(46.dp))
+                    }
+                    com.talkora.ui.components.HeroTitle(
+                        title = "You're Verified",
+                        subtitle = when {
+                            daysLeft == null -> "All Relay Verified perks are unlocked."
+                            daysLeft == 0L -> "Ends today"
+                            daysLeft == 1L -> "1 day left"
+                            else -> "$daysLeft days left"
+                        },
+                    )
+                    if (daysLeft != null) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { progressFraction },
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.25f),
+                            modifier = Modifier.fillMaxWidth(0.7f).height(5.dp).clip(CircleShape),
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.talkora.ui.components.HeroActionTile(TalkoraIcons.Star, "Plans", { choosingPlan = true }, Modifier.weight(1f))
+                        com.talkora.ui.components.HeroActionTile(TalkoraIcons.Palette, "Ring", { choosingRing = true }, Modifier.weight(1f))
+                        com.talkora.ui.components.HeroActionTile(TalkoraIcons.ChatBubble, "Mentions", { showingMentions = true }, Modifier.weight(1f))
+                    }
+                }
 
                 if (error != null) {
                     Spacer(Modifier.height(12.dp))
@@ -749,9 +661,8 @@ private fun YouAreVerifiedPage(
 
                 // Membership status + Renew card
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(0.75.dp, colors.divider),
+                    shape = com.talkora.ui.components.GroupedCardShape,
+                    color = colors.groupedCard,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -817,9 +728,8 @@ private fun YouAreVerifiedPage(
 
                 // Interactive Verified Perks Controls
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(0.75.dp, colors.divider),
+                    shape = com.talkora.ui.components.GroupedCardShape,
+                    color = colors.groupedCard,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -873,7 +783,7 @@ private fun YouAreVerifiedPage(
                             }
                         }
 
-                        HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
+                        HorizontalDivider(color = colors.surfaceBorder, thickness = 0.5.dp)
 
                         // 2. HD Media Auto-Default toggle
                         Row(
@@ -887,7 +797,7 @@ private fun YouAreVerifiedPage(
                             com.talkora.ui.components.IosSwitch(checked = hdDefault, onCheckedChange = { VerifiedPrefs.setHdDefault(context, myUserId, it) }, onColor = VerifiedAccent)
                         }
 
-                        HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
+                        HorizontalDivider(color = colors.surfaceBorder, thickness = 0.5.dp)
 
                         // 3. Custom Quick Reactions
                         Row(
@@ -907,13 +817,12 @@ private fun YouAreVerifiedPage(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(22.dp))
 
                 // Quick shortcuts to unlocked perks
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(0.75.dp, colors.divider),
+                    shape = com.talkora.ui.components.GroupedCardShape,
+                    color = colors.groupedCard,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
@@ -927,12 +836,12 @@ private fun YouAreVerifiedPage(
                             onDismiss()
                             onOpenAppearance()
                         })
-                        HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 52.dp))
+                        HorizontalDivider(color = colors.surfaceBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 52.dp))
                         PerkActionRow("300-char bio & 3-day username changes", "Edit your profile", TalkoraIcons.Edit, onClick = {
                             onDismiss()
                             onOpenEditProfile()
                         })
-                        HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 52.dp))
+                        HorizontalDivider(color = colors.surfaceBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 52.dp))
                         PerkActionRow("Priority Relay support", "Message the Relay team", TalkoraIcons.Shield, onClick = {
                             onDismiss()
                             onOpenRelayChat()
@@ -940,13 +849,12 @@ private fun YouAreVerifiedPage(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(22.dp))
 
                 // Full unlocked checklist
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(0.75.dp, colors.divider),
+                    shape = com.talkora.ui.components.GroupedCardShape,
+                    color = colors.groupedCard,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -982,6 +890,8 @@ private fun YouAreVerifiedPage(
                 }
 
                 Spacer(Modifier.height(24.dp))
+              }
+              }
             }
         }
     }

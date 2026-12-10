@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.foundation.border
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,37 +104,42 @@ internal fun MessageActionBar(
             addAll(menu)
         }
     }
-    val divider = colors.divider
+    // The kit's selection bar: a glass close button, the count centred, and the actions in one glass group.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .background(colors.surfaceSubtle)
-            .drawBehind {
-                drawLine(divider, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = 0.66.dp.toPx())
-            }
-            .padding(start = 4.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarIcon(TalkoraIcons.Back, "Done", onClose)
-        Text(
-            text = "$count", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-            modifier = Modifier.padding(start = 8.dp).weight(1f),
-            maxLines = 1,
-        )
-        onReply?.let { BarIcon(TalkoraIcons.Reply, "Reply", it) }
-        onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", tint = if (starred) colors.accent else null, onClick = it) }
-        BarIcon(TalkoraIcons.Trash, "Delete", onDelete)
-        onForward?.let { BarIcon(TalkoraIcons.Forward, "Forward", it) }
-        if (overflowMenu.isNotEmpty()) {
-            Box {
-                BarIcon(TalkoraIcons.MoreVertical, "More options", { open = true })
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.surfaceElevated) {
-                    overflowMenu.forEach { item ->
-                        DropdownMenuItem(
-                            text = { Text(item.label, color = if (item.danger) colors.destructive else colors.textPrimary) },
-                            onClick = { open = false; item.onClick() },
-                        )
+        com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.Close, contentDescription = "Done", onClick = onClose)
+        // The count in its own glass capsule, so it reads clearly over any wallpaper.
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+            Text(
+                text = "$count selected", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.glass)
+                    .border(0.5.dp, colors.glassBorder, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+        com.talkora.ui.components.GlassButtonGroup {
+            onReply?.let { BarIcon(TalkoraIcons.Reply, "Reply", it) }
+            onStar?.let { BarIcon(TalkoraIcons.Star, if (starred) "Unstar" else "Star", tint = if (starred) colors.accent else null, onClick = it) }
+            BarIcon(TalkoraIcons.Trash, "Delete", onDelete, tint = colors.destructive)
+            onForward?.let { BarIcon(TalkoraIcons.Forward, "Forward", it) }
+            if (overflowMenu.isNotEmpty()) {
+                Box {
+                    BarIcon(TalkoraIcons.MoreHorizontal, "More options", { open = true })
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.surfaceElevated, shape = RoundedCornerShape(18.dp)) {
+                        overflowMenu.forEach { item ->
+                            DropdownMenuItem(
+                                text = { Text(item.label, color = if (item.danger) colors.destructive else colors.textPrimary) },
+                                onClick = { open = false; item.onClick() },
+                            )
+                        }
                     }
                 }
             }
@@ -143,11 +149,11 @@ internal fun MessageActionBar(
 
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color? = null) {
-    // 44dp each, so six of them still leave room for the count on a 320dp phone.
+    // 36dp each inside the glass group, as the kit's group icons.
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = tint ?: TalkoraTheme.colors.textPrimary, modifier = Modifier.size(24.dp)) }
+    ) { Icon(icon, contentDescription = null, tint = tint ?: TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp)) }
 }
 
 internal val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
@@ -178,7 +184,11 @@ internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, o
         }
     }
     Popup(popupPositionProvider = place, properties = PopupProperties(focusable = false)) {
-        Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceElevated, shadowElevation = 8.dp) {
+        // The kit's reaction capsule: glass, with a soft shadow.
+        Surface(
+            shape = RoundedCornerShape(28.dp), color = colors.glass, shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.glassBorder),
+        ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -193,7 +203,7 @@ internal fun ReactionStrip(anchor: Rect, alignEnd: Boolean, mine: Set<String>, o
                     ) { Text(emoji, fontSize = 26.sp) }
                 }
                 Box(
-                    Modifier.padding(start = 2.dp).size(40.dp).clip(CircleShape).background(colors.surfaceSubtle).clickable(onClick = onMore)
+                    Modifier.padding(start = 2.dp).size(36.dp).clip(CircleShape).background(colors.glassSelection).clickable(onClick = onMore)
                         .semantics { contentDescription = "More reactions" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(TalkoraIcons.Plus, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) }

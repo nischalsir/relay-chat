@@ -422,15 +422,14 @@ fun AddFriendScreen(
     val colors = TalkoraTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         // Where every other page's header sits.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Text("Add friend", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
-            SoftCircleIconButton(icon = TalkoraIcons.Camera, contentDescription = "Scan a code", onClick = onScan)
+        androidx.compose.foundation.layout.Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) {
+            com.talkora.ui.profile.SubScreenTopBar(title = "Add friend", onBack = onBack, trailing = {
+                SoftCircleIconButton(icon = TalkoraIcons.Camera, contentDescription = "Scan a code", onClick = onScan)
+            })
         }
-        SoftPillTextField(
-            value = state.query, onValueChange = onQuery, placeholder = "Search by username",
-            leadingIcon = TalkoraIcons.Search, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        com.talkora.ui.chats.CompactSearchField(
+            value = state.query, onValueChange = onQuery, placeholder = "Search by username", autoFocus = false,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
         )
         val clean = state.query.trim().removePrefix("@")
         when {

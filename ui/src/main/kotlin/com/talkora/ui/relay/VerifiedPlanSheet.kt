@@ -193,9 +193,9 @@ internal fun VerifiedPlanSheet(
         // The sheet is about as tall as the screen. Letting the plan list's scroll also drag the sheet made
         // it bounce up and down on every swipe down; only the handle and header close it now.
         sheetGesturesEnabled = false,
-        containerColor = colors.background,
+        containerColor = colors.groupedBackground,
         scrimColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.32f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         dragHandle = null,
     ) {
         Column(
@@ -219,61 +219,52 @@ internal fun VerifiedPlanSheet(
                     },
             ) {
             BottomSheetDefaults.DragHandle(color = colors.divider, modifier = Modifier.align(Alignment.CenterHorizontally))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 22.dp, end = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            standing != VerifiedStanding.PAID -> "Choose your plan"
-                            options.any { it.action == PlanAction.UPGRADE } -> "Upgrade your plan"
-                            else -> "Add more time"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = when (standing) {
-                            VerifiedStanding.TRIAL -> "Keep your badge after the free month. The plan adds on top of your trial days."
-                            VerifiedStanding.PAID -> daysLeft?.let { "Extra time adds on top of your $it days left." }
-                                ?: "Extra time adds on top of your current plan."
-                            VerifiedStanding.NONE -> "Every plan unlocks all Relay Verified perks."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
+            // The kit's sheet bar: glass close, the title centred, the Star balance in a glass pill.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(44.dp)) {
+                com.talkora.ui.components.SoftCircleIconButton(
+                    icon = TalkoraIcons.Close, contentDescription = "Close", onClick = close,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+                Text(
+                    text = when {
+                        standing != VerifiedStanding.PAID -> "Choose your plan"
+                        options.any { it.action == PlanAction.UPGRADE } -> "Upgrade your plan"
+                        else -> "Add more time"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
                 Surface(
                     onClick = { if (!busy) onBuyStars?.invoke() },
                     shape = CircleShape,
-                    color = Color(0xFFF59E0B).copy(alpha = 0.16f),
-                    modifier = Modifier.padding(end = 8.dp),
+                    color = colors.glass,
+                    border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.glassBorder),
+                    modifier = Modifier.align(Alignment.CenterEnd).height(44.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(TalkoraIcons.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
-                        Text("$starBalance ★", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    }
-                }
-                Surface(
-                    onClick = close,
-                    shape = CircleShape,
-                    color = colors.surfaceSubtle,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(TalkoraIcons.Close, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                        Text("★", fontSize = 15.sp, color = Color(0xFFF59E0B))
+                        Text("$starBalance", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                     }
                 }
             }
+            Text(
+                text = when (standing) {
+                    VerifiedStanding.TRIAL -> "Keep your badge after the free month. The plan adds on top of your trial days."
+                    VerifiedStanding.PAID -> daysLeft?.let { "Extra time adds on top of your $it days left." }
+                        ?: "Extra time adds on top of your current plan."
+                    VerifiedStanding.NONE -> "Every plan unlocks all Relay Verified perks."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 10.dp),
+            )
             }
 
             if (error != null) {
@@ -292,22 +283,46 @@ internal fun VerifiedPlanSheet(
             Box(Modifier.weight(1f, fill = false)) {
                 // No stretch overscroll: at the top or bottom the list simply stops.
                 CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                    com.talkora.ui.components.GroupedPage {
                     Column(
                         modifier = Modifier
                             .verticalScroll(listState)
-                            .padding(horizontal = 18.dp)
-                            .padding(top = 16.dp, bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 18.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
-                        options.forEach { option ->
-                            PlanOptionCard(
-                                option = option,
-                                selected = option.plan == selected,
-                                stars = starsFor(option.plan),
-                                enabled = !busy,
-                                onSelect = { selected = option.plan },
-                            )
+                        com.talkora.ui.components.SettingsSectionCard(title = "Plans") {
+                            options.forEachIndexed { i, option ->
+                                PlanOptionCard(
+                                    option = option,
+                                    selected = option.plan == selected,
+                                    stars = starsFor(option.plan),
+                                    enabled = !busy,
+                                    showDivider = i < options.lastIndex,
+                                    onSelect = { selected = option.plan },
+                                )
+                            }
                         }
+                        chosen?.takeIf { it.action != PlanAction.CURRENT }?.let { option ->
+                            com.talkora.ui.components.SettingsSectionCard(title = "What you get") {
+                                val first = if (option.action == PlanAction.ADD_TIME) {
+                                    "${option.plan.days()} more days on top of your plan"
+                                } else {
+                                    "${option.plan.days()} days of every Verified perk"
+                                }
+                                val perks = listOf(
+                                    first,
+                                    "Blue badge and your own profile ring colour",
+                                    "Unlimited Relay AI",
+                                    "Gradient name styles",
+                                    "Exclusive chat themes, app icons and Verified-only packs",
+                                    "Your own notification sounds",
+                                    "Edit messages for 1 hour, HD photos and videos by default",
+                                )
+                                perks.forEachIndexed { i, perk -> CheckLine(perk, showDivider = i < perks.lastIndex) }
+                            }
+                        }
+                    }
                     }
                 }
                 // While more plans sit below, fade them out above the button instead of cutting them off under it.
@@ -317,7 +332,7 @@ internal fun VerifiedPlanSheet(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(36.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, colors.background))),
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))),
                     )
                 }
             }
@@ -333,55 +348,24 @@ internal fun VerifiedPlanSheet(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (chosen != null && chosen.action != PlanAction.CURRENT && !canAfford && onBuyStars != null) {
-                    Button(
+                    com.talkora.ui.components.KitPillButton(
+                        text = "Buy Stars · Need $deficit ★ more",
                         onClick = onBuyStars,
                         enabled = !busy,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF59E0B),
-                            contentColor = Color(0xFF1A1200),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text(
-                            text = "Buy Stars · Need $deficit ★ more",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                        container = Color(0xFFF59E0B),
+                        content = Color(0xFF1A1200),
+                    )
                 } else {
-                    Button(
+                    com.talkora.ui.components.KitPillButton(
+                        text = if (busy) securingText ?: "Working…" else chosen?.let {
+                            if (it.action == PlanAction.CURRENT) ctaLabel(it) else "${ctaLabel(it)} · $chosenStars ★"
+                        } ?: "Choose a plan",
                         onClick = { chosen?.let { onChoose(it.plan.months) } },
                         enabled = !busy && chosen != null && chosen.action != PlanAction.CURRENT && canAfford,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.textPrimary,
-                            contentColor = colors.background,
-                            disabledContainerColor = colors.surfaceSubtle,
-                            disabledContentColor = colors.textSecondary,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(color = colors.textSecondary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                            securingText?.let { label ->
-                                Spacer(Modifier.size(8.dp))
-                                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            }
-                        } else {
-                            Text(
-                                text = chosen?.let {
-                                    if (it.action == PlanAction.CURRENT) ctaLabel(it) else "${ctaLabel(it)} · $chosenStars ★"
-                                } ?: "Choose a plan",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
+                        loading = busy && securingText == null,
+                        container = VerifiedAccent,
+                        content = Color.White,
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -395,127 +379,79 @@ internal fun VerifiedPlanSheet(
     }
 }
 
+/** One plan as a row of the kit's list: the round tick, the plan and its tag, the monthly line, and the price. */
 @Composable
 private fun PlanOptionCard(
     option: PlanOption,
     selected: Boolean,
     stars: Long,
     enabled: Boolean,
+    showDivider: Boolean,
     onSelect: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val plan = option.plan
     val isCurrent = option.action == PlanAction.CURRENT
-    val shape = RoundedCornerShape(22.dp)
-    val glow by animateFloatAsState(if (selected) 1f else 0f, label = "planGlow")
-    val borderColor by animateColorAsState(if (selected) VerifiedAccent else colors.divider, label = "planBorder")
-    val borderWidth by animateDpAsState(if (selected) 1.5.dp else 1.dp, label = "planBorderWidth")
-
-    Box(
+    val line = colors.surfaceBorder
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (isCurrent) 0.72f else 1f }
-            // Soft coloured halo around the chosen card.
-            .shadow(elevation = (16f * glow).dp, shape = shape, ambientColor = VerifiedAccent, spotColor = VerifiedAccent)
-            .clip(shape)
-            .background(colors.surfaceElevated)
-            .drawBehind {
-                // Light falling from the top edge, brighter on the chosen card.
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            VerifiedAccent.copy(alpha = (if (colors.isDark) 0.10f else 0.06f) + 0.14f * glow),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width / 2f, 0f),
-                        radius = size.width * 0.8f,
-                    ),
-                )
-            }
-            .border(borderWidth, borderColor, shape)
+            .graphicsLayer { alpha = if (isCurrent) 0.6f else 1f }
             .selectable(selected = selected, enabled = enabled && !isCurrent, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .then(if (showDivider) Modifier.drawBehind {
+                drawLine(line, Offset(56.dp.toPx(), size.height), Offset(size.width, size.height), 0.5.dp.toPx())
+            } else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = plan.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
+        com.talkora.ui.components.IosCheck(selected)
+        Spacer(Modifier.size(16.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(plan.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                 when {
-                    isCurrent -> PlanTag("Current plan", SaveGreen)
-                    plan == VerifiedPlan.YEAR -> PlanTag("Best value", VerifiedAccent)
-                    plan.discountPercent > 0 -> PlanTag("Save ${plan.discountPercent}%", SaveGreen)
+                    isCurrent -> com.talkora.ui.components.KitTag("Current plan", SaveGreen)
+                    plan == VerifiedPlan.YEAR -> com.talkora.ui.components.KitTag("Best value", VerifiedAccent)
+                    plan.discountPercent > 0 -> com.talkora.ui.components.KitTag("Save ${plan.discountPercent}%", SaveGreen)
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = "$stars ★",
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.4).sp,
-                    color = colors.textPrimary,
-                )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = plan.period(),
-                    style = TextStyle(
-                        brush = Brush.horizontalGradient(listOf(colors.textPrimary, colors.textSecondary)),
-                        fontSize = 15.sp,
-                        letterSpacing = (-0.2).sp,
-                    ),
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
             }
             Text(
                 text = when {
-                    plan.months == 1 -> "Instant activation with Stars · no auto-charge"
-                    else -> "${stars / plan.months} ★/month · save ${plan.discountPercent}%"
+                    plan.months == 1 -> "Instant with Stars · no auto-charge"
+                    else -> "${stars / plan.months} ★ a month"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
             )
-            AnimatedVisibility(
-                visible = selected && !isCurrent,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column {
-                    Spacer(Modifier.height(16.dp))
-                    WhatYouGetDivider()
-                    Spacer(Modifier.height(14.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val first = if (option.action == PlanAction.ADD_TIME) {
-                            "${plan.days()} more days on top of your plan"
-                        } else {
-                            "${plan.days()} days of every Verified perk"
-                        }
-                        listOf(
-                            first,
-                            "Blue badge and your own profile ring colour",
-                            "Unlimited Relay AI",
-                            "Gradient name styles",
-                            "Exclusive chat themes, app icons and Verified-only packs",
-                            "Your own notification sounds",
-                            "Edit messages for 1 hour, HD photos and videos by default",
-                        ).forEach { CheckLine(it) }
-                    }
-                }
-            }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                "$stars ★",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) VerifiedAccent else colors.textPrimary,
+            )
+            Text(plan.period().removePrefix("/"), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         }
     }
 }
 
 @Composable
-private fun CheckLine(text: String) {
+private fun CheckLine(text: String, showDivider: Boolean) {
     val colors = TalkoraTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(TalkoraIcons.Check, contentDescription = null, tint = colors.textPrimary.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary.copy(alpha = 0.85f))
+    val line = colors.surfaceBorder
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (showDivider) Modifier.drawBehind {
+                drawLine(line, Offset(52.dp.toPx(), size.height), Offset(size.width, size.height), 0.5.dp.toPx())
+            } else Modifier)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(TalkoraIcons.Check, contentDescription = null, tint = VerifiedAccent, modifier = Modifier.size(22.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
     }
 }
 

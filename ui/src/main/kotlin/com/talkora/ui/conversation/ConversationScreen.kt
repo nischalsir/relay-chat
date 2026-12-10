@@ -1,5 +1,10 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.flow.first
@@ -88,6 +93,7 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -611,6 +617,44 @@ fun ConversationScreen(
             .onSizeChanged { rootHeight = it.height }
             .onGloballyPositioned { rootTop = it.positionInRoot().y },
     ) {
+    // The wallpaper runs under the whole screen, so the glass top bar floats over it as in the kit.
+    Crossfade(look?.background ?: ChatBackdrops.DEFAULT, animationSpec = tween(320), label = "backdrop") {
+        ChatBackdropView(it, Modifier.fillMaxSize())
+    }
+    // A frosted band behind the status bar and the top bar: the same wallpaper, blurred and lightly tinted,
+    // that fades out softly along its bottom edge into the sharp chat below.
+    val barPx = (headerBottom - rootTop).coerceAtLeast(0f)
+    if (barPx > 0f && rootHeight > 0 && !search.open) {
+        val fadePx = with(density) { 26.dp.toPx() }
+        val tint = colors.background
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(with(density) { (barPx + fadePx).toDp() })
+                .clipToBounds()
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val solid = (barPx / (barPx + fadePx)).coerceIn(0f, 1f)
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Black, solid to Color.Black, 1f to Color.Transparent,
+                        ),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                },
+        ) {
+            ChatBackdropView(
+                look?.background ?: ChatBackdrops.DEFAULT,
+                Modifier
+                    .fillMaxWidth()
+                    .requiredHeight(with(density) { rootHeight.toDp() })
+                    .align(Alignment.TopCenter)
+                    .blur(28.dp),
+            )
+            Box(Modifier.matchParentSize().background(tint.copy(alpha = 0.55f)))
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -620,8 +664,24 @@ fun ConversationScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top bar (either Selection bar or signature Conversation header)
-            Box(Modifier.fillMaxWidth().onGloballyPositioned { headerBottom = it.positionInRoot().y + it.size.height }) {
-            if (selectionMode) {
+            Box(Modifier.fillMaxWidth().then(if (search.open) Modifier.background(colors.background) else Modifier).onGloballyPositioned { headerBottom = it.positionInRoot().y + it.size.height }) {
+            // The normal bar, the selection bar and the search bar slide and fade into one another.
+            androidx.compose.animation.AnimatedContent(
+                targetState = when { selectionMode -> 1; search.open -> 2; else -> 0 },
+                transitionSpec = {
+                    val down = targetState != 0
+                    (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 600f)) { if (down) -it / 2 else it / 2 } +
+                        androidx.compose.animation.fadeIn(tween(180)) +
+                        androidx.compose.animation.scaleIn(tween(220), initialScale = 0.96f))
+                        .togetherWith(
+                            androidx.compose.animation.slideOutVertically(tween(180)) { if (down) it / 2 else -it / 2 } +
+                                androidx.compose.animation.fadeOut(tween(120)),
+                        )
+                        .using(androidx.compose.animation.SizeTransform(clip = false))
+                },
+                label = "topBar",
+            ) { mode ->
+            if (mode == 1) {
                 val picked = uiState.page.messages.filter { it.id in uiState.selectedMessageIds }
                 val one = picked.singleOrNull()
                 val usable = { m: Message -> m.content !is MessageContent.Deleted && m.status != MessageStatus.SENDING && m.status != MessageStatus.FAILED }
@@ -663,7 +723,7 @@ fun ConversationScreen(
                         if (one != null && !one.fromMe && relay == null) add(MenuAction("Report", danger = true) { reportMessageId = one.id; reportUserId = one.senderId; showReportDialog = true; onClearSelection() })
                     },
                 )
-            } else if (search.open) {
+            } else if (mode == 2) {
                 ChatSearchBar(search, tools::find, tools::closeSearch)
             } else {
                 ConversationHeader(
@@ -713,6 +773,7 @@ fun ConversationScreen(
                         showReportDialog = true
                     },
                 )
+            }
             }
             }
 
@@ -779,12 +840,9 @@ fun ConversationScreen(
                         tools.closeSearch()
                         jumpTo = found.id
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).background(colors.background),
                 )
             } else Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Crossfade(look?.background ?: ChatBackdrops.DEFAULT, animationSpec = tween(320), label = "backdrop") {
-                    ChatBackdropView(it, Modifier.fillMaxSize())
-                }
                 if (!uiState.loaded && uiState.page.messages.isEmpty()) {
                     com.talkora.ui.components.ChatThreadSkeleton(
                         modifier = Modifier.padding(bottom = with(density) { composerHeight.toDp() } + 8.dp),
@@ -957,12 +1015,30 @@ fun ConversationScreen(
                     }
                 }
 
+                // Only along the bottom edge of the top bar: messages soften as they slide up under it.
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(colors.background.copy(alpha = 0.78f), colors.background.copy(alpha = 0.35f), Color.Transparent),
+                            ),
+                        ),
+                )
                 // Bottom frosted gradient + floating attachment pills + pill composer / voice recorder
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .onSizeChanged { composerHeight = it.height }
+                        // The kit's soft bottom edge: messages fade away behind the write bar.
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color.Transparent, colors.background.copy(alpha = 0.6f), colors.background.copy(alpha = 0.88f)),
+                            ),
+                        )
                         // No strip of its own: the field and the round button float over the chat's wallpaper.
                         .padding(top = 2.dp, bottom = 4.dp),
                 ) {

@@ -85,7 +85,7 @@ fun LockedBanner(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier)
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = colors.surfaceSubtle,
         modifier = modifier.fillMaxWidth().pressScale(interaction, 0.97f),
     ) {
@@ -108,7 +108,7 @@ fun LockedChatsScreen(vm: LockedChatsViewModel, onBack: () -> Unit, onOpen: (Con
         return
     }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) {
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Locked chats", onBack = onBack) }
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Locked chats", onBack = onBack) }
         if (chats.isEmpty()) {
             TalkoraEmptyState(
                 icon = TalkoraIcons.Lock,
@@ -126,13 +126,13 @@ fun LockedChatsScreen(vm: LockedChatsViewModel, onBack: () -> Unit, onOpen: (Con
         LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
             items(chats, key = { it.id.value }) { chat ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { onOpen(chat.id) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().clickable { onOpen(chat.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TalkoraAvatar(name = chat.title, photo = chat.photo, size = 50.dp)
+                    TalkoraAvatar(name = chat.title, photo = chat.photo, size = 52.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(chat.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(chat.title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         chat.lastMessage?.let {
                             Text(
                                 formatLastMessagePreview(it.kind, it.text), style = MaterialTheme.typography.bodyMedium,

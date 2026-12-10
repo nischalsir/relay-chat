@@ -330,7 +330,7 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
         state.notice?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); vm.dismiss() }
     }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
         val o = state.overview
         AdminNav(
             tabs = visible, current = tab,

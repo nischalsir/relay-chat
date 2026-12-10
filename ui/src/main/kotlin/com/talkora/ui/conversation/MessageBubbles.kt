@@ -763,7 +763,7 @@ internal fun linkified(text: String, color: Color): AnnotatedString = remember(t
 }
 
 /**
- * A message bubble: 12dp corners, and with [tail] a small tail curling out of the bottom corner on the
+ * A message bubble: the kit's 18dp corners, and with [tail] a small tail curling out of the bottom corner on the
  * sender's side. The tail reaches a few dp past the bubble, into the row's side padding.
  */
 internal class BubbleShape(private val mine: Boolean, private val tail: Boolean) : androidx.compose.ui.graphics.Shape {
@@ -772,13 +772,13 @@ internal class BubbleShape(private val mine: Boolean, private val tail: Boolean)
         layoutDirection: androidx.compose.ui.unit.LayoutDirection,
         density: androidx.compose.ui.unit.Density,
     ): androidx.compose.ui.graphics.Outline {
-        val r = with(density) { 12.dp.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
+        val r = with(density) { 18.dp.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
         val body = androidx.compose.ui.geometry.RoundRect(
             0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r),
         )
         if (!tail) return androidx.compose.ui.graphics.Outline.Rounded(body)
         val reach = with(density) { 7.dp.toPx() }
-        val rise = with(density) { 16.dp.toPx() }.coerceAtMost(size.height)
+        val rise = with(density) { 18.dp.toPx() }.coerceAtMost(size.height)
         val right = mine == (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr)
         val w = size.width
         val h = size.height

@@ -1557,22 +1557,26 @@ fun SubScreenTopBar(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // The kit's navigation bar: a glass back button, the title centred, any actions on the right.
+    Box(modifier = Modifier.fillMaxWidth().height(44.dp)) {
         SoftCircleIconButton(
             icon = TalkoraIcons.Back,
             contentDescription = "Back",
             onClick = onBack,
+            modifier = Modifier.align(Alignment.CenterStart),
         )
-        Spacer(Modifier.width(12.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = TalkoraTheme.colors.textPrimary,
-            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp),
         )
-        if (trailing != null) trailing()
+        if (trailing != null) {
+            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) { trailing() }
+        }
     }
 }

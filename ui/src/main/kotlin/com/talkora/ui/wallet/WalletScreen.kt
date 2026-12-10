@@ -1,5 +1,7 @@
 package com.talkora.ui.wallet
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -336,43 +338,30 @@ fun WalletScreen(
         WithdrawalBillSheet(bill = bill, onDismiss = { viewingBill = null })
     }
 
+    com.talkora.ui.components.GroupedPage {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(colors.groupedBackground)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Header bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(TalkoraIcons.Back, contentDescription = "Back", tint = colors.textPrimary)
-            }
-            Text(
-                text = "Stars Wallet",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = vm::refresh, enabled = !state.refreshing) {
-                if (state.refreshing) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(18.dp))
-                } else {
-                    Icon(TalkoraIcons.Refresh, contentDescription = "Refresh wallet", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) {
+            com.talkora.ui.profile.SubScreenTopBar(title = "Wallet", onBack = onBack, trailing = {
+                Box(contentAlignment = Alignment.Center) {
+                    com.talkora.ui.components.SoftCircleIconButton(
+                        icon = TalkoraIcons.Refresh, contentDescription = "Refresh wallet",
+                        onClick = { if (!state.refreshing) vm.refresh() },
+                    )
+                    if (state.refreshing) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(44.dp))
                 }
-            }
+            })
         }
 
         val data = summary
         if (data == null) {
             WalletSkeleton(Modifier.fillMaxSize())
-            return
+            return@Column
         }
 
         val filteredHistory = remember(data.history, filter) {
@@ -387,8 +376,8 @@ fun WalletScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(key = "hero") {
                 WalletBalanceCard(
@@ -409,86 +398,67 @@ fun WalletScreen(
                 item(key = "notice") {
                     Surface(
                         onClick = vm::dismissFeedback,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = com.talkora.ui.components.GroupedCardShape,
                         color = colors.accentSoft,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = state.notice!!,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.accent,
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                         )
                     }
                 }
             }
 
-            data.openTopup?.let { topup ->
-                item(key = "openTopup") {
-                    OpenTopupBanner(
-                        topup = topup,
-                        onOpenChat = {
-                            if (relayConversationId != null) {
-                                onOpenRelayChat(relayConversationId)
-                            } else {
-                                vm.startTopup(topup.packId, onOpenRelayChat)
-                            }
-                        },
-                    )
-                }
-            }
-
-            data.openWithdrawal?.let { wd ->
-                item(key = "openWithdrawal") {
-                    OpenWithdrawalBanner(
-                        bill = wd,
-                        onViewBill = { viewingBill = wd },
-                    )
-                }
-            }
-
-            item(key = "historyHeader") {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Text(
-                        text = "Transaction history",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        HistoryFilter.entries.forEach { tab ->
-                            val selected = filter == tab
-                            Surface(
-                                onClick = { filter = tab },
-                                shape = CircleShape,
-                                color = if (selected) colors.textPrimary else colors.surfaceElevated,
-                                border = if (selected) null else BorderStroke(0.75.dp, colors.divider),
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) colors.background else colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                )
-                            }
+            if (data.openTopup != null || data.openWithdrawal != null) {
+                item(key = "open") {
+                    com.talkora.ui.components.SettingsSectionCard(title = "In progress") {
+                        data.openTopup?.let { topup ->
+                            OpenTopupBanner(
+                                topup = topup,
+                                showDivider = data.openWithdrawal != null,
+                                onOpenChat = {
+                                    if (relayConversationId != null) {
+                                        onOpenRelayChat(relayConversationId)
+                                    } else {
+                                        vm.startTopup(topup.packId, onOpenRelayChat)
+                                    }
+                                },
+                            )
+                        }
+                        data.openWithdrawal?.let { wd ->
+                            OpenWithdrawalBanner(bill = wd, onViewBill = { viewingBill = wd })
                         }
                     }
                 }
             }
 
-            if (filteredHistory.isEmpty()) {
-                item(key = "empty") {
+            item(key = "totals") {
+                com.talkora.ui.components.SettingsSectionCard(title = "Summary") {
+                    com.talkora.ui.components.KitInfoRow("Balance", "${data.balance} ★", bold = true)
+                    com.talkora.ui.components.KitInfoRow("Added & received", "+${data.totalEarned} ★", valueColor = StarEmerald)
+                    com.talkora.ui.components.KitInfoRow("Spent & gifted", "-${data.totalSpent} ★", showDivider = false)
+                }
+            }
+
+            item(key = "historyHeader") {
+                Column(Modifier.fillMaxWidth()) {
+                    com.talkora.ui.components.SettingsHeading("Transactions")
+                    com.talkora.ui.components.GlassFolderTabs(
+                        tabs = HistoryFilter.entries.map { com.talkora.ui.components.FolderTab(it.name, it.label) },
+                        selectedKey = filter.name,
+                        onSelect = { tab -> filter = HistoryFilter.valueOf(tab.key) },
+                    )
+                }
+            }
+
+            item(key = "history") {
+                if (filteredHistory.isEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(0.75.dp, colors.divider.copy(alpha = 0.65f)),
+                        shape = com.talkora.ui.components.GroupedCardShape,
+                        color = colors.groupedCard,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -512,23 +482,24 @@ fun WalletScreen(
                             )
                         }
                     }
+                } else {
+                    com.talkora.ui.components.SettingsSectionCard {
+                        filteredHistory.forEachIndexed { i, tx ->
+                            WalletTransactionRow(
+                                tx = tx,
+                                showDivider = i < filteredHistory.lastIndex,
+                                onOpenBill = tx.bill?.let { bill -> { viewingBill = bill } },
+                            )
+                        }
+                    }
                 }
-            } else {
-                items(filteredHistory, key = { it.id }) { tx ->
-                    WalletTransactionRow(
-                        tx = tx,
-                        onOpenBill = tx.bill?.let { bill -> { viewingBill = bill } },
-                    )
-                }
-            }
-
-            item(key = "footer") {
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
+    }
 }
 
+/** The kit's gift-info hero, in gold: the Star, the balance, and Buy / Withdraw as glass tiles. */
 @Composable
 private fun WalletBalanceCard(
     summary: WalletSummary,
@@ -537,140 +508,15 @@ private fun WalletBalanceCard(
     onWithdraw: () -> Unit,
     onOpenVerified: () -> Unit,
 ) {
-    val colors = TalkoraTheme.colors
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceElevated,
-        border = BorderStroke(1.dp, StarGold.copy(alpha = if (colors.isDark) 0.35f else 0.45f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            StarGold.copy(alpha = if (colors.isDark) 0.18f else 0.14f),
-                            Color(0xFFFB923C).copy(alpha = if (colors.isDark) 0.08f else 0.05f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .padding(20.dp),
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = CircleShape,
-                        color = StarGold.copy(alpha = 0.2f),
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(TalkoraIcons.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Relay Stars",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Surface(
-                        onClick = onOpenVerified,
-                        shape = CircleShape,
-                        color = colors.background.copy(alpha = 0.72f),
-                        border = BorderStroke(0.75.dp, colors.divider),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            VerifiedMark(size = 13.dp)
-                            Text(
-                                text = if (isVerified) "Verified" else "Get Verified",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = "${summary.balance}",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "★ Stars",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = StarGoldDeep,
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    StatChip(
-                        label = "Added & Received",
-                        value = "+${summary.totalEarned} ★",
-                        tint = StarEmerald,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatChip(
-                        label = "Spent & Gifted",
-                        value = "-${summary.totalSpent} ★",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Button(
-                        onClick = onBuyStars,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = StarGold,
-                            contentColor = Color(0xFF1A1200),
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                    ) {
-                        Icon(TalkoraIcons.Plus, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Buy Stars", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
-                    }
-                    OutlinedButton(
-                        onClick = onWithdraw,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, Color(0xFF60BB46).copy(alpha = 0.65f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                    ) {
-                        Text(
-                            text = "Withdraw · eSewa",
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+    com.talkora.ui.components.KitHeroCard(colors = listOf(Color(0xFFFFC53D), Color(0xFFFF9F1C), Color(0xFFF2711C))) {
+        com.talkora.ui.components.HeroArt {
+            Icon(TalkoraIcons.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+        }
+        com.talkora.ui.components.HeroTitle(title = "${summary.balance}", subtitle = "Relay Stars", big = true)
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.talkora.ui.components.HeroActionTile(TalkoraIcons.Plus, "Buy", onBuyStars, Modifier.weight(1f))
+            com.talkora.ui.components.HeroActionTile(TalkoraIcons.Download, "Withdraw", onWithdraw, Modifier.weight(1f))
         }
     }
 }
@@ -693,93 +539,41 @@ private fun StatChip(label: String, value: String, tint: Color, modifier: Modifi
 }
 
 @Composable
-private fun OpenTopupBanner(topup: StarTopupSummary, onOpenChat: () -> Unit) {
-    val colors = TalkoraTheme.colors
+private fun OpenTopupBanner(topup: StarTopupSummary, showDivider: Boolean, onOpenChat: () -> Unit) {
     val label = when (topup.status) {
-        "pending" -> "Payment receipt under review"
+        "pending" -> "Receipt under review"
         "needs_more" -> "Relay asked for another receipt"
-        else -> "Waiting for payment receipt"
+        else -> "Waiting for your receipt"
     }
-    Surface(
+    com.talkora.ui.components.SettingsRow(
+        icon = TalkoraIcons.Clock,
+        title = "$label · ${topup.stars} ★",
+        subtitle = "Opens the official Relay chat",
         onClick = onOpenChat,
-        shape = RoundedCornerShape(18.dp),
-        color = colors.accentSoft,
-        border = BorderStroke(0.75.dp, colors.accent.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(shape = CircleShape, color = colors.accent.copy(alpha = 0.18f), modifier = Modifier.size(38.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(TalkoraIcons.Clock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(19.dp))
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "$label · ${topup.stars} ★",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = "Tap to open the official Relay chat",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-            }
-            Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-        }
-    }
+        showDivider = showDivider,
+        tone = com.talkora.ui.components.SettingsTones.Blue,
+    )
 }
 
 @Composable
 private fun OpenWithdrawalBanner(bill: WithdrawalBill, onViewBill: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    val esewaGreen = Color(0xFF60BB46)
-    Surface(
+    com.talkora.ui.components.SettingsRow(
+        icon = TalkoraIcons.Document,
+        title = "eSewa payout pending · ${bill.stars} ★",
+        subtitle = "Net ${formatMoney(bill.currency, bill.netAmount)} · View the bill",
         onClick = onViewBill,
-        shape = RoundedCornerShape(18.dp),
-        color = esewaGreen.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
-        border = BorderStroke(0.75.dp, esewaGreen.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(shape = CircleShape, color = esewaGreen.copy(alpha = 0.2f), modifier = Modifier.size(38.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(TalkoraIcons.Clock, contentDescription = null, tint = esewaGreen, modifier = Modifier.size(19.dp))
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "eSewa payout pending · ${bill.stars} ★",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = "Net ${formatMoney(bill.currency, bill.netAmount)} · Tap to view payout bill",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-            }
-            Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = esewaGreen, modifier = Modifier.size(18.dp))
-        }
-    }
+        tone = Color(0xFF60BB46),
+    )
 }
 
 @Composable
 private fun WalletTransactionRow(
     tx: StarTransaction,
+    showDivider: Boolean,
     onOpenBill: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
+    val line = colors.surfaceBorder
     val positive = tx.delta > 0
     val cpLabel = tx.counterparty?.let { cp ->
         if (cp.username.isNotBlank()) "@${cp.username}" else cp.name
@@ -814,22 +608,23 @@ private fun WalletTransactionRow(
         else -> "Relay Wallet"
     }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceElevated,
-        border = BorderStroke(0.65.dp, colors.divider.copy(alpha = 0.65f)),
+    // One row of the kit's list: a round mark, the words, the amount on the right, a hairline from the words.
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onOpenBill != null) Modifier.clickable(onClick = onOpenBill) else Modifier),
+            .then(if (onOpenBill != null) Modifier.clickable(onClick = onOpenBill) else Modifier)
+            .then(if (showDivider) Modifier.drawBehind {
+                drawLine(line, androidx.compose.ui.geometry.Offset(68.dp.toPx(), size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 0.5.dp.toPx())
+            } else Modifier),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(
                         when (tx.kind) {
@@ -854,8 +649,8 @@ private fun WalletTransactionRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
                     color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -906,7 +701,7 @@ private fun WalletSkeleton(modifier: Modifier = Modifier) {
         modifier = modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        SkeletonBox(Modifier.fillMaxWidth().height(195.dp), shape = RoundedCornerShape(24.dp))
+        SkeletonBox(Modifier.fillMaxWidth().height(260.dp), shape = RoundedCornerShape(26.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(4) { SkeletonBox(Modifier.width(68.dp).height(32.dp), shape = CircleShape) }
         }
@@ -947,148 +742,91 @@ fun BuyStarsSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.groupedBackground,
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        com.talkora.ui.components.GroupedPage {
+        // The packs scroll; the pay button stays pinned under them, above the navigation bar.
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Buy Relay Stars",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = "Use Stars to unlock Relay Verified or send gifts in chat.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+            // The kit's sheet hero, in gold.
+            com.talkora.ui.components.KitHeroCard(colors = listOf(Color(0xFFFFC53D), Color(0xFFFF9F1C), Color(0xFFF2711C))) {
+                com.talkora.ui.components.HeroArt(size = 60.dp) {
+                    Icon(TalkoraIcons.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
                 }
+                com.talkora.ui.components.HeroTitle(
+                    title = "Buy Relay Stars",
+                    subtitle = "Unlock Relay Verified or send gifts in chat.",
+                )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(20.dp))
 
             if (error != null) {
                 TalkoraErrorBanner(message = error, onDismiss = {})
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                safePacks.forEach { pack ->
+            com.talkora.ui.components.SettingsSectionCard(
+                title = "Choose a pack",
+                footer = "Opens the official Relay chat with the payment QR code. Upload your screenshot there; Stars are added once the payment is checked.",
+            ) {
+                safePacks.forEachIndexed { i, pack ->
                     val selected = pack.id == chosen.id
-                    val priceText = formatMoney(pack.currency, pack.amount)
-                    Surface(
-                        onClick = { if (!busy) selectedId = pack.id },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) StarGold.copy(alpha = if (colors.isDark) 0.16f else 0.12f) else colors.surfaceElevated,
-                        border = BorderStroke(
-                            width = if (selected) 1.5.dp else 0.75.dp,
-                            color = if (selected) StarGold else colors.divider,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
+                    val line = colors.surfaceBorder
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !busy) { selectedId = pack.id }
+                            .then(if (i < safePacks.lastIndex) Modifier.drawBehind {
+                                drawLine(line, androidx.compose.ui.geometry.Offset(56.dp.toPx(), size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 0.5.dp.toPx())
+                            } else Modifier)
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = StarGold.copy(alpha = 0.2f),
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(TalkoraIcons.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "${pack.stars} ★",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.textPrimary,
-                                    )
-                                    pack.badge?.let { badge ->
-                                        Surface(shape = CircleShape, color = colors.accentSoft) {
-                                            Text(
-                                                text = badge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.accent,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                        com.talkora.ui.components.IosCheck(selected)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("★", fontSize = 17.sp, color = StarGold)
                                 Text(
-                                    text = "${pack.title} pack",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
+                                    text = "${pack.stars} Stars",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
                                 )
+                                pack.badge?.let { com.talkora.ui.components.KitTag(it, colors.accent) }
                             }
                             Text(
-                                text = priceText,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary,
+                                text = "${pack.title} pack",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
                             )
                         }
+                        Text(
+                            text = formatMoney(pack.currency, pack.amount),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (selected) colors.accent else colors.textSecondary,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
                     }
                 }
             }
-
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = colors.surfaceSubtle,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(TalkoraIcons.Shield, contentDescription = null, tint = StarEmerald, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = "Opens the official Relay chat with the payment QR code. Upload your screenshot there — Stars are credited only after payment is verified.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary,
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-
-            Button(
+        }
+            com.talkora.ui.components.KitPillButton(
+                text = "Pay ${formatMoney(chosen.currency, chosen.amount)} in Relay chat",
                 onClick = { onSelectPack(chosen) },
-                enabled = !busy,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StarGold,
-                    contentColor = Color(0xFF1A1200),
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFF1A1200), modifier = Modifier.size(20.dp))
-                } else {
-                    Text(
-                        text = "Pay ${formatMoney(chosen.currency, chosen.amount)} in Relay chat",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+                loading = busy,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            )
+        }
         }
     }
 }

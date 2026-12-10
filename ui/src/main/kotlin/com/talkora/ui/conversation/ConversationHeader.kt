@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,41 +93,31 @@ internal fun ConversationHeader(
     }
     val isOnline = !official && (isTyping || presence is Presence.Online)
 
-    val divider = colors.divider
+    // The kit's chat bar: a glass back button, the name and status in a centred glass capsule,
+    // the calls and menu in one glass group, and the photo in a glass circle.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .drawBehind {
-                drawLine(divider, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = 0.66.dp.toPx())
-            }
-            .padding(start = 4.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HeaderIcon(TalkoraIcons.Back, "Back", onBack, iconSize = 25.dp)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onTitleClick)
-                .padding(vertical = 3.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TalkoraAvatar(
-                name = title,
-                photo = photo,
-                size = 44.dp,
-                ring = if (members == null) com.talkora.ui.relay.verifiedRing(peer, 2.dp) else Modifier,
-            )
-            Spacer(Modifier.width(12.dp))
+        com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.Start,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.glass)
+                    .border(0.5.dp, colors.glassBorder, CircleShape)
+                    .clickable(onClick = onTitleClick)
+                    .defaultMinSize(minHeight = 44.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 18.sp),
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -135,56 +126,36 @@ internal fun ConversationHeader(
                     )
                     if (members == null) NameBadge(
                         user = peer,
-                        size = 17.dp,
-                        modifier = Modifier.padding(start = 5.dp),
+                        size = 14.dp,
+                        modifier = Modifier.padding(start = 4.dp),
                         name = title,
                         photo = photo,
                     )
                 }
                 if (subtitle != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (isOnline) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isTyping) colors.accent else colors.online),
-                            )
-                        }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when {
-                                official -> colors.textSecondary
-                                isTyping -> colors.accent
-                                presence is Presence.Online -> colors.online
-                                else -> colors.textSecondary
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = if (isOnline) colors.accent else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
+        com.talkora.ui.components.GlassButtonGroup {
             if (LocalFeatures.current.calls && canCall) {
-                HeaderIcon(TalkoraIcons.Video, "Video call", onVideoCall, iconSize = 27.dp)
-                HeaderIcon(TalkoraIcons.Phone, "Audio call", onAudioCall, iconSize = 26.dp)
+                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Video, "Video call", onVideoCall)
+                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Phone, "Audio call", onAudioCall)
             }
             Box {
-                HeaderIcon(TalkoraIcons.MoreVertical, "Conversation options", onClick = { onMenuToggle(true) }, iconSize = 25.dp)
+                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.MoreHorizontal, "Conversation options") { onMenuToggle(true) }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { onMenuToggle(false) },
                     containerColor = colors.surfaceElevated,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Search", color = colors.textPrimary) },
@@ -220,6 +191,30 @@ internal fun ConversationHeader(
                     )
                 }
             }
+        }
+        Spacer(Modifier.width(8.dp))
+        // The photo in a glass circle, with the green dot while they're online.
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(colors.glass)
+                .border(0.5.dp, colors.glassBorder, CircleShape)
+                .clickable(onClick = onTitleClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            TalkoraAvatar(name = title, photo = photo, size = 38.dp)
+            if (isOnline && !isTyping) Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(colors.background)
+                    .padding(1.dp)
+                    .clip(CircleShape)
+                    .background(colors.toggleOn),
+            )
         }
     }
 }

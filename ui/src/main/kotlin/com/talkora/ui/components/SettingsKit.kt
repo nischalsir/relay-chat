@@ -1,5 +1,7 @@
 package com.talkora.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -424,4 +426,36 @@ private val toneByIcon: Map<ImageVector, Color> by lazy {
 fun settingsTone(icon: ImageVector): Color = toneByIcon[icon] ?: run {
     val all = with(SettingsTones) { listOf(Blue, Mint, Cyan, Indigo, Violet, Pink, Orange, Teal) }
     all[(icon.name.hashCode() and 0x7fffffff) % all.size]
+}
+
+/** The kit's round tick: an empty ring, or a filled accent circle with a white tick that pops in. */
+@androidx.compose.runtime.Composable
+fun IosCheck(checked: Boolean, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    val colors = com.talkora.ui.theme.TalkoraTheme.colors
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (checked) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f),
+        label = "iosCheck",
+    )
+    androidx.compose.foundation.layout.Box(
+        modifier
+            .size(24.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .border(1.5.dp, if (checked) androidx.compose.ui.graphics.Color.Transparent else colors.textMuted, androidx.compose.foundation.shape.CircleShape),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier
+                .size(24.dp)
+                .graphicsLayer { scaleX = shown; scaleY = shown; alpha = shown }
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(colors.accent),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                com.talkora.ui.icons.TalkoraIcons.Check, contentDescription = null,
+                tint = colors.onAccent, modifier = androidx.compose.ui.Modifier.size(15.dp),
+            )
+        }
+    }
 }

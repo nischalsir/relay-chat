@@ -285,7 +285,7 @@ fun AttachDock(
                     Modifier
                         .fillMaxWidth()
                         .layout { measurable, constraints ->
-                            val tall = 150.dp.roundToPx()
+                            val tall = 190.dp.roundToPx()
                             val short = 52.dp.roundToPx()
                             val h = (tall + (short - tall) * state.expand).roundToInt()
                             val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))

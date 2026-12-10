@@ -149,7 +149,7 @@ fun PacksScreen(vm: PacksViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) { vm.refresh(force = true) }
     val have = installed.associateBy { it.pack.id }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) {
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Packs", onBack = onBack) }
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Packs", onBack = onBack) }
         error?.let { TalkoraErrorBanner(message = it, onDismiss = vm::dismissError, modifier = Modifier.padding(horizontal = 16.dp)) }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "intro") {

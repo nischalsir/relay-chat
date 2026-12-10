@@ -102,7 +102,7 @@ fun RequestsBanner(count: Int, onClick: () -> Unit, modifier: Modifier = Modifie
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = colors.surfaceSubtle,
         modifier = modifier.fillMaxWidth().pressScale(interaction, 0.97f),
     ) {
@@ -159,7 +159,7 @@ fun RequestsScreen(
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
     ) {
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Requests", onBack = onBack) }
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Requests", onBack = onBack) }
         error?.let { TalkoraErrorBanner(message = it, onDismiss = onDismissError, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         if (loading && requests.isEmpty() && friendRequests.isEmpty()) {
             com.talkora.ui.components.FriendsListSkeleton(requestsStyle = true, rows = 5)
@@ -180,14 +180,14 @@ fun RequestsScreen(
                         Modifier
                             .animateItem(placementSpec = Bounce.soft())
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TalkoraAvatar(name = f.name, photo = f.photo, size = 50.dp)
+                            TalkoraAvatar(name = f.name, photo = f.photo, size = 52.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    f.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary,
+                                    f.name, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = colors.textPrimary,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -227,14 +227,14 @@ fun RequestsScreen(
                         .animateItem(placementSpec = Bounce.soft())
                         .fillMaxWidth()
                         .clickable { onOpen(request.id) }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TalkoraAvatar(name = request.title, photo = request.photo, size = 50.dp)
+                        TalkoraAvatar(name = request.title, photo = request.photo, size = 52.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                request.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary,
+                                request.title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = colors.textPrimary,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             request.lastMessage?.let {

@@ -1,5 +1,12 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.talkora.ui.chats
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,33 +90,47 @@ fun SearchAndNewChatScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Back,
-                contentDescription = "Back",
-                onClick = onBack,
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
+        if (searchMode) {
+            // The kit's search bar: a glass back button beside the glass field.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack)
+                CompactSearchField(
+                    value = uiState.query,
+                    onValueChange = onQueryChange,
+                    placeholder = "Search chats or @username",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            // New chat / New call: the kit's sheet bar, a centred title with a glass back button.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
+                    .height(44.dp),
+            ) {
+                SoftCircleIconButton(icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack, modifier = Modifier.align(Alignment.CenterStart))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            CompactSearchField(
+                value = uiState.query,
+                onValueChange = onQueryChange,
+                placeholder = "Search chats or @username",
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             )
         }
-
-        CompactSearchField(
-            value = uiState.query,
-            onValueChange = onQueryChange,
-            placeholder = "Search chats or @username",
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-
-        Spacer(Modifier.height(10.dp))
 
         if (uiState.error != null) {
             TalkoraErrorBanner(
@@ -139,32 +160,50 @@ fun SearchAndNewChatScreen(
                     }
                 } else {
                     item(key = "recent_header") {
-                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Recent", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SectionLabel("Recent", Modifier.weight(1f), padded = false)
                             androidx.compose.material3.TextButton(onClick = { RecentSearches.clear(context); recents = emptyList() }) {
-                                Text("Clear all", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                                Text("Clear", style = MaterialTheme.typography.bodyMedium, color = colors.accent)
                             }
                         }
                     }
-                    items(recents, key = { "r_${it.key}" }) { r ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    keepRecent(r)
-                                    r.conversationId?.let { onConversationClick(ConversationId(it)) } ?: r.userId?.let { onUserClick(UserId(it)) }
-                                }
-                                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    // The kit's recent strip: round photos with a name under each; long-press one to forget it.
+                    item(key = "recent_row") {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
                         ) {
-                            TalkoraAvatar(name = r.name, photo = r.photoPath?.let { com.talkora.core.contracts.MediaRef(it) }, size = 44.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(r.name, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                r.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            }
-                            IconButton(onClick = { RecentSearches.remove(context, r.key); recents = recents.filterNot { it.key == r.key } }) {
-                                Icon(TalkoraIcons.Close, contentDescription = "Remove ${r.name}", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                            items(recents.size, key = { "r_${recents[it].key}" }) { i ->
+                                val r = recents[i]
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(68.dp)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                keepRecent(r)
+                                                r.conversationId?.let { onConversationClick(ConversationId(it)) } ?: r.userId?.let { onUserClick(UserId(it)) }
+                                            },
+                                            onLongClick = {
+                                                RecentSearches.remove(context, r.key)
+                                                recents = recents.filterNot { it.key == r.key }
+                                            },
+                                            onLongClickLabel = "Remove ${r.name}",
+                                        )
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    TalkoraAvatar(name = r.name, photo = r.photoPath?.let { com.talkora.core.contracts.MediaRef(it) }, size = 56.dp)
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        r.name.substringBefore(' '),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -226,16 +265,18 @@ fun SearchAndNewChatScreen(
                                 keepRecent(RecentSearch("c_${summary.id.value}", summary.title, if (summary.group != null) "Group" else null, summary.photo?.path, summary.id.value, null))
                                 if (onCall != null && person != null) onCall(person, false) else onConversationClick(summary.id)
                             }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .kitSeparator()
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TalkoraAvatar(name = summary.title, photo = summary.photo, size = 48.dp)
+                        TalkoraAvatar(name = summary.title, photo = summary.photo, size = 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = summary.title,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
                                     color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -281,15 +322,25 @@ private fun CallButtons(onCall: (video: Boolean) -> Unit) {
     }
 }
 
+/** The kit's small grey section header over a plain list ("RECENT", "PEOPLE ON RELAY"). */
 @Composable
-private fun SectionLabel(text: String) {
+private fun SectionLabel(text: String, modifier: Modifier = Modifier, padded: Boolean = true) {
     Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.3.sp),
         color = TalkoraTheme.colors.textSecondary,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = modifier.then(if (padded) Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp) else Modifier),
     )
+}
+
+/** A hairline under a 44-avatar list row, from where the words start, as in the kit's lists. */
+@Composable
+private fun Modifier.kitSeparator(): Modifier {
+    val line = TalkoraTheme.colors.surfaceBorder
+    return drawBehind {
+        val x = 72.dp.toPx()
+        drawLine(line, androidx.compose.ui.geometry.Offset(x, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), 0.5.dp.toPx())
+    }
 }
 
 @Composable
@@ -304,16 +355,18 @@ private fun UserSearchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = !opening, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .kitSeparator()
+            .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TalkoraAvatar(name = profile.displayName, photo = profile.photo, size = 48.dp)
+        TalkoraAvatar(name = profile.displayName, photo = profile.photo, size = 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = profile.displayName,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
                     color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

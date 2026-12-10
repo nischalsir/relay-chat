@@ -180,7 +180,7 @@ internal fun MediaThumbnailCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(ratio)
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.15f) else colors.surfaceBorder)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,

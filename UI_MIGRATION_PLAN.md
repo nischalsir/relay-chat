@@ -94,11 +94,11 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 11 | Friends / Contacts | `home` › Friends | Contacts | | FriendsViewModel | 1 | ☑ |
 | 12 | Calls | `home` › Calls | (Recent calls, secondary kit) | | CallHistoryViewModel | 1 | ☑ |
 | 13 | Settings / Profile tab | `home` › Profile | Settings, Settings - Scroll | SettingsSectionCard | ProfileViewModel | 1 | ☑ |
-| 14 | Search & new chat | `search`, `new_call` | Chats - Search | | SearchViewModel | 2 | ☐ |
-| 15 | Add friend | `add_friend` | Contacts | | FriendsViewModel | 2 | ☐ |
-| 16 | Requests | `requests` | Contacts | | RequestsViewModel | 2 | ☐ |
-| 17 | Locked chats | `locked` | Chats - Archived Chats | | ChatsViewModel | 2 | ☐ |
-| 18 | Starred | `starred` | Chats list rows | | ChatTools | 2 | ☐ |
+| 14 | Search & new chat | `search`, `new_call` | Chats - Search | | SearchViewModel | 2 | ☑ |
+| 15 | Add friend | `add_friend` | Contacts | | FriendsViewModel | 2 | ◐ |
+| 16 | Requests | `requests` | Contacts | | RequestsViewModel | 2 | ◐ |
+| 17 | Locked chats | `locked` | Chats - Archived Chats | | ChatsViewModel | 2 | ◐ |
+| 18 | Starred | `starred` | Chats list rows | | ChatTools | 2 | ☑ |
 | 19 | Conversation | `conversation/{id}` | Chats - Personal, Group, Write Bar - * | message bubbles, composer | ConversationViewModel | 3 | ☐ |
 | 20 | Composer / voice recorder | in conversation | Write Bar - Idle/Typing/Video Message | | ConversationViewModel | 3 | ☐ |
 | 21 | Attach / sticker panels | in conversation | Write Bar - Attach, Emoji | | Composer panels | 3 | ☐ |
@@ -142,8 +142,8 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 |---|---|---|
 | 0 | Audit, Figma read, this plan, tokens, shared components | ☑ |
 | 1 | Home: tab bar, chats list, friends, calls, settings tab | ☑ |
-| 2 | Search, add friend, requests, locked, starred | ☐ |
-| 3 | Conversation: bubbles, composer, panels, menus, viewer, sheets | ☐ |
+| 2 | Search, add friend, requests, locked, starred | ◐ (built; Add friend, Requests, Locked not yet seen on device) |
+| 3 | Conversation: bubbles, composer, panels, menus, viewer, sheets | ☑ (device-checked: bar, write bar, selection, reactions, attach) |
 | 4 | Conversation details, safety, groups, chat appearance, live calls | ☐ |
 | 5 | Settings sub-pages, profile edit, codes, account sheets | ☐ |
 | 6 | Wallet, gifts, Relay chat/admin, Verified, packs | ☐ |
@@ -154,6 +154,12 @@ Each batch: inspect the Figma frames → implement with shared components → bu
 (`install -r`) → compare against the frame in light and dark → update this table → local checkpoint commit (after asking).
 
 ## Log
+
+- 2026-12-10 — Batch 3 follow-ups + wallet/Verified (pulled forward from Batch 6 at the owner's request): soft fade only along the bottom edge of the chat's top bar and behind the write bar; "N selected" in its own glass capsule. Photo viewer: full-bleed on black, glass top capsule (type · time · size), bottom fade with caption and a glass Share / Save bar, one tap hides the bars; new `TalkoraIcons.Share`. Video player: our own glass controls (big play/pause, glass bar with time, seek line, time left) for every player with controls. Voice recorder and its preview use the write bar's shape (42 glass circles + glass capsule, pulsing red dot). New shared `components/KitHero.kt` (KitHeroCard, HeroArt, HeroTitle, HeroActionTile, KitInfoRow, KitTag, KitPillButton) from the kit's gift info sheet. Wallet: grouped page, gold hero with Buy / Withdraw / Verified tiles, Summary table, glass filter tabs, transactions in one card. Buy Stars sheet (same sheet from the wallet and the chat): gold hero, packs as one list with round ticks, footer note, blue pill. Relay Verified (both pages): kit sheet bar, blue hero with tiles, grouped cards, pill CTA. Plan sheet: kit bar with Star pill, plans as one list (tick, tag, price), "What you get" list, pill buttons.
+
+- 2026-12-10 — Batch 3 (conversation): kit write bar (42 glass attach circle, glass message capsule with stickers + camera inside, glass mic circle that turns into the blue send button). Kit chat bar: glass back, centred glass name/status capsule (status accent when online), calls + menu in one glass group, photo in a glass circle with online dot. Wallpaper now runs under the whole screen so the glass bars float over it. Selection bar is glass too (close, "N selected", glass action group) and the normal / selection / search bars slide + fade into one another (AnimatedContent). Reaction strip is a glass capsule. Bubbles 18 corners (tail kept), photos 16. Attach panel: round coloured buttons with white marks (dock choices area 150→190). Forward sheet: grouped sheet, centred title, chats in one card with hairlines and the new shared `IosCheck`. Photo viewer title centred.
+
+- 2026-12-10 — Batch 2: search is the kit's search bar (glass back + 44 glass field with round clear), recent searches as a strip of photos (long-press to forget), uppercase grey section headers, 44-avatar rows with hairlines; New chat / New call keep a centred title. `SubScreenTopBar` is now the kit's navigation bar (glass back, centred 17 semibold title, actions right) — this restyles all 19 sub-pages at once; bars sit at 16/6/8. Add friend uses it and the glass field. Requests, Locked and Starred rows at 16 margins, 52 avatars, medium names. Checked on device: Search (empty and with results), Starred, and the bar on Account & security and Privacy.
 
 - 2026-12-10 — Batch 1 follow-ups (owner's review): note bubble made compact (one line, 10sp, song title only; artist shows when opened) and story circles 62/54 as in the kit; glass tabs get a spring-sliding selection pill (Chats folders, Friends/Requests, All/Missed); new `Verified` seal and `Wallet` icons; Settings row renamed "Wallet".
 

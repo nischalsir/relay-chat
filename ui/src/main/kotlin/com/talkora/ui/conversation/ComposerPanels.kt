@@ -118,8 +118,8 @@ internal fun AttachPanel(
     )
     // Small coloured marks in two rows of four, so the newest photos show right under them.
     Column(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         choices.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
@@ -131,13 +131,19 @@ internal fun AttachPanel(
                             .pressScale(interaction, 0.88f)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(interactionSource = interaction, indication = null, onClick = choice.onClick)
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(choice.icon, contentDescription = null, tint = choice.tint, modifier = Modifier.size(26.dp))
+                        // The kit's attach buttons: a round coloured button with a white mark, the name under it.
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(choice.tint),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(choice.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(25.dp))
+                        }
                         Text(
-                            choice.label, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary,
-                            maxLines = 1, modifier = Modifier.padding(top = 6.dp),
+                            choice.label, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary,
+                            maxLines = 1, modifier = Modifier.padding(top = 7.dp),
                         )
                     }
                 }

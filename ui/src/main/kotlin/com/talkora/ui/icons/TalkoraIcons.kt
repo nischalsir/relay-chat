@@ -1048,6 +1048,21 @@ object TalkoraIcons {
         }
     }
 
+    /** The iOS share mark: an open tray with an arrow rising out of it. */
+    val Share: ImageVector by lazy {
+        strokeIcon("Share") {
+            strokePath {
+                moveTo(12f, 3.5f); lineTo(12f, 14f)
+                moveTo(8f, 7.5f); lineTo(12f, 3.5f); lineTo(16f, 7.5f)
+                moveTo(8.5f, 10f); lineTo(6.5f, 10f)
+                quadTo(5f, 10f, 5f, 11.5f); lineTo(5f, 19f)
+                quadTo(5f, 20.5f, 6.5f, 20.5f); lineTo(17.5f, 20.5f)
+                quadTo(19f, 20.5f, 19f, 19f); lineTo(19f, 11.5f)
+                quadTo(19f, 10f, 17.5f, 10f); lineTo(15.5f, 10f)
+            }
+        }
+    }
+
     val Refresh: ImageVector by lazy {
         strokeIcon("Refresh") {
             strokePath {
