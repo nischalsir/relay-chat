@@ -149,6 +149,7 @@ internal object DataModule {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
         val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        PresenceHeartbeatWorker.schedule(context)
         return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e) {
             connectivity?.let { !it.isActiveNetworkMetered } ?: false
         }

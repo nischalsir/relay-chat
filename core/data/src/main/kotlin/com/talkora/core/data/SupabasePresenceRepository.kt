@@ -47,12 +47,22 @@ internal class SupabasePresenceRepository(
             val channel = client.channel("presence:${userId.value}") { isPrivate = true }
             try {
                 coroutineScope {
+                    var live = false
                     launch {
                         channel.presenceDataFlow<JsonObject>().collect { present ->
-                            send(if (present.isNotEmpty()) Presence.Online else lastSeen(userId))
+                            live = present.isNotEmpty()
+                            send(if (live) Presence.Online else lastSeen(userId))
                         }
                     }
                     send(lastSeen(userId))
+                    launch {
+                        // Online also with the app closed while the phone has internet: its heartbeat keeps last
+                        // seen fresh. Looked at again each minute, so it turns to last seen once the heartbeats stop.
+                        while (true) {
+                            delay(60_000)
+                            if (!live) send(lastSeen(userId))
+                        }
+                    }
                     launch {
                         // Without a connection nobody can be said to be online.
                         channel.status.collectLatest {
@@ -81,7 +91,9 @@ internal class SupabasePresenceRepository(
 
     private suspend fun lastSeen(userId: UserId): Presence =
         when (val result = attempt { remote.lastSeen(userId.value) }) {
-            is AppResult.Success -> result.value?.let { Presence.LastSeen(it) } ?: Presence.Hidden
+            is AppResult.Success -> result.value?.let {
+                if (System.currentTimeMillis() - it.toEpochMilli() < ONLINE_WINDOW_MS) Presence.Online else Presence.LastSeen(it)
+            } ?: Presence.Hidden
             is AppResult.Failure -> Presence.Hidden
         }
 

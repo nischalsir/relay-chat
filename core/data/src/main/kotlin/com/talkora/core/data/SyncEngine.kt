@@ -150,6 +150,17 @@ internal class SyncEngine(
         wake.trySend(Unit)
     }
 
+    override suspend fun heartbeat() {
+        // Woken from the background, the account may still be loading.
+        withTimeoutOrNull(10_000) { ready.first { it != null } } ?: return
+        withTimeoutOrNull(10_000) { client.auth.sessionStatus.first { it !is SessionStatus.Initializing } } ?: return
+        attempt { remote.touchLastSeen() }
+    }
+
+    override fun heartbeatSoon() {
+        scope.launch { heartbeat() }
+    }
+
     override fun hurry(conversation: String) {
         if (conversation.isNotBlank()) hot += conversation
         nudge()

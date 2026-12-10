@@ -18,6 +18,12 @@ interface PushSync {
 
     /** For an encrypted message: fetches and opens it, and gives its text; null if that took too long. */
     suspend fun opened(messageId: String): String? = null
+
+    /** Keeps last seen fresh while the app is closed, so friends still see this phone as online while it has internet. */
+    suspend fun heartbeat() {}
+
+    /** [heartbeat] without waiting for it. */
+    fun heartbeatSoon() {}
 }
 
 /** See who is calling. */

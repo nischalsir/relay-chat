@@ -50,6 +50,8 @@ internal class PushHandler @Inject constructor(
         val me = withTimeoutOrNull(5_000) { auth.session.first { it !is SessionState.Loading } } as? SessionState.Ready
         // Offline at start the profile may not be known yet; the account in the push is then not provable, so it is dropped.
         if (me == null || data["account"] != me.userId.value) return
+        // A push got through, so this phone is online: friends keep seeing it so.
+        sync.heartbeatSoon()
         val conversation = data["conversationId"].orEmpty()
         when (data["kind"]) {
             "message" -> coroutineScope {
