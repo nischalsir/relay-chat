@@ -32,6 +32,18 @@ data class TalkoraColors(
     val bubbleOutgoingMeta: Color,
     val dashedBorder: Color,
     val divider: Color,
+    /** The grey page under grouped cards (settings, info pages). */
+    val groupedBackground: Color,
+    /** A card on [groupedBackground]. */
+    val groupedCard: Color,
+    /** A switch that is on. */
+    val toggleOn: Color,
+    /** The kit's liquid-glass fill for floating buttons, bars and tabs. */
+    val glass: Color,
+    /** The hairline edge of a glass piece. */
+    val glassBorder: Color,
+    /** The selected segment inside a glass bar. */
+    val glassSelection: Color,
     val isDark: Boolean,
 )
 
@@ -59,6 +71,12 @@ val TalkoraLightColors = TalkoraColors(
     bubbleOutgoingMeta = Color(0xF2FFFFFF),
     dashedBorder = Color(0xFFB8BDC7),
     divider = Color(0xFFF0F1F4),
+    groupedBackground = Color(0xFFF2F2F7),
+    groupedCard = Color(0xFFFFFFFF),
+    toggleOn = Color(0xFF34C759),
+    glass = Color(0xF2F7F7F7),
+    glassBorder = Color(0x14000000),
+    glassSelection = Color(0xFFE6E6E9),
     isDark = false,
 )
 
@@ -86,5 +104,11 @@ val TalkoraDarkColors = TalkoraColors(
     bubbleOutgoingMeta = Color(0xF2FFFFFF),
     dashedBorder = Color(0xFF4B5563),
     divider = Color(0xFF1F232B),
+    groupedBackground = Color(0xFF0D0F12),
+    groupedCard = Color(0xFF1C1F26),
+    toggleOn = Color(0xFF30D158),
+    glass = Color(0xF0202329),
+    glassBorder = Color(0x1AFFFFFF),
+    glassSelection = Color(0x24FFFFFF),
     isDark = true,
 )

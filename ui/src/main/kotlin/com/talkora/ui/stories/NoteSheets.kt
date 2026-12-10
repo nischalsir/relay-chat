@@ -96,22 +96,22 @@ internal fun InstagramThoughtPill(
     }
     val soft = if (tinted) noteColor.text.copy(alpha = 0.78f) else colors.textSecondary
     val big = maxLines > 2
-    val maxWidth = if (big) 220.dp else 84.dp
+    val maxWidth = if (big) 220.dp else 76.dp
     Column(horizontalAlignment = Alignment.Start) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(if (big) 22.dp else 18.dp),
+            shape = RoundedCornerShape(if (big) 22.dp else 14.dp),
             color = bg,
             shadowElevation = if (hasNote) 2.dp else 0.dp,
             border = if (stroke == Color.Transparent) null else BorderStroke(1.1.dp, stroke),
-            modifier = Modifier.widthIn(min = 56.dp, max = maxWidth),
+            modifier = Modifier.widthIn(min = if (big) 56.dp else 44.dp, max = maxWidth),
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = if (big) 10.dp else 7.dp),
+                modifier = Modifier.padding(horizontal = if (big) 10.dp else 8.dp, vertical = if (big) 10.dp else 4.5.dp),
             ) {
                 val showText = shown.isNotBlank() && (songTitle.isNullOrBlank() || !shown.startsWith("🎵 "))
-                val small = MaterialTheme.typography.labelSmall.copy(fontSize = if (big) 13.sp else 11.sp, lineHeight = if (big) 16.sp else 13.sp)
+                val small = MaterialTheme.typography.labelSmall.copy(fontSize = if (big) 13.sp else 10.sp, lineHeight = if (big) 16.sp else 12.sp)
                 if (showText) {
                     Text(
                         text = shown,
@@ -135,7 +135,8 @@ internal fun InstagramThoughtPill(
                             modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                         )
                     }
-                    if (!songArtist.isNullOrBlank()) {
+                    // The small bubble keeps to one line: the artist shows when the note is opened.
+                    if (big && !songArtist.isNullOrBlank()) {
                         Text(
                             text = songArtist,
                             style = small,
@@ -153,8 +154,8 @@ internal fun InstagramThoughtPill(
         // The small dot that joins the bubble to the photo.
         Box(
             modifier = Modifier
-                .padding(start = 14.dp)
-                .size(7.dp)
+                .padding(start = 12.dp)
+                .size(5.dp)
                 .clip(CircleShape)
                 .background(bg),
         )

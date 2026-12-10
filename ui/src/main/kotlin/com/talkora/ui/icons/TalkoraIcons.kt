@@ -341,6 +341,67 @@ object TalkoraIcons {
     }
 
     /** A handset: a device, not a call. */
+    /** Relay Verified: a scalloped seal with a check in it. */
+    val Verified: ImageVector by lazy {
+        strokeIcon("Verified") {
+            strokePath {
+                moveTo(10.53f, 3.79f)
+                quadTo(12.00f, 2.70f, 13.47f, 3.79f)
+                quadTo(14.95f, 4.89f, 16.76f, 5.16f)
+                quadTo(18.58f, 5.42f, 18.84f, 7.24f)
+                quadTo(19.11f, 9.05f, 20.21f, 10.53f)
+                quadTo(21.30f, 12.00f, 20.21f, 13.47f)
+                quadTo(19.11f, 14.95f, 18.84f, 16.76f)
+                quadTo(18.58f, 18.58f, 16.76f, 18.84f)
+                quadTo(14.95f, 19.11f, 13.47f, 20.21f)
+                quadTo(12.00f, 21.30f, 10.53f, 20.21f)
+                quadTo(9.05f, 19.11f, 7.24f, 18.84f)
+                quadTo(5.42f, 18.58f, 5.16f, 16.76f)
+                quadTo(4.89f, 14.95f, 3.79f, 13.47f)
+                quadTo(2.70f, 12.00f, 3.79f, 10.53f)
+                quadTo(4.89f, 9.05f, 5.16f, 7.24f)
+                quadTo(5.42f, 5.42f, 7.24f, 5.16f)
+                quadTo(9.05f, 4.89f, 10.53f, 3.79f)
+                close()
+                moveTo(8.6f, 12.2f); lineTo(11f, 14.6f); lineTo(15.6f, 9.8f)
+            }
+        }
+    }
+
+    /** A wallet: the body, the flap behind it and the clasp on the right. */
+    val Wallet: ImageVector by lazy {
+        strokeIcon("Wallet") {
+            strokePath {
+                moveTo(6.5f, 7f); lineTo(16f, 4.3f); curveTo(16.8f, 4.1f, 17.5f, 4.7f, 17.5f, 5.5f); lineTo(17.5f, 7f)
+                moveTo(6f, 7f); lineTo(18f, 7f)
+                curveTo(19.1f, 7f, 20f, 7.9f, 20f, 9f); lineTo(20f, 17.5f)
+                curveTo(20f, 18.6f, 19.1f, 19.5f, 18f, 19.5f); lineTo(6f, 19.5f)
+                curveTo(4.9f, 19.5f, 4f, 18.6f, 4f, 17.5f); lineTo(4f, 9f)
+                curveTo(4f, 7.9f, 4.9f, 7f, 6f, 7f); close()
+                moveTo(20f, 11f); lineTo(16.5f, 11f)
+                curveTo(15.4f, 11f, 14.5f, 11.9f, 14.5f, 13f)
+                curveTo(14.5f, 14.1f, 15.4f, 15f, 16.5f, 15f); lineTo(20f, 15f)
+                moveTo(16.7f, 13f); lineTo(16.8f, 13f)
+            }
+        }
+    }
+
+    /** New message: a rounded square, open at the top right, with a pencil across it. */
+    val Compose: ImageVector by lazy {
+        strokeIcon("Compose") {
+            strokePath {
+                moveTo(12f, 4.5f); lineTo(7f, 4.5f)
+                curveTo(5.6f, 4.5f, 4.5f, 5.6f, 4.5f, 7f)
+                lineTo(4.5f, 17f)
+                curveTo(4.5f, 18.4f, 5.6f, 19.5f, 7f, 19.5f)
+                lineTo(17f, 19.5f)
+                curveTo(18.4f, 19.5f, 19.5f, 18.4f, 19.5f, 17f)
+                lineTo(19.5f, 12f)
+                moveTo(17.6f, 3.9f); lineTo(20.1f, 6.4f); lineTo(12.2f, 14.3f); lineTo(9.2f, 14.8f); lineTo(9.7f, 11.8f); close()
+            }
+        }
+    }
+
     val Smartphone: ImageVector by lazy {
         strokeIcon("Smartphone") {
             strokePath {

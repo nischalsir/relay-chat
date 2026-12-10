@@ -1,5 +1,7 @@
 package com.talkora.ui.chats
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -149,74 +151,53 @@ fun ChatsScreen(
             .background(colors.background)
             .statusBarsPadding(),
     ) {
-        // Header: the app name on the left, camera and menu on the right (search sits below the stories).
-        Row(
+        // Header, as the kit's chat list: a glass camera button, the title in the middle, and a glass pair on the right
+        // (new message, more). Search lives in the round button beside the tab bar.
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
+                .height(44.dp),
         ) {
+            if (LocalFeatures.current.media) {
+                com.talkora.ui.components.SoftCircleIconButton(
+                    icon = TalkoraIcons.Camera,
+                    contentDescription = "Take a photo to send",
+                    onClick = onCamera,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
+            }
             Text(
-                text = "Relay",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
+                text = "Chats",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.align(Alignment.Center),
             )
-            // The same round buttons as the other tabs' headers.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (LocalFeatures.current.media) {
-                    com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.Camera, contentDescription = "Take a photo to send", onClick = onCamera)
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                com.talkora.ui.components.GlassButtonGroup {
+                    com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Compose, "New chat", onNewChatClick)
+                    com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.MoreHorizontal, "More options") { menuExpanded = true }
                 }
-                Box {
-                    com.talkora.ui.components.SoftCircleIconButton(icon = TalkoraIcons.MoreVertical, contentDescription = "More options", onClick = { menuExpanded = true })
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = colors.surfaceElevated,
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("New chat", color = colors.textPrimary) },
-                            leadingIcon = {
-                                Icon(TalkoraIcons.Plus, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onNewChatClick()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("New group", color = colors.textPrimary) },
-                            leadingIcon = {
-                                Icon(TalkoraIcons.Friends, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onNewGroupClick()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Archived chats", color = colors.textPrimary) },
-                            leadingIcon = {
-                                Icon(TalkoraIcons.Archive, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onSelectFilter(ChatFilter.ARCHIVED)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings", color = colors.textPrimary) },
-                            leadingIcon = {
-                                Icon(TalkoraIcons.Shield, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onSettingsClick()
-                            },
-                        )
-                    }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = colors.surfaceElevated,
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    @Composable
+                    fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = DropdownMenuItem(
+                        text = { Text(label, color = colors.textPrimary, style = MaterialTheme.typography.bodyLarge) },
+                        trailingIcon = { Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onClick()
+                        },
+                    )
+                    item("New group", TalkoraIcons.Friends, onNewGroupClick)
+                    item(if (requestCount > 0) "Message requests ($requestCount)" else "Message requests", TalkoraIcons.PersonAdd, onRequests)
+                    item("Archived chats", TalkoraIcons.Archive) { onSelectFilter(ChatFilter.ARCHIVED) }
+                    item("Settings", TalkoraIcons.Settings, onSettingsClick)
                 }
             }
         }
@@ -238,26 +219,7 @@ fun ChatsScreen(
                 }
             }
 
-            item(key = "search") {
-                // Scrolls off screen first, leaving Notes + Messages pinned below the top bar.
-                Surface(
-                    onClick = onSearchClick,
-                    shape = CircleShape,
-                    color = colors.surfaceSubtle,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
-                        .height(46.dp)
-                        .semantics { contentDescription = "Search chats or @username" },
-                ) {
-                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Search", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary, maxLines = 1)
-                    }
-                }
-            }
-            // Notes + Messages header + filters stay pinned while the chat list scrolls underneath.
+            // Stories and folder tabs stay pinned while the chat list scrolls underneath.
             stickyHeader(key = "notes_and_messages") {
                 Column(
                     modifier = Modifier
@@ -267,110 +229,48 @@ fun ChatsScreen(
                     if (mediaEnabled) {
                         stories()
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Messages",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        androidx.compose.material3.TextButton(
-                            onClick = onRequests,
-                            modifier = Modifier.semantics(mergeDescendants = true) {
-                                contentDescription = if (requestCount > 0) "Requests, $requestCount waiting" else "Requests"
-                            },
-                        ) {
-                            Text("Requests", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
-                            if (requestCount > 0) {
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    requestCount.toString(),
-                                    color = colors.accent,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                        }
-                    }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 0.dp, bottom = 8.dp),
-                    ) {
-                        items(ChatFilter.entries, key = { it.name }) { filter ->
-                            TalkoraFilterPill(
-                                compact = true,
-                                label = filter.label,
-                                selected = activeFolder == null && uiState.filter == filter,
-                                badgeCount = if (filter == ChatFilter.UNREAD) uiState.unreadChatsCount else 0,
-                                onClick = {
-                                    activeFolderId = null
-                                    onSelectFilter(filter)
-                                },
+                    val tabs = remember(folders, uiState.unreadChatsCount, uiState.allActiveConversations) {
+                        ChatFilter.entries.map {
+                            com.talkora.ui.components.FolderTab(it.name, it.label, if (it == ChatFilter.UNREAD) uiState.unreadChatsCount else 0)
+                        } + folders.map { folder ->
+                            com.talkora.ui.components.FolderTab(
+                                "folder_${folder.id}",
+                                folder.name,
+                                uiState.allActiveConversations.count { it.id.value in folder.chatIds && it.unreadCount > 0 },
                             )
                         }
-                        items(folders, key = { "folder_${it.id}" }) { folder ->
-                            val selected = activeFolder?.id == folder.id
-                            val unreadInFolder = uiState.allActiveConversations.count { it.id.value in folder.chatIds && it.unreadCount > 0 }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (selected) colors.accent else colors.surfaceSubtle,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .combinedClickable(
-                                        onClick = { activeFolderId = folder.id },
-                                        onLongClick = { editingFolder = folder },
-                                    ),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = folder.name,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) colors.onAccent else colors.textPrimary,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    )
-                                    if (unreadInFolder > 0) {
-                                        Text(
-                                            text = unreadInFolder.toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (folders.size < 6) {
-                            item(key = "add_folder") {
-                                Surface(
-                                    onClick = { creatingFolder = true },
-                                    shape = RoundedCornerShape(50),
-                                    color = colors.surfaceSubtle,
-                                ) {
-                                    Text(
-                                        text = "+ Folder",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.accent,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
                     }
+                    com.talkora.ui.components.GlassFolderTabs(
+                        tabs = tabs,
+                        selectedKey = activeFolder?.let { "folder_${it.id}" } ?: uiState.filter.name,
+                        onSelect = { tab ->
+                            if (tab.key.startsWith("folder_")) {
+                                activeFolderId = tab.key.removePrefix("folder_")
+                            } else {
+                                activeFolderId = null
+                                onSelectFilter(ChatFilter.valueOf(tab.key))
+                            }
+                        },
+                        onLongPress = { tab ->
+                            if (tab.key.startsWith("folder_")) editingFolder = folders.firstOrNull { "folder_${it.id}" == tab.key }
+                        },
+                        trailing = if (folders.size < 6) ({
+                            Box(
+                                modifier = Modifier
+                                    .size(35.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClickLabel = "New folder") { creatingFolder = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(TalkoraIcons.Plus, contentDescription = "New folder", tint = colors.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }) else null,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+                    )
                 }
+            }
+            if (requestCount > 0) {
+                item(key = "requests") { RequestsRow(requestCount, onRequests) }
             }
             item(key = "update") {
                 UpdateCard(update, onUpdate, onUpdateLater, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), updateProgress)
@@ -631,14 +531,22 @@ private fun ChatRow(
     val isMuted = summary.mutedUntil?.isAfter(Instant.now()) == true
     val last = summary.lastMessage
 
+    // The kit's chat row: 60 avatar, text from 84, a hairline under the text, pinned chats on a grey band.
+    val separator = colors.surfaceBorder
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .background(if (summary.pinned) colors.groupedBackground.copy(alpha = if (colors.isDark) 0.6f else 1f) else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .drawBehind {
+                val x = 84.dp.toPx()
+                drawLine(separator, androidx.compose.ui.geometry.Offset(x, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), 0.5.dp.toPx())
+            }
+            .heightIn(min = 78.dp)
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (story != null) {
@@ -659,7 +567,7 @@ private fun ChatRow(
                 TalkoraAvatar(
                     name = summary.title,
                     photo = summary.photo,
-                    size = 52.dp,
+                    size = 53.dp,
                     isOnline = isOnline,
                     ring = com.talkora.ui.relay.verifiedRing(summary.otherUser),
                 )
@@ -668,12 +576,12 @@ private fun ChatRow(
             TalkoraAvatar(
                 name = summary.title,
                 photo = summary.photo,
-                size = 54.dp,
+                size = 60.dp,
                 isOnline = isOnline,
                 ring = if (summary.group == null) com.talkora.ui.relay.verifiedRing(summary.otherUser) else Modifier,
             )
         }
-        Spacer(Modifier.width(13.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -682,8 +590,8 @@ private fun ChatRow(
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = summary.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Medium,
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -701,17 +609,17 @@ private fun ChatRow(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = last.sentAt.formatChatListTime(),
-                        fontSize = 12.sp,
-                        fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (hasUnread) colors.textPrimary else colors.textSecondary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = if (hasUnread) colors.accent else colors.textSecondary,
                         maxLines = 1,
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
                 val call = com.talkora.ui.calls.LocalActiveCall.current
                     ?.takeIf { it.peer.id == summary.otherUser && it.phase != com.talkora.core.contracts.CallPhase.ENDED }
@@ -757,19 +665,19 @@ private fun ChatRow(
                     text = if (last != null) {
                         formatLastMessagePreview(last.kind, last.text).let { text ->
                             last.senderName?.let { "${it.substringBefore(' ')}: $text" } ?: text
-                        }
+                        }.replace(Regex("\\s*\n+\\s*"), " ")
                     } else {
                         "Say hello"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
-                    color = if (hasUnread) colors.textPrimary else colors.textSecondary,
-                    maxLines = 1,
+                    color = colors.textSecondary,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Row(
+                    modifier = Modifier.padding(top = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -785,7 +693,7 @@ private fun ChatRow(
                         Icon(
                             imageVector = TalkoraIcons.PinFilled,
                             contentDescription = "Pinned",
-                            tint = colors.accent,
+                            tint = colors.textMuted,
                             modifier = Modifier.size(15.dp),
                         )
                     }
@@ -795,5 +703,41 @@ private fun ChatRow(
                 }
             }
         }
+    }
+}
+
+/** "Message requests" at the top of the list, drawn like the kit's Archived Chats row. */
+@Composable
+private fun RequestsRow(count: Int, onClick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    val separator = colors.surfaceBorder
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .drawBehind {
+                val x = 84.dp.toPx()
+                drawLine(separator, androidx.compose.ui.geometry.Offset(x, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), 0.5.dp.toPx())
+            }
+            .heightIn(min = 72.dp)
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Message requests, $count waiting" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(60.dp).clip(CircleShape).background(colors.textMuted.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(TalkoraIcons.PersonAdd, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Message requests", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+            Text(
+                if (count == 1) "1 person wants to chat" else "$count people want to chat",
+                style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 1,
+            )
+        }
+        UnreadCountBadge(count = count)
     }
 }

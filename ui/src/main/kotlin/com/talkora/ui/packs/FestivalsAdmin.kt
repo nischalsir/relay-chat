@@ -299,6 +299,6 @@ private fun SwitchLine(title: String, detail: String, checked: Boolean, enabled:
             Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked, onChange, enabled = enabled)
+        com.talkora.ui.components.IosSwitch(checked, onChange, enabled = enabled)
     }
 }

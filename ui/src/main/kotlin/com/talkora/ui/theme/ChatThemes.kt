@@ -240,6 +240,9 @@ fun ChatTheming(look: ChatLook?, content: @Composable () -> Unit) {
         background = tint(base.background, 0.14f, 0.05f),
         surfaceElevated = tint(base.surfaceElevated, 0.16f, 0.05f),
         surfaceSubtle = tint(base.surfaceSubtle, 0.16f, 0.06f),
+        groupedBackground = tint(base.groupedBackground, 0.14f, 0.06f),
+        groupedCard = tint(base.groupedCard, 0.16f, 0.05f),
+        glass = tint(base.glass, 0.16f, 0.05f),
     )
     CompositionLocalProvider(
         LocalTalkoraColors provides colors,

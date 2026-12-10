@@ -111,7 +111,7 @@ fun SoftPillTextField(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 54.dp)
+                    .heightIn(min = 52.dp)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
                 if (leadingIcon != null) {
@@ -259,11 +259,11 @@ fun PrimaryPillButton(
             disabledContainerColor = containerColor.copy(alpha = 0.45f),
             disabledContentColor = colors.onAccent.copy(alpha = 0.8f),
         ),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.96f)
             .fillMaxWidth()
-            .heightIn(min = 52.dp),
+            .heightIn(min = 50.dp),
     ) {
         if (loading) {
             CircularProgressIndicator(
@@ -303,11 +303,11 @@ fun SecondaryPillButton(
             disabledContentColor = textColor.copy(alpha = 0.4f),
         ),
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.96f)
             .fillMaxWidth()
-            .heightIn(min = 52.dp),
+            .heightIn(min = 50.dp),
     ) {
         Text(
             text = text,

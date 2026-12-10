@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -33,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +44,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -89,9 +97,9 @@ fun SoftCircleIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 42.dp,
-    iconSize: Dp = 20.dp,
-    containerColor: Color = TalkoraTheme.colors.surfaceSubtle,
+    size: Dp = 44.dp,
+    iconSize: Dp = 21.dp,
+    containerColor: Color = TalkoraTheme.colors.glass,
     iconTint: Color = TalkoraTheme.colors.textPrimary,
     enabled: Boolean = true,
 ) {
@@ -102,6 +110,7 @@ fun SoftCircleIconButton(
         interactionSource = interactionSource,
         shape = CircleShape,
         color = containerColor,
+        border = BorderStroke(0.5.dp, TalkoraTheme.colors.glassBorder),
         modifier = modifier
             .pressScale(interactionSource, pressedScale = 0.92f)
             .size(size),
@@ -283,6 +292,10 @@ fun TalkoraFloatingBottomBar(
     friendRequests: Int = 0,
     /** Somebody called and was not answered since the Calls tab was last opened. */
     missedCalls: Boolean = false,
+    /** The round search button beside the tabs, as in the kit. */
+    onSearch: (() -> Unit)? = null,
+    /** The page colour the bar fades into (grey under the grouped Settings tab). */
+    page: Color = TalkoraTheme.colors.background,
 ) {
     val colors = TalkoraTheme.colors
     val calls = LocalFeatures.current.calls
@@ -293,24 +306,24 @@ fun TalkoraFloatingBottomBar(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        colors.background.copy(alpha = 0f),
-                        colors.background.copy(alpha = 0.86f),
-                        colors.background,
+                        page.copy(alpha = 0f),
+                        page.copy(alpha = 0.86f),
+                        page,
                     ),
                 ),
             )
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Surface(
                 shape = CircleShape,
-                color = colors.surfaceFloatingNav,
-                border = BorderStroke(1.dp, colors.surfaceBorder.copy(alpha = 0.7f)),
+                color = colors.glass,
+                border = BorderStroke(0.5.dp, colors.glassBorder),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 62.dp)
@@ -326,7 +339,7 @@ fun TalkoraFloatingBottomBar(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
                 ) {
                     val tabCount = tabs.size
                     val tabWidth = maxWidth / tabCount
@@ -345,12 +358,12 @@ fun TalkoraFloatingBottomBar(
                                 .width(tabWidth)
                                 .fillMaxHeight()
                                 .clip(CircleShape)
-                                .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.85f)),
+                                .background(colors.glassSelection),
                         )
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -363,7 +376,7 @@ fun TalkoraFloatingBottomBar(
                                 MainNavTab.SETTINGS -> TalkoraIcons.Settings
                             }
                             val tint by animateColorAsState(
-                                targetValue = if (active) colors.textPrimary else colors.textSecondary,
+                                targetValue = if (active) colors.accent else colors.textPrimary,
                                 animationSpec = tween(160),
                                 label = "tabTint",
                             )
@@ -387,7 +400,7 @@ fun TalkoraFloatingBottomBar(
                                         imageVector = icon,
                                         contentDescription = null,
                                         tint = tint,
-                                        modifier = Modifier.size(21.dp).popOn(active, from = if (active) 0.7f else 0.92f, onFirst = false),
+                                        modifier = Modifier.size(24.dp).popOn(active, from = if (active) 0.7f else 0.92f, onFirst = false),
                                     )
                                     if (!active && (tab == MainNavTab.CHATS && totalUnread > 0 || tab == MainNavTab.CALLS && missedCalls || tab == MainNavTab.FRIENDS && friendRequests > 0)) {
                                         Box(
@@ -399,11 +412,11 @@ fun TalkoraFloatingBottomBar(
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(2.dp))
+                                Spacer(Modifier.height(3.dp))
                                 Text(
                                     text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 12.sp),
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = tint,
                                     maxLines = 1,
                                 )
@@ -412,7 +425,215 @@ fun TalkoraFloatingBottomBar(
                     }
                 }
             }
+            if (onSearch != null) {
+                // The kit's separate glass circle for search, beside the tabs.
+                Surface(
+                    onClick = onSearch,
+                    shape = CircleShape,
+                    color = colors.glass,
+                    border = BorderStroke(0.5.dp, colors.glassBorder),
+                    modifier = Modifier
+                        .size(62.dp)
+                        .shadow(
+                            elevation = if (colors.isDark) 8.dp else 10.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black.copy(alpha = 0.08f),
+                            spotColor = Color.Black.copy(alpha = 0.08f),
+                        )
+                        .semantics { contentDescription = "Search" },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(TalkoraIcons.Search, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+        }
+    }
+}
 
+/**
+ * The kit's glass group of header buttons: one 44-high capsule holding a few 36 icon buttons
+ * (Chats' "new story / new chat" pair).
+ */
+@Composable
+fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val colors = TalkoraTheme.colors
+    Surface(
+        shape = CircleShape,
+        color = colors.glass,
+        border = BorderStroke(0.5.dp, colors.glassBorder),
+        modifier = modifier.height(44.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
+    }
+}
+
+/** One icon inside a [GlassButtonGroup]. */
+@Composable
+fun GlassGroupIcon(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = TalkoraTheme.colors.textPrimary, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** A glass text button for a header ("Edit", "Done"), 44 high. */
+@Composable
+fun GlassTextButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, accent: Boolean = false) {
+    val colors = TalkoraTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (accent) colors.accent else colors.glass,
+        border = if (accent) null else BorderStroke(0.5.dp, colors.glassBorder),
+        modifier = modifier.height(44.dp),
+    ) {
+        Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = if (accent) colors.onAccent else colors.textPrimary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** One segment of [GlassFolderTabs]. */
+data class FolderTab(val key: String, val label: String, val count: Int = 0, val countMuted: Boolean = false)
+
+/**
+ * The kit's folder tabs: a 41-high glass capsule of 35-high segments that scrolls sideways; the chosen one sits on a
+ * light pill. A count rides after each label in a small round badge (blue, or grey when muted).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun GlassFolderTabs(
+    tabs: List<FolderTab>,
+    selectedKey: String?,
+    onSelect: (FolderTab) -> Unit,
+    modifier: Modifier = Modifier,
+    onLongPress: ((FolderTab) -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    /** A segmented control: the segments share the width evenly (two or three short choices). */
+    equalWidth: Boolean = false,
+) {
+    val colors = TalkoraTheme.colors
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Where each segment sits, measured from the capsule's left edge, so the light pill can glide between them.
+    var origin by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val spots = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<Float, Float>>() }
+    val pillX = remember { androidx.compose.animation.core.Animatable(0f) }
+    val pillW = remember { androidx.compose.animation.core.Animatable(0f) }
+    var shownKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val target = selectedKey?.let { spots[it] }
+    LaunchedEffect(selectedKey, target) {
+        val (x, w) = target ?: return@LaunchedEffect
+        if (shownKey == null || shownKey == selectedKey || pillW.value == 0f) {
+            // First show, or the row scrolled: follow at once.
+            pillX.snapTo(x); pillW.snapTo(w)
+        } else {
+            val spec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 520f)
+            kotlinx.coroutines.coroutineScope {
+                launch { pillX.animateTo(x, spec) }
+                launch { pillW.animateTo(w, spec) }
+            }
+        }
+        shownKey = selectedKey
+    }
+
+    @Composable
+    fun segment(tab: FolderTab, segmentModifier: Modifier) {
+        val selected = tab.key == selectedKey
+        Row(
+            modifier = segmentModifier
+                .height(35.dp)
+                .onGloballyPositioned { c ->
+                    spots[tab.key] = (c.positionInWindow().x - origin) to c.size.width.toFloat()
+                }
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = { onSelect(tab) },
+                    onLongClick = onLongPress?.let { { it(tab) } },
+                    role = Role.Tab,
+                )
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            Text(
+                tab.label,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+            if (tab.count > 0) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 18.dp)
+                        .widthIn(min = 18.dp)
+                        .clip(CircleShape)
+                        .background(if (tab.countMuted) Color(0xFF787878).copy(alpha = 0.2f) else colors.accent)
+                        .padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        formatUnreadCount(tab.count),
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (tab.countMuted) colors.textPrimary else colors.onAccent,
+                    )
+                }
+            }
+        }
+    }
+    Surface(
+        shape = CircleShape,
+        color = colors.glass,
+        border = BorderStroke(0.5.dp, colors.glassBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(41.dp)
+            .onGloballyPositioned { origin = it.positionInWindow().x },
+    ) {
+        Box(contentAlignment = Alignment.CenterStart) {
+            // The light pill under the chosen segment; it slides with a spring when the choice changes.
+            if (target != null && pillW.value > 0f) {
+                Box(
+                    Modifier
+                        .offset { androidx.compose.ui.unit.IntOffset(pillX.value.toInt(), 0) }
+                        .width(with(density) { pillW.value.toDp() })
+                        .height(35.dp)
+                        .clip(CircleShape)
+                        .background(colors.glassSelection),
+                )
+            }
+            if (equalWidth) {
+                Row(Modifier.padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    tabs.forEach { segment(it, Modifier.weight(1f)) }
+                    trailing?.invoke()
+                }
+            } else androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items(tabs.size, key = { tabs[it].key }) { i -> segment(tabs[i], Modifier) }
+                if (trailing != null) item(key = "trailing") { trailing() }
+            }
         }
     }
 }

@@ -690,7 +690,7 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                     Spacer(Modifier.width(8.dp))
                     Text("Take over", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                     Spacer(Modifier.width(8.dp))
-                    Switch(checked = current.manual, enabled = !state.busy, onCheckedChange = { vm.threadState(current.person.id, manual = it, mine = it) })
+                    com.talkora.ui.components.IosSwitch(checked = current.manual, enabled = !state.busy, onCheckedChange = { vm.threadState(current.person.id, manual = it, mine = it) })
                 }
                 Text(
                     if (current.manual) "Automatic replies are off for this person until you hand back." else "Relay answers this person automatically; your replies are labelled as the Relay team.",
@@ -870,7 +870,7 @@ private fun AnnouncementEditor(existing: AdminAnnouncement?, busy: Boolean, erro
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 Text("Pin at the top of the Relay chat", color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(pinned, { pinned = it }, enabled = !busy)
+                com.talkora.ui.components.IosSwitch(pinned, { pinned = it }, enabled = !busy)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedButton(onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy) { Text(if (image == null) "Add picture" else "Change picture") }
@@ -990,7 +990,7 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Shown to people", color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(e.published, { e = e.copy(published = it) }, enabled = !state.busy)
+                    com.talkora.ui.components.IosSwitch(e.published, { e = e.copy(published = it) }, enabled = !state.busy)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                     Button(
@@ -1111,14 +1111,14 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
         OutlinedTextField(wait, { wait = it.filter(Char::isDigit).take(5) }, label = { Text("Usual waiting time (minutes)") }, singleLine = true, enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Allow sending another receipt", color = colors.textPrimary, modifier = Modifier.weight(1f))
-            Switch(s.allowResubmit, { s = s.copy(allowResubmit = it) }, enabled = !state.busy)
+            com.talkora.ui.components.IosSwitch(s.allowResubmit, { s = s.copy(allowResubmit = it) }, enabled = !state.busy)
         }
         Spacer(Modifier.height(14.dp))
         Text("Features", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         RelaySettings.FEATURES.forEach { key ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(featureNames[key] ?: key, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Switch(s.features[key] ?: false, { s = s.copy(features = s.features + (key to it)) }, enabled = !state.busy)
+                com.talkora.ui.components.IosSwitch(s.features[key] ?: false, { s = s.copy(features = s.features + (key to it)) }, enabled = !state.busy)
             }
         }
         OutlinedTextField(s.githubRepo, { s = s.copy(githubRepo = it.trim().take(100)) }, label = { Text("GitHub repository (owner/name)") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
@@ -1239,7 +1239,7 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
         OutlinedTextField(username, { username = it.take(30) }, label = { Text("Username") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
             Text("Owner (can manage the team)", color = colors.textPrimary, modifier = Modifier.weight(1f))
-            Switch(owner, { owner = it }, enabled = !state.busy)
+            com.talkora.ui.components.IosSwitch(owner, { owner = it }, enabled = !state.busy)
         }
         Button(
             onClick = { vm.setAdmin(username, if (owner) "owner" else "admin") { username = "" } },

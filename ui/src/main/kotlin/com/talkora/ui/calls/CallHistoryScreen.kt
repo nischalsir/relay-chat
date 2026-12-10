@@ -101,28 +101,20 @@ fun CallHistoryScreen(
                 }
                 SoftCircleIconButton(icon = TalkoraIcons.Trash, contentDescription = "Delete selected calls", onClick = { asking = selected })
             }
-        } else Row(
+        } else androidx.compose.foundation.layout.Box(
+            // The kit's bar: a glass button either side, the title in the middle.
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
+                .height(44.dp),
         ) {
-            Text(
-                text = "Calls",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Plus,
-                contentDescription = "New call",
-                onClick = onNewCallClick,
-            )
             if (uiState.records.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                androidx.compose.foundation.layout.Box {
-                    SoftCircleIconButton(icon = TalkoraIcons.MoreVertical, contentDescription = "More options", onClick = { menu = true })
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = colors.surfaceElevated) {
+                androidx.compose.foundation.layout.Box(Modifier.align(Alignment.CenterStart)) {
+                    SoftCircleIconButton(icon = TalkoraIcons.MoreHorizontal, contentDescription = "More options", onClick = { menu = true })
+                    DropdownMenu(
+                        expanded = menu, onDismissRequest = { menu = false }, containerColor = colors.surfaceElevated,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Select calls", color = colors.textPrimary) },
                             onClick = { menu = false; uiState.records.firstOrNull()?.let { selected = setOf(it.id) } },
@@ -134,24 +126,30 @@ fun CallHistoryScreen(
                     }
                 }
             }
+            Text(
+                text = "Calls",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            SoftCircleIconButton(
+                icon = TalkoraIcons.Plus,
+                contentDescription = "New call",
+                onClick = onNewCallClick,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
         }
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-        ) {
-            items(CallHistoryFilter.entries, key = { it.name }) { f ->
-                TalkoraFilterPill(
-                    label = f.label,
-                    selected = uiState.filter == f,
-                    badgeCount = if (f == CallHistoryFilter.MISSED) uiState.missedCount else 0,
-                    onClick = { onSelectFilter(f) },
-                )
-            }
-        }
+        com.talkora.ui.components.GlassFolderTabs(
+            tabs = CallHistoryFilter.entries.map {
+                com.talkora.ui.components.FolderTab(it.name, it.label, if (it == CallHistoryFilter.MISSED) uiState.missedCount else 0)
+            },
+            selectedKey = uiState.filter.name,
+            onSelect = { onSelectFilter(CallHistoryFilter.valueOf(it.key)) },
+            equalWidth = true,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+        )
 
         if (uiState.error != null) {
             TalkoraErrorBanner(

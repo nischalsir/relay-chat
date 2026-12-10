@@ -549,7 +549,7 @@ private fun PackEditor(draft: PackDraft, state: PacksAdminState, vm: PacksAdminV
                         Text("Verified only", style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
                         Text("Only Relay Verified people can download it.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                     }
-                    Switch(draft.verifiedOnly, { v -> vm.change { it.copy(verifiedOnly = v) } }, enabled = !busy)
+                    com.talkora.ui.components.IosSwitch(draft.verifiedOnly, { v -> vm.change { it.copy(verifiedOnly = v) } }, enabled = !busy)
                 }
             }
         }

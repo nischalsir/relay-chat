@@ -103,8 +103,8 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
 
     Column(modifier = Modifier.fillMaxWidth()) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(stripRings, key = { it.owner.value.ifEmpty { "mine" } }) { ring ->
                 val note = if (notesMode) notes[ring.owner] else null
@@ -112,17 +112,17 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                 val showCloseStar = (!ring.mine && ring.hasCloseFriends) || (ring.mine && ring.hasCloseFriends)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(if (notesMode) 88.dp else 76.dp),
+                    modifier = Modifier.width(if (notesMode) 80.dp else 68.dp),
                 ) {
                     // Instagram-style merged Note thought-bubble overlapping the top edge of the circular profile picture.
                     Box(
-                        modifier = Modifier.width(if (notesMode) 88.dp else 76.dp),
+                        modifier = Modifier.width(if (notesMode) 80.dp else 68.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         // Circular story ring + avatar sits beneath the overlapping thought bubble.
                         Box(
                             modifier = Modifier
-                                .padding(top = if (notesMode) 30.dp else 0.dp)
+                                .padding(top = if (notesMode) 26.dp else 0.dp)
                                 .clickable {
                                     when {
                                         notesMode -> if (note != null) viewingOwnNote = true else editingNote = true
@@ -136,7 +136,7 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                             val ringShape = if (note?.gif != null) RoundedCornerShape(20.dp) else CircleShape
                             Box(
                                 Modifier
-                                    .size(68.dp)
+                                    .size(62.dp)
                                     .border(
                                         width = 2.5.dp,
                                         color = when {
@@ -150,7 +150,7 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                                     )
                                     .padding(4.dp),
                             ) {
-                                NoteFace(name = ring.name, photo = ring.photo, gif = note?.gif, size = 60.dp)
+                                NoteFace(name = ring.name, photo = ring.photo, gif = note?.gif, size = 54.dp)
                             }
                             if (ring.mine && !notesMode) {
                                 Box(
@@ -227,10 +227,10 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
                         .width(88.dp)
                         .clickable { viewingNote = Triple(friend.user, friend.name, friend.photo to note) },
                 ) {
-                    Box(modifier = Modifier.width(88.dp), contentAlignment = Alignment.TopCenter) {
-                        Box(modifier = Modifier.padding(top = 30.dp)) {
-                            Box(Modifier.size(68.dp).padding(4.dp)) {
-                                NoteFace(name = friend.name, photo = friend.photo, gif = note.gif, size = 60.dp)
+                    Box(modifier = Modifier.width(80.dp), contentAlignment = Alignment.TopCenter) {
+                        Box(modifier = Modifier.padding(top = 26.dp)) {
+                            Box(Modifier.size(62.dp).padding(4.dp)) {
+                                NoteFace(name = friend.name, photo = friend.photo, gif = note.gif, size = 54.dp)
                             }
                             if (note.isCloseFriends) {
                                 Box(

@@ -255,15 +255,16 @@ fun FriendsScreen(
     }
 
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // The kit's Contacts bar: glass buttons either side, the title in the middle.
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp).height(44.dp),
         ) {
-            Text("Friends", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SoftCircleIconButton(icon = TalkoraIcons.QrCode, contentDescription = "My code", onClick = onMyCode)
-                SoftCircleIconButton(icon = TalkoraIcons.PersonAdd, contentDescription = "Add friend", onClick = onAddFriend)
-            }
+            SoftCircleIconButton(icon = TalkoraIcons.QrCode, contentDescription = "My code", onClick = onMyCode, modifier = Modifier.align(Alignment.CenterStart))
+            Text(
+                "Friends", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = colors.textPrimary, modifier = Modifier.align(Alignment.Center),
+            )
+            SoftCircleIconButton(icon = TalkoraIcons.PersonAdd, contentDescription = "Add friend", onClick = onAddFriend, modifier = Modifier.align(Alignment.CenterEnd))
         }
         state.error?.let { err ->
             com.talkora.ui.components.TalkoraErrorBanner(
@@ -294,18 +295,16 @@ fun FriendsScreen(
             ) {
                 item(key = "stories") { stories() }
                 item(key = "tabs") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        com.talkora.ui.components.TalkoraFilterPill(
-                            label = "Friends", selected = !activeShowRequests, compact = true, onClick = { setShowRequests(false) },
-                        )
-                        com.talkora.ui.components.TalkoraFilterPill(
-                            label = "Requests", selected = activeShowRequests, compact = true,
-                            badgeCount = state.incoming.size, onClick = { setShowRequests(true) },
-                        )
-                    }
+                    com.talkora.ui.components.GlassFolderTabs(
+                        tabs = listOf(
+                            com.talkora.ui.components.FolderTab("friends", "Friends"),
+                            com.talkora.ui.components.FolderTab("requests", "Requests", state.incoming.size),
+                        ),
+                        selectedKey = if (activeShowRequests) "requests" else "friends",
+                        onSelect = { setShowRequests(it.key == "requests") },
+                        equalWidth = true,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
+                    )
                 }
                 if (activeShowRequests) {
                     item(key = "h-in") { Header(if (state.incoming.isEmpty()) "Received" else "Received (${state.incoming.size})") }

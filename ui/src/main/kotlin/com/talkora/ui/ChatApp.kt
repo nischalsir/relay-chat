@@ -725,7 +725,7 @@ private fun AuthenticatedAppShell(
                                 val savedAccounts by switchVm.accounts.collectAsStateWithLifecycle()
                                 val canAddMore by switchVm.canAddMore.collectAsStateWithLifecycle()
                                 var showSwitcher by remember { mutableStateOf(false) }
-                                ProfileScreen(
+                                com.talkora.ui.components.GroupedPage { ProfileScreen(
                                     uiState = profileState,
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
                                     onRemoveSong = { profileVm.setProfileSong(null) },
@@ -751,7 +751,7 @@ private fun AuthenticatedAppShell(
                                     onClaimReferral = profileVm::claimReferral,
                                     onLoadPasskeys = profileVm::loadPasskeys,
                                     onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
-                                )
+                                ) }
                                 if (showSwitcher) {
                                     com.talkora.ui.profile.SwitchAccountSheet(
                                         accounts = savedAccounts,
@@ -771,6 +771,8 @@ private fun AuthenticatedAppShell(
                         onSelectTab = { selectedTab = it },
                         friendRequests = friendsState.incoming.size,
                         missedCalls = callsState.lastMissedAt > missedSeen,
+                        onSearch = { navController.navigate(Routes.SEARCH) },
+                        page = if (selectedTab == MainNavTab.SETTINGS) TalkoraTheme.colors.groupedBackground else TalkoraTheme.colors.background,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }

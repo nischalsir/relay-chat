@@ -3,6 +3,7 @@ package com.talkora.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -52,6 +56,27 @@ import com.talkora.ui.theme.TalkoraTheme
 /** True inside a [SettingsSectionCard]: rows there wear coloured tiles. */
 private val LocalInCard = compositionLocalOf { false }
 
+/** True on a [GroupedPage]: cards there turn white on the grey page, as in the kit's grouped lists. */
+val LocalGroupedPage = compositionLocalOf { false }
+
+/** The colour a page should paint behind its content: grey on a [GroupedPage], else the plain background. */
+val pageBackground: Color
+    @Composable get() = if (LocalGroupedPage.current) TalkoraTheme.colors.groupedBackground else TalkoraTheme.colors.background
+
+/**
+ * A grouped page: the kit's grey ground with white cards on it (settings, info pages). Wraps a whole screen;
+ * every [SettingsSectionCard] inside picks the card colour.
+ */
+@Composable
+fun GroupedPage(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalGroupedPage provides true) {
+        Box(modifier.fillMaxSize().background(TalkoraTheme.colors.groupedBackground)) { content() }
+    }
+}
+
+/** The kit's grouped-card corner. */
+val GroupedCardShape = RoundedCornerShape(26.dp)
+
 /** A group of settings: a small heading, then its rows on one rounded card. */
 @Composable
 fun SettingsSectionCard(
@@ -64,12 +89,12 @@ fun SettingsSectionCard(
     Column(modifier = modifier.fillMaxWidth()) {
         if (title != null) SettingsHeading(title)
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = colors.surfaceSubtle,
+            shape = GroupedCardShape,
+            color = if (LocalGroupedPage.current) colors.groupedCard else colors.surfaceSubtle,
             modifier = Modifier.fillMaxWidth(),
         ) {
             CompositionLocalProvider(LocalInCard provides true) {
-                Column(Modifier.padding(vertical = 4.dp), content = content)
+                Column(content = content)
             }
         }
         if (footer != null) {
@@ -77,21 +102,20 @@ fun SettingsSectionCard(
                 text = footer,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
             )
         }
     }
 }
 
-/** The small capital heading over a group. */
+/** The heading over a group: the kit's sentence-case section title, in a quiet grey. */
 @Composable
 fun SettingsHeading(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
-        fontWeight = FontWeight.SemiBold,
-        color = TalkoraTheme.colors.textMuted,
-        modifier = modifier.padding(start = 16.dp, bottom = 8.dp),
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = TalkoraTheme.colors.textSecondary,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 7.dp),
     )
 }
 
@@ -116,18 +140,17 @@ fun SettingsRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (inCard) 58.dp else 52.dp)
+                .heightIn(min = 52.dp)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RowIcon(icon, inCard, destructive, tone)
-            Spacer(Modifier.width(if (inCard) 14.dp else 16.dp))
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
                     color = titleColor,
                 )
                 if (subtitle != null) {
@@ -179,23 +202,22 @@ fun SettingsToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (inCard) 58.dp else 52.dp)
+                .heightIn(min = 52.dp)
                 .clickable(enabled = enabled) { onCheckedChange(!checked) }
                 .semantics {
                     role = Role.Switch
                     stateDescription = if (checked) "On" else "Off"
                 }
-                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
                 .alpha(if (enabled) 1f else 0.45f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RowIcon(icon, inCard, destructive = false, tone = tone)
-            Spacer(Modifier.width(if (inCard) 14.dp else 16.dp))
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
                     color = colors.textPrimary,
                 )
                 if (subtitle != null) {
@@ -208,34 +230,100 @@ fun SettingsToggleRow(
                 }
             }
             Spacer(Modifier.width(10.dp))
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = colors.accent,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = colors.dashedBorder,
-                    uncheckedBorderColor = Color.Transparent,
-                    disabledCheckedTrackColor = colors.accent.copy(alpha = 0.5f),
-                    disabledUncheckedTrackColor = colors.dashedBorder.copy(alpha = 0.5f),
-                    disabledUncheckedBorderColor = Color.Transparent,
-                ),
-            )
+            IosSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
         if (showDivider) RowDivider(inCard)
     }
 }
 
+/**
+ * The kit's switch: a 64×28 capsule with a 39×24 pill knob that slides across, green when on.
+ * With [onCheckedChange] null the row around it takes the tap.
+ */
+@Composable
+fun IosSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onColor: Color = TalkoraTheme.colors.toggleOn,
+) {
+    val colors = TalkoraTheme.colors
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 600f),
+        label = "switch",
+    )
+    val off = if (colors.isDark) Color(0xFF787880).copy(alpha = 0.36f) else Color(0xFF787880).copy(alpha = 0.2f)
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .size(width = 64.dp, height = 28.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(lerp(off, onColor, progress))
+            .then(
+                if (onCheckedChange != null) Modifier
+                    .clickable(enabled = enabled) { onCheckedChange(!checked) }
+                    .semantics {
+                        role = Role.Switch
+                        stateDescription = if (checked) "On" else "Off"
+                    }
+                else Modifier,
+            )
+            .padding(2.dp),
+    ) {
+        Box(
+            Modifier
+                .offset(x = (21.dp) * progress)
+                .size(width = 39.dp, height = 24.dp)
+                .shadow(1.5.dp, androidx.compose.foundation.shape.CircleShape)
+                .background(Color.White, androidx.compose.foundation.shape.CircleShape),
+        )
+    }
+}
+
+/**
+ * The kit's action row ("Set Emoji Status", "Add Account"): an accent icon and an accent label, no chevron.
+ * A short [value] can sit on the right.
+ */
+@Composable
+fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    showDivider: Boolean = false,
+    value: String? = null,
+) {
+    val colors = TalkoraTheme.colors
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(23.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.accent, modifier = Modifier.weight(1f))
+            if (value != null) {
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 1)
+            }
+        }
+        if (showDivider) RowDivider(inCard = true)
+    }
+}
+
 /** In a card, a small coloured tile; elsewhere, a plain icon. */
 @Composable
-fun SettingsTile(icon: ImageVector, tone: Color, size: androidx.compose.ui.unit.Dp = 32.dp) {
+fun SettingsTile(icon: ImageVector, tone: Color, size: androidx.compose.ui.unit.Dp = 30.dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.31f))
+            .clip(RoundedCornerShape(size * 0.25f))
             .background(Brush.verticalGradient(listOf(lerp(tone, Color.White, 0.14f), tone))),
         contentAlignment = Alignment.Center,
     ) {
@@ -261,8 +349,8 @@ private fun RowIcon(icon: ImageVector, inCard: Boolean, destructive: Boolean, to
 @Composable
 private fun RowDivider(inCard: Boolean) {
     HorizontalDivider(
-        color = TalkoraTheme.colors.divider.copy(alpha = 0.7f),
-        thickness = 0.75.dp,
+        color = if (TalkoraTheme.colors.isDark) TalkoraTheme.colors.surfaceBorder.copy(alpha = 0.8f) else TalkoraTheme.colors.surfaceBorder,
+        thickness = 0.5.dp,
         modifier = Modifier.padding(start = if (inCard) 62.dp else 54.dp),
     )
 }

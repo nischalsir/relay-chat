@@ -884,11 +884,7 @@ private fun YouAreVerifiedPage(
                                 Text("HD media by default", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.textPrimary)
                                 Text("Always send photos & videos in HD", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                             }
-                            Switch(
-                                checked = hdDefault,
-                                onCheckedChange = { VerifiedPrefs.setHdDefault(context, myUserId, it) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = VerifiedAccent, checkedThumbColor = Color.White),
-                            )
+                            com.talkora.ui.components.IosSwitch(checked = hdDefault, onCheckedChange = { VerifiedPrefs.setHdDefault(context, myUserId, it) }, onColor = VerifiedAccent)
                         }
 
                         HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))

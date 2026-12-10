@@ -285,11 +285,7 @@ fun MyCodeScreen(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = public,
-                    onCheckedChange = { vm.save(null, it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = colors.accent, checkedThumbColor = colors.onAccent),
-                )
+                com.talkora.ui.components.IosSwitch(checked = public, onCheckedChange = { vm.save(null, it) })
             }
         }
 

@@ -460,14 +460,7 @@ fun ConversationDetailsScreen(
                         color = colors.textSecondary,
                     )
                 }
-                androidx.compose.material3.Switch(
-                    checked = chatLocked,
-                    onCheckedChange = { onToggleLock() },
-                    colors = androidx.compose.material3.SwitchDefaults.colors(
-                        checkedThumbColor = colors.onAccent,
-                        checkedTrackColor = colors.accent,
-                    ),
-                )
+                com.talkora.ui.components.IosSwitch(checked = chatLocked, onCheckedChange = { onToggleLock() })
             }
         }
         if (encryption != null) {

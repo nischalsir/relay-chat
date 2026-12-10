@@ -80,7 +80,7 @@ fun FadedCover(
     contentDescription: String?,
     modifier: Modifier = Modifier,
 ) {
-    val page = TalkoraTheme.colors.background
+    val page = com.talkora.ui.components.pageBackground
     Box(
         modifier = modifier
             .fillMaxWidth()
