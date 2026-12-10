@@ -1,17 +1,10 @@
-<!-- Relay's bubble in gold. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group
-        android:translateX="27"
-        android:translateY="26"
-        android:scaleX="2.25"
-        android:scaleY="2.25">
-        <path
-            android:fillColor="#FFFFD45C"
-            android:fillType="evenOdd"
-            android:pathData="M12,2.5C6.2,2.5 2,6.3 2,11.2c0,2.4 1,4.5 2.6,6l-1.2,3.6c-0.2,0.6 0.3,1.1 0.9,0.9l4,-1.6c1.2,0.4 2.4,0.6 3.7,0.6 5.8,0 10,-4.1 10,-9.1C22,6.3 17.8,2.5 12,2.5zM7.6,10.1H12.4V7.4C12.4,6.9 13,6.6 13.4,7L17.3,10.7C17.6,11 17.6,11.6 17.3,11.9L13.4,15.6C13,16 12.4,15.7 12.4,15.2V12.5H7.6C6.9,12.5 6.4,12 6.4,11.3S6.9,10.1 7.6,10.1z" />
-    </group>
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Relay New Year: the Relay mark (the infinity of two chat bubbles) in gold, on the midnight sky background. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="24%">
+    <bitmap
+        android:src="@drawable/relay_mark"
+        android:tint="#FFFFD45C"
+        android:antialias="true"
+        android:filter="true" />
+</inset>
