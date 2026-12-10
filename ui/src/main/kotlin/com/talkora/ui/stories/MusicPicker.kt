@@ -73,6 +73,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -857,13 +858,23 @@ fun MusicPickerSheet(
                 )
             },
         ) {
+            // The sheet keeps itself above the keyboard, so the room it is given shrinks by the keyboard's height.
+            // As 88% of that room its top rose and fell with every keyboard; as the room less a gap fixed from the
+            // screen height, the top stays put and only the bottom makes way for the keyboard.
+            val topGapPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.12f).roundToPx()
+            }
             val shownTracks = if (query.isBlank() && selectedChip == "Saved") savedTracks else results
             val savedUrls = remember(savedTracks) { savedTracks.mapTo(HashSet()) { it.previewUrl } }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.88f)
+                    .layout { measurable, constraints ->
+                        val height = (constraints.maxHeight - topGapPx).coerceAtLeast(constraints.minHeight)
+                        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
