@@ -601,7 +601,7 @@ fun StoryEditor(
                 "@mention" to MENTION_COLOR,
                 "🎵 Music" to 0xFFF472B6.toInt(),
             )
-            ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22)) {
+            ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22), shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),

@@ -845,7 +845,7 @@ fun MusicPickerSheet(
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = sheetBg,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
             dragHandle = {
                 Box(
                     Modifier
@@ -2317,7 +2317,7 @@ private fun ClipDurationPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color(0xFF1C1E22),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         dragHandle = {
             Box(
                 Modifier

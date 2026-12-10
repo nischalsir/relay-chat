@@ -107,40 +107,42 @@ fun LockedChatsScreen(vm: LockedChatsViewModel, onBack: () -> Unit, onOpen: (Con
         LockedCover("Locked chats", "Unlock to see your locked chats.", onUnlocked = { AppLockState.chatsOpen.value = true })
         return
     }
-    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) {
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Locked chats", onBack = onBack) }
-        if (chats.isEmpty()) {
-            TalkoraEmptyState(
-                icon = TalkoraIcons.Lock,
-                title = "No locked chats",
-                subtitle = "Open a chat, tap ⋯ and choose Lock chat.",
+    com.talkora.ui.components.GroupedPage {
+        Column(Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding()) {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Locked chats", onBack = onBack) }
+            if (chats.isEmpty()) {
+                TalkoraEmptyState(
+                    icon = TalkoraIcons.Lock,
+                    title = "No locked chats",
+                    subtitle = "Open a chat, tap ⋯ and choose Lock chat.",
+                )
+                return@Column
+            }
+            Text(
+                "Their notifications only say “New message”.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
-            return@Column
-        }
-        Text(
-            "Their notifications only say “New message”.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-        )
-        LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(chats, key = { it.id.value }) { chat ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpen(chat.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TalkoraAvatar(name = chat.title, photo = chat.photo, size = 52.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(chat.title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        chat.lastMessage?.let {
-                            Text(
-                                formatLastMessagePreview(it.kind, it.text), style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+            LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(chats, key = { it.id.value }) { chat ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(chat.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TalkoraAvatar(name = chat.title, photo = chat.photo, size = 52.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(chat.title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            chat.lastMessage?.let {
+                                Text(
+                                    formatLastMessagePreview(it.kind, it.text), style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                        if (chat.unreadCount > 0) UnreadCountBadge(chat.unreadCount)
                     }
-                    if (chat.unreadCount > 0) UnreadCountBadge(chat.unreadCount)
                 }
             }
         }

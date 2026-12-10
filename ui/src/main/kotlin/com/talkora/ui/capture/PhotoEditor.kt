@@ -547,7 +547,7 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
             )
         }
         if (choosingEmoji) {
-            ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22)) {
+            ModalBottomSheet(onDismissRequest = { choosingEmoji = false }, containerColor = Color(0xFF1B1D22), shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
                 LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxWidth().height(320.dp).padding(horizontal = 8.dp)) {
                     items(editorEmoji, key = { it }) { e ->
                         Box(

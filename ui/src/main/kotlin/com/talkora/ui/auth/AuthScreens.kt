@@ -314,110 +314,112 @@ fun LoginScreen(
         onSignIn(email, password)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        if (onBack != null) {
-            SoftCircleIconButton(
-                icon = TalkoraIcons.Back,
-                contentDescription = "Back",
-                onClick = onBack,
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            if (onBack != null) {
+                SoftCircleIconButton(
+                    icon = TalkoraIcons.Back,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                )
+                Spacer(Modifier.height(24.dp))
+            } else {
+                TalkoraLogo(size = 48.dp)
+                Spacer(Modifier.height(20.dp))
+            }
+            Text(
+                text = "Welcome back",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Sign in to continue your conversations.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
             )
             Spacer(Modifier.height(24.dp))
-        } else {
-            TalkoraLogo(size = 48.dp)
-            Spacer(Modifier.height(20.dp))
-        }
-        Text(
-            text = "Welcome back",
-            style = MaterialTheme.typography.headlineLarge,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Sign in to continue your conversations.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(24.dp))
 
-        FormMessage(
-            error = uiState.error,
-            info = uiState.infoMessage,
-            onDismiss = onDismissError,
-        )
+            FormMessage(
+                error = uiState.error,
+                info = uiState.infoMessage,
+                onDismiss = onDismissError,
+            )
 
-        SoftPillTextField(
-            value = email,
-            onValueChange = {
-                email = it
-                if (emailError != null) emailError = null
-            },
-            label = "Email",
-            placeholder = "you@example.com",
-            errorText = emailError,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Next,
-            ),
-        )
-        Spacer(Modifier.height(14.dp))
-        SoftPillPasswordField(
-            value = password,
-            onValueChange = {
-                password = it
-                if (passwordError != null) passwordError = null
-            },
-            label = "Password",
-            placeholder = "Enter your password",
-            errorText = passwordError,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-        )
+            SoftPillTextField(
+                value = email,
+                onValueChange = {
+                    email = it
+                    if (emailError != null) emailError = null
+                },
+                label = "Email",
+                placeholder = "you@example.com",
+                errorText = emailError,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                ),
+            )
+            Spacer(Modifier.height(14.dp))
+            SoftPillPasswordField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    if (passwordError != null) passwordError = null
+                },
+                label = "Password",
+                placeholder = "Enter your password",
+                errorText = passwordError,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+            )
 
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            TextButton(
-                enabled = !uiState.loading,
-                onClick = onForgotPassword,
-            ) {
-                Text(
-                    text = "Forgot password?",
-                    color = colors.accent,
-                    style = MaterialTheme.typography.labelLarge,
-                )
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                TextButton(
+                    enabled = !uiState.loading,
+                    onClick = onForgotPassword,
+                ) {
+                    Text(
+                        text = "Forgot password?",
+                        color = colors.accent,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
+
+            Spacer(Modifier.height(12.dp))
+            PrimaryPillButton(
+                text = "Sign in",
+                loading = uiState.loading,
+                onClick = { submit() },
+            )
+            Spacer(Modifier.height(12.dp))
+            SecondaryPillButton(
+                text = "Sign in with passkey",
+                enabled = !uiState.loading,
+                onClick = onSignInWithPasskey,
+            )
+
+            Spacer(Modifier.height(16.dp))
+            SwitchPrompt(
+                question = "New to Relay?",
+                action = "Create account",
+                enabled = !uiState.loading,
+                onClick = onCreateAccount,
+            )
         }
-
-        Spacer(Modifier.height(12.dp))
-        PrimaryPillButton(
-            text = "Sign in",
-            loading = uiState.loading,
-            onClick = { submit() },
-        )
-        Spacer(Modifier.height(12.dp))
-        SecondaryPillButton(
-            text = "Sign in with passkey",
-            enabled = !uiState.loading,
-            onClick = onSignInWithPasskey,
-        )
-
-        Spacer(Modifier.height(16.dp))
-        SwitchPrompt(
-            question = "New to Relay?",
-            action = "Create account",
-            enabled = !uiState.loading,
-            onClick = onCreateAccount,
-        )
     }
 }
 
@@ -456,102 +458,104 @@ fun RegisterScreen(
         onRegister(email, password, confirmPassword)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Back,
-            contentDescription = "Back",
-            onClick = onBack,
-        )
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = "Create account",
-            style = MaterialTheme.typography.headlineLarge,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Use your email and a strong password to get started.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(24.dp))
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            SoftCircleIconButton(
+                icon = TalkoraIcons.Back,
+                contentDescription = "Back",
+                onClick = onBack,
+            )
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "Create account",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Use your email and a strong password to get started.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(24.dp))
 
-        FormMessage(
-            error = uiState.error,
-            onDismiss = onDismissError,
-        )
+            FormMessage(
+                error = uiState.error,
+                onDismiss = onDismissError,
+            )
 
-        SoftPillTextField(
-            value = email,
-            onValueChange = {
-                email = it
-                if (emailError != null) emailError = null
-            },
-            label = "Email",
-            placeholder = "you@example.com",
-            errorText = emailError,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Next,
-            ),
-        )
-        Spacer(Modifier.height(14.dp))
-        SoftPillPasswordField(
-            value = password,
-            onValueChange = {
-                password = it
-                if (passwordError != null) passwordError = null
-            },
-            label = "Password",
-            placeholder = "At least 8 characters",
-            isError = passwordWeak,
-            errorText = passwordError,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Next,
-            ),
-        )
-        PasswordChecklist(password, personal)
-        Spacer(Modifier.height(14.dp))
-        SoftPillPasswordField(
-            value = confirmPassword,
-            onValueChange = {
-                confirmPassword = it
-                confirmTouched = true
-            },
-            label = "Confirm password",
-            placeholder = "Repeat password",
-            errorText = confirmError,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-        )
+            SoftPillTextField(
+                value = email,
+                onValueChange = {
+                    email = it
+                    if (emailError != null) emailError = null
+                },
+                label = "Email",
+                placeholder = "you@example.com",
+                errorText = emailError,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                ),
+            )
+            Spacer(Modifier.height(14.dp))
+            SoftPillPasswordField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    if (passwordError != null) passwordError = null
+                },
+                label = "Password",
+                placeholder = "At least 8 characters",
+                isError = passwordWeak,
+                errorText = passwordError,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Next,
+                ),
+            )
+            PasswordChecklist(password, personal)
+            Spacer(Modifier.height(14.dp))
+            SoftPillPasswordField(
+                value = confirmPassword,
+                onValueChange = {
+                    confirmPassword = it
+                    confirmTouched = true
+                },
+                label = "Confirm password",
+                placeholder = "Repeat password",
+                errorText = confirmError,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+            )
 
-        Spacer(Modifier.height(24.dp))
-        PrimaryPillButton(
-            text = "Continue",
-            loading = uiState.loading,
-            onClick = { submit() },
-        )
+            Spacer(Modifier.height(24.dp))
+            PrimaryPillButton(
+                text = "Continue",
+                loading = uiState.loading,
+                onClick = { submit() },
+            )
 
-        Spacer(Modifier.height(16.dp))
-        SwitchPrompt(
-            question = "Already have an account?",
-            action = "Sign in",
-            enabled = !uiState.loading,
-            onClick = onSignInClick,
-        )
+            Spacer(Modifier.height(16.dp))
+            SwitchPrompt(
+                question = "Already have an account?",
+                action = "Sign in",
+                enabled = !uiState.loading,
+                onClick = onSignInClick,
+            )
+        }
     }
 }
 
@@ -583,85 +587,87 @@ fun VerifyEmailScreen(
     val canResend = ResendSchedule.canSend(resendState, nowMillis) && !uiState.loading && !resending
     val resendLabel = ResendSchedule.label(resendState, nowMillis)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            TextButton(
-                enabled = !uiState.loading,
-                onClick = onSignOut,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
             ) {
-                Text(
-                    text = "Sign out",
-                    color = colors.textSecondary,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Verify your email",
-            style = MaterialTheme.typography.headlineLarge,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Enter the 6-digit code we sent to $email. Don't see it? Check your spam or junk folder.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(24.dp))
-
-        FormMessage(
-            error = uiState.error,
-            info = uiState.infoMessage,
-            onDismiss = onDismissError,
-        )
-
-        SoftPillTextField(
-            value = code,
-            onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
-            label = "Verification code",
-            placeholder = "000000",
-            supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { if (!uiState.loading && complete) onVerify(code) }),
-        )
-
-        Spacer(Modifier.height(24.dp))
-        PrimaryPillButton(
-            text = "Verify email",
-            loading = uiState.loading && !resending,
-            enabled = complete && !resending,
-            onClick = { onVerify(code) },
-        )
-        Spacer(Modifier.height(12.dp))
-        SecondaryPillButton(
-            text = resendLabel,
-            enabled = canResend,
-            onClick = {
-                resending = true
-                onResend {
-                    resending = false
-                    val now = System.currentTimeMillis()
-                    nowMillis = now
-                    resendState = ResendSchedule.recordSent(context, email, resendState, now)
+                TextButton(
+                    enabled = !uiState.loading,
+                    onClick = onSignOut,
+                ) {
+                    Text(
+                        text = "Sign out",
+                        color = colors.textSecondary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
-            },
-        )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Verify your email",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Enter the 6-digit code we sent to $email. Don't see it? Check your spam or junk folder.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            FormMessage(
+                error = uiState.error,
+                info = uiState.infoMessage,
+                onDismiss = onDismissError,
+            )
+
+            SoftPillTextField(
+                value = code,
+                onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
+                label = "Verification code",
+                placeholder = "000000",
+                supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { if (!uiState.loading && complete) onVerify(code) }),
+            )
+
+            Spacer(Modifier.height(24.dp))
+            PrimaryPillButton(
+                text = "Verify email",
+                loading = uiState.loading && !resending,
+                enabled = complete && !resending,
+                onClick = { onVerify(code) },
+            )
+            Spacer(Modifier.height(12.dp))
+            SecondaryPillButton(
+                text = resendLabel,
+                enabled = canResend,
+                onClick = {
+                    resending = true
+                    onResend {
+                        resending = false
+                        val now = System.currentTimeMillis()
+                        nowMillis = now
+                        resendState = ResendSchedule.recordSent(context, email, resendState, now)
+                    }
+                },
+            )
+        }
     }
     LaunchedEffect(uiState.loading) {
         if (!uiState.loading && resending) resending = false
@@ -726,118 +732,120 @@ fun ResetPasswordScreen(
         onResetPassword(sentTo, code, newPassword)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        SoftCircleIconButton(
-            icon = TalkoraIcons.Back,
-            contentDescription = "Back",
-            onClick = onBack,
-        )
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = "Reset password",
-            style = MaterialTheme.typography.headlineLarge,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = if (sentTo == null) {
-                "Enter your account email and we'll send you a reset code."
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            SoftCircleIconButton(
+                icon = TalkoraIcons.Back,
+                contentDescription = "Back",
+                onClick = onBack,
+            )
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "Reset password",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (sentTo == null) {
+                    "Enter your account email and we'll send you a reset code."
+                } else {
+                    "Enter the 6-digit code sent to $sentTo and choose a new password."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            FormMessage(
+                error = uiState.error,
+                info = uiState.infoMessage,
+                onDismiss = onDismissError,
+            )
+
+            if (sentTo == null) {
+                SoftPillTextField(
+                    value = email,
+                    onValueChange = {
+                        email = it
+                        if (emailError != null) emailError = null
+                    },
+                    label = "Email",
+                    placeholder = "you@example.com",
+                    errorText = emailError,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitEmail() }),
+                )
+                Spacer(Modifier.height(24.dp))
+                PrimaryPillButton(
+                    text = "Send reset code",
+                    loading = uiState.loading,
+                    onClick = { submitEmail() },
+                )
             } else {
-                "Enter the 6-digit code sent to $sentTo and choose a new password."
-            },
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(24.dp))
-
-        FormMessage(
-            error = uiState.error,
-            info = uiState.infoMessage,
-            onDismiss = onDismissError,
-        )
-
-        if (sentTo == null) {
-            SoftPillTextField(
-                value = email,
-                onValueChange = {
-                    email = it
-                    if (emailError != null) emailError = null
-                },
-                label = "Email",
-                placeholder = "you@example.com",
-                errorText = emailError,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { submitEmail() }),
-            )
-            Spacer(Modifier.height(24.dp))
-            PrimaryPillButton(
-                text = "Send reset code",
-                loading = uiState.loading,
-                onClick = { submitEmail() },
-            )
-        } else {
-            val personal = remember(sentTo) {
-                (PasswordRules.personalWords(sentTo) + extraPersonalWords(sentTo)).distinct()
+                val personal = remember(sentTo) {
+                    (PasswordRules.personalWords(sentTo) + extraPersonalWords(sentTo)).distinct()
+                }
+                SoftPillTextField(
+                    value = code,
+                    onValueChange = { input ->
+                        code = input.filter { it.isDigit() }.take(6)
+                        if (codeError != null) codeError = null
+                    },
+                    label = "Reset code",
+                    placeholder = "000000",
+                    supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
+                    errorText = codeError,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next,
+                    ),
+                )
+                Spacer(Modifier.height(14.dp))
+                SoftPillPasswordField(
+                    value = newPassword,
+                    onValueChange = {
+                        newPassword = it
+                        if (passwordError != null) passwordError = null
+                    },
+                    label = "New password",
+                    placeholder = "At least 8 characters",
+                    errorText = passwordError,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitReset() }),
+                )
+                PasswordChecklist(newPassword, personal)
+                Spacer(Modifier.height(24.dp))
+                PrimaryPillButton(
+                    text = "Update password",
+                    loading = uiState.loading,
+                    onClick = { submitReset() },
+                )
+                Spacer(Modifier.height(12.dp))
+                SecondaryPillButton(
+                    text = if (cooldown > 0) "Resend code (${cooldown}s)" else "Resend code",
+                    enabled = !uiState.loading && cooldown == 0,
+                    onClick = {
+                        cooldown = 60
+                        onSendCode(sentTo)
+                    },
+                )
             }
-            SoftPillTextField(
-                value = code,
-                onValueChange = { input ->
-                    code = input.filter { it.isDigit() }.take(6)
-                    if (codeError != null) codeError = null
-                },
-                label = "Reset code",
-                placeholder = "000000",
-                supportingText = "Check your spam or junk folder if it doesn't arrive within a minute.",
-                errorText = codeError,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Next,
-                ),
-            )
-            Spacer(Modifier.height(14.dp))
-            SoftPillPasswordField(
-                value = newPassword,
-                onValueChange = {
-                    newPassword = it
-                    if (passwordError != null) passwordError = null
-                },
-                label = "New password",
-                placeholder = "At least 8 characters",
-                errorText = passwordError,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { submitReset() }),
-            )
-            PasswordChecklist(newPassword, personal)
-            Spacer(Modifier.height(24.dp))
-            PrimaryPillButton(
-                text = "Update password",
-                loading = uiState.loading,
-                onClick = { submitReset() },
-            )
-            Spacer(Modifier.height(12.dp))
-            SecondaryPillButton(
-                text = if (cooldown > 0) "Resend code (${cooldown}s)" else "Resend code",
-                enabled = !uiState.loading && cooldown == 0,
-                onClick = {
-                    cooldown = 60
-                    onSendCode(sentTo)
-                },
-            )
         }
     }
 }
@@ -873,189 +881,191 @@ fun ProfileSetupScreen(
     val usernameError = uiState.setupFieldErrors[SetupField.USERNAME]
         ?: if (uiState.usernameAvailability == UsernameAvailability.TAKEN) usernameTakenMessage else null
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+    com.talkora.ui.components.GroupedPage {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            Text(
-                text = "Set up profile",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onSignOut) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "Sign out",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accent,
+                    text = "Set up profile",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Pick a unique username so friends can find and message you.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(24.dp))
-
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            DashedAvatarPicker(
-                name = avatarName,
-                photo = null,
-                localUri = uiState.pickedAvatarUri,
-                onClick = { if (!uiState.loading) pickAvatar() },
-            )
-        }
-        if (uiState.photoError != null) {
-            Spacer(Modifier.height(10.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                FieldError(message = uiState.photoError)
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-
-        // Screen order matches Flutter's profile_setup_screen.dart: Name -> Username -> Bio
-        SoftPillTextField(
-            value = displayName,
-            onValueChange = {
-                displayName = it.take(50)
-                onClearFieldError(SetupField.NAME)
-            },
-            label = "Name",
-            placeholder = "Name or nickname",
-            errorText = uiState.setupFieldErrors[SetupField.NAME],
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        )
-        Spacer(Modifier.height(14.dp))
-        SoftPillTextField(
-            value = username,
-            onValueChange = { input ->
-                val clean = input.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
-                username = clean
-                onUsernameChange(clean)
-            },
-            label = "Username",
-            placeholder = "username",
-            supportingText = usernameSupporting,
-            errorText = usernameError,
-            trailingContent = when (uiState.usernameAvailability) {
-                UsernameAvailability.NONE -> null
-                UsernameAvailability.CHECKING -> ({
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = colors.textSecondary,
-                        modifier = Modifier.size(18.dp),
+                TextButton(onClick = onSignOut) {
+                    Text(
+                        text = "Sign out",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.accent,
                     )
-                })
-                UsernameAvailability.AVAILABLE -> ({
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(colors.textPrimary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = TalkoraIcons.Check,
-                            contentDescription = "Username available",
-                            tint = colors.background,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                })
-                UsernameAvailability.TAKEN -> ({
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(colors.destructive),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = TalkoraIcons.Close,
-                            contentDescription = "Username taken",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                })
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        )
-        AnimatedVisibility(
-            visible = uiState.usernameSuggestions.isNotEmpty(),
-            enter = expandVertically(tween(TalkoraMotion.EMPHASIZED_MS, easing = TalkoraMotion.EaseOut)) + fadeIn(tween(TalkoraMotion.FAST_MS)),
-            exit = shrinkVertically(tween(TalkoraMotion.FAST_MS)) + fadeOut(tween(TalkoraMotion.FAST_MS)),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp, bottom = 2.dp)) {
-                Text(
-                    text = "Available suggestions",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Pick a unique username so friends can find and message you.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                DashedAvatarPicker(
+                    name = avatarName,
+                    photo = null,
+                    localUri = uiState.pickedAvatarUri,
+                    onClick = { if (!uiState.loading) pickAvatar() },
                 )
-                Spacer(Modifier.height(5.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    uiState.usernameSuggestions.forEach { suggestion ->
-                        Surface(
-                            onClick = {
-                                username = suggestion
-                                onSelectSuggestion(suggestion)
-                            },
-                            shape = CircleShape,
-                            color = colors.surfaceSubtle,
-                            border = BorderStroke(1.dp, colors.surfaceBorder),
+            }
+            if (uiState.photoError != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    FieldError(message = uiState.photoError)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+
+            // Screen order matches Flutter's profile_setup_screen.dart: Name -> Username -> Bio
+            SoftPillTextField(
+                value = displayName,
+                onValueChange = {
+                    displayName = it.take(50)
+                    onClearFieldError(SetupField.NAME)
+                },
+                label = "Name",
+                placeholder = "Name or nickname",
+                errorText = uiState.setupFieldErrors[SetupField.NAME],
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            )
+            Spacer(Modifier.height(14.dp))
+            SoftPillTextField(
+                value = username,
+                onValueChange = { input ->
+                    val clean = input.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
+                    username = clean
+                    onUsernameChange(clean)
+                },
+                label = "Username",
+                placeholder = "username",
+                supportingText = usernameSupporting,
+                errorText = usernameError,
+                trailingContent = when (uiState.usernameAvailability) {
+                    UsernameAvailability.NONE -> null
+                    UsernameAvailability.CHECKING -> ({
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    })
+                    UsernameAvailability.AVAILABLE -> ({
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(colors.textPrimary),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = suggestion,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            Icon(
+                                imageVector = TalkoraIcons.Check,
+                                contentDescription = "Username available",
+                                tint = colors.background,
+                                modifier = Modifier.size(14.dp),
                             )
+                        }
+                    })
+                    UsernameAvailability.TAKEN -> ({
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(colors.destructive),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = TalkoraIcons.Close,
+                                contentDescription = "Username taken",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    })
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            )
+            AnimatedVisibility(
+                visible = uiState.usernameSuggestions.isNotEmpty(),
+                enter = expandVertically(tween(TalkoraMotion.EMPHASIZED_MS, easing = TalkoraMotion.EaseOut)) + fadeIn(tween(TalkoraMotion.FAST_MS)),
+                exit = shrinkVertically(tween(TalkoraMotion.FAST_MS)) + fadeOut(tween(TalkoraMotion.FAST_MS)),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp, bottom = 2.dp)) {
+                    Text(
+                        text = "Available suggestions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        uiState.usernameSuggestions.forEach { suggestion ->
+                            Surface(
+                                onClick = {
+                                    username = suggestion
+                                    onSelectSuggestion(suggestion)
+                                },
+                                shape = CircleShape,
+                                color = colors.surfaceSubtle,
+                                border = BorderStroke(1.dp, colors.surfaceBorder),
+                            ) {
+                                Text(
+                                    text = suggestion,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(if (uiState.usernameSuggestions.isNotEmpty()) 10.dp else 14.dp))
-        SoftPillTextField(
-            value = bio,
-            onValueChange = {
-                bio = it.take(160)
-                onClearFieldError(SetupField.BIO)
-            },
-            label = "Bio (optional)",
-            placeholder = "A short note about you",
-            singleLine = false,
-            maxLines = 3,
-            supportingText = "${bio.length}/160",
-            errorText = uiState.setupFieldErrors[SetupField.BIO],
-        )
-        Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(if (uiState.usernameSuggestions.isNotEmpty()) 10.dp else 14.dp))
+            SoftPillTextField(
+                value = bio,
+                onValueChange = {
+                    bio = it.take(160)
+                    onClearFieldError(SetupField.BIO)
+                },
+                label = "Bio (optional)",
+                placeholder = "A short note about you",
+                singleLine = false,
+                maxLines = 3,
+                supportingText = "${bio.length}/160",
+                errorText = uiState.setupFieldErrors[SetupField.BIO],
+            )
+            Spacer(Modifier.height(24.dp))
 
-        if (uiState.error != null) {
-            FieldError(message = uiState.error)
-            Spacer(Modifier.height(12.dp))
+            if (uiState.error != null) {
+                FieldError(message = uiState.error)
+                Spacer(Modifier.height(12.dp))
+            }
+            PrimaryPillButton(
+                text = "Finish setup",
+                loading = uiState.loading,
+                onClick = { onComplete(username, displayName, bio) },
+            )
         }
-        PrimaryPillButton(
-            text = "Finish setup",
-            loading = uiState.loading,
-            onClick = { onComplete(username, displayName, bio) },
-        )
     }
 }
 

@@ -253,7 +253,7 @@ internal fun InstagramNoteComposerDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.background)
+                .background(colors.groupedBackground)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
@@ -751,7 +751,7 @@ private fun NoteBubbleEditorDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.background)
+                .background(colors.groupedBackground)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
@@ -995,8 +995,9 @@ internal fun NoteGifPickerSheet(onDismiss: () -> Unit, onPick: (NoteGif) -> Unit
     var problem by remember { mutableStateOf<String?>(null) }
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
         Column(Modifier.fillMaxWidth().height(520.dp)) {
             Text(
@@ -1135,7 +1136,7 @@ internal fun OwnNoteSheet(
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = if (colors.isDark) Color(0xFF1C1E22) else colors.surfaceElevated,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         dragHandle = {
             Box(
                 Modifier
@@ -1284,7 +1285,7 @@ internal fun FriendNoteSheet(
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = sheetBg,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         dragHandle = {
             Box(
                 Modifier

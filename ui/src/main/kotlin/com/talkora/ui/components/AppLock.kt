@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -120,13 +121,13 @@ fun LockedCover(title: String, subtitle: String, onUnlocked: () -> Unit, modifie
     Box(
         modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(colors.groupedBackground)
             // Nothing underneath can be touched.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.padding(32.dp)) {
-            Box(Modifier.size(84.dp).background(colors.surfaceSubtle, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(84.dp).background(colors.groupedCard, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(TalkoraIcons.Lock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(36.dp))
             }
             Spacer(Modifier.height(20.dp))
@@ -138,12 +139,7 @@ fun LockedCover(title: String, subtitle: String, onUnlocked: () -> Unit, modifie
                 Text(it, style = MaterialTheme.typography.bodySmall, color = colors.destructive, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(24.dp))
-            Surface(onClick = ::ask, shape = RoundedCornerShape(24.dp), color = colors.accent) {
-                Text(
-                    "Unlock", color = colors.onAccent, style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(horizontal = 36.dp, vertical = 14.dp),
-                )
-            }
+            com.talkora.ui.components.KitPillButton(text = "Unlock", onClick = ::ask, modifier = Modifier.width(200.dp))
         }
     }
 }

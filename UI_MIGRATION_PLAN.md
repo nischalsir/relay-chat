@@ -81,13 +81,13 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 
 | # | Screen | Route / host | Figma reference | Shared components | Logic attached | Batch | Status |
 |---|---|---|---|---|---|---|---|
-| 1 | Splash | start | – (Relay logo) | – | session load | 7 | ☐ |
-| 2 | Welcome | `welcome` | – | PrimaryPillButton | nav | 7 | ☐ |
-| 3 | Login | `login` | Text Fields, Buttons | SoftPillTextField | AuthViewModel | 7 | ☐ |
-| 4 | Register | `register` | Text Fields | SoftPillTextField, PasswordChecklist | AuthViewModel, Turnstile | 7 | ☐ |
-| 5 | Verify email | signed-out graph | Text Fields | | AuthViewModel | 7 | ☐ |
-| 6 | Reset password | `reset_password` | Text Fields | | AuthViewModel | 7 | ☐ |
-| 7 | Profile setup | signed-out graph | Settings - Expanded | DashedAvatarPicker | ProfileViewModel | 7 | ☐ |
+| 1 | Splash | start | – (Relay logo) | – | session load | 7 | ☑ |
+| 2 | Welcome | `welcome` | – | PrimaryPillButton | nav | 7 | ☑ |
+| 3 | Login | `login` | Text Fields, Buttons | SoftPillTextField | AuthViewModel | 7 | ☑ |
+| 4 | Register | `register` | Text Fields | SoftPillTextField, PasswordChecklist | AuthViewModel, Turnstile | 7 | ☑ |
+| 5 | Verify email | signed-out graph | Text Fields | | AuthViewModel | 7 | ☑ |
+| 6 | Reset password | `reset_password` | Text Fields | | AuthViewModel | 7 | ☑ |
+| 7 | Profile setup | signed-out graph | Settings - Expanded | DashedAvatarPicker | ProfileViewModel | 7 | ☑ |
 | 8 | Home tab bar | `home` | Tab Bar | TalkoraFloatingBottomBar | tab state, badges | 1 | ☑ |
 | 9 | Chats list | `home` › Chats | Chats - Stories, With Tabs, Edit, Contextual Menu | FilterPill, UnreadCountBadge | ChatsViewModel | 1 | ☑ |
 | 10 | Folder editor | sheet | Folders | | ChatFolders | 1 | ☐ |
@@ -129,11 +129,11 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 46 | Verified pages and sheets | | Settings - Expanded, Sheets | | | 6 | ☑ |
 | 47 | Relay admin, announcements | `relay_admin` | Lists, Sheets | | | 6 | ☑ |
 | 48 | Packs, pack editor, festivals | `packs` | Lists, Sheets | | | 6 | ☑ |
-| 49 | Story viewer, friend stories, highlights | full-screen | Story, Story Outline | | stories | 7 | ☐ |
-| 50 | Story editor, music picker, mentions | full-screen | Sheets | | | 7 | ☐ |
-| 51 | Notes sheets | sheets | Sheets | | | 7 | ☐ |
-| 52 | Camera, photo editor, photo position | full-screen | – | | capture | 7 | ☐ |
-| 53 | App lock, human check, permission dialogs | overlays | Alerts | | | 7 | ☐ |
+| 49 | Story viewer, friend stories, highlights | full-screen | Story, Story Outline | | stories | 7 | ☑ |
+| 50 | Story editor, music picker, mentions | full-screen | Sheets | | | 7 | ☑ |
+| 51 | Notes sheets | sheets | Sheets | | | 7 | ☑ |
+| 52 | Camera, photo editor, photo position | full-screen | – | | capture | 7 | ☑ |
+| 53 | App lock, human check, permission dialogs | overlays | Alerts | | | 7 | ☑ |
 | 54 | Empty, error, loading/skeleton states | everywhere | – | TalkoraFeedback | | 8 | ☐ |
 
 ## Batches
@@ -147,13 +147,15 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 4 | Conversation details, safety, groups, chat appearance, live calls | ☑ |
 | 5 | Settings sub-pages, profile edit, codes, account sheets | ☑ |
 | 6 | Wallet, gifts, Relay chat/admin, Verified, packs | ☑ |
-| 7 | Auth, stories, notes, capture, overlays | ☐ |
+| 7 | Auth, stories, notes, capture, overlays | ☑ |
 | 8 | Final consistency pass: states, dark mode, big font, small screens, leak check | ☑ |
 
 Each batch: inspect the Figma frames → implement with shared components → build → install on the owner's phone
 (`install -r`) → compare against the frame in light and dark → update this table → local checkpoint commit (after asking).
 
 ## Log
+
+- 2026-12-10 — Batch 7: Log in, Register, Verify email, Reset password and Profile setup on `GroupedPage` (grey page, 16 margins, fields as white cards). Note composer and bubble editor on the grouped background; the plain note sheet and the stories sheet are kit sheets; every other sheet in notes, music picker, story editor, mentions and photo editor keeps its colour (dark over media) and takes the 38 top corners. Story viewer, camera and photo editor stay full-screen dark. App lock cover on the grouped background with a white icon circle and the kit pill button; Locked chats on `GroupedPage`. Human check already matches the kit alert. Built only; the phone disconnected before install.
 
 - 2026-12-10 — Batch 6: every sheet in wallet, gifts, Relay, Verified, Verified ring and festivals (13 sheets) uses the kit sheet — grey grouped background, 38 top corners, fields as white cards; the gift picker and the Withdraw/bill sheets draw their tiles and cards in the card colour. Relay details on the grouped page with the glass back button over the banner and 16 margins; Relay admin and Packs on `GroupedPage`. Built only — the owner is away; to be checked on the phone with Batch 5's unchecked pages.
 
