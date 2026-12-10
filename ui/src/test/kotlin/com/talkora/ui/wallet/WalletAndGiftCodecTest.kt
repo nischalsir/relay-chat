@@ -35,7 +35,7 @@ class WalletAndGiftCodecTest {
         assertEquals(25L, parsed.stars)
         assertEquals("#E11D48", parsed.accentHex)
         assertEquals("Happy birthday!", parsed.note)
-        assertEquals("🌹 Sent Rose (25 ★)", RelayGiftMessage.previewSummary(raw))
+        assertEquals("🌹 Rose · 25 Stars", RelayGiftMessage.previewSummary(raw))
     }
 
     @Test
