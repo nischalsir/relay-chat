@@ -312,10 +312,11 @@ fun GroupInfoScreen(
     var menuFor by remember { mutableStateOf<UserId?>(null) }
     LaunchedEffect(group?.members) { vm.refresh() }
 
+    com.talkora.ui.components.GroupedPage {
     LazyColumn(
-        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         item { SubScreenTopBar("Group info", onBack) }
         item {
@@ -401,6 +402,7 @@ fun GroupInfoScreen(
                 }
             }
         }
+    }
     }
 
     renaming?.let { text ->

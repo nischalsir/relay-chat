@@ -115,6 +115,11 @@ import kotlin.math.roundToInt
 
 // The call screen's own colours: it is always dark, whatever the app's theme.
 private val Ink = Color(0xFF07090D)
+/** The call kit: a near-black page, grey tiles and keys, a blue ring round whoever is talking. */
+private val Page = Color(0xFF0E0F12)
+private val Tile = Color(0xFF232428)
+private val Key = Color(0xFF2C2D31)
+private val Talk = Color(0xFF3E8BFF)
 private val Glass = Color.White.copy(alpha = 0.10f)
 private val GlassEdge = Color.White.copy(alpha = 0.12f)
 private val Answer = Color(0xFF2FD07A)
@@ -348,87 +353,72 @@ private const val CHROME_MS = 4_500L
 
 // Backdrop and the person ------------------------------------------------------------------------------------------
 
-/** The other person's photo, blurred to colour, under a dark veil; or their own colour when there is no photo. */
+/** The kit's flat, near-black call page, with only a faint wash of the person's colour from the top. */
 @Composable
 private fun BoxScope.PersonBackdrop(call: CallState) {
     val hue = remember(call.peer.displayName) { ((call.peer.displayName.hashCode() and 0x7fffffff) % 360).toFloat() }
-    val tint = remember(hue) { Color.hsv(hue, 0.55f, 0.42f) }
-    val drift = rememberInfiniteTransition(label = "drift")
-    val t by drift.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Reverse), label = "t")
-    // Colour first, so there is never a flash of black while the photo loads.
+    val tint = remember(hue) { Color.hsv(hue, 0.5f, 0.38f) }
     Box(
         Modifier.matchParentSize().drawBehind {
-            drawRect(Ink)
-            drawCircle(
-                Brush.radialGradient(listOf(tint.copy(alpha = 0.85f), Color.Transparent), center = Offset(size.width * (0.2f + 0.6f * t), size.height * 0.28f), radius = size.width * 1.1f),
-                radius = size.width * 1.1f, center = Offset(size.width * (0.2f + 0.6f * t), size.height * 0.28f),
-            )
-            drawCircle(
-                Brush.radialGradient(listOf(tint.copy(alpha = 0.45f), Color.Transparent), center = Offset(size.width * (0.9f - 0.5f * t), size.height * 0.85f), radius = size.width),
-                radius = size.width, center = Offset(size.width * (0.9f - 0.5f * t), size.height * 0.85f),
-            )
+            drawRect(Page)
+            drawRect(Brush.verticalGradient(listOf(tint.copy(alpha = 0.28f), Color.Transparent), endY = size.height * 0.55f))
         },
-    )
-    val photo = call.peer.photo
-    if (photo != null) {
-        val blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        AsyncImage(
-            model = photo,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize().scale(1.25f)
-                .then(if (blurs) Modifier.blur(70.dp) else Modifier)
-                .alpha(if (blurs) 0.62f else 0.22f),
-        )
-    }
-    Box(
-        Modifier.matchParentSize().background(
-            Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.30f),
-                0.45f to Color.Black.copy(alpha = 0.18f),
-                1f to Color.Black.copy(alpha = 0.86f),
-            ),
-        ),
     )
 }
 
-/** The big picture of the person, their name, and how the call is going. */
+/** The kit's person tile: a grey rounded card with their picture, a name chip, and a blue ring while the call is live. */
 @Composable
 private fun PersonStage(call: CallState, statusText: String, modifier: Modifier = Modifier) {
     val ringing = call.phase == CallPhase.INCOMING_RINGING || call.phase == CallPhase.OUTGOING_RINGING || call.phase == CallPhase.CONNECTING
-    Column(modifier.padding(horizontal = 28.dp).padding(bottom = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
-            if (ringing) RingWaves(Modifier.matchParentSize()) else if (call.phase == CallPhase.ACTIVE && !call.micMuted) Breath(Modifier.matchParentSize())
-            Box(
-                Modifier.size(156.dp).border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.22f)), CircleShape).padding(5.dp),
-            ) {
-                TalkoraAvatar(name = call.peer.displayName, photo = call.peer.photo, size = 146.dp)
-            }
-            if (call.micMuted && call.phase != CallPhase.INCOMING_RINGING && call.phase != CallPhase.ENDED) {
-                Box(
-                    Modifier.align(Alignment.Center).offset(x = 54.dp, y = 54.dp).size(38.dp).clip(CircleShape)
-                        .background(Color.White).border(3.dp, Ink.copy(alpha = 0.6f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(TalkoraIcons.MicOff, contentDescription = "Your microphone is off", tint = Ink, modifier = Modifier.size(18.dp))
+    val talking = call.phase == CallPhase.ACTIVE
+    val ring by animateFloatAsState(if (talking) 1f else 0f, tween(TalkoraMotion.STANDARD_MS), label = "ring")
+    Column(modifier.padding(horizontal = 16.dp).padding(bottom = 132.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.9f)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Tile)
+                .border(
+                    BorderStroke(if (ring > 0f) 2.5.dp else 1.dp, androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.08f), Talk, ring)),
+                    RoundedCornerShape(22.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
+                if (ringing) RingWaves(Modifier.matchParentSize()) else if (talking && !call.micMuted) Breath(Modifier.matchParentSize())
+                TalkoraAvatar(name = call.peer.displayName, photo = call.peer.photo, size = 132.dp)
+                if (call.micMuted && call.phase != CallPhase.INCOMING_RINGING && call.phase != CallPhase.ENDED) {
+                    Box(
+                        Modifier.align(Alignment.Center).offset(x = 48.dp, y = 48.dp).size(36.dp).clip(CircleShape)
+                            .background(Color.White).border(3.dp, Tile, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TalkoraIcons.MicOff, contentDescription = "Your microphone is off", tint = Ink, modifier = Modifier.size(17.dp))
+                    }
                 }
             }
+            // The name chip along the bottom of the tile.
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.45f),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+            ) {
+                Text(
+                    call.peer.displayName,
+                    color = if (talking) Talk.copy(alpha = 0.95f).let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.35f) } else Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 220.dp).padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
         }
-        Text(
-            text = call.peer.displayName,
-            color = Color.White,
-            fontSize = 34.sp,
-            lineHeight = 38.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.6).sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(18.dp))
         StatusLine(call, statusText)
         if (call.video && call.phase == CallPhase.ACTIVE && !call.remoteVideoOn) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text("Their camera is off", style = MaterialTheme.typography.bodyMedium, color = Soft)
         }
     }
@@ -527,7 +517,7 @@ private fun TopRow(call: CallState, statusText: String, overPicture: Boolean, on
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (call.phase != CallPhase.INCOMING_RINGING && call.phase != CallPhase.ENDED) {
-            GlassCircle(TalkoraIcons.ChevronDown, "Minimize call", onMinimize)
+            GlassCircle(TalkoraIcons.Back, "Minimize call", onMinimize)
         } else {
             Spacer(Modifier.size(44.dp))
         }
@@ -554,16 +544,19 @@ private fun TopRow(call: CallState, statusText: String, overPicture: Boolean, on
                     }
                 }
             } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.semantics(mergeDescendants = true) {},
-                ) {
-                    Icon(TalkoraIcons.Lock, contentDescription = null, tint = Soft, modifier = Modifier.size(13.dp))
+                // The kit's header: who, and under it that the call is private.
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics(mergeDescendants = true) {}) {
                     Text(
-                        if (call.video) "Relay video · end-to-end encrypted" else "Relay call · end-to-end encrypted",
-                        color = Soft, style = MaterialTheme.typography.labelMedium,
+                        call.peer.displayName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp),
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(TalkoraIcons.Lock, contentDescription = null, tint = Soft, modifier = Modifier.size(11.dp))
+                        Text(
+                            if (call.video) "Relay video · encrypted" else "Relay call · encrypted",
+                            color = Soft, style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }
@@ -614,7 +607,7 @@ private fun SharingCard(onStop: () -> Unit, modifier: Modifier) {
 
 // Bottom: voice ----------------------------------------------------------------------------------------------------
 
-/** A voice call's controls: a row of square keys on frosted glass, and a wide red bar to hang up. */
+/** A voice call's controls, as in the kit: one row of round grey keys with their names, and a red End Call. */
 @Composable
 private fun VoiceDeck(
     call: CallState,
@@ -625,44 +618,35 @@ private fun VoiceDeck(
     onShareScreen: () -> Unit,
     onEnd: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(34.dp),
-        color = Color.Black.copy(alpha = 0.28f),
-        border = BorderStroke(1.dp, GlassEdge),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                val (routeIcon, routeLabel) = routeLook(call.audioRoute)
-                DeckKey(routeIcon, routeLabel, on = call.audioRoute == AudioRoute.SPEAKER, onClick = onCycleAudioRoute)
-                DeckKey(
-                    if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic,
-                    if (call.micMuted) "Unmute" else "Mute",
-                    on = call.micMuted,
-                    onClick = onToggleMic,
-                )
-                if (call.video) {
-                    DeckKey(if (call.cameraOn) TalkoraIcons.Video else TalkoraIcons.VideoOff, "Camera", on = !call.cameraOn, onClick = onToggleCamera)
-                } else {
-                    DeckKey(
-                        TalkoraIcons.Video, "Video",
-                        on = false,
-                        enabled = call.canAddVideo && call.phase == CallPhase.ACTIVE,
-                        onClick = onTurnIntoVideo,
-                    )
-                }
-                if (call.video) {
-                    DeckKey(
-                        if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,
-                        if (call.screenSharing) "Stop share" else "Share",
-                        on = call.screenSharing,
-                        enabled = call.phase == CallPhase.ACTIVE,
-                        onClick = onShareScreen,
-                    )
-                }
-            }
-            EndBar(onEnd)
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+        val (routeIcon, routeLabel) = routeLook(call.audioRoute)
+        DeckKey(routeIcon, routeLabel, on = call.audioRoute == AudioRoute.SPEAKER, onClick = onCycleAudioRoute)
+        if (call.video) {
+            DeckKey(if (call.cameraOn) TalkoraIcons.Video else TalkoraIcons.VideoOff, "Video", on = !call.cameraOn, onClick = onToggleCamera)
+        } else {
+            DeckKey(
+                TalkoraIcons.Video, "Video",
+                on = false,
+                enabled = call.canAddVideo && call.phase == CallPhase.ACTIVE,
+                onClick = onTurnIntoVideo,
+            )
         }
+        DeckKey(
+            if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic,
+            if (call.micMuted) "Unmute" else "Mute",
+            on = call.micMuted,
+            onClick = onToggleMic,
+        )
+        if (call.video) {
+            DeckKey(
+                if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,
+                if (call.screenSharing) "Stop" else "Share",
+                on = call.screenSharing,
+                enabled = call.phase == CallPhase.ACTIVE,
+                onClick = onShareScreen,
+            )
+        }
+        EndKey(onEnd)
     }
 }
 
@@ -677,39 +661,48 @@ private fun routeLook(route: AudioRoute): Pair<ImageVector, String> = when (rout
 private fun DeckKey(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     val press = remember { MutableInteractionSource() }
     val fill by animateFloatAsState(if (on) 1f else 0f, tween(TalkoraMotion.FAST_MS), label = "fill")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.alpha(if (enabled) 1f else 0.38f)) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.width(68.dp).alpha(if (enabled) 1f else 0.38f),
+    ) {
         Surface(
             onClick = onClick,
             enabled = enabled,
             interactionSource = press,
-            shape = RoundedCornerShape(22.dp),
-            color = androidx.compose.ui.graphics.lerp(Glass, Color.White, fill),
-            border = BorderStroke(1.dp, GlassEdge),
-            modifier = Modifier.pressScale(press, pressedScale = 0.92f).size(64.dp).semantics { contentDescription = label },
+            shape = CircleShape,
+            color = androidx.compose.ui.graphics.lerp(Key, Color.White, fill),
+            modifier = Modifier.pressScale(press, pressedScale = 0.9f).size(56.dp).semantics { contentDescription = label },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = androidx.compose.ui.graphics.lerp(Color.White, Ink, fill), modifier = Modifier.size(25.dp))
+                Icon(icon, contentDescription = null, tint = androidx.compose.ui.graphics.lerp(Color.White, Ink, fill), modifier = Modifier.size(24.dp))
             }
         }
-        Text(label, color = Soft, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(label, color = Soft, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
+/** The kit's red End Call key, the same size as the others so the row stays even. */
 @Composable
-private fun EndBar(onEnd: () -> Unit) {
+private fun EndKey(onEnd: () -> Unit) {
     val press = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onEnd,
-        interactionSource = press,
-        shape = RoundedCornerShape(24.dp),
-        color = Hangup,
-        modifier = Modifier.pressScale(press, pressedScale = 0.97f).fillMaxWidth().height(60.dp).semantics { contentDescription = "End call" },
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.width(68.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Icon(TalkoraIcons.PhoneHangup, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("End", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Surface(
+            onClick = onEnd,
+            interactionSource = press,
+            shape = CircleShape,
+            color = Hangup,
+            modifier = Modifier.pressScale(press, pressedScale = 0.9f).size(56.dp).semantics { contentDescription = "End call" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(TalkoraIcons.PhoneHangup, contentDescription = null, tint = Color.White, modifier = Modifier.size(25.dp))
+            }
         }
+        Text("End Call", color = Soft, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -761,7 +754,7 @@ private fun BigRound(icon: ImageVector, label: String, color: Color, glow: Boole
 
 // Bottom: video ----------------------------------------------------------------------------------------------------
 
-/** A video call's controls: one floating bar of round keys over the picture. */
+/** A video call's controls, as in the kit: labelled round keys on a dark rounded panel over the picture. */
 @Composable
 private fun VideoBar(
     call: CallState,
@@ -772,48 +765,19 @@ private fun VideoBar(
     onReactions: () -> Unit,
     onEnd: () -> Unit,
 ) {
-    Surface(shape = CircleShape, color = Color(0xB3111419), border = BorderStroke(1.dp, GlassEdge)) {
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarKey(if (call.cameraOn) TalkoraIcons.Video else TalkoraIcons.VideoOff, if (call.cameraOn) "Turn camera off" else "Turn camera on", on = !call.cameraOn, onClick = onToggleCamera)
-            BarKey(if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic, if (call.micMuted) "Unmute" else "Mute", on = call.micMuted, onClick = onToggleMic)
-            BarKey(
+    Surface(shape = RoundedCornerShape(28.dp), color = Color(0xB3111419), border = BorderStroke(1.dp, GlassEdge)) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+            DeckKey(if (call.cameraOn) TalkoraIcons.Video else TalkoraIcons.VideoOff, "Video", on = !call.cameraOn, onClick = onToggleCamera)
+            DeckKey(if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic, if (call.micMuted) "Unmute" else "Mute", on = call.micMuted, onClick = onToggleMic)
+            DeckKey(
                 if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,
-                if (call.screenSharing) "Stop sharing screen" else "Share screen",
+                if (call.screenSharing) "Stop" else "Share",
                 on = call.screenSharing,
                 enabled = call.phase == CallPhase.ACTIVE,
                 onClick = onShareScreen,
             )
-            BarKey(TalkoraIcons.Smile, "Reactions", on = reactionsOpen, enabled = call.phase == CallPhase.ACTIVE, onClick = onReactions)
-            val press = remember { MutableInteractionSource() }
-            Surface(
-                onClick = onEnd,
-                interactionSource = press,
-                shape = CircleShape,
-                color = Hangup,
-                modifier = Modifier.pressScale(press, pressedScale = 0.9f).width(72.dp).height(54.dp).semantics { contentDescription = "End call" },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(TalkoraIcons.PhoneHangup, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BarKey(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
-    val press = remember { MutableInteractionSource() }
-    val fill by animateFloatAsState(if (on) 1f else 0f, tween(TalkoraMotion.FAST_MS), label = "fill")
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = press,
-        shape = CircleShape,
-        color = androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.12f), Color.White, fill),
-        modifier = Modifier.pressScale(press, pressedScale = 0.9f).size(54.dp).alpha(if (enabled) 1f else 0.38f).semantics { contentDescription = label },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = androidx.compose.ui.graphics.lerp(Color.White, Ink, fill), modifier = Modifier.size(23.dp))
+            DeckKey(TalkoraIcons.Smile, "React", on = reactionsOpen, enabled = call.phase == CallPhase.ACTIVE, onClick = onReactions)
+            EndKey(onEnd)
         }
     }
 }
@@ -913,8 +877,8 @@ private fun BoxScope.CornerPicture(
         Modifier
             .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
             .size(w, h)
-            .graphicsLayer { shadowElevation = 18f; shape = RoundedCornerShape(20.dp); clip = true }
-            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)), RoundedCornerShape(20.dp))
+            .graphicsLayer { shadowElevation = 18f; shape = RoundedCornerShape(18.dp); clip = true }
+            .border(BorderStroke(2.dp, Talk.copy(alpha = 0.85f)), RoundedCornerShape(18.dp))
             .background(Color.Black)
             .pointerInput(containerSize, upper, lower) {
                 detectDragGestures(

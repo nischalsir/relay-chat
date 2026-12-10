@@ -365,38 +365,16 @@ fun AppearanceScreen(
 
 private val WALL_TILE = 92.dp
 
-/** Chat bubble | Wallpaper. */
+/** Chat bubble | Wallpaper, as the kit's glass segmented control with the sliding pill. */
 @Composable
 private fun ThemeTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val colors = TalkoraTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(colors.surfaceSubtle)
-            .padding(4.dp),
-    ) {
-        listOf("Chat bubble", "Wallpaper").forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(if (on) colors.surfaceElevated else Color.Transparent)
-                    .clickable { onSelect(i) }
-                    .padding(vertical = 10.dp)
-                    .semantics { this.selected = on },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (on) colors.textPrimary else colors.textSecondary,
-                )
-            }
-        }
-    }
+    val labels = listOf("Chat bubble", "Wallpaper")
+    com.talkora.ui.components.GlassFolderTabs(
+        tabs = labels.mapIndexed { i, l -> com.talkora.ui.components.FolderTab("$i", l) },
+        selectedKey = "$selected",
+        onSelect = { onSelect(it.key.toInt()) },
+        equalWidth = true,
+    )
 }
 
 /** A round colour swatch for bubble colours. */

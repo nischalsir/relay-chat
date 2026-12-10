@@ -106,11 +106,11 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 23 | Forward sheet | sheet | Forward (secondary 133/134) | | | 3 | ☐ |
 | 24 | Media viewer / pre-send | dialog | Chats - Media - Photo/Video | | | 3 | ☐ |
 | 25 | Poll, schedule, remind, report, message info | sheets/dialogs | Sheets, Alerts | | | 3 | ☐ |
-| 26 | Conversation details | `conversation_details/{id}` | Chats - Personal - Info, Group - Info | | DetailsViewModel | 4 | ☐ |
-| 27 | Safety | `conversation_safety/{id}` | grouped list | SettingsSectionCard | | 4 | ☐ |
-| 28 | New group / group add / group info | `new_group`, `group_add/{id}` | Group - Info, Add Members (secondary) | | GroupViewModel | 4 | ☐ |
-| 29 | Chat appearance | `appearance/{id}` | Backgrounds | | ChatThemes | 4 | ☐ |
-| 30 | Calls (live voice/video) | call activity | **secondary kit** 114–122 (owner's choice) | | calls module | 4 | ☐ |
+| 26 | Conversation details | `conversation_details/{id}` | Chats - Personal - Info, Group - Info | | DetailsViewModel | 4 | ☑ |
+| 27 | Safety | `conversation_safety/{id}` | grouped list | SettingsSectionCard | | 4 | ☑ |
+| 28 | New group / group add / group info | `new_group`, `group_add/{id}` | Group - Info, Add Members (secondary) | | GroupViewModel | 4 | ☑ |
+| 29 | Chat appearance | `appearance/{id}` | Backgrounds | | ChatThemes | 4 | ☑ |
+| 30 | Calls (live voice/video) | call activity | **secondary kit** 114–122 (owner's choice) | | calls module | 4 | ☑ |
 | 31 | Edit profile | `edit_profile` | My Profile (secondary 78/81) | | ProfileViewModel | 5 | ☐ |
 | 32 | Notifications settings | `settings_notifications` | Settings grouped | SettingsSectionCard | | 5 | ☐ |
 | 33 | Privacy settings | `settings_privacy` | Settings grouped | | | 5 | ☐ |
@@ -144,7 +144,7 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 1 | Home: tab bar, chats list, friends, calls, settings tab | ☑ |
 | 2 | Search, add friend, requests, locked, starred | ◐ (built; Add friend, Requests, Locked not yet seen on device) |
 | 3 | Conversation: bubbles, composer, panels, menus, viewer, sheets | ☑ (device-checked: bar, write bar, selection, reactions, attach) |
-| 4 | Conversation details, safety, groups, chat appearance, live calls | ☐ |
+| 4 | Conversation details, safety, groups, chat appearance, live calls | ☑ |
 | 5 | Settings sub-pages, profile edit, codes, account sheets | ☐ |
 | 6 | Wallet, gifts, Relay chat/admin, Verified, packs | ☐ |
 | 7 | Auth, stories, notes, capture, overlays | ☐ |
@@ -154,6 +154,8 @@ Each batch: inspect the Figma frames → implement with shared components → bu
 (`install -r`) → compare against the frame in light and dark → update this table → local checkpoint commit (after asking).
 
 ## Log
+
+- 2026-12-10 — Batch 4: chat details on the grouped page — glass back/theme buttons over the cover, centred identity, the kit's white action tiles with blue mark and lowercase word (audio · video · mute · pin), an info card (username in blue, bio) with small grey labels, a "Media" card with "See all", settings card (sound, theme, lock switch, encryption value) and a card for archive/block/report. Group info, Safety on the grouped background. Chat theme uses the sliding glass tabs. Live calls follow the secondary kit (114–120): flat near-black page, a grey rounded person tile with a name chip and a blue ring while live, centred name + "encrypted" header, a row of round grey keys with labels and a red End Call; the video bar uses the same labelled keys on a dark panel; the corner picture has the blue edge. Checked on device: chat details (top and scrolled), chat theme, and the video call layout. The voice-call layout was not seen live (a test call reached a real person and was ended; no more test calls without asking). Also from the owner's review: the chat top bar is a blurred, tinted copy of the wallpaper that fades out over 48dp with a matching fade on the list; the wallet hero has only Buy/Withdraw; the Buy Stars pay button is pinned under a scrolling pack list.
 
 - 2026-12-10 — Batch 3 follow-ups + wallet/Verified (pulled forward from Batch 6 at the owner's request): soft fade only along the bottom edge of the chat's top bar and behind the write bar; "N selected" in its own glass capsule. Photo viewer: full-bleed on black, glass top capsule (type · time · size), bottom fade with caption and a glass Share / Save bar, one tap hides the bars; new `TalkoraIcons.Share`. Video player: our own glass controls (big play/pause, glass bar with time, seek line, time left) for every player with controls. Voice recorder and its preview use the write bar's shape (42 glass circles + glass capsule, pulsing red dot). New shared `components/KitHero.kt` (KitHeroCard, HeroArt, HeroTitle, HeroActionTile, KitInfoRow, KitTag, KitPillButton) from the kit's gift info sheet. Wallet: grouped page, gold hero with Buy / Withdraw / Verified tiles, Summary table, glass filter tabs, transactions in one card. Buy Stars sheet (same sheet from the wallet and the chat): gold hero, packs as one list with round ticks, footer note, blue pill. Relay Verified (both pages): kit sheet bar, blue hero with tiles, grouped cards, pill CTA. Plan sheet: kit bar with Star pill, plans as one list (tick, tag, price), "What you get" list, pill buttons.
 

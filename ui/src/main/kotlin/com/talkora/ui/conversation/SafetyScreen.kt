@@ -168,8 +168,8 @@ fun SafetyScreen(name: String, other: UserId?, vm: SafetyViewModel, onBack: () -
     LaunchedEffect(other) { other?.let(vm::load) }
 
     Column(
-        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SubScreenTopBar(title = "Encryption", onBack = onBack)

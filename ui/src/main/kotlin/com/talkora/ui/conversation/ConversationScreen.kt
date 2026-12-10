@@ -625,7 +625,7 @@ fun ConversationScreen(
     // that fades out softly along its bottom edge into the sharp chat below.
     val barPx = (headerBottom - rootTop).coerceAtLeast(0f)
     if (barPx > 0f && rootHeight > 0 && !search.open) {
-        val fadePx = with(density) { 26.dp.toPx() }
+        val fadePx = with(density) { BAR_FADE.toPx() }
         val tint = colors.background
         Box(
             Modifier
@@ -652,7 +652,8 @@ fun ConversationScreen(
                     .align(Alignment.TopCenter)
                     .blur(28.dp),
             )
-            Box(Modifier.matchParentSize().background(tint.copy(alpha = 0.55f)))
+            // The tint covers only the bar; below it the list's own fade carries the same tint on, so they meet evenly.
+            Box(Modifier.fillMaxWidth().height(with(density) { barPx.toDp() }).background(tint.copy(alpha = BAR_TINT)))
         }
     }
     Box(
@@ -1015,15 +1016,16 @@ fun ConversationScreen(
                     }
                 }
 
-                // Only along the bottom edge of the top bar: messages soften as they slide up under it.
-                Box(
+                // Carries the frosted band's tint on under the bar and fades it out over the same distance as its blur,
+                // so the bar's bottom edge melts into the chat with no seam.
+                if (!search.open) Box(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(BAR_FADE)
                         .background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(colors.background.copy(alpha = 0.78f), colors.background.copy(alpha = 0.35f), Color.Transparent),
+                                listOf(colors.background.copy(alpha = BAR_TINT), Color.Transparent),
                             ),
                         ),
                 )
@@ -1744,3 +1746,7 @@ private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("Message", text))
 }
+
+/** How far the frosted top bar fades into the chat, and how strongly it is tinted. */
+private val BAR_FADE = 48.dp
+private const val BAR_TINT = 0.55f

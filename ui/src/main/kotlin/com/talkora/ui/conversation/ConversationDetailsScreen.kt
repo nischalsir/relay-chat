@@ -1,5 +1,6 @@
 package com.talkora.ui.conversation
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -116,12 +117,13 @@ fun ConversationDetailsScreen(
     var showAllMedia by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
 
+    com.talkora.ui.components.GroupedPage {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(colors.groupedBackground)
             .navigationBarsPadding()
-            .statusBarScrim(scroll, colors.background)
+            .statusBarScrim(scroll, colors.groupedBackground)
             .verticalScroll(scroll)
             .padding(bottom = 32.dp),
     ) {
@@ -146,27 +148,15 @@ fun ConversationDetailsScreen(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        onClick = onBack,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.36f),
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(TalkoraIcons.Back, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                    }
+                    com.talkora.ui.components.SoftCircleIconButton(
+                        icon = TalkoraIcons.Back, contentDescription = "Back", onClick = onBack,
+                        containerColor = Color.Black.copy(alpha = 0.3f), iconTint = Color.White,
+                    )
                     Spacer(Modifier.weight(1f))
-                    Surface(
-                        onClick = onOpenTheme,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.36f),
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(TalkoraIcons.Image, contentDescription = "Theme & wallpaper", tint = Color.White, modifier = Modifier.size(19.dp))
-                        }
-                    }
+                    com.talkora.ui.components.SoftCircleIconButton(
+                        icon = TalkoraIcons.Image, contentDescription = "Theme & wallpaper", onClick = onOpenTheme,
+                        containerColor = Color.Black.copy(alpha = 0.3f), iconTint = Color.White,
+                    )
                 }
             }
 
@@ -177,7 +167,7 @@ fun ConversationDetailsScreen(
                     .padding(top = 134.dp)
                     .size(102.dp)
                     .clip(CircleShape)
-                    .background(colors.background)
+                    .background(colors.groupedBackground)
                     .padding(4.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -245,15 +235,6 @@ fun ConversationDetailsScreen(
             if (peer == null) {
                 com.talkora.ui.components.InlineProfileIdentitySkeleton()
             } else {
-                if (peer.username.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "@${peer.username}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
                 uiState.peerPresence.formatLabel()?.let { presenceText ->
                     Spacer(Modifier.height(6.dp))
                     Row(
@@ -269,15 +250,6 @@ fun ConversationDetailsScreen(
                             color = if (uiState.peerPresence is Presence.Online) colors.online else colors.textSecondary,
                         )
                     }
-                }
-                if (peer.bio.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = peer.bio,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
                 }
                 // The song and social links as one row of pills, side by side.
                 if (peer.song != null || peer.socialLinks.isNotEmpty()) {
@@ -328,12 +300,12 @@ fun ConversationDetailsScreen(
 
         Spacer(Modifier.height(20.dp))
 
-        // WhatsApp-style sleek rounded quick-action cards row
+        // The kit's action tiles: white rounded tiles, the mark and the word in blue.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (LocalFeatures.current.calls && !uiState.isBlocked && summary?.let { it.accepted && it.otherAccepted } != false) {
                 QuickDetailTile(
@@ -365,141 +337,133 @@ fun ConversationDetailsScreen(
             )
         }
 
-        Spacer(Modifier.height(22.dp))
-        HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            // The kit's info card: a small grey label over each value.
+            if (peer != null && (peer.username.isNotBlank() || peer.bio.isNotBlank())) {
+                com.talkora.ui.components.SettingsSectionCard {
+                    if (peer.username.isNotBlank()) {
+                        InfoLine("username", "@${peer.username}", accent = true, showDivider = peer.bio.isNotBlank())
+                    }
+                    if (peer.bio.isNotBlank()) InfoLine("bio", peer.bio)
+                }
+            }
 
-        // Shared media gallery
-        if (LocalFeatures.current.media) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Media & docs",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (uiState.gallery.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showAllMedia = true }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
+            // Shared media
+            if (LocalFeatures.current.media) {
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        com.talkora.ui.components.SettingsHeading("Media", Modifier.weight(1f))
+                        if (uiState.gallery.isNotEmpty()) {
                             Text(
-                                text = "${uiState.gallery.size}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.textSecondary,
+                                text = "See all ${uiState.gallery.size}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.accent,
+                                modifier = Modifier
+                                    .padding(bottom = 7.dp, end = 8.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showAllMedia = true }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                             )
-                            Spacer(Modifier.width(2.dp))
-                            Icon(TalkoraIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                if (uiState.gallery.isEmpty()) {
-                    Text(
-                        text = "Photos and videos shared in this chat will appear here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        uiState.gallery.take(6).chunked(3).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                rowItems.forEach { msg ->
-                                    GalleryTile(
-                                        message = msg,
-                                        onClick = { onOpenMedia(msg) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                repeat(3 - rowItems.size) {
-                                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        shape = com.talkora.ui.components.GroupedCardShape,
+                        color = colors.groupedCard,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (uiState.gallery.isEmpty()) {
+                            Text(
+                                text = "Photos and videos shared in this chat will appear here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        } else {
+                            Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                uiState.gallery.take(6).chunked(3).forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        rowItems.forEach { msg ->
+                                            GalleryTile(
+                                                message = msg,
+                                                onClick = { onOpenMedia(msg) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(3 - rowItems.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
-        }
 
-        // Clean WhatsApp-style flat rows matching the redesigned Settings screen
-        Box(modifier = Modifier.padding(horizontal = 4.dp)) {
-            ChatSoundRow(uiState.conversationId)
-        }
-        FlatDetailRow(
-            icon = TalkoraIcons.Image,
-            title = "Chat theme & wallpaper",
-            subtitle = "Customize colours and background for this chat",
-            onClick = onOpenTheme,
-        )
-        if (chatLocked != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleLock)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                Icon(TalkoraIcons.Lock, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Lock chat", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = colors.textPrimary)
-                    Text(
-                        if (chatLocked) "Hidden in Locked chats, opens with your fingerprint" else "Hide this chat behind your fingerprint",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
+            com.talkora.ui.components.SettingsSectionCard {
+                ChatSoundRow(uiState.conversationId)
+                com.talkora.ui.components.SettingsRow(
+                    icon = TalkoraIcons.Image,
+                    title = "Theme & wallpaper",
+                    onClick = onOpenTheme,
+                    showDivider = chatLocked != null || encryption != null,
+                )
+                if (chatLocked != null) {
+                    com.talkora.ui.components.SettingsToggleRow(
+                        icon = TalkoraIcons.Lock,
+                        title = "Lock chat",
+                        subtitle = if (chatLocked) "Opens with your fingerprint" else null,
+                        checked = chatLocked,
+                        onCheckedChange = { onToggleLock() },
+                        showDivider = encryption != null,
                     )
                 }
-                com.talkora.ui.components.IosSwitch(checked = chatLocked, onCheckedChange = { onToggleLock() })
+                if (encryption != null) {
+                    com.talkora.ui.components.SettingsRow(
+                        icon = TalkoraIcons.Shield,
+                        title = "Encryption",
+                        value = when {
+                            encryption.verified -> "Verified"
+                            encryption.changed -> "Code changed"
+                            else -> "On"
+                        },
+                        onClick = onOpenEncryption,
+                    )
+                }
+            }
+
+            com.talkora.ui.components.SettingsSectionCard {
+                com.talkora.ui.components.SettingsRow(
+                    icon = TalkoraIcons.Archive,
+                    title = if (summary?.archived == true) "Unarchive chat" else "Archive chat",
+                    onClick = onToggleArchive,
+                    showChevron = false,
+                    showDivider = true,
+                )
+                com.talkora.ui.components.SettingsRow(
+                    icon = TalkoraIcons.Block,
+                    title = if (uiState.isBlocked) "Unblock $name" else "Block $name",
+                    destructive = !uiState.isBlocked,
+                    onClick = onToggleBlock,
+                    showChevron = false,
+                    showDivider = true,
+                )
+                com.talkora.ui.components.SettingsRow(
+                    icon = TalkoraIcons.Flag,
+                    title = "Report $name",
+                    destructive = true,
+                    onClick = { showReport = true },
+                    showChevron = false,
+                )
             }
         }
-        if (encryption != null) {
-            FlatDetailRow(
-                icon = TalkoraIcons.Lock,
-                title = "Encryption",
-                subtitle = when {
-                    encryption.verified -> "Verified · Messages and calls are end-to-end encrypted."
-                    encryption.changed -> "Security code changed · Tap to verify."
-                    else -> "Messages and calls are end-to-end encrypted. Tap to verify."
-                },
-                onClick = onOpenEncryption,
-            )
-        }
-
-        Spacer(Modifier.height(6.dp))
-        HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
-        Spacer(Modifier.height(6.dp))
-
-        FlatDetailRow(
-            icon = TalkoraIcons.Archive,
-            title = if (summary?.archived == true) "Unarchive chat" else "Archive chat",
-            subtitle = null,
-            onClick = onToggleArchive,
-        )
-        FlatDetailRow(
-            icon = TalkoraIcons.Block,
-            title = if (uiState.isBlocked) "Unblock $name" else "Block $name",
-            subtitle = null,
-            destructive = !uiState.isBlocked,
-            onClick = onToggleBlock,
-        )
-        FlatDetailRow(
-            icon = TalkoraIcons.Flag,
-            title = "Report $name",
-            subtitle = null,
-            destructive = true,
-            onClick = { showReport = true },
-        )
+    }
     }
 
     if (showAllMedia) {
@@ -589,6 +553,24 @@ fun ConversationDetailsScreen(
     }
 }
 
+/** A row of the kit's info card: a small grey label, the value under it, a hairline below. */
+@Composable
+private fun InfoLine(label: String, value: String, accent: Boolean = false, showDivider: Boolean = false) {
+    val colors = TalkoraTheme.colors
+    val line = colors.surfaceBorder
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(if (showDivider) Modifier.drawBehind {
+                drawLine(line, androidx.compose.ui.geometry.Offset(16.dp.toPx(), size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 0.5.dp.toPx())
+            } else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = if (accent) colors.accent else colors.textPrimary)
+    }
+}
+
 @Composable
 private fun QuickDetailTile(
     icon: ImageVector,
@@ -601,26 +583,25 @@ private fun QuickDetailTile(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = if (active) colors.accentSoft else colors.surfaceElevated,
-        border = BorderStroke(0.75.dp, if (active) colors.accent.copy(alpha = 0.45f) else colors.divider),
+        color = if (active) colors.accentSoft else colors.groupedCard,
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) colors.accent else colors.textPrimary,
-                modifier = Modifier.size(21.dp),
+                tint = colors.accent,
+                modifier = Modifier.size(22.dp),
             )
             Text(
-                text = label,
+                text = label.lowercase(),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
-                color = if (active) colors.accent else colors.textPrimary,
+                color = colors.accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
