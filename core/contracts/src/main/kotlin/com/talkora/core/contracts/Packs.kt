@@ -64,6 +64,12 @@ data class Occasion(
     /** When the greeting last went out, epoch millis, or null if never. */
     val greetedAt: Long?,
     val packs: Int,
+    /** The festival's next day, epoch millis: its greeting goes out by itself then. Null until it's set. */
+    val nextAt: Long? = null,
+    /** Comes back on the same date every year (Christmas, New Year), so the day moves on by itself. */
+    val yearly: Boolean = false,
+    /** Greets everyone by itself on [nextAt]. */
+    val auto: Boolean = true,
 )
 
 /** A pack on this phone: its pictures, in the pack's order. */

@@ -7,6 +7,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import com.talkora.ui.icons.TalkoraIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -105,7 +110,7 @@ import javax.inject.Inject
 
 enum class AdminTab(val label: String) {
     OVERVIEW("Overview"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"),
-    ANNOUNCEMENTS("Announcements"), FAQ("FAQ"), PACKS("Packs"), SETTINGS("Settings"), ADMINS("Admins"),
+    ANNOUNCEMENTS("Announcements"), FESTIVALS("Festivals"), PACKS("Packs"), FAQ("FAQ"), SETTINGS("Settings"), ADMINS("Team"),
 }
 
 data class AdminUiState(
@@ -182,8 +187,8 @@ class RelayAdminViewModel @Inject constructor(
                 viewModelScope.launch { (admin.aiSettings() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } } }
             }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
-            // The Packs tab loads through its own view model.
-            AdminTab.PACKS -> Unit
+            // Festivals and packs load through their own view model.
+            AdminTab.FESTIVALS, AdminTab.PACKS -> Unit
         }
     }
 
@@ -315,16 +320,23 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
     LaunchedEffect(state.overview, visible, tab) {
         if (state.overview != null && tab !in visible) tab = AdminTab.OVERVIEW
     }
-    LaunchedEffect(tab) { vm.refresh(tab) }
+    LaunchedEffect(tab) {
+        vm.refresh(tab)
+        // Keeps the counts on the pills fresh after work in another section.
+        if (tab != AdminTab.OVERVIEW) vm.refresh(AdminTab.OVERVIEW)
+    }
     val context = LocalContext.current
     LaunchedEffect(state.notice) {
         state.notice?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); vm.dismiss() }
     }
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
-        PrimaryScrollableTabRow(selectedTabIndex = visible.indexOf(tab).coerceAtLeast(0), edgePadding = 12.dp, containerColor = colors.background, contentColor = colors.accent) {
-            visible.forEach { t -> Tab(selected = t == tab, onClick = { tab = t }, text = { Text(t.label) }) }
-        }
+        Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
+        val o = state.overview
+        AdminNav(
+            tabs = visible, current = tab,
+            badges = if (o == null) emptyMap() else mapOf(AdminTab.VERIFICATION to o.pending, AdminTab.INBOX to o.waiting, AdminTab.TICKETS to o.openTickets),
+            onPick = { tab = it },
+        )
         AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         Box(Modifier.weight(1f)) {
             when (tab) {
@@ -334,6 +346,7 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
                 AdminTab.TICKETS -> TicketsTab(state, vm)
                 AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
                 AdminTab.FAQ -> FaqTab(state, vm)
+                AdminTab.FESTIVALS -> com.talkora.ui.packs.FestivalsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
                 AdminTab.PACKS -> com.talkora.ui.packs.PacksAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
                 AdminTab.SETTINGS -> SettingsTab(state, vm)
                 AdminTab.ADMINS -> AdminsTab(state, vm)
@@ -378,65 +391,76 @@ private fun Empty(text: String) = Text(text, color = TalkoraTheme.colors.textSec
 private fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val colors = TalkoraTheme.colors
     Surface(
-        color = colors.surfaceElevated, shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-    ) { Column(Modifier.padding(14.dp)) { content() } }
+        color = colors.surfaceElevated, shape = RoundedCornerShape(18.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    ) { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { content() } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Filters(options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
-    FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (key, label) -> FilterChip(selected = key == current, onClick = { onPick(key) }, label = { Text(label) }) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (key, label) ->
+            FilterChip(
+                selected = key == current, onClick = { onPick(key) }, label = { Text(label) }, shape = CircleShape,
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = TalkoraTheme.colors.accentSoft, selectedLabelColor = TalkoraTheme.colors.accent,
+                ),
+            )
+        }
     }
 }
 
 // Overview -------------------------------------------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (AdminTab) -> Unit) {
     val colors = TalkoraTheme.colors
     val o = state.overview ?: return Waiting(AdminTab.OVERVIEW.name in state.failed) { vm.refresh(AdminTab.OVERVIEW) }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        // Two to a row, each half the width, so the cards fit a narrow phone and a large font.
-        FlowRow(
-            Modifier.padding(horizontal = 12.dp), maxItemsInEachRow = 2,
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val half = Modifier.weight(1f)
-            Stat("People", o.users, half, onClick = null)
-            Stat("Verified", o.verified, half) { go(AdminTab.VERIFICATION) }
-            Stat("Receipts to check", o.pending, half) { go(AdminTab.VERIFICATION) }
-            Stat("Waiting for payment", o.awaitingPayment, half) { go(AdminTab.VERIFICATION) }
-            Stat("Rejected", o.rejected, half) { go(AdminTab.VERIFICATION) }
-            Stat("Waiting for a person", o.waiting, half) { go(AdminTab.INBOX) }
-            Stat("Open tickets", o.openTickets, half) { go(AdminTab.TICKETS) }
-            Spacer(half)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        val todo = o.pending + o.waiting + o.openTickets
+        AdminSectionTitle(if (todo == 0) "All caught up" else "Needs you")
+        // All three the same height, however their words wrap.
+        Row(Modifier.padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tile = Modifier.weight(1f).fillMaxHeight()
+            StatTile("Receipts to check", o.pending, Tone.WARN, tile) { go(AdminTab.VERIFICATION) }
+            StatTile("Waiting for a person", o.waiting, Tone.ACCENT, tile) { go(AdminTab.INBOX) }
+            StatTile("Open tickets", o.openTickets, Tone.BAD, tile) { go(AdminTab.TICKETS) }
         }
-        Text("Recent announcements", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
-        if (o.announcements.isEmpty()) Empty("None yet.")
-        o.announcements.forEach { Card(onClick = { go(AdminTab.ANNOUNCEMENTS) }) { Text(it.title, color = colors.textPrimary); Text("${it.detail} · ${it.at.short()}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) } }
-        Text("Recent activity", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
-        if (o.activity.isEmpty()) Empty("Nothing yet.")
-        o.activity.forEach { Card { Text(it.title.replace('_', ' '), color = colors.textPrimary); Text("${it.detail} · ${it.at.short()}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) } }
-        Spacer(Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: Int, modifier: Modifier, onClick: (() -> Unit)? = null) {
-    val colors = TalkoraTheme.colors
-    val content: @Composable () -> Unit = {
-        Column(Modifier.padding(14.dp)) {
-            Text(value.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+        AdminSectionTitle("People")
+        AdminGroup {
+            Row(Modifier.padding(vertical = 14.dp)) {
+                listOf("On Relay" to o.users, "Verified" to o.verified, "Not paid" to o.awaitingPayment, "Rejected" to o.rejected).forEach { (label, n) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(n.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1)
+                    }
+                }
+            }
         }
-    }
-    if (onClick != null) {
-        Surface(color = colors.surfaceElevated, shape = RoundedCornerShape(16.dp), onClick = onClick, modifier = modifier, content = content)
-    } else {
-        Surface(color = colors.surfaceElevated, shape = RoundedCornerShape(16.dp), modifier = modifier, content = content)
+        AdminSectionTitle("Recent announcements") {
+            TextButton(onClick = { go(AdminTab.ANNOUNCEMENTS) }) { Text("See all", color = colors.accent) }
+        }
+        if (o.announcements.isEmpty()) AdminEmpty("None yet.") else AdminGroup {
+            o.announcements.take(5).forEachIndexed { i, a ->
+                AdminRow(
+                    a.title, "${a.detail.replaceFirstChar { it.uppercase() }} · ${a.at.short()}",
+                    leading = { IconTile(TalkoraIcons.Bell, Tone.ACCENT) },
+                    divider = i < minOf(5, o.announcements.size) - 1, subtitleLines = 1,
+                    onClick = { go(AdminTab.ANNOUNCEMENTS) },
+                )
+            }
+        }
+        AdminSectionTitle("Recent activity")
+        if (o.activity.isEmpty()) AdminEmpty("Nothing yet.") else AdminGroup {
+            o.activity.forEachIndexed { i, a ->
+                AdminRow(
+                    a.title.replace('_', ' ').replaceFirstChar { it.uppercase() }, "${a.detail} · ${a.at.short()}",
+                    divider = i < o.activity.lastIndex, subtitleLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -451,28 +475,33 @@ private fun VerificationTab(state: AdminUiState, vm: RelayAdminViewModel) {
             state.requestFilter, vm::filterRequests,
         )
         val list = state.requests ?: return@Column Waiting(AdminTab.VERIFICATION.name in state.failed) { vm.refresh(AdminTab.VERIFICATION) }
-        if (list.isEmpty()) Empty("No requests here.")
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(list, key = { it.id }) { r -> RequestRow(r) { open = r; vm.loadHistory(r.person.id) } }
+        if (list.isEmpty()) AdminEmpty("No requests here.")
+        else LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+            item(key = "group") {
+                AdminGroup {
+                    list.forEachIndexed { i, r -> RequestRow(r, divider = i < list.lastIndex) { open = r; vm.loadHistory(r.person.id) } }
+                }
+            }
         }
     }
     open?.let { r -> RequestSheet(state.requests?.firstOrNull { it.id == r.id } ?: r, state, vm) { open = null } }
 }
 
 @Composable
-private fun RequestRow(r: AdminRequest, onClick: () -> Unit) {
+private fun RequestRow(r: AdminRequest, divider: Boolean, onClick: () -> Unit) {
     val colors = TalkoraTheme.colors
-    Card(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TalkoraAvatar(name = r.person.name, photo = r.person.photo, size = 40.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(r.person.name, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@${r.person.username} · ${statusLabel(r.status)}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-            }
-            Text((r.submitted ?: r.created).short(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-        }
-    }
+    AdminRow(
+        title = r.person.name,
+        subtitle = "@${r.person.username} · ${(r.submitted ?: r.created).short()}",
+        leading = { TalkoraAvatar(name = r.person.name, photo = r.person.photo, size = 40.dp) },
+        trailing = {
+            StatusPill(
+                statusLabel(r.status),
+                when (r.status) { "pending" -> Tone.WARN; "approved" -> Tone.GOOD; "rejected" -> Tone.BAD; "needs_more" -> Tone.ACCENT; else -> Tone.MUTED },
+            )
+        },
+        divider = divider, subtitleLines = 1, onClick = onClick,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -613,13 +642,13 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
     Column {
         Filters(listOf("waiting" to "Waiting", "mine" to "Mine", "manual" to "Taken over", "all" to "All"), state.inboxFilter, vm::filterInbox)
         val list = state.threads ?: return@Column Waiting(AdminTab.INBOX.name in state.failed) { vm.refresh(AdminTab.INBOX) }
-        if (list.isEmpty()) Empty("Nobody is waiting.")
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(list, key = { it.person.id.value }) { t ->
-                Card(onClick = { open = t; vm.openThread(t.person.id) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (list.isEmpty()) AdminEmpty("Nobody is waiting.")
+        else LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+            item(key = "group") { AdminGroup { list.forEachIndexed { i, t ->
+                Column(Modifier.clickable { open = t; vm.openThread(t.person.id) }) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         TalkoraAvatar(name = t.person.name, photo = t.person.photo, size = 40.dp)
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(t.person.name, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -644,8 +673,9 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                             if (t.manual) Text("Taken over", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                         }
                     }
+                    if (i < list.lastIndex) androidx.compose.material3.HorizontalDivider(color = colors.divider.copy(alpha = 0.6f), thickness = 0.5.dp, modifier = Modifier.padding(start = 68.dp))
                 }
-            }
+            } } }
         }
     }
     open?.let { t ->
@@ -721,7 +751,7 @@ private fun TicketsTab(state: AdminUiState, vm: RelayAdminViewModel) {
 
 // Announcements -------------------------------------------------------------------------------------------------------------
 
-private val categories = listOf("general" to "General", "release" to "App update", "feature" to "New feature", "maintenance" to "Maintenance", "security" to "Security", "policy" to "Policy", "event" to "Event")
+private val categories = listOf("general" to "General", "release" to "App update", "feature" to "New feature", "maintenance" to "Maintenance", "security" to "Security", "policy" to "Policy", "holiday" to "Festival", "greeting" to "Greeting")
 
 @Composable
 private fun AnnouncementsTab(state: AdminUiState, vm: RelayAdminViewModel) {
@@ -730,22 +760,41 @@ private fun AnnouncementsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     var creating by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Pair<AdminAnnouncement, Boolean>?>(null) }
     Column {
-        Button(onClick = { creating = true }, modifier = Modifier.padding(16.dp)) { Text("New announcement") }
+        AdminSectionTitle("Sent to everyone's Relay chat") {
+            Button(
+                onClick = { creating = true }, shape = CircleShape,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) { Icon(TalkoraIcons.Plus, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("New") }
+        }
         val list = state.announcements ?: return@Column Waiting(AdminTab.ANNOUNCEMENTS.name in state.failed) { vm.refresh(AdminTab.ANNOUNCEMENTS) }
-        if (list.isEmpty()) Empty("No announcements yet.")
+        if (list.isEmpty()) AdminEmpty("No announcements yet.")
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(list, key = { it.id }) { a ->
                 Card(onClick = { if (a.status != "deleted") editing = a }) {
-                    Text(a.draft.title, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
-                    Text(a.draft.body, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "${statusLabel(a.status)}${if (a.source == "github") " · from GitHub" else ""}${if (a.draft.pinned) " · pinned" else ""} · " +
-                            (if (a.status == "scheduled") "for ${a.sendAt.short()}" else "sent ${a.sentAt.short()}") + " · ${a.delivered} delivered",
-                        style = MaterialTheme.typography.labelSmall, color = colors.textSecondary,
-                    )
-                    if (a.status == "sent" || a.status == "scheduled") Row {
-                        TextButton(onClick = { removing = a to false }, enabled = !state.busy) { Text("Archive") }
-                        TextButton(onClick = { removing = a to true }, enabled = !state.busy) { Text("Delete", color = colors.destructive) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.draft.title.ifBlank { a.draft.body }, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(
+                            statusLabel(a.status),
+                            when (a.status) { "sent" -> Tone.GOOD; "scheduled", "sending" -> Tone.ACCENT; "draft" -> Tone.WARN; "deleted" -> Tone.BAD; else -> Tone.MUTED },
+                        )
+                    }
+                    Text(a.draft.body, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Text(
+                            listOfNotNull(
+                                if (a.status == "scheduled") "for ${a.sendAt.short()}" else a.sentAt?.let { "sent ${it.short()}" },
+                                "${a.delivered} delivered",
+                                if (a.source == "github") "from GitHub" else null,
+                                if (a.draft.pinned) "pinned" else null,
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall, color = colors.textMuted, modifier = Modifier.weight(1f),
+                        )
+                        if (a.status == "sent" || a.status == "scheduled") {
+                            TextButton(onClick = { removing = a to false }, enabled = !state.busy, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Archive", color = colors.textSecondary) }
+                            TextButton(onClick = { removing = a to true }, enabled = !state.busy, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = colors.destructive) }
+                        }
                     }
                 }
             }
@@ -796,6 +845,10 @@ private fun AnnouncementEditor(existing: AdminAnnouncement?, busy: Boolean, erro
             if (sent) Text("Changes show in every chat it reached.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
             OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(body, { body = it.take(4000) }, label = { Text("Message") }, minLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            Text(
+                "Write {name} and each person sees their own first name there.",
+                style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.padding(top = 4.dp),
+            )
             val badLink = link.isNotBlank() && !link.startsWith("https://")
             OutlinedTextField(
                 link, { link = it.trim().take(500) },

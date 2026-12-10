@@ -87,6 +87,8 @@ internal object PackJson {
         )
     }
 
+    private fun millis(at: String): Long? = runCatching { java.time.OffsetDateTime.parse(at).toInstant().toEpochMilli() }.getOrNull()
+
     fun occasions(json: String): List<Occasion> =
         (Json.parseToJsonElement(json) as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
@@ -97,8 +99,11 @@ internal object PackJson {
                 body = o.str("body").orEmpty(),
                 icon = o.str("icon"),
                 live = o.str("live") == "true",
-                greetedAt = o.str("greetedAt")?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() },
+                greetedAt = o.str("greetedAt")?.let(::millis),
                 packs = o.long("packs").toInt(),
+                nextAt = o.str("nextAt")?.let(::millis),
+                yearly = o.str("yearly") == "true",
+                auto = o.str("auto") != "false",
             )
         }
 
@@ -323,6 +328,23 @@ internal class PackAdmin(private val context: Context, private val client: Supab
     suspend fun saveOccasion(id: String, title: String, body: String): AppResult<Unit> = attempt {
         client.auth.awaitInitialization()
         client.postgrest.rpc("relay_admin_save_occasion", buildJsonObject { put("occasion_id", id); put("title", title.trim()); put("body", body.trim()) })
+        Unit
+    }
+
+    suspend fun planOccasion(id: String, nextAt: Long?, yearly: Boolean, auto: Boolean): AppResult<Unit> = attempt {
+        client.auth.awaitInitialization()
+        client.postgrest.rpc("relay_admin_plan_occasion", buildJsonObject {
+            put("occasion_id", id)
+            if (nextAt == null) put("next_at", JsonNull) else put("next_at", java.time.Instant.ofEpochMilli(nextAt).toString())
+            put("yearly", yearly)
+            put("auto", auto)
+        })
+        Unit
+    }
+
+    suspend fun testOccasion(id: String): AppResult<Unit> = attempt {
+        client.auth.awaitInitialization()
+        client.postgrest.rpc("relay_admin_test_occasion", buildJsonObject { put("occasion_id", id) })
         Unit
     }
 

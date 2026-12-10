@@ -263,6 +263,8 @@ internal class SupabaseRelay(
     override suspend fun occasions() = packAdmin.occasions()
     override suspend fun setOccasion(id: String, live: Boolean) = packAdmin.setOccasion(id, live)
     override suspend fun saveOccasion(id: String, title: String, body: String) = packAdmin.saveOccasion(id, title, body)
+    override suspend fun planOccasion(id: String, nextAt: Long?, yearly: Boolean, auto: Boolean) = packAdmin.planOccasion(id, nextAt, yearly, auto)
+    override suspend fun testOccasion(id: String) = packAdmin.testOccasion(id)
     override suspend fun tidyPackFiles(packId: String, keep: List<String>): AppResult<Unit> = attempt { packAdmin.tidy(packId, keep) }
 
     /** Drops cached account-specific Relay state on sign-out or account switch. */

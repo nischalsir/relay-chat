@@ -33,6 +33,8 @@ States: Not started / In progress / Built, untested / Tested / Blocked.
 | Name styles (gradient name) | Verified | App built; server live (relay_v50) |
 
 | Festival bundles: one card and one Download per festival on the Packs page; Appearance groups themes and wallpapers by festival; later parts of a downloaded bundle arrive by themselves | Everyone | Built. Bundle names come from the server (relay_v51, live) |
+| Festival greetings: on each festival's day Relay greets everyone in their Relay chat by first name (`{name}` in any greeting or announcement), puts the festival's packs up and shows its icon for three days. 17 festivals; Christmas and New Year repeat yearly, moon festivals take this year's day in Relay admin → Festivals | Everyone | Built (0.26.0); server live (relay_v53). Days set through Holi and Nepali New Year 2084; Buddha Jayanti, Janai Purnima, Janmashtami, Teej, Dashain, Tihar, Nepal Sambat and Chhath wait for the 2084 calendar |
+| Relay admin redesign: section pills with counts, Overview with what needs you first, grouped lists with status pills, Festivals tab (day, auto, yearly, preview, send me a test), Packs grouped by festival with compact rows | Admins | Built (0.26.0) |
 | Chat themes colour the whole chat: top bar, message bar, the other person's bubbles, date chips; links readable on bubbles; faint edge on own bubbles over wallpapers | Everyone | Built |
 | Festival packs version 2: Christmas, New Year and Nepali New Year now 12-14 stickers, 6 wallpapers, 6 chat themes each | Relay team | Live (2026-12-10). Christmas is published |
 

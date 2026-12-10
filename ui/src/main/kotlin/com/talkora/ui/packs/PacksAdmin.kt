@@ -70,6 +70,12 @@ import com.talkora.core.contracts.PackTheme
 import com.talkora.core.contracts.RelayAdmin
 import com.talkora.ui.R
 import com.talkora.ui.icons.TalkoraIcons
+import com.talkora.ui.relay.AdminEmpty
+import com.talkora.ui.relay.AdminGroup
+import com.talkora.ui.relay.AdminRow
+import com.talkora.ui.relay.AdminSectionTitle
+import com.talkora.ui.relay.StatusPill
+import com.talkora.ui.relay.Tone
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,6 +173,33 @@ class PacksAdminViewModel @Inject constructor(private val admin: RelayAdmin) : V
             when (admin.saveOccasion(occasion.id, title, body)) {
                 is AppResult.Success -> { _state.update { it.copy(notice = "Greeting saved.") }; load() }
                 is AppResult.Failure -> _state.update { it.copy(error = "The greeting didn't save. Try again.") }
+            }
+            _state.update { it.copy(busy = null) }
+        }
+    }
+
+    /** Saves a festival's greeting and day together; [test] then sends it to this admin alone. */
+    fun saveFestival(
+        occasion: com.talkora.core.contracts.Occasion, title: String, body: String, nextAt: Long?, yearly: Boolean, auto: Boolean,
+        test: Boolean, done: () -> Unit = {},
+    ) {
+        if (_state.value.busy != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = if (test) "Sending you a test…" else "Saving…", error = null) }
+            val textChanged = title.trim() != occasion.title || body.trim() != occasion.body
+            val planChanged = nextAt != occasion.nextAt || yearly != occasion.yearly || auto != occasion.auto
+            val saved = if (textChanged) admin.saveOccasion(occasion.id, title, body) else AppResult.Success(Unit)
+            val planned = if (saved is AppResult.Success && planChanged) admin.planOccasion(occasion.id, nextAt, yearly, auto) else saved
+            val tested = if (planned is AppResult.Success && test) admin.testOccasion(occasion.id) else planned
+            when {
+                saved is AppResult.Failure -> _state.update { it.copy(error = "The greeting didn't save. Try again.") }
+                planned is AppResult.Failure -> _state.update { it.copy(error = "The day didn't save. Try again.") }
+                tested is AppResult.Failure -> _state.update { it.copy(error = "The test didn't send. Try again.") }
+                else -> {
+                    _state.update { it.copy(notice = if (test) "Sent to your Relay chat, with your name in it." else "${occasion.name} saved.") }
+                    load()
+                    done()
+                }
             }
             _state.update { it.copy(busy = null) }
         }
@@ -317,21 +350,24 @@ fun PacksAdminTab(vm: PacksAdminViewModel) {
         return
     }
     var deleting by remember { mutableStateOf<ContentPack?>(null) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-        state.error?.let { e -> item(key = "error") { ErrorLine(e, vm::dismiss) } }
-        state.occasions?.takeIf { it.isNotEmpty() }?.let { list -> item(key = "festivals") { FestivalsCard(list, state, vm) } }
-        item(key = "event") { EventIconCard(state, vm) }
-        item(key = "new") {
-            Column {
-                Text("Packs", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.padding(top = 8.dp))
-                Text(
-                    "Stickers, wallpapers and chat themes people download inside Relay. Edits reach phones that have the pack by themselves.",
-                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PackKind.entries.forEach { kind ->
-                        OutlinedButton(onClick = { vm.newPack(kind) }, shape = CircleShape) { Text("New ${kind.label.lowercase()} pack") }
+    var choosingKind by remember { mutableStateOf(false) }
+    LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), modifier = Modifier.fillMaxSize()) {
+        state.error?.let { e -> item(key = "error") { Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { ErrorLine(e, vm::dismiss) } } }
+        item(key = "head") {
+            AdminSectionTitle("All packs") {
+                Box {
+                    Button(
+                        onClick = { choosingKind = true }, shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    ) { Icon(TalkoraIcons.Plus, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("New") }
+                    androidx.compose.material3.DropdownMenu(expanded = choosingKind, onDismissRequest = { choosingKind = false }, containerColor = colors.surfaceElevated) {
+                        PackKind.entries.forEach { kind ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("${kind.label} pack", color = colors.textPrimary) },
+                                onClick = { choosingKind = false; vm.newPack(kind) },
+                            )
+                        }
                     }
                 }
             }
@@ -344,16 +380,33 @@ fun PacksAdminTab(vm: PacksAdminViewModel) {
                     OutlinedButton(onClick = vm::load, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
                 }
             }
-            packs == null -> item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(24.dp))
+            packs == null -> item(key = "loading") { com.talkora.ui.components.TalkoraLoadingListSkeleton(rows = 5) }
+            packs.isEmpty() -> item(key = "none") { AdminEmpty("No packs yet. Tap New to make one.") }
+            else -> {
+                // Each festival's packs together, in the festivals' order; the rest after.
+                val names = state.occasions.orEmpty().associate { it.id to it.name }
+                val order = state.occasions.orEmpty().mapIndexed { i, o -> o.id to i }.toMap()
+                val groups = packs.groupBy { it.occasion?.let(names::get) ?: it.bundle ?: "Everyday" }
+                    .toList()
+                    .sortedBy { (_, list) -> list.first().occasion?.let(order::get) ?: Int.MAX_VALUE }
+                groups.forEach { (name, list) ->
+                    item(key = "t-$name") {
+                        AdminSectionTitle(name) {
+                            val live = list.count { it.published }
+                            Text("$live of ${list.size} live", style = MaterialTheme.typography.labelMedium, color = colors.textMuted, modifier = Modifier.padding(end = 8.dp))
+                        }
+                    }
+                    item(key = "g-$name") {
+                        AdminGroup {
+                            list.forEachIndexed { i, pack ->
+                                AdminPackRow(
+                                    pack, divider = i < list.lastIndex,
+                                    onEdit = { vm.edit(pack) }, onPublish = { vm.publish(pack, !pack.published) }, onDelete = { deleting = pack },
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-            packs.isEmpty() -> item(key = "none") {
-                Text("No packs yet. Make one above.", color = colors.textSecondary, modifier = Modifier.padding(vertical = 16.dp))
-            }
-            else -> items(packs, key = { it.id }) { pack ->
-                AdminPackCard(pack, onEdit = { vm.edit(pack) }, onPublish = { vm.publish(pack, !pack.published) }, onDelete = { deleting = pack })
             }
         }
     }
@@ -370,110 +423,68 @@ fun PacksAdminTab(vm: PacksAdminViewModel) {
 }
 
 @Composable
-private fun ErrorLine(text: String, onDismiss: () -> Unit) {
+internal fun ErrorLine(text: String, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
     Surface(color = colors.destructive.copy(alpha = 0.1f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable(onClick = onDismiss)) {
         Text(text, color = colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
     }
 }
 
+/** A pack's first picture, or its first theme's colours. */
 @Composable
-private fun FestivalsCard(list: List<com.talkora.core.contracts.Occasion>, state: PacksAdminState, vm: PacksAdminViewModel) {
+private fun PackThumb(pack: ContentPack) {
     val colors = TalkoraTheme.colors
-    var editing by remember { mutableStateOf<com.talkora.core.contracts.Occasion?>(null) }
-    var confirming by remember { mutableStateOf<com.talkora.core.contracts.Occasion?>(null) }
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceElevated, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Festivals", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Text(
-                "Switch a festival on to publish its stickers, wallpapers and chat themes and send its greeting to everyone in the Relay chat. The greeting goes out once a year. Off hides its packs.",
-                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 2.dp),
+    val shape = RoundedCornerShape(12.dp)
+    val first = pack.files.firstOrNull()
+    val theme = pack.themes.firstOrNull()
+    Box(Modifier.size(48.dp).clip(shape).background(colors.surfaceSubtle), contentAlignment = Alignment.Center) {
+        when {
+            pack.kind == PackKind.THEMES && theme != null ->
+                Box(Modifier.size(30.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(theme.to), Color(theme.from)))))
+            first != null -> AsyncImage(
+                model = MediaRef("relay-files/${first.path}"), contentDescription = null,
+                contentScale = if (pack.kind == PackKind.STICKERS) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().padding(if (pack.kind == PackKind.STICKERS) 5.dp else 0.dp),
             )
-            list.forEach { o ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(o.name, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            listOf(
-                                if (o.packs == 1) "1 pack" else "${o.packs} packs",
-                                when {
-                                    o.greetedAt == null -> "greeting not sent yet"
-                                    else -> "greeting sent " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(o.greetedAt!!))
-                                },
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-                        )
-                        TextButton(onClick = { editing = o }, enabled = state.busy == null, contentPadding = PaddingValues(0.dp)) {
-                            Text("Edit greeting", color = colors.accent, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    Switch(
-                        checked = o.live,
-                        onCheckedChange = { on -> if (on) confirming = o else vm.setOccasion(o, false) },
-                        enabled = state.busy == null && o.packs > 0,
-                    )
-                }
-            }
         }
-    }
-    confirming?.let { o ->
-        val alreadySent = o.greetedAt != null && System.currentTimeMillis() - o.greetedAt!! < 180L * 24 * 60 * 60 * 1000
-        AlertDialog(
-            onDismissRequest = { confirming = null },
-            containerColor = colors.surfaceElevated,
-            title = { Text("Switch on ${o.name}?", color = colors.textPrimary) },
-            text = {
-                Column {
-                    Text(
-                        if (alreadySent) "Its packs go live for everyone. The greeting already went out this year, so it won't be sent again."
-                        else "Its packs go live for everyone, and this greeting goes to everyone in the Relay chat right away:",
-                        color = colors.textSecondary,
-                    )
-                    if (!alreadySent) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = colors.background, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(o.title, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
-                                Text(o.body, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { vm.setOccasion(o, true); confirming = null }) { Text(if (alreadySent) "Switch on" else "Switch on and send", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel", color = colors.textSecondary) } },
-        )
-    }
-    editing?.let { o ->
-        var title by remember(o.id) { mutableStateOf(o.title) }
-        var body by remember(o.id) { mutableStateOf(o.body) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            containerColor = colors.surfaceElevated,
-            title = { Text("${o.name} greeting", color = colors.textPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(body, { body = it.take(1500) }, label = { Text("Message") }, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.saveGreeting(o, title, body); editing = null }, enabled = title.isNotBlank() && body.isNotBlank()) {
-                    Text("Save", color = colors.accent, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel", color = colors.textSecondary) } },
-        )
     }
 }
 
 @Composable
-private fun EventIconCard(state: PacksAdminState, vm: PacksAdminViewModel) {
+private fun AdminPackRow(pack: ContentPack, divider: Boolean, onEdit: () -> Unit, onPublish: () -> Unit, onDelete: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    AdminRow(
+        title = pack.name,
+        subtitle = listOf(packCount(pack), if (pack.kind == PackKind.THEMES) "" else packSize(pack.size), "v${pack.version}", if (pack.verifiedOnly) "Verified only" else "")
+            .filter { it.isNotEmpty() }.joinToString(" · "),
+        leading = { PackThumb(pack) },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(if (pack.published) "Live" else "Hidden", if (pack.published) Tone.GOOD else Tone.MUTED)
+                Box {
+                    androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                        Icon(TalkoraIcons.MoreVertical, contentDescription = "More for ${pack.name}", tint = colors.textSecondary)
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = colors.surfaceElevated) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Edit", color = colors.textPrimary) }, onClick = { menu = false; onEdit() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(if (pack.published) "Hide" else "Publish", color = colors.textPrimary) }, onClick = { menu = false; onPublish() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", color = colors.destructive) }, onClick = { menu = false; onDelete() })
+                    }
+                }
+            }
+        },
+        divider = divider, subtitleLines = 1, onClick = onEdit,
+    )
+}
+
+@Composable
+internal fun EventIconCard(state: PacksAdminState, vm: PacksAdminViewModel) {
     val colors = TalkoraTheme.colors
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceElevated, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text("App icon for an event", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             Text(
-                "Every phone switches to this icon the next time Relay opens, and back when you choose Normal. People who picked their own icon keep it.",
+                "Every phone switches to this icon the next time Relay opens. A festival puts its icon up on its day and back three days later. People who picked their own icon keep it.",
                 style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 2.dp),
             )
             Spacer(Modifier.height(14.dp))
@@ -504,34 +515,6 @@ private fun EventIconCard(state: PacksAdminState, vm: PacksAdminViewModel) {
             }
             if (state.busy != null) {
                 Text(state.busy, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminPackCard(pack: ContentPack, onEdit: () -> Unit, onPublish: () -> Unit, onDelete: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceElevated, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            PackPreview(pack, null)
-            Spacer(Modifier.height(10.dp))
-            Text(pack.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Text(
-                listOf(pack.kind.label, packCount(pack), packSize(pack.size), "version ${pack.version}", if (pack.verifiedOnly) "Verified only" else "")
-                    .filter { it.isNotEmpty() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-            )
-            Text(
-                if (pack.published) "Published" else "Not published",
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                color = if (pack.published) colors.accent else colors.textMuted, modifier = Modifier.padding(top = 4.dp),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                TextButton(onClick = onEdit) { Text("Edit", color = colors.accent) }
-                TextButton(onClick = onPublish) { Text(if (pack.published) "Hide" else "Publish", color = colors.accent) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDelete) { Text("Delete", color = colors.destructive) }
             }
         }
     }

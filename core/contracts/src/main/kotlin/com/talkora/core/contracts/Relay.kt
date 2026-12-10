@@ -305,11 +305,15 @@ interface RelayAdmin {
     /** The event app icon every phone shows (christmas, newyear, festival), or null for the normal one. */
     suspend fun eventIcon(): AppResult<String?> = AppResult.Failure(AppError.Unknown)
     suspend fun setEventIcon(icon: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
-    /** Christmas, New Year, Nepali New Year and Dashain, with their greetings and switches. */
+    /** Every festival, in calendar order, with its greeting, day and switches. */
     suspend fun occasions(): AppResult<List<Occasion>> = AppResult.Failure(AppError.Unknown)
     /** Switches a festival on or off. Returns true when this sent its greeting. */
     suspend fun setOccasion(id: String, live: Boolean): AppResult<Boolean> = AppResult.Failure(AppError.Unknown)
     suspend fun saveOccasion(id: String, title: String, body: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Sets a festival's next day (null for none), whether it repeats yearly, and whether it greets by itself. */
+    suspend fun planOccasion(id: String, nextAt: Long?, yearly: Boolean, auto: Boolean): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Sends the greeting to the admin alone, with their name in it. */
+    suspend fun testOccasion(id: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** Removes files of [packId] from storage that [keep] doesn't list, left behind by edits. */
     suspend fun tidyPackFiles(packId: String, keep: List<String>): AppResult<Unit> = AppResult.Success(Unit)
 }

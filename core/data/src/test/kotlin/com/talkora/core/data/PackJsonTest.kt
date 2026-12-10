@@ -57,4 +57,25 @@ class PackJsonTest {
     fun `a file is saved under the last part of its path`() {
         assertEquals("a.webp", packFileName("packs/$id/a.webp"))
     }
+
+    @Test
+    fun `a festival keeps its day, whether it repeats, and whether it greets by itself`() {
+        val list = PackJson.occasions(
+            """[{"id":"christmas","name":"Christmas","title":"Merry Christmas, {name}!","body":"Hi","icon":"christmas","live":true,
+                "greetedAt":null,"nextAt":"2026-12-25T01:15:00+00:00","yearly":true,"auto":true,"packs":3},
+               {"id":"teej","name":"Teej","title":"Happy Teej","body":"Hi","icon":null,"live":false,"greetedAt":null,
+                "nextAt":null,"yearly":false,"auto":false,"packs":0},
+               {"id":"old","name":"Old server","title":"T","body":"B","live":false,"packs":0}]""",
+        )
+        assertEquals(3, list.size)
+        assertEquals(java.time.Instant.parse("2026-12-25T01:15:00Z").toEpochMilli(), list[0].nextAt)
+        assertTrue(list[0].yearly)
+        assertTrue(list[0].auto)
+        assertEquals(null, list[1].nextAt)
+        assertFalse(list[1].auto)
+        // A server from before festival days: nothing set, and it still greets when switched on.
+        assertEquals(null, list[2].nextAt)
+        assertFalse(list[2].yearly)
+        assertTrue(list[2].auto)
+    }
 }
