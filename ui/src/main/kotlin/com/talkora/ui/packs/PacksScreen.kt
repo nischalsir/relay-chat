@@ -148,54 +148,56 @@ fun PacksScreen(vm: PacksViewModel, onBack: () -> Unit) {
     val loading by vm.loading.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh(force = true) }
     val have = installed.associateBy { it.pack.id }
-    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) {
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Packs", onBack = onBack) }
-        error?.let { TalkoraErrorBanner(message = it, onDismiss = vm::dismissError, modifier = Modifier.padding(horizontal = 16.dp)) }
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item(key = "intro") {
-                Text(
-                    "New stickers, wallpapers and chat themes from the Relay team. They download inside Relay, with no app update, and keep themselves up to date.",
-                    style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-            }
-            if (catalog.isEmpty()) {
-                item(key = "empty") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
-                        if (loading) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(24.dp))
-                        else Text("No packs yet. New ones come for festivals and events.", color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+    com.talkora.ui.components.GroupedPage {
+        Column(Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding()) {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Packs", onBack = onBack) }
+            error?.let { TalkoraErrorBanner(message = it, onDismiss = vm::dismissError, modifier = Modifier.padding(horizontal = 16.dp)) }
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(key = "intro") {
+                    Text(
+                        "New stickers, wallpapers and chat themes from the Relay team. They download inside Relay, with no app update, and keep themselves up to date.",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
+                }
+                if (catalog.isEmpty()) {
+                    item(key = "empty") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                            if (loading) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(24.dp))
+                            else Text("No packs yet. New ones come for festivals and events.", color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
-            }
-            val (bundles, loose) = com.talkora.core.contracts.bundlesOf(catalog)
-            if (bundles.isNotEmpty()) {
-                item(key = "head_bundles") { SectionHead("Festival bundles") }
-                items(bundles, key = { "bundle_" + it.key }) { bundle ->
-                    BundleCard(
-                        bundle = bundle,
-                        have = have,
-                        downloading = downloading,
-                        verifiedUser = verified.isVerified,
-                        onDownload = { ids -> vm.downloadAll(ids) },
-                        onRemove = { ids -> vm.removeAll(ids) },
-                        onLocked = verified.onOpenVerifiedPage,
-                    )
+                val (bundles, loose) = com.talkora.core.contracts.bundlesOf(catalog)
+                if (bundles.isNotEmpty()) {
+                    item(key = "head_bundles") { SectionHead("Festival bundles") }
+                    items(bundles, key = { "bundle_" + it.key }) { bundle ->
+                        BundleCard(
+                            bundle = bundle,
+                            have = have,
+                            downloading = downloading,
+                            verifiedUser = verified.isVerified,
+                            onDownload = { ids -> vm.downloadAll(ids) },
+                            onRemove = { ids -> vm.removeAll(ids) },
+                            onLocked = verified.onOpenVerifiedPage,
+                        )
+                    }
                 }
-            }
-            PackKind.entries.forEach { kind ->
-                val packs = loose.filter { it.kind == kind }
-                if (packs.isEmpty()) return@forEach
-                item(key = "head_${kind.name}") { SectionHead(kind.label) }
-                items(packs, key = { it.id }) { pack ->
-                    val mine = have[pack.id]
-                    PackCard(
-                        pack = pack,
-                        installed = mine,
-                        progress = downloading[pack.id],
-                        locked = pack.verifiedOnly && !verified.isVerified,
-                        onDownload = { vm.download(pack.id) },
-                        onRemove = { vm.remove(pack.id) },
-                        onLocked = verified.onOpenVerifiedPage,
-                    )
+                PackKind.entries.forEach { kind ->
+                    val packs = loose.filter { it.kind == kind }
+                    if (packs.isEmpty()) return@forEach
+                    item(key = "head_${kind.name}") { SectionHead(kind.label) }
+                    items(packs, key = { it.id }) { pack ->
+                        val mine = have[pack.id]
+                        PackCard(
+                            pack = pack,
+                            installed = mine,
+                            progress = downloading[pack.id],
+                            locked = pack.verifiedOnly && !verified.isVerified,
+                            onDownload = { vm.download(pack.id) },
+                            onRemove = { vm.remove(pack.id) },
+                            onLocked = verified.onOpenVerifiedPage,
+                        )
+                    }
                 }
             }
         }

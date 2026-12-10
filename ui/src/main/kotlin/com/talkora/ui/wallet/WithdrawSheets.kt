@@ -124,9 +124,10 @@ fun WithdrawStarsSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.groupedBackground,
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -190,7 +191,7 @@ fun WithdrawStarsSheet(
                             }
                         },
                         shape = CircleShape,
-                        color = if (selected) StarGold.copy(alpha = 0.22f) else colors.surfaceElevated,
+                        color = if (selected) StarGold.copy(alpha = 0.22f) else colors.groupedCard,
                         border = BorderStroke(
                             width = if (selected) 1.25.dp else 0.75.dp,
                             color = if (selected) StarGold else colors.divider,
@@ -214,7 +215,7 @@ fun WithdrawStarsSheet(
                             }
                         },
                         shape = CircleShape,
-                        color = if (stars == balance) colors.accentSoft else colors.surfaceElevated,
+                        color = if (stars == balance) colors.accentSoft else colors.groupedCard,
                         border = BorderStroke(0.75.dp, if (stars == balance) colors.accent else colors.divider),
                     ) {
                         Text(
@@ -263,7 +264,7 @@ fun WithdrawStarsSheet(
             // Itemized fee breakdown card
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = colors.surfaceElevated,
+                color = colors.groupedCard,
                 border = BorderStroke(0.75.dp, colors.divider),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -343,7 +344,7 @@ fun WithdrawStarsSheet(
                 Surface(
                     onClick = { if (!busy) pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     shape = RoundedCornerShape(18.dp),
-                    color = colors.surfaceSubtle,
+                    color = colors.groupedCard,
                     border = BorderStroke(1.dp, colors.dashedBorder),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -385,7 +386,7 @@ fun WithdrawStarsSheet(
             if (confirming && qrUri != null) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = colors.surfaceElevated,
+                    color = colors.groupedCard,
                     border = BorderStroke(1.dp, StarGold.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -449,6 +450,7 @@ fun WithdrawStarsSheet(
             }
         }
     }
+    }
 }
 
 /** Custom Relay Payout Bill receipt sheet shown from Wallet history & pending banner. */
@@ -473,9 +475,10 @@ fun WithdrawalBillSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.groupedBackground,
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -486,7 +489,7 @@ fun WithdrawalBillSheet(
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = colors.surfaceElevated,
+                color = colors.groupedCard,
                 border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -585,6 +588,7 @@ fun WithdrawalBillSheet(
                 Text("Done", fontWeight = FontWeight.SemiBold)
             }
         }
+    }
     }
 }
 

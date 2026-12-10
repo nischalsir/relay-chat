@@ -929,7 +929,8 @@ fun ReceiptSheet(
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) file = it }
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) file = it }
     val isPdf = file?.let { context.contentResolver.getType(it) == "application/pdf" } == true
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -998,5 +999,6 @@ fun ReceiptSheet(
                 if (busy) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.onAccent, modifier = Modifier.size(20.dp)) else Text("Send receipt")
             }
         }
+    }
     }
 }

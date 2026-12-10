@@ -998,8 +998,10 @@ fun VerifiedPerkUpsellSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1054,6 +1056,7 @@ fun VerifiedPerkUpsellSheet(
             }
         }
     }
+    }
 }
 
 /** Shown when tapping Relay's gold Official account rosette. */
@@ -1066,8 +1069,10 @@ fun OfficialAccountSheet(
     val colors = TalkoraTheme.colors
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceElevated,
+        containerColor = colors.groupedBackground,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1106,6 +1111,7 @@ fun OfficialAccountSheet(
                 Text("Open Relay chat", fontWeight = FontWeight.SemiBold)
             }
         }
+    }
     }
 }
 

@@ -329,28 +329,30 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
     LaunchedEffect(state.notice) {
         state.notice?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); vm.dismiss() }
     }
-    Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
-        val o = state.overview
-        AdminNav(
-            tabs = visible, current = tab,
-            badges = if (o == null) emptyMap() else mapOf(AdminTab.VERIFICATION to o.pending, AdminTab.INBOX to o.waiting, AdminTab.TICKETS to o.openTickets),
-            onPick = { tab = it },
-        )
-        AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        Box(Modifier.weight(1f)) {
-            when (tab) {
-                AdminTab.OVERVIEW -> OverviewTab(state, vm) { tab = it }
-                AdminTab.STARS -> com.talkora.ui.wallet.StarsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                AdminTab.VERIFICATION -> VerificationTab(state, vm)
-                AdminTab.INBOX -> InboxTab(state, vm)
-                AdminTab.TICKETS -> TicketsTab(state, vm)
-                AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
-                AdminTab.FAQ -> FaqTab(state, vm)
-                AdminTab.FESTIVALS -> com.talkora.ui.packs.FestivalsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                AdminTab.PACKS -> com.talkora.ui.packs.PacksAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                AdminTab.SETTINGS -> SettingsTab(state, vm)
-                AdminTab.ADMINS -> AdminsTab(state, vm)
+    com.talkora.ui.components.GroupedPage {
+        Column(Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
+            val o = state.overview
+            AdminNav(
+                tabs = visible, current = tab,
+                badges = if (o == null) emptyMap() else mapOf(AdminTab.VERIFICATION to o.pending, AdminTab.INBOX to o.waiting, AdminTab.TICKETS to o.openTickets),
+                onPick = { tab = it },
+            )
+            AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Box(Modifier.weight(1f)) {
+                when (tab) {
+                    AdminTab.OVERVIEW -> OverviewTab(state, vm) { tab = it }
+                    AdminTab.STARS -> com.talkora.ui.wallet.StarsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+                    AdminTab.VERIFICATION -> VerificationTab(state, vm)
+                    AdminTab.INBOX -> InboxTab(state, vm)
+                    AdminTab.TICKETS -> TicketsTab(state, vm)
+                    AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
+                    AdminTab.FAQ -> FaqTab(state, vm)
+                    AdminTab.FESTIVALS -> com.talkora.ui.packs.FestivalsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+                    AdminTab.PACKS -> com.talkora.ui.packs.PacksAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+                    AdminTab.SETTINGS -> SettingsTab(state, vm)
+                    AdminTab.ADMINS -> AdminsTab(state, vm)
+                }
             }
         }
     }
@@ -523,7 +525,8 @@ private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminVie
             }
         }
     }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -609,6 +612,7 @@ private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminVie
             }
         }
     }
+    }
     deciding?.let { d ->
         AlertDialog(
             onDismissRequest = { if (!state.busy) deciding = null },
@@ -682,7 +686,8 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
     open?.let { t ->
         var reply by remember(t.person.id) { mutableStateOf("") }
         val current = state.threads?.firstOrNull { it.person.id == t.person.id } ?: t
-        ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+        ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding()) {
                 AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(bottom = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -719,6 +724,7 @@ private fun InboxTab(state: AdminUiState, vm: RelayAdminViewModel) {
                 if (current.waiting) TextButton(onClick = { vm.threadState(current.person.id, resolve = true) }, enabled = !state.busy) { Text("Mark as answered") }
             }
         }
+    }
     }
 }
 
@@ -839,7 +845,8 @@ private fun AnnouncementEditor(existing: AdminAnnouncement?, busy: Boolean, erro
     val sent = existing?.status == "sent"
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.ANNOUNCEMENT, it) { path -> image = path } } }
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.ANNOUNCEMENT, it) { path -> video = path } } }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
             AdminErrorBanner(error, vm::dismiss, Modifier.padding(bottom = 8.dp))
             Text(if (existing == null) "New announcement" else if (sent) "Edit sent announcement" else "Edit announcement", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
@@ -907,6 +914,7 @@ private fun AnnouncementEditor(existing: AdminAnnouncement?, busy: Boolean, erro
                 }
             }
         }
+    }
     }
     if (confirmSend) {
         val target = when (audience) {
@@ -977,7 +985,8 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
     editing?.let { start ->
         var e by remember(start) { mutableStateOf(start) }
         var words by remember(start) { mutableStateOf(start.keywords.joinToString(", ")) }
-        ModalBottomSheet(onDismissRequest = { if (!state.busy) editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+        ModalBottomSheet(onDismissRequest = { if (!state.busy) editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
                 AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(bottom = 8.dp))
                 OutlinedTextField(e.question, { e = e.copy(question = it.take(300)) }, label = { Text("Question") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
@@ -1001,6 +1010,7 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
                 }
             }
         }
+    }
     }
     deletingCategory?.let { (id, name) ->
         AlertDialog(

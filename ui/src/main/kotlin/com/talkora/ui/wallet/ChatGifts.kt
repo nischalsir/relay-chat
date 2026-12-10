@@ -235,9 +235,10 @@ fun GiftPickerSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.groupedBackground,
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -308,7 +309,7 @@ fun GiftPickerSheet(
                                     }
                                 },
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.surfaceElevated,
+                                color = if (isSelected) accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.groupedCard,
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 0.75.dp,
                                     color = if (isSelected) accent else colors.divider,
@@ -368,7 +369,7 @@ fun GiftPickerSheet(
             if (!canAfford) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = colors.surfaceSubtle,
+                    color = colors.groupedCard,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -394,7 +395,7 @@ fun GiftPickerSheet(
             } else if (confirming) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = colors.surfaceElevated,
+                    color = colors.groupedCard,
                     border = BorderStroke(1.dp, StarGold.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -457,5 +458,6 @@ fun GiftPickerSheet(
                 }
             }
         }
+    }
     }
 }

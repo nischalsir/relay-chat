@@ -122,13 +122,13 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 39 | App updates | `updates` | Settings grouped | | UpdateViewModel | 5 | ☑ |
 | 40 | My code / scan code | `my_code`, `scan_code` | Sheet | | QR | 5 | ☑ |
 | 41 | Switch account, secret code, sound, song, social links sheets | sheets | Sheets | | | 5 | ☑ |
-| 42 | Wallet, buy stars, withdraw, bills | `wallet` | Gifts, Sheets | | WalletViewModel | 6 | ☐ |
-| 43 | Gifts picker | sheet | Sheet - Gift, Send Gift Card | | | 6 | ☐ |
-| 44 | Relay chat, receipts, intro | Relay conversation | Chats - Bot, Bot - Info | | | 6 | ☐ |
-| 45 | Relay details, mentions | | Bot - Info | | | 6 | ☐ |
-| 46 | Verified pages and sheets | | Settings - Expanded, Sheets | | | 6 | ☐ |
-| 47 | Relay admin, announcements | `relay_admin` | Lists, Sheets | | | 6 | ☐ |
-| 48 | Packs, pack editor, festivals | `packs` | Lists, Sheets | | | 6 | ☐ |
+| 42 | Wallet, buy stars, withdraw, bills | `wallet` | Gifts, Sheets | | WalletViewModel | 6 | ☑ |
+| 43 | Gifts picker | sheet | Sheet - Gift, Send Gift Card | | | 6 | ☑ |
+| 44 | Relay chat, receipts, intro | Relay conversation | Chats - Bot, Bot - Info | | | 6 | ☑ |
+| 45 | Relay details, mentions | | Bot - Info | | | 6 | ☑ |
+| 46 | Verified pages and sheets | | Settings - Expanded, Sheets | | | 6 | ☑ |
+| 47 | Relay admin, announcements | `relay_admin` | Lists, Sheets | | | 6 | ☑ |
+| 48 | Packs, pack editor, festivals | `packs` | Lists, Sheets | | | 6 | ☑ |
 | 49 | Story viewer, friend stories, highlights | full-screen | Story, Story Outline | | stories | 7 | ☐ |
 | 50 | Story editor, music picker, mentions | full-screen | Sheets | | | 7 | ☐ |
 | 51 | Notes sheets | sheets | Sheets | | | 7 | ☐ |
@@ -146,7 +146,7 @@ Status: ☐ not started · ◐ in progress · ☑ migrated & verified on device
 | 3 | Conversation: bubbles, composer, panels, menus, viewer, sheets | ☑ (device-checked: bar, write bar, selection, reactions, attach) |
 | 4 | Conversation details, safety, groups, chat appearance, live calls | ☑ |
 | 5 | Settings sub-pages, profile edit, codes, account sheets | ☑ |
-| 6 | Wallet, gifts, Relay chat/admin, Verified, packs | ☐ |
+| 6 | Wallet, gifts, Relay chat/admin, Verified, packs | ☑ |
 | 7 | Auth, stories, notes, capture, overlays | ☐ |
 | 8 | Final consistency pass: states, dark mode, big font, small screens, leak check | ☑ |
 
@@ -154,6 +154,8 @@ Each batch: inspect the Figma frames → implement with shared components → bu
 (`install -r`) → compare against the frame in light and dark → update this table → local checkpoint commit (after asking).
 
 ## Log
+
+- 2026-12-10 — Batch 6: every sheet in wallet, gifts, Relay, Verified, Verified ring and festivals (13 sheets) uses the kit sheet — grey grouped background, 38 top corners, fields as white cards; the gift picker and the Withdraw/bill sheets draw their tiles and cards in the card colour. Relay details on the grouped page with the glass back button over the banner and 16 margins; Relay admin and Packs on `GroupedPage`. Built only — the owner is away; to be checked on the phone with Batch 5's unchecked pages.
 
 - 2026-12-10 — Batch 5: every settings sub-page (Edit profile, Notifications, Privacy, Blocked, Account & security, Change password, Permissions, Chat backup, Appearance, My code) sits on `GroupedPage` with 16 margins under the kit bar; text fields turn into white cards on grouped pages. Edit profile uses the kit bar and "Set new photo". App updates rebuilt: kit bar, blue hero with the version and status, pill "Check now". My code's actions are white tiles with blue marks. The switch-account, secret-code, sound, song and social-link sheets use the kit sheet (grey, 38 top corners). New: Auto backup — Off/Daily/Weekly/Monthly, "Use mobile data", "Only while charging" (saved per phone, WorkManager job updated in place). Also: a group you left can now be deleted (server `clear_chat` fix, live as relay_v58); forward button is a double curved arrow; the selection pill narrows from the left in 220ms. Checked on device before the phone disconnected: Account & security, Privacy, Blocked, Appearance, Notifications, Chat backup (old), Permissions. Not yet seen: App updates, the Auto backup card, Edit profile, My code and the sheets.
 

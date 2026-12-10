@@ -189,7 +189,8 @@ private fun FestivalSheet(o: Occasion, state: PacksAdminState, vm: PacksAdminVie
     var confirmLive by remember { mutableStateOf(false) }
     val changed = title != o.title || body != o.body || nextAt != o.nextAt || yearly != o.yearly || auto != o.auto
     val ready = title.isNotBlank() && body.isNotBlank() && !busy
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceElevated) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -265,6 +266,7 @@ private fun FestivalSheet(o: Occasion, state: PacksAdminState, vm: PacksAdminVie
             }
             Spacer(Modifier.height(4.dp))
         }
+    }
     }
     if (picking) com.talkora.ui.conversation.ScheduleDialog(onDismiss = { picking = false }, onSchedule = { nextAt = it.toEpochMilli(); picking = false })
     if (confirmLive) {
