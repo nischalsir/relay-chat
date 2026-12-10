@@ -162,10 +162,19 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
         // (with its own button loading spinner) while the next session state resolves so SplashScreen
         // never flashes between Verify email / Sign in and Profile setup.
         var displaySession by remember { mutableStateOf(session) }
+        // Signing in (not a normal launch): the app loads under the "Logging in as" cover.
+        val signingIn: com.talkora.ui.auth.SigningInViewModel = hiltViewModel()
+        val signingInLoading by signingIn.loading.collectAsStateWithLifecycle()
         if (session != SessionState.Loading) {
+            val before = displaySession
+            if (session is SessionState.Ready && before != SessionState.Loading && before !is SessionState.Ready) {
+                // Once, as the switch to the app is applied; the warm-up runs in the view model, not here.
+                androidx.compose.runtime.SideEffect { signingIn.begin() }
+            }
             displaySession = session
         }
 
+        Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = displaySession,
             contentKey = {
@@ -226,6 +235,8 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                     )
                 }
             }
+        }
+        com.talkora.ui.auth.SigningInCover(visible = signingInLoading && displaySession is SessionState.Ready, vm = signingIn)
         }
     } }
 }

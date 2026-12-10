@@ -463,7 +463,7 @@ fun ProfileScreen(
                 showDivider = true,
             )
             SettingsRow(
-                icon = TalkoraIcons.Download,
+                icon = TalkoraIcons.CloudUp,
                 title = "Chat backup",
                 subtitle = backupSubtitle.takeIf { it != "Off" },
                 value = "Off".takeIf { backupSubtitle == "Off" },
@@ -478,7 +478,7 @@ fun ProfileScreen(
                 showDivider = true,
             )
             SettingsRow(
-                icon = TalkoraIcons.Refresh,
+                icon = TalkoraIcons.Download,
                 title = "Updates",
                 onClick = onUpdatesClick,
             )

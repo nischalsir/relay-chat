@@ -1087,6 +1087,23 @@ object TalkoraIcons {
         }
     }
 
+    /** A cloud with an arrow rising into it: the chat backup. */
+    val CloudUp: ImageVector by lazy {
+        strokeIcon("CloudUp") {
+            strokePath {
+                moveTo(7.2f, 18.5f)
+                curveTo(4.6f, 18.5f, 2.8f, 16.7f, 2.8f, 14.3f)
+                curveTo(2.8f, 12.1f, 4.4f, 10.4f, 6.5f, 10.2f)
+                curveTo(7.1f, 7.3f, 9.4f, 5.3f, 12.2f, 5.3f)
+                curveTo(15.3f, 5.3f, 17.6f, 7.5f, 17.9f, 10.3f)
+                curveTo(19.8f, 10.5f, 21.2f, 12.1f, 21.2f, 14.2f)
+                curveTo(21.2f, 16.6f, 19.4f, 18.5f, 16.9f, 18.5f)
+                moveTo(12f, 20f); lineTo(12f, 12.2f)
+                moveTo(9.2f, 14.8f); lineTo(12f, 12f); lineTo(14.8f, 14.8f)
+            }
+        }
+    }
+
     /** The iOS share mark: an open tray with an arrow rising out of it. */
     val Share: ImageVector by lazy {
         strokeIcon("Share") {

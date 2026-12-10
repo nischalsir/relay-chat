@@ -320,17 +320,67 @@ fun SettingsActionRow(
 }
 
 /** In a card, a small coloured tile; elsewhere, a plain icon. */
+/**
+ * The kit's settings icon: a white glyph on a coloured iOS squircle, lit from the top with a fine highlight along its
+ * upper edge. The glyph is drawn a little bolder than elsewhere so it reads at this size.
+ */
 @Composable
 fun SettingsTile(icon: ImageVector, tone: Color, size: androidx.compose.ui.unit.Dp = 30.dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.25f))
-            .background(Brush.verticalGradient(listOf(lerp(tone, Color.White, 0.14f), tone))),
+            .clip(SquircleShape)
+            .background(Brush.verticalGradient(listOf(lerp(tone, Color.White, 0.2f), tone, lerp(tone, Color.Black, 0.08f))))
+            .border(0.6.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent)), SquircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.56f))
+        Icon(imageVector = boldGlyph(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.6f))
     }
+}
+
+/** iOS's continuous-corner tile: a superellipse, smoother than a rounded square. */
+val SquircleShape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.GenericShape { size, _ ->
+    val n = 4.2
+    val a = size.width / 2f
+    val b = size.height / 2f
+    for (i in 0..96) {
+        val t = 2 * Math.PI * i / 96
+        val c = kotlin.math.cos(t); val s = kotlin.math.sin(t)
+        val x = a + a * Math.signum(c) * Math.pow(kotlin.math.abs(c), 2 / n)
+        val y = b + b * Math.signum(s) * Math.pow(kotlin.math.abs(s), 2 / n)
+        if (i == 0) moveTo(x.toFloat(), y.toFloat()) else lineTo(x.toFloat(), y.toFloat())
+    }
+    close()
+}
+
+private val boldGlyphs = java.util.concurrent.ConcurrentHashMap<ImageVector, ImageVector>()
+
+/** The same icon with its lines a third thicker: the thin icon set is drawn for 24dp, the tiles show it at 18dp. */
+private fun boldGlyph(icon: ImageVector): ImageVector = boldGlyphs.getOrPut(icon) {
+    fun copy(builder: ImageVector.Builder, group: androidx.compose.ui.graphics.vector.VectorGroup) {
+        group.forEach { node ->
+            when (node) {
+                is androidx.compose.ui.graphics.vector.VectorPath -> builder.addPath(
+                    pathData = node.pathData, pathFillType = node.pathFillType, name = node.name,
+                    fill = node.fill, fillAlpha = node.fillAlpha, stroke = node.stroke, strokeAlpha = node.strokeAlpha,
+                    strokeLineWidth = node.strokeLineWidth * 1.3f, strokeLineCap = node.strokeLineCap,
+                    strokeLineJoin = node.strokeLineJoin, strokeLineMiter = node.strokeLineMiter,
+                )
+                is androidx.compose.ui.graphics.vector.VectorGroup -> {
+                    builder.addGroup(
+                        node.name, node.rotation, node.pivotX, node.pivotY, node.scaleX, node.scaleY,
+                        node.translationX, node.translationY, node.clipPathData,
+                    )
+                    copy(builder, node)
+                    builder.clearGroup()
+                }
+            }
+        }
+    }
+    ImageVector.Builder(
+        name = icon.name + "Bold", defaultWidth = icon.defaultWidth, defaultHeight = icon.defaultHeight,
+        viewportWidth = icon.viewportWidth, viewportHeight = icon.viewportHeight,
+    ).apply { copy(this, icon.root) }.build()
 }
 
 @Composable
@@ -357,23 +407,23 @@ private fun RowDivider(inCard: Boolean) {
     )
 }
 
-/** The tile colours. Picked to read on light and dark pages alike. */
+/** The tile colours: iOS's system colours, as the kit's settings use them. They read on light and dark pages alike. */
 object SettingsTones {
-    val Blue = Color(0xFF3B82F6)
-    val Green = Color(0xFF16A34A)
-    val Mint = Color(0xFF10B981)
-    val Teal = Color(0xFF0D9488)
-    val Cyan = Color(0xFF0891B2)
-    val Sky = Color(0xFF0EA5E9)
-    val Indigo = Color(0xFF6366F1)
-    val Violet = Color(0xFF8B5CF6)
-    val Purple = Color(0xFFA855F7)
-    val Pink = Color(0xFFEC4899)
-    val Red = Color(0xFFEF4444)
-    val Orange = Color(0xFFF97316)
-    val Amber = Color(0xFFF59E0B)
-    val Slate = Color(0xFF64748B)
-    val Stone = Color(0xFF78716C)
+    val Blue = Color(0xFF0A84FF)
+    val Green = Color(0xFF34C759)
+    val Mint = Color(0xFF00C7BE)
+    val Teal = Color(0xFF30B0C7)
+    val Cyan = Color(0xFF32ADE6)
+    val Sky = Color(0xFF1C9BF0)
+    val Indigo = Color(0xFF5856D6)
+    val Violet = Color(0xFF7D5CF0)
+    val Purple = Color(0xFFAF52DE)
+    val Pink = Color(0xFFFF2D55)
+    val Red = Color(0xFFFF3B30)
+    val Orange = Color(0xFFFF9500)
+    val Amber = Color(0xFFFFB000)
+    val Slate = Color(0xFF8E8E93)
+    val Stone = Color(0xFFA2845E)
 }
 
 private val toneByIcon: Map<ImageVector, Color> by lazy {
@@ -403,9 +453,10 @@ private val toneByIcon: Map<ImageVector, Color> by lazy {
             TalkoraIcons.Block to Slate,
             TalkoraIcons.AlertCircle to Amber,
             TalkoraIcons.Download to Teal,
+            TalkoraIcons.CloudUp to Sky,
             TalkoraIcons.Image to Purple,
             TalkoraIcons.Palette to Purple,
-            TalkoraIcons.Sticker to Pink,
+            TalkoraIcons.Sticker to Orange,
             TalkoraIcons.Star to Amber,
             TalkoraIcons.Settings to Slate,
             TalkoraIcons.Plus to Indigo,
