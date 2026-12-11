@@ -24,9 +24,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -156,10 +160,12 @@ fun GiftVisual(
     modifier: Modifier = Modifier,
     celebrate: Boolean = false,
     celebrationKey: String? = null,
+    thumbnail: Boolean = false,
 ) {
     val gift = remember(id) { RelayGifts.byId(id) }
     val oldSticker = remember(id) { if (gift == null) RelayStarSticker.byId(id) else null }
     when {
+        gift != null && thumbnail -> GiftThumb(gift = gift, size = size, modifier = modifier)
         gift != null -> GiftArt(gift = gift, size = size, modifier = modifier, celebrate = celebrate, celebrationKey = celebrationKey)
         oldSticker != null -> AnimatedStarSticker(spec = oldSticker, size = size, modifier = modifier)
         else -> {
@@ -203,6 +209,9 @@ fun StarCoin(size: Dp, modifier: Modifier = Modifier) {
  * One gift. The cheaper ones are a still, die-cut sticker; from Blooming Rose up each has its own motion, and the
  * biggest ones stand in front of turning light rays. With [celebrate], a burst of confetti plays once when the gift
  * first appears (keyed by [celebrationKey], so scrolling back doesn't replay it).
+ *
+ * The motion is read only while drawing, never while composing, so a grid full of moving gifts redraws each frame
+ * without rebuilding anything. Small tiles (under 80 dp, as in the gift tray) skip the light rays.
  */
 @Composable
 fun GiftArt(
@@ -216,16 +225,22 @@ fun GiftArt(
         StillGift(gift, size, modifier)
         return
     }
+    val compact = size < 80.dp
     val transition = rememberInfiniteTransition(label = "gift_${gift.id}")
-    val t by transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(periodOf(gift.motion), easing = LinearEasing), RepeatMode.Restart),
         label = "giftPhase",
     )
-    val rays by transition.animateFloat(
+    val rays = transition.animateFloat(
         initialValue = 0f, targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
         label = "giftRays",
+    )
+    val shine = transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "giftShine",
     )
 
     var played by rememberSaveable(celebrationKey) { mutableStateOf(!celebrate) }
@@ -236,39 +251,108 @@ fun GiftArt(
             played = true
         }
     }
+    val boxPx = with(LocalDensity.current) { size.toPx() }
 
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val s = this.size.minDimension
-            val c = center
-            val wave = sin(t * 2 * PI).toFloat()
-            if (gift.premium) lightRays(c, s, rays, gift.accent)
-            drawCircle(
-                Brush.radialGradient(
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                // Built once per size, not on every frame.
+                val s = this.size.minDimension
+                val c = center
+                val halo = Brush.radialGradient(
                     listOf(gift.accent.copy(alpha = 0.42f), gift.accent.copy(alpha = 0.12f), Color.Transparent),
                     center = c, radius = s * 0.48f,
-                ),
-                radius = s * (0.44f + 0.03f * wave), center = c,
-            )
-            backdrop(gift, c, s, t)
-            if (burst.value < 1f) confetti(c, s, burst.value, gift.accent)
-        }
-        val (dx, dy, scale, turn) = poseOf(gift.motion, t)
-        val boxPx = with(LocalDensity.current) { size.toPx() }
+                )
+                onDrawWithContent {
+                    val t = phase.value
+                    val wave = sin(t * 2 * PI).toFloat()
+                    if (gift.premium && !compact) lightRays(c, s, rays.value, gift.accent)
+                    drawCircle(halo, radius = s * (0.44f + 0.03f * wave), center = c)
+                    backdrop(gift, c, s, t)
+                    val b = burst.value
+                    if (b < 1f) confetti(c, s, b, gift.accent)
+                    drawContent()
+                    foreground(gift, c, s, t, compact)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             text = gift.emoji,
             fontSize = (size.value * 0.50f).sp,
-            modifier = Modifier.graphicsLayer {
-                translationX = dx * boxPx
-                translationY = dy * boxPx
-                // Pops a little larger while the arrival burst plays.
-                val pop = scale * (1f + 0.25f * (1f - burst.value).coerceIn(0f, 1f))
-                scaleX = pop
-                scaleY = pop
-                rotationZ = turn
-            },
+            modifier = Modifier
+                .graphicsLayer {
+                    val pose = poseOf(gift.motion, phase.value)
+                    translationX = pose.dx * boxPx
+                    translationY = pose.dy * boxPx
+                    // Pops a little larger while the arrival burst plays.
+                    val pop = pose.scale * (1f + 0.25f * (1f - burst.value).coerceIn(0f, 1f))
+                    scaleX = pop
+                    scaleY = pop
+                    rotationZ = pose.turn
+                    // Its own layer, so the shine below lands only on the gift, not around it.
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    if (!compact) {
+                        // A band of light sweeps across the gift, then rests.
+                        val sweep = shine.value
+                        if (sweep < 0.45f) {
+                            val w = this.size.width
+                            val x = -w + (sweep / 0.45f) * w * 2.2f
+                            drawRect(
+                                Brush.linearGradient(
+                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.65f), Color.Transparent),
+                                    start = Offset(x, 0f), end = Offset(x + w * 0.45f, this.size.height),
+                                ),
+                                blendMode = BlendMode.SrcAtop,
+                            )
+                        }
+                    }
+                },
         )
-        Canvas(Modifier.fillMaxSize()) { foreground(gift, center, this.size.minDimension, t) }
+    }
+}
+
+/**
+ * A gift as a still picture, for trays and grids. Moving gifts get a glowing gold ring and a small sparkle badge so
+ * they stand out from the still ones; nothing here animates, so a whole grid scrolls smoothly.
+ */
+@Composable
+fun GiftThumb(gift: RelayGift, size: Dp, modifier: Modifier = Modifier) {
+    if (!gift.animated) {
+        StillGift(gift, size, modifier)
+        return
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val s = this.size.minDimension
+                val c = center
+                val halo = Brush.radialGradient(
+                    listOf(gift.accent.copy(alpha = 0.55f), gift.accent.copy(alpha = 0.15f), Color.Transparent),
+                    center = c, radius = s * 0.50f,
+                )
+                val ring = Brush.sweepGradient(
+                    listOf(Color(0xFFFFE08A), gift.accent, Color(0xFFFFF3C4), Color(0xFFF59E0B), Color(0xFFFFE08A)),
+                    center = c,
+                )
+                val badge = Offset(c.x + s * 0.32f, c.y - s * 0.32f)
+                val badgeStar = starShape(badge, s * 0.11f, s * 0.035f, points = 4)
+                onDrawWithContent {
+                    drawCircle(halo, s * 0.48f, c)
+                    drawCircle(ring, s * 0.42f, c, style = Stroke(width = s * 0.045f))
+                    drawContent()
+                    drawCircle(Color(0xFF1F1300).copy(alpha = 0.35f), s * 0.10f, badge)
+                    drawPath(badgeStar, Color(0xFFFFE08A))
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = gift.emoji, fontSize = (size.value * 0.46f).sp)
     }
 }
 
@@ -381,7 +465,7 @@ private fun DrawScope.backdrop(gift: RelayGift, c: Offset, s: Float, t: Float) {
 }
 
 /** What sits in front of the emoji. */
-private fun DrawScope.foreground(gift: RelayGift, c: Offset, s: Float, t: Float) {
+private fun DrawScope.foreground(gift: RelayGift, c: Offset, s: Float, t: Float, compact: Boolean) {
     when (gift.motion) {
         GiftMotion.BLOOM -> {
             // Petals drifting down.
@@ -400,7 +484,7 @@ private fun DrawScope.foreground(gift: RelayGift, c: Offset, s: Float, t: Float)
                 drawCircle(Color(0xFFFFE08A).copy(alpha = 0.4f + 0.6f * flick), s * (0.018f + 0.012f * flick), at)
             }
         }
-        GiftMotion.SHINE, GiftMotion.GLOW, GiftMotion.SUNRISE -> sparkles(c, s, t, if (gift.motion == GiftMotion.SHINE) Color.White else Color(0xFFFFE08A))
+        GiftMotion.SHINE, GiftMotion.GLOW, GiftMotion.SUNRISE -> sparkles(c, s, t, if (gift.motion == GiftMotion.SHINE) Color.White else Color(0xFFFFE08A), compact)
         GiftMotion.LAUNCH -> {
             // Smoke puffs on the pad.
             for (i in 0 until 4) {
@@ -423,11 +507,19 @@ private fun DrawScope.foreground(gift: RelayGift, c: Offset, s: Float, t: Float)
     }
 }
 
-private fun DrawScope.sparkles(c: Offset, s: Float, t: Float, color: Color) {
-    val spots = listOf(-0.32f to -0.26f, 0.30f to -0.30f, 0.34f to 0.18f, -0.30f to 0.22f, 0.02f to -0.40f)
-    spots.forEachIndexed { i, (x, y) ->
+private val sparkleSpots = floatArrayOf(-0.32f, -0.26f, 0.30f, -0.30f, 0.34f, 0.18f, -0.30f, 0.22f, 0.02f, -0.40f)
+
+/** Twinkles around a gift. In a small tile they are dots, so a full tray draws without making new shapes each frame. */
+private fun DrawScope.sparkles(c: Offset, s: Float, t: Float, color: Color, compact: Boolean) {
+    for (i in 0 until sparkleSpots.size / 2) {
         val k = 0.5f + 0.5f * sin((t * 2 * PI) + i * 1.4).toFloat()
-        drawPath(starShape(Offset(c.x + x * s, c.y + y * s), s * 0.05f * k, s * 0.015f * k, points = 4), color.copy(alpha = 0.3f + 0.7f * k))
+        val at = Offset(c.x + sparkleSpots[i * 2] * s, c.y + sparkleSpots[i * 2 + 1] * s)
+        val tint = color.copy(alpha = 0.3f + 0.7f * k)
+        if (compact) {
+            drawCircle(tint, s * 0.022f * k, at)
+        } else {
+            drawPath(starShape(at, s * 0.05f * k, s * 0.015f * k, points = 4), tint)
+        }
     }
 }
 

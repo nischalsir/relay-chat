@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -250,50 +253,74 @@ fun GiftPickerSheet(
                 Spacer(Modifier.height(10.dp))
             }
 
-            // 4-column aligned gift grid
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                catalog.chunked(4).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        row.forEach { gift ->
-                            val isSelected = gift.id == selected.id
-                            val accent = remember(gift.accentHex) { parseAccentColor(gift.accentHex, StarGold) }
-                            Surface(
-                                onClick = {
-                                    if (!busy) {
-                                        selectedId = gift.id
-                                        confirming = false
-                                    }
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.groupedCard,
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 0.75.dp,
-                                    color = if (isSelected) accent else colors.divider,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 50.dp)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = gift.name,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    GiftPriceTag(stars = gift.stars)
-                                }
+            // The chosen gift, big and moving. The grid below stays still so it scrolls smoothly.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            ) {
+                GiftVisual(id = selected.id, emoji = selected.emoji, accentHex = selected.accentHex, size = 84.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = selected.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    GiftPriceTag(stars = selected.stars, fontSize = 13.sp, color = StarGold)
+                    val moving = remember(selected.id) { RelayGifts.byId(selected.id)?.animated == true }
+                    Text(
+                        text = if (moving) "✦ Moving gift, plays full screen when it arrives" else "Still gift",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+
+            // 4-column gift grid. Lazy, with a fixed height, so only the gifts on screen are drawn.
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp),
+            ) {
+                items(catalog, key = { it.id }) { gift ->
+                    val isSelected = gift.id == selected.id
+                    val accent = remember(gift.accentHex) { parseAccentColor(gift.accentHex, StarGold) }
+                    Surface(
+                        onClick = {
+                            if (!busy) {
+                                selectedId = gift.id
+                                confirming = false
                             }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.groupedCard,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 0.75.dp,
+                            color = if (isSelected) accent else colors.divider,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 50.dp, thumbnail = true)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = gift.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            GiftPriceTag(stars = gift.stars)
                         }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

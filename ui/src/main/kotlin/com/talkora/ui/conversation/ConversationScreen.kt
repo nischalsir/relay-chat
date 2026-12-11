@@ -1384,6 +1384,9 @@ fun ConversationScreen(
             }
         }
         MessageEffectPlayer(uiState.page.messages.firstOrNull())
+        GiftEffectPlayer(uiState.page.messages.firstOrNull()) { m ->
+            if (m.fromMe) "You" else m.senderName?.ifBlank { null } ?: peerName.ifBlank { "A friend" }
+        }
     }
     if (dockShown || attachOpen) {
         com.talkora.ui.capture.AttachDock(

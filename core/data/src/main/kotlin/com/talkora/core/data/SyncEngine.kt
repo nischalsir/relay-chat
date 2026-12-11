@@ -116,6 +116,7 @@ internal class SyncEngine(
                         val what = if (raw.startsWith("[relay-story-reply:note:")) "note" else "story"
                         if (body.isNotEmpty()) "Replied to your $what: $body" else "Replied to your $what"
                     }
+                    com.talkora.core.contracts.GiftText.readable(raw) != null -> com.talkora.core.contracts.GiftText.readable(raw)
                     raw.startsWith("[relay-poll:") -> {
                         val q = raw.lineSequence().drop(1).firstOrNull()?.trim().orEmpty()
                         if (q.isNotEmpty()) "📊 Poll: $q" else "📊 Poll"

@@ -296,7 +296,7 @@ internal fun StickerPanel(
                                     modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.TopEnd) {
-                                        com.talkora.ui.wallet.GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 54.dp)
+                                        com.talkora.ui.wallet.GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 54.dp, thumbnail = true)
                                         if (com.talkora.ui.wallet.RelayGifts.byId(gift.id)?.animated == true) {
                                             Text("✦", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF59E0B))
                                         }

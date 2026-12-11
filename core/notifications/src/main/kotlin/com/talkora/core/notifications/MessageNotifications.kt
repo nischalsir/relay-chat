@@ -106,7 +106,8 @@ internal class MessageNotifications(private val context: Context, private val so
         val style = copyOf(old)
         if (message.group != null) style.setConversationTitle(message.group).setGroupConversation(true)
         style.addMessage(
-            NotificationCompat.MessagingStyle.Message(message.text, message.sentAt, sender)
+            // Gifts travel as code inside the text: show words, never the code.
+            NotificationCompat.MessagingStyle.Message(com.talkora.core.contracts.GiftText.readable(message.text) ?: message.text, message.sentAt, sender)
                 .apply { extras.putString(MESSAGE, message.messageId) },
         )
         show(
@@ -514,6 +515,7 @@ internal class MessageNotifications(private val context: Context, private val so
 
         /** What to say about a message. An empty [type] means previews are switched off. */
         fun describe(type: String?, preview: String): String {
+            com.talkora.core.contracts.GiftText.readable(preview)?.let { return it }
             if (type == "story_react") return preview.ifBlank { "Reacted to your story" }
             if (preview.startsWith("[relay-story-reply:mention-")) return "📸 Mentioned you in their story"
             if (preview.startsWith("[relay-story-reply:")) {
