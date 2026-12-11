@@ -31,6 +31,7 @@
   const openBtn = $('openBtn');
   const copyBtn = $('copyBtn');
   const retryBtn = $('retryBtn');
+  const downloadApkLink = $('downloadApkLink');
 
   // ---- Small DOM helpers ----
   function h(tag, cls, ...kids) {
@@ -484,7 +485,7 @@
       const response = await fetch(query, { headers: { accept: 'application/json' } });
       if (response.status === 404) {
         return showInvite(ref
-          ? `Join Relay via @${ref}'s invite — you both get 50 ★ Stars! Tap below to open Relay, or enter @${ref} in Settings → Invites → Who invited you? after signing up.`
+          ? `Join Relay via @${ref}'s invite — you both automatically get 50 ★ bonus Stars! Tap below if you have Relay, or download the APK first.`
           : 'Tap below to add them directly in Relay.');
       }
       if (!response.ok) return showError();
@@ -493,7 +494,7 @@
       document.title = `${card.displayName} (@${card.username}) on Relay`;
       $('handle').textContent = card.displayName;
       $('lead').textContent = ref
-        ? `@${card.username} invited you — join Relay and you both get 50 ★ Stars! Tap below to open Relay, or enter @${ref} in Settings → Invites → Who invited you?`
+        ? `@${card.username} invited you — join Relay and you both automatically get 50 ★ bonus Stars!`
         : `@${card.username} · Scan the card in Relay or tap below to add them.`;
       renderCard(card);
     } catch {
@@ -515,6 +516,10 @@
   if (name) {
     $('handle').textContent = '@' + name;
     openBtn.href = 'relay://add/' + encodeURIComponent(name) + (ref ? '?ref=' + encodeURIComponent(ref) : '');
+    if (ref) {
+      openBtn.textContent = 'Open in Relay & claim 50 ★';
+      if (downloadApkLink) downloadApkLink.href = '/?ref=' + encodeURIComponent(ref);
+    }
     document.title = '@' + name + ' on Relay';
     load();
   } else {

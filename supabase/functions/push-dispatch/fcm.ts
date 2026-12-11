@@ -1,6 +1,6 @@
 export type Push = {
   id: number
-  kind: 'message' | 'unsent' | 'read' | 'call' | 'call_over' | 'friend' | 'update'
+  kind: 'message' | 'unsent' | 'read' | 'call' | 'call_over' | 'friend' | 'update' | 'alert'
   recipient_id: string
   payload: Record<string, string>
   fids: string[]
@@ -32,7 +32,7 @@ export function buildMessage(push: Push, fid: string) {
   return {
     fid,
     data,
-    android: push.kind === 'message' || push.kind === 'friend'
+    android: push.kind === 'message' || push.kind === 'friend' || push.kind === 'alert'
       ? { priority: 'HIGH', ttl: '86400s' }
       // Shown on the phone, and still worth showing a few days later.
       : push.kind === 'update'

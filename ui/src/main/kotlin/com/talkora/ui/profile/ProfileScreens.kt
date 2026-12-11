@@ -373,16 +373,24 @@ fun ProfileScreen(
         // The four things reached for most, one tap each.
         val myHandle = me.username
         val invited = uiState.referrals.invitedCount
+        val earnedStars = uiState.referrals.starsEarned.coerceAtLeast(invited * 50L)
+        val inviteLinkUrl = if (myHandle.isNotBlank()) Invite.inviteLink(myHandle) else ""
         val invite = {
-            if (myHandle.isNotBlank()) {
-                val link = Invite.inviteLink(myHandle)
-                val text = "Join me on Relay — private, end-to-end encrypted messaging! Use my invite link and we both get 50 ★ Stars:\n$link"
+            if (inviteLinkUrl.isNotBlank()) {
+                val text = "Join me on Relay — private, end-to-end encrypted messaging! Use my invite link and we both get 50 ★ Stars:\n$inviteLinkUrl"
                 context.startActivity(
                     Intent.createChooser(
                         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
                         "Invite friends to Relay",
                     ),
                 )
+            }
+        }
+        val copyInvite = {
+            if (inviteLinkUrl.isNotBlank()) {
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Relay invite link", inviteLinkUrl))
+                android.widget.Toast.makeText(context, "Invite link copied!", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
         // The kit's first card: blue action rows for the things reached for most.
@@ -485,32 +493,50 @@ fun ProfileScreen(
             )
         }
         val referredBy = uiState.referrals.referredBy
+        val showBackupClaim = referredBy == null && uiState.referrals.canClaim
+        val showThirdInviteRow = referredBy != null || showBackupClaim
         SettingsSectionCard(
             title = "Invites",
             modifier = groups,
             footer = when (invited) {
-                0 -> "Share your invite link — you and each friend who joins both get 50 ★ Stars."
-                1 -> "1 friend joined through your invite · 50 ★ earned."
-                else -> "$invited friends joined through your invite · ${invited * 50} ★ earned."
+                0 -> "Invite as many friends as you want — when they open your link and join Relay, you both automatically get 50 ★ bonus Stars."
+                1 -> "1 friend joined through your invite link · $earnedStars ★ earned."
+                else -> "$invited friends joined through your invite link · $earnedStars ★ earned."
             },
         ) {
-            if (referredBy == null) {
-                SettingsRow(
-                    icon = TalkoraIcons.PersonCircle,
-                    title = "Who invited you?",
-                    subtitle = "Enter their username — you both get 50 ★",
-                    onClick = {
-                        refInput = ""
-                        refError = null
-                        showReferralDialog = true
-                    },
-                )
-            } else {
+            SettingsRow(
+                icon = TalkoraIcons.Share,
+                title = "Share invite link",
+                subtitle = "You and each friend get 50 ★ automatically",
+                value = invited.takeIf { it > 0 }?.let { "$it joined" },
+                onClick = invite,
+                showDivider = true,
+                tone = SettingsTones.Amber,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Copy,
+                title = "Copy invite link",
+                subtitle = inviteLinkUrl.removePrefix("https://").ifBlank { null },
+                onClick = copyInvite,
+                showDivider = showThirdInviteRow,
+            )
+            if (referredBy != null) {
                 SettingsRow(
                     icon = TalkoraIcons.PersonCircle,
                     title = "Invited by @$referredBy",
                     subtitle = "50 ★ invite bonus claimed",
                     onClick = null,
+                )
+            } else if (showBackupClaim) {
+                SettingsRow(
+                    icon = TalkoraIcons.PersonCircle,
+                    title = "Have an invite link?",
+                    subtitle = "Paste a friend's link — you both get 50 ★",
+                    onClick = {
+                        refInput = ""
+                        refError = null
+                        showReferralDialog = true
+                    },
                 )
             }
         }
@@ -567,7 +593,7 @@ fun ProfileScreen(
         AlertDialog(
             onDismissRequest = { if (!uiState.busy) showReferralDialog = false },
             containerColor = colors.surfaceElevated,
-            title = { Text("Who invited you?", color = colors.textPrimary) },
+            title = { Text("Have an invite link?", color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -1074,6 +1100,36 @@ fun NotificationSettingsScreen(
                     checked = uiState.settings.showPreview,
                     onCheckedChange = { checked ->
                         onUpdateSettings { it.copy(showPreview = checked) }
+                    },
+                    showDivider = true,
+                )
+                SettingsToggleRow(
+                    icon = TalkoraIcons.PersonAdd,
+                    title = "Social notifications",
+                    subtitle = "Friend requests, note likes, story reactions & groups",
+                    checked = uiState.settings.socialNotifications,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(socialNotifications = checked) }
+                    },
+                    showDivider = true,
+                )
+                SettingsToggleRow(
+                    icon = TalkoraIcons.Wallet,
+                    title = "Stars & rewards",
+                    subtitle = "Invite bonuses (+50 ★), Star gifts, top-ups & payouts",
+                    checked = uiState.settings.walletNotifications,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(walletNotifications = checked) }
+                    },
+                    showDivider = true,
+                )
+                SettingsToggleRow(
+                    icon = TalkoraIcons.Shield,
+                    title = "Security alerts",
+                    subtitle = "New device sign-ins & account security alerts",
+                    checked = uiState.settings.securityNotifications,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(securityNotifications = checked) }
                     },
                 )
             }

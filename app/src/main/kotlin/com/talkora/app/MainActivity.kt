@@ -194,6 +194,9 @@ class MainActivity : FragmentActivity() {
                 return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
             }
             if (intent.getBooleanExtra(LaunchExtras.UPDATES, false)) return StartTarget.Updates
+            if (intent.getBooleanExtra(LaunchExtras.WALLET, false)) return StartTarget.Wallet
+            if (intent.getBooleanExtra(LaunchExtras.VERIFIED, false)) return StartTarget.Verified
+            if (intent.getBooleanExtra(LaunchExtras.SECURITY, false)) return StartTarget.Security
             if (intent.getBooleanExtra(LaunchExtras.FRIENDS, false)) {
                 return StartTarget.Friends(requests = intent.getBooleanExtra(LaunchExtras.FRIENDS_REQUESTS, false))
             }

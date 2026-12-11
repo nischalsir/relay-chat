@@ -426,6 +426,8 @@ private fun AuthenticatedAppShell(
         callMinimized = false
     }
 
+    var showVerifiedDialog by remember { mutableStateOf(false) }
+
     // Handle notification / deep-link StartTarget once signed in
     LaunchedEffect(startTarget) {
         when (startTarget) {
@@ -461,6 +463,18 @@ private fun AuthenticatedAppShell(
                 navController.navigate(Routes.UPDATES) { launchSingleTop = true }
                 onTargetConsumed()
             }
+            StartTarget.Wallet -> {
+                navController.navigate(Routes.WALLET) { launchSingleTop = true }
+                onTargetConsumed()
+            }
+            StartTarget.Verified -> {
+                showVerifiedDialog = true
+                onTargetConsumed()
+            }
+            StartTarget.Security -> {
+                navController.navigate(Routes.SETTINGS_SECURITY) { launchSingleTop = true }
+                onTargetConsumed()
+            }
             null -> Unit
         }
     }
@@ -485,7 +499,6 @@ private fun AuthenticatedAppShell(
     val shellProfileVm: ProfileViewModel = hiltViewModel()
 
     var verifiedDialogBadge by remember { mutableStateOf<com.talkora.ui.relay.BadgeTap?>(null) }
-    var showVerifiedDialog by remember { mutableStateOf(false) }
     var showBuyStarsSheet by remember { mutableStateOf(false) }
     var officialSheetOpen by remember { mutableStateOf(false) }
     var upsellPerk by remember { mutableStateOf<com.talkora.ui.relay.VerifiedPerk?>(null) }

@@ -44,6 +44,8 @@ data class ActiveDevice(
 data class ReferralStats(
     val invitedCount: Int = 0,
     val referredBy: String? = null,
+    val canClaim: Boolean = false,
+    val starsEarned: Long = 0L,
 )
 
 /** 24h status notes, close friends list, active device manager, verified profile accent, and referral stats. */

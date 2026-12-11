@@ -58,6 +58,8 @@ private data class ActiveDeviceRow(
 private data class ReferralStatsRow(
     @SerialName("invited_count") val invitedCount: Long = 0,
     @SerialName("referred_by") val referredBy: String? = null,
+    @SerialName("can_claim") val canClaim: Boolean = false,
+    @SerialName("stars_earned") val starsEarned: Long = 0,
 )
 
 internal class SupabaseExtrasRepository(
@@ -225,10 +227,12 @@ internal class SupabaseExtrasRepository(
 
     override suspend fun getReferralStats(): AppResult<ReferralStats> = attempt {
         client.awaitSession()
-        val row = client.postgrest.rpc("get_referral_stats").decodeList<ReferralStatsRow>().firstOrNull()
+        val row = client.postgrest.rpc("get_referral_stats_v2").decodeList<ReferralStatsRow>().firstOrNull()
         ReferralStats(
             invitedCount = (row?.invitedCount ?: 0L).toInt(),
             referredBy = row?.referredBy,
+            canClaim = row?.canClaim == true,
+            starsEarned = row?.starsEarned ?: 0L,
         )
     }
 

@@ -1,5 +1,25 @@
 // Fills in the newest release from GitHub. Without it the button still goes to the latest release page.
 (async () => {
+  // Preserve ?ref=<username> invite link across APK download so friends can 1-tap open Relay & auto-claim 50 ★.
+  const rawRef = (new URLSearchParams(location.search).get('ref') || '').replace(/^@/, '').trim().toLowerCase()
+  const ref = /^[a-z0-9_]{3,20}$/.test(rawRef) ? rawRef : null
+  if (ref) {
+    const banner = document.getElementById('ref-banner')
+    const refText = document.getElementById('ref-text')
+    const refOpen = document.getElementById('ref-open')
+    const step3 = document.getElementById('install-step-3')
+    if (refText) refText.textContent = `@${ref} invited you to Relay — install Relay and you both automatically get 50 ★ bonus Stars!`
+    if (banner) banner.hidden = false
+    if (refOpen) {
+      refOpen.href = `relay://add/${encodeURIComponent(ref)}?ref=${encodeURIComponent(ref)}`
+      refOpen.textContent = `After installing, tap here to open Relay & claim 50 ★`
+      refOpen.hidden = false
+    }
+    if (step3) {
+      step3.textContent = `Tap Install, then come back and tap "Open Relay & claim 50 ★" above so you and @${ref} automatically get 50 ★.`
+    }
+  }
+
   try {
     const response = await fetch('https://api.github.com/repos/nischalsir/relay-chat/releases/latest', {
       headers: { Accept: 'application/vnd.github+json' },

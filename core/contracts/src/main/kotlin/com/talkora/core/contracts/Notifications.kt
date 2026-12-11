@@ -8,4 +8,7 @@ object NotificationChannels {
     const val CALLS_MISSED = "calls_missed"
     const val UPLOADS = "uploads"
     const val UPDATES = "app_updates"
+    const val SOCIAL = "social"
+    const val WALLET = "wallet_rewards"
+    const val SECURITY = "security_alerts"
 }

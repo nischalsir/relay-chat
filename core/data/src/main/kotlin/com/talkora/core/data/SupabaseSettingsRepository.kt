@@ -31,8 +31,11 @@ internal data class SettingsRow(
     @SerialName("show_preview") val preview: Boolean,
     @SerialName("share_last_seen") val lastSeen: Boolean,
     @SerialName("share_read_receipts") val receipts: Boolean,
+    @SerialName("notify_social") val social: Boolean = true,
+    @SerialName("notify_wallet") val wallet: Boolean = true,
+    @SerialName("notify_security") val security: Boolean = true,
 ) {
-    fun toSettings() = UserSettings(messages, calls, preview, lastSeen, receipts)
+    fun toSettings() = UserSettings(messages, calls, preview, lastSeen, receipts, social, wallet, security)
 }
 
 /** Emits the last known settings at once, then the server's. */
@@ -60,10 +63,13 @@ internal class SupabaseSettingsRepository(
 
     override suspend fun update(settings: UserSettings): AppResult<Unit> = attempt {
         val row = with(settings) {
-            SettingsRow(messageNotifications, callNotifications, showPreview, shareLastSeen, shareReadReceipts)
+            SettingsRow(
+                messageNotifications, callNotifications, showPreview, shareLastSeen, shareReadReceipts,
+                socialNotifications, walletNotifications, securityNotifications,
+            )
         }
         client.awaitSession()
-        client.postgrest.rpc("update_settings", json.encodeToJsonElement(row).jsonObject)
+        client.postgrest.rpc("update_settings_v2", json.encodeToJsonElement(row).jsonObject)
         account.userId?.let { id -> keep(id, row) }
     }
 

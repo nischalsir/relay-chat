@@ -284,7 +284,7 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     '',
     APP_GUIDE,
     '',
-    'Shortcuts the user can type here: "Buy stars", "My star balance", "Withdraw stars", "Send gifts", "Get verified", "Verification status", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
+    'Shortcuts the user can type here: "Invite & earn 50 ★", "Buy stars", "My star balance", "Withdraw stars", "Send gifts", "Get verified", "Verification status", "Check update", "My tickets", "App lock", "Chat backup", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
     faqBlock ? `\nOfficial Relay FAQ:\n${faqBlock}` : '',
   ].join('\n')
 }
@@ -293,6 +293,12 @@ function pickChips(userText: string, replyText: string, ctx: AiContext): string[
   const combined = `${userText} ${replyText}`.toLowerCase()
   const chips: string[] = []
 
+  if (/\b(invite|refer|referral|free star|earn star)\b/.test(combined)) {
+    chips.push('Invite & earn 50 ★')
+  }
+  if (/\b(update|version|apk|download|latest)\b/.test(combined)) {
+    chips.push('Check update')
+  }
   if (/\b(star|stars|wallet|top ?up|pack|gift|gifts|balance)\b/.test(combined)) {
     chips.push('Buy stars')
     if (/\b(balance|wallet|history|how many)\b/.test(combined)) {

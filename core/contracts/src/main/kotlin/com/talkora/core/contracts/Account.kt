@@ -167,6 +167,9 @@ data class UserSettings(
     val showPreview: Boolean,
     val shareLastSeen: Boolean,
     val shareReadReceipts: Boolean,
+    val socialNotifications: Boolean = true,
+    val walletNotifications: Boolean = true,
+    val securityNotifications: Boolean = true,
 )
 
 interface SettingsRepository {

@@ -173,7 +173,7 @@ export function buildMessage(item, fid) {
   return {
     fid,
     data,
-    android: item.kind === 'message' || item.kind === 'friend'
+    android: item.kind === 'message' || item.kind === 'friend' || item.kind === 'alert'
       ? { priority: 'HIGH', ttl: '86400s' }
       // Shown on the phone, and still worth showing a few days later.
       : item.kind === 'update'

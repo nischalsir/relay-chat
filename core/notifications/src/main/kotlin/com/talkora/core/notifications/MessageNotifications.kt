@@ -44,6 +44,12 @@ internal class MessageNotifications(private val context: Context, private val so
                     .setName("Missed calls").build(),
                 NotificationChannelCompat.Builder(NotificationChannels.UPDATES, NotificationManagerCompat.IMPORTANCE_DEFAULT)
                     .setName("App updates").setDescription("When a new version of Relay is out").build(),
+                NotificationChannelCompat.Builder(NotificationChannels.SOCIAL, NotificationManagerCompat.IMPORTANCE_HIGH)
+                    .setName("Friends, notes & groups").setDescription("Friend requests, note likes, story reactions and group invites").setVibrationEnabled(true).build(),
+                NotificationChannelCompat.Builder(NotificationChannels.WALLET, NotificationManagerCompat.IMPORTANCE_HIGH)
+                    .setName("Stars & rewards").setDescription("Invite rewards (+50 ★), Star gifts, top-ups and eSewa payouts").setVibrationEnabled(true).build(),
+                NotificationChannelCompat.Builder(NotificationChannels.SECURITY, NotificationManagerCompat.IMPORTANCE_HIGH)
+                    .setName("Security alerts").setDescription("New device sign-ins and account security alerts").setVibrationEnabled(true).build(),
             ),
         )
     }
@@ -241,6 +247,59 @@ internal class MessageNotifications(private val context: Context, private val so
             .setContentIntent(PendingIntent.getActivity(context, UPDATE_ID, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         runCatching { manager.notify(UPDATE_TAG, UPDATE_ID, notification) }
+    }
+
+    /** Categorized alert notification (Wallet & Rewards, Social, or Security). */
+    @SuppressLint("MissingPermission")
+    fun alert(
+        category: String,
+        event: String,
+        title: String,
+        body: String,
+        target: String,
+        conversationId: String = "",
+        picture: Bitmap? = null,
+    ) {
+        if (!manager.areNotificationsEnabled()) return
+        val channelId = when (category) {
+            "wallet" -> NotificationChannels.WALLET
+            "security" -> NotificationChannels.SECURITY
+            else -> NotificationChannels.SOCIAL
+        }
+        val accent = when (category) {
+            "wallet" -> 0xFFF59E0B.toInt()
+            "security" -> 0xFFEF4444.toInt()
+            else -> 0xFF0A84FF.toInt()
+        }
+        val intent = when (target) {
+            "wallet" -> internalLaunchIntent().putExtra(LaunchExtras.WALLET, true)
+            "verified" -> internalLaunchIntent().putExtra(LaunchExtras.VERIFIED, true)
+            "security" -> internalLaunchIntent().putExtra(LaunchExtras.SECURITY, true)
+            "conversation" -> if (conversationId.isNotBlank()) openIntent(conversationId) else internalLaunchIntent()
+            else -> internalLaunchIntent()
+        }
+        val tag = "alert:$category:$event:${conversationId.ifBlank { title.hashCode().toString() }}"
+        val reqCode = tag.hashCode()
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_relay_mark)
+            .setColor(accent)
+            .setLargeIcon(picture ?: RelayPicture.of(context))
+            .setContentTitle(title.ifBlank { "Relay" })
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(
+                when (category) {
+                    "security" -> NotificationCompat.CATEGORY_STATUS
+                    "social" -> NotificationCompat.CATEGORY_SOCIAL
+                    else -> NotificationCompat.CATEGORY_EVENT
+                },
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, reqCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        runCatching { manager.notify(tag, ALERT_ID, notification) }
     }
 
     /** [request]: they want to be friends (Confirm / Delete buttons + opens Requests); otherwise they accepted. */
@@ -442,6 +501,7 @@ internal class MessageNotifications(private val context: Context, private val so
     companion object {
         const val ID = 1
         const val FRIEND_ID = 3
+        private const val ALERT_ID = 5
         private const val UPDATE_TAG = "app_update"
         private const val UPDATE_ID = 4242
         private const val MESSAGE = "messageId"

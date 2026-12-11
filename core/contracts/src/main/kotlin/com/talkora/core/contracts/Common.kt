@@ -60,6 +60,12 @@ sealed interface StartTarget {
     data class Friends(val requests: Boolean = false) : StartTarget
     /** A new version was announced: the Updates page. */
     data object Updates : StartTarget
+    /** Stars, gifts, invite rewards, or eSewa payout update: the Wallet page. */
+    data object Wallet : StartTarget
+    /** Relay Verified status or expiry reminder. */
+    data object Verified : StartTarget
+    /** Account security alert (e.g. new device sign-in): Account & security page. */
+    data object Security : StartTarget
 }
 
 /** Extras on the app's launch intent. */
@@ -70,4 +76,7 @@ object LaunchExtras {
     const val FRIENDS = "talkora.friends"
     const val FRIENDS_REQUESTS = "talkora.friends_requests"
     const val UPDATES = "talkora.updates"
+    const val WALLET = "talkora.wallet"
+    const val VERIFIED = "talkora.verified"
+    const val SECURITY = "talkora.security"
 }

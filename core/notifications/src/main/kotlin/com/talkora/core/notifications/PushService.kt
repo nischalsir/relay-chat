@@ -101,12 +101,35 @@ internal class PushHandler @Inject constructor(
             "read" -> notifications.clear(conversation)
             "friend" -> {
                 sync.nudge()
+                val allowSocial = runCatching { withTimeoutOrNull(1_500) { settings.observe().first().socialNotifications } }.getOrNull() ?: true
+                if (!allowSocial) return
                 notifications.friend(
                     senderId = data["senderId"].orEmpty(),
                     name = data["senderName"].orEmpty(),
                     request = data["what"] == "request",
                     picture = avatarOf(data["senderAvatar"]),
                     accountId = me.userId.value,
+                )
+            }
+            "alert" -> {
+                sync.nudge()
+                val category = data["category"].orEmpty()
+                val prefs = runCatching { withTimeoutOrNull(1_500) { settings.observe().first() } }.getOrNull()
+                val allowed = when (category) {
+                    "wallet" -> prefs?.walletNotifications ?: true
+                    "social" -> prefs?.socialNotifications ?: true
+                    "security" -> prefs?.securityNotifications ?: true
+                    else -> true
+                }
+                if (!allowed) return
+                notifications.alert(
+                    category = category,
+                    event = data["event"].orEmpty(),
+                    title = data["title"].orEmpty(),
+                    body = data["body"].orEmpty(),
+                    target = data["target"].orEmpty(),
+                    conversationId = conversation,
+                    picture = avatarOf(data["senderAvatar"]),
                 )
             }
             // Sent by the server when a release is published. A phone already on it, or newer, shows nothing.

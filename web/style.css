@@ -50,3 +50,13 @@ footer { margin-top: 44px; color: var(--soft); font-size: 14px; text-align: cent
 body.check { background: transparent; }
 body.check main { padding: 8px 0; text-align: center; }
 body.check #check { display: flex; justify-content: center; }
+.ref-banner { margin: 0 0 18px; border-color: #8b5cf666; background: linear-gradient(135deg, #241b45, #161a22); }
+.ref-text { margin: 0; color: var(--text); font-weight: 500; font-size: 15px; }
+.ghost-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; margin-top: 12px; padding: 14px 18px; border-radius: 16px;
+  border: 1px solid #8b5cf680; background: #1c1930;
+  color: #e4ddff; text-decoration: none; font-weight: 600; font-size: 15px; text-align: center;
+}
+.ghost-btn:active { transform: scale(0.98); }
+.ghost-btn[hidden], .ref-banner[hidden] { display: none; }
