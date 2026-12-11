@@ -488,7 +488,10 @@ internal class CallController(
                 withContext(Dispatchers.IO) {
                     newSession(servers, call.video).also(created::set)
                 }
-            } catch (_: RuntimeException) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // A WebRTC library that can't load (UnsatisfiedLinkError and the like) ends the call, not the app.
                 finish(call, CallOutcome.FAILED, tell = true)
                 return
             }
@@ -554,13 +557,21 @@ internal class CallController(
     private suspend fun monitorQuality(call: Active, session: RtcSession) {
         while (!call.over && call.session === session) {
             val rtt = runCatching { withTimeoutOrNull(2_000) { session.roundTripMs() } }.getOrNull()
+            val loss = runCatching { withTimeoutOrNull(2_000) { session.videoLoss() } }.getOrNull() ?: 0.0
             if (rtt != null && !call.over) {
                 val q = when {
-                    rtt <= 150 -> com.talkora.core.contracts.CallQuality.GOOD
-                    rtt <= 350 -> com.talkora.core.contracts.CallQuality.FAIR
-                    else -> com.talkora.core.contracts.CallQuality.POOR
+                    rtt > 350 || loss > 0.10 -> com.talkora.core.contracts.CallQuality.POOR
+                    rtt > 150 || loss > 0.03 -> com.talkora.core.contracts.CallQuality.FAIR
+                    else -> com.talkora.core.contracts.CallQuality.GOOD
                 }
                 change(call) { if (it.quality == q) it else it.copy(quality = q) }
+                // A weak network gets a lighter picture; it goes back to full quality only once the network is good,
+                // so it doesn't flip back and forth.
+                when (q) {
+                    com.talkora.core.contracts.CallQuality.POOR -> session.fitNetwork(slow = true)
+                    com.talkora.core.contracts.CallQuality.GOOD -> session.fitNetwork(slow = false)
+                    else -> Unit
+                }
             }
             delay(3_000)
         }
@@ -729,8 +740,9 @@ internal class CallController(
         private const val POLL_MS = 2_500L
         private const val ALIVE_MS = 20_000L
         private const val RING_MS = 50_000L
-        private const val CONNECT_MS = 30_000L
-        private const val RECOVER_MS = 30_000L
+        // A slow network can take a while to connect or to come back, so the call waits longer before giving up.
+        private const val CONNECT_MS = 40_000L
+        private const val RECOVER_MS = 45_000L
         private const val SHOW_END_MS = 1_800L
         private const val VIEW_RELEASE_MS = 300L
         private const val MAX_PENDING_SEALED = 64

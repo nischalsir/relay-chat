@@ -197,7 +197,10 @@ internal interface ChatDao {
     @Query("DELETE FROM restored WHERE id IN (SELECT id FROM messages WHERE type != 'encrypted' OR unsent = 1 OR hidden = 1)")
     suspend fun pruneRestored()
 
-    /** Messages already here that this phone could not open get the restored backup's words. */
+    /**
+     * Messages already here that this phone could not open get the restored backup's words. The stores below run it
+     * too, so a server copy fetched before a restore and stored after it can't hide a restored message again.
+     */
     @Query("""UPDATE messages SET
         type = (SELECT r.type FROM restored r WHERE r.id = messages.id),
         text = (SELECT r.text FROM restored r WHERE r.id = messages.id),
@@ -376,6 +379,7 @@ internal interface ChatDao {
     @Transaction
     suspend fun storeFirstPage(id: String, messages: List<MessageRow>, changeCounter: Long, more: Boolean) {
         putAll(messages)
+        applyRestored()
         conversation(id)?.let {
             put(it.copy(syncedChange = changeCounter, floorSeq = messages.minOfOrNull { m -> m.seq ?: 0 } ?: 0, hasOlder = more))
         }
@@ -384,6 +388,7 @@ internal interface ChatDao {
     @Transaction
     suspend fun storeOlder(id: String, messages: List<MessageRow>, more: Boolean) {
         putAll(messages)
+        applyRestored()
         conversation(id)?.let {
             put(it.copy(floorSeq = messages.minOfOrNull { m -> m.seq ?: 0 } ?: it.floorSeq, hasOlder = more))
         }
@@ -394,6 +399,7 @@ internal interface ChatDao {
     suspend fun storeChanges(id: String, messages: List<MessageRow>, upTo: Long) {
         val row = conversation(id) ?: return
         putAll(messages.filter { (it.seq ?: 0) >= row.floorSeq })
+        applyRestored()
         if (upTo > row.syncedChange) put(row.copy(syncedChange = upTo))
     }
 
@@ -401,7 +407,10 @@ internal interface ChatDao {
     @Transaction
     suspend fun storeAnswer(row: MessageRow) {
         val known = message(row.id)
-        if (known == null || known.state != MessageRow.STORED || known.changeSeq <= row.changeSeq) put(row)
+        if (known == null || known.state != MessageRow.STORED || known.changeSeq <= row.changeSeq) {
+            put(row)
+            applyRestored()
+        }
     }
 }
 

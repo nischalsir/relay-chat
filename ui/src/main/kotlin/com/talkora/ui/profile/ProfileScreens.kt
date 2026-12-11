@@ -134,9 +134,6 @@ fun ProfileScreen(
     val verified = LocalVerified.current
     val me = uiState.me
     var confirmSignOut by remember { mutableStateOf(false) }
-    var showReferralDialog by remember { mutableStateOf(false) }
-    var refInput by rememberSaveable { mutableStateOf("") }
-    var refError by remember { mutableStateOf<String?>(null) }
     // Closing the card is remembered (and saved with the account's settings), so it stays closed.
     val bannerPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
     val bannerKey = "passkeyBanner_" + me?.id?.value.orEmpty()
@@ -373,7 +370,6 @@ fun ProfileScreen(
         // The four things reached for most, one tap each.
         val myHandle = me.username
         val invited = uiState.referrals.invitedCount
-        val earnedStars = uiState.referrals.starsEarned.coerceAtLeast(invited * 50L)
         val inviteLinkUrl = if (myHandle.isNotBlank()) Invite.inviteLink(myHandle) else ""
         val invite = {
             if (inviteLinkUrl.isNotBlank()) {
@@ -384,13 +380,6 @@ fun ProfileScreen(
                         "Invite friends to Relay",
                     ),
                 )
-            }
-        }
-        val copyInvite = {
-            if (inviteLinkUrl.isNotBlank()) {
-                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Relay invite link", inviteLinkUrl))
-                android.widget.Toast.makeText(context, "Invite link copied!", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
         // The kit's first card: blue action rows for the things reached for most.
@@ -492,55 +481,6 @@ fun ProfileScreen(
                 onClick = onUpdatesClick,
             )
         }
-        val referredBy = uiState.referrals.referredBy
-        val showBackupClaim = referredBy == null && uiState.referrals.canClaim
-        val showThirdInviteRow = referredBy != null || showBackupClaim
-        SettingsSectionCard(
-            title = "Invites",
-            modifier = groups,
-            footer = when (invited) {
-                0 -> "Invite as many friends as you want — when they open your link and join Relay, you both automatically get 50 ★ bonus Stars."
-                1 -> "1 friend joined through your invite link · $earnedStars ★ earned."
-                else -> "$invited friends joined through your invite link · $earnedStars ★ earned."
-            },
-        ) {
-            SettingsRow(
-                icon = TalkoraIcons.Share,
-                title = "Share invite link",
-                subtitle = "You and each friend get 50 ★ automatically",
-                value = invited.takeIf { it > 0 }?.let { "$it joined" },
-                onClick = invite,
-                showDivider = true,
-                tone = SettingsTones.Amber,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Copy,
-                title = "Copy invite link",
-                subtitle = inviteLinkUrl.removePrefix("https://").ifBlank { null },
-                onClick = copyInvite,
-                showDivider = showThirdInviteRow,
-            )
-            if (referredBy != null) {
-                SettingsRow(
-                    icon = TalkoraIcons.PersonCircle,
-                    title = "Invited by @$referredBy",
-                    subtitle = "50 ★ invite bonus claimed",
-                    onClick = null,
-                )
-            } else if (showBackupClaim) {
-                SettingsRow(
-                    icon = TalkoraIcons.PersonCircle,
-                    title = "Have an invite link?",
-                    subtitle = "Paste a friend's link — you both get 50 ★",
-                    onClick = {
-                        refInput = ""
-                        refError = null
-                        showReferralDialog = true
-                    },
-                )
-            }
-        }
-
         if (onRelayAdminClick != null) {
             SettingsSectionCard(title = "Relay team", modifier = groups) {
                 SettingsRow(
@@ -586,71 +526,6 @@ fun ProfileScreen(
                 color = colors.textMuted,
             )
         }
-    }
-
-    if (showReferralDialog) {
-        val parsedRef = remember(refInput) { Invite.parseReferrer(refInput) }
-        AlertDialog(
-            onDismissRequest = { if (!uiState.busy) showReferralDialog = false },
-            containerColor = colors.surfaceElevated,
-            title = { Text("Have an invite link?", color = colors.textPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Enter your friend's username or paste their invite link within 7 days of joining. You and your friend will both get 50 ★ bonus Stars for Star Gifts & Relay Verified.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                    SoftPillTextField(
-                        value = refInput,
-                        onValueChange = {
-                            refInput = it.take(400)
-                            refError = null
-                        },
-                        label = "Friend's username or invite link",
-                        placeholder = "@username",
-                    )
-                    if (refError != null) {
-                        Text(
-                            text = refError!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.destructive,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = parsedRef != null && !uiState.busy,
-                    onClick = {
-                        refError = null
-                        onClaimReferral(refInput) { ok, feedback ->
-                            if (ok) {
-                                showReferralDialog = false
-                                refInput = ""
-                                android.widget.Toast.makeText(context, feedback, android.widget.Toast.LENGTH_LONG).show()
-                            } else {
-                                refError = feedback
-                            }
-                        }
-                    },
-                ) {
-                    Text(
-                        if (uiState.busy) "Claiming..." else "Claim 50 ★",
-                        color = colors.accent,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !uiState.busy,
-                    onClick = { showReferralDialog = false },
-                ) {
-                    Text("Cancel", color = colors.textSecondary)
-                }
-            },
-        )
     }
 
     if (confirmSignOut) {

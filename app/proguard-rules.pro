@@ -9,6 +9,15 @@
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 
+# WebRTC's JNI layer (jni_zero) is looked up by name from native code too (org.jni_zero.JniZero and friends).
+# Without these rules R8 renamed it, and every call crashed the app the moment WebRTC started (2.3.0 to 2.4.2).
+-keep class org.jni_zero.** { *; }
+-dontwarn org.jni_zero.**
+-keepclasseswithmembers,includedescriptorclasses class * { @org.jni_zero.CalledByNative <methods>; }
+-keepclasseswithmembers,includedescriptorclasses class * { @org.jni_zero.CalledByNativeUnchecked <methods>; }
+-keepclasseswithmembers,includedescriptorclasses class * { @org.jni_zero.AccessedByNative <fields>; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+
 # Signal's crypto library (end-to-end encryption) is native and looks its classes up by name.
 -keep class org.signal.libsignal.** { *; }
 -dontwarn org.signal.libsignal.**

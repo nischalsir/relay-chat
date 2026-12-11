@@ -25,8 +25,8 @@ class SdpTest {
     fun videoCodecsStartSharp() {
         val out = Sdp.startSharp(offer).split("\r\n")
         // VP8 had no fmtp line: it gets one straight after its rtpmap.
-        assertEquals("a=fmtp:96 x-google-start-bitrate=1500;x-google-min-bitrate=300;x-google-max-bitrate=2500", out[out.indexOf("a=rtpmap:96 VP8/90000") + 1])
-        assertTrue(out.single { it.startsWith("a=fmtp:98") }.endsWith(";x-google-start-bitrate=1500;x-google-min-bitrate=300;x-google-max-bitrate=2500"))
+        assertEquals("a=fmtp:96 x-google-start-bitrate=1200;x-google-min-bitrate=80;x-google-max-bitrate=4000", out[out.indexOf("a=rtpmap:96 VP8/90000") + 1])
+        assertTrue(out.single { it.startsWith("a=fmtp:98") }.endsWith(";x-google-start-bitrate=1200;x-google-min-bitrate=80;x-google-max-bitrate=4000"))
     }
 
     @Test

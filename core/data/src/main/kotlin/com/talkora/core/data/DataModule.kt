@@ -427,6 +427,10 @@ internal object DataModule {
     @Provides
     fun backups(service: com.talkora.core.data.backup.ChatBackupService): com.talkora.core.contracts.ChatBackups = service
 
+    /** What came in since the last backup is backed up before signing out wipes it (see ChatBackupService.backUpBeforeSignOut). */
+    @Provides @IntoSet
+    fun backUpBeforeSignOut(service: com.talkora.core.data.backup.ChatBackupService) = BeforeSignOut { service.backUpBeforeSignOut() }
+
     @Provides @IntoSet
     fun backupStartup(service: com.talkora.core.data.backup.ChatBackupService, account: Account) = AppStartup {
         scope.launch {

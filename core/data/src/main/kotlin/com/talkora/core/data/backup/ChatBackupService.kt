@@ -218,7 +218,9 @@ internal class ChatBackupService(
                             dao.quoteOpened(msg.id, msg.type, (msg.text ?: fileName)?.take(200))
                         }
                     }
-                    dao.pruneRestored()
+                    // Restored copies stay until the next backup prunes them: a sync that was already under way can still
+                    // store the server's unreadable copy over a message restored just now, and the store puts the restored
+                    // words back (ChatDao.storeFirstPage and friends). Pruned here, they were lost and showed "Waiting".
                     contents.nicknames.forEach { (chat, name) ->
                         if (dao.conversation(chat)?.nickname == null) dao.setNickname(chat, name)
                     }
@@ -243,6 +245,18 @@ internal class ChatBackupService(
         _offer.value = null
     }
 
+    /**
+     * Signing out wipes this phone's messages, and only a backup brings them back. So a phone that makes backups makes
+     * one more first, with what came in since the last one; without it those messages came back as "Waiting".
+     * Never fails and never takes long: signing out must still work offline.
+     */
+    suspend fun backUpBeforeSignOut() {
+        runCatching {
+            if (key() == null) return
+            kotlinx.coroutines.withTimeoutOrNull(SIGN_OUT_BACKUP_MS) { backUpNow() }
+        }
+    }
+
     /** Stops backups on this phone only. Signing out calls this too. */
     suspend fun forgetHere() = lock.withLock {
         forgetHereLocked()
@@ -265,6 +279,7 @@ internal class ChatBackupService(
         const val AUTO_FREQ = "autoFrequency"
         const val AUTO_MOBILE = "autoMobileData"
         const val AUTO_CHARGING = "autoCharging"
+        const val SIGN_OUT_BACKUP_MS = 15_000L
     }
 
     private fun JsonObject.bool(name: String) = this[name]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() }

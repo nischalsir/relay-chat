@@ -111,6 +111,8 @@ internal class RtcSession(
     private val audioTrack: AudioTrack = rtc.factory.createAudioTrack("audio", audioSource)
     private val connection: PeerConnection
     private val state: DataChannel
+    private val videoSender: org.webrtc.RtpSender
+    @Volatile private var slowNetwork = false
 
     init {
         val config = PeerConnection.RTCConfiguration(
@@ -127,7 +129,18 @@ internal class RtcSession(
             if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
         }
         connection = checkNotNull(rtc.factory.createPeerConnection(config, Observer())) { "no connection" }
-        connection.addTrack(audioTrack, listOf("talkora"))
+        val audioSender = connection.addTrack(audioTrack, listOf("talkora"))
+        // On a weak network the voice goes first: picture gives way before sound does, and sound may use longer
+        // packets (less overhead) when the network can carry little.
+        runCatching {
+            audioSender.parameters = audioSender.parameters.apply {
+                encodings.forEach {
+                    it.networkPriority = 3 // org.webrtc.Priority.HIGH
+                    it.bitratePriority = AUDIO_PRIORITY
+                    it.adaptiveAudioPacketTime = true
+                }
+            }
+        }
 
         // Every call carries a picture channel, so an audio call can turn into a video call without starting over.
         // Until the camera is on it sends nothing.
@@ -139,6 +152,7 @@ internal class RtcSession(
         helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
         if (video) openCamera()
         val sender = connection.addTrack(track, listOf("talkora"))
+        videoSender = sender
         // Sharp picture: keeping the frame rate at any cost made WebRTC drop to a blurry resolution as soon as the
         // network or the encoder struggled. Balanced gives up a little of each, with more room to send.
         sender.parameters = sender.parameters.apply {
@@ -358,6 +372,45 @@ internal class RtcSession(
         announceCamera()
     }
 
+    /**
+     * On a slow or lossy network the picture asks for less (a lower ceiling and 15 frames a second, so each frame
+     * stays sharp and the sound keeps flowing); once the network recovers it goes back to full quality.
+     */
+    fun fitNetwork(slow: Boolean) {
+        synchronized(this) {
+            if (closed || slow == slowNetwork) return
+            runCatching {
+                videoSender.parameters = videoSender.parameters.apply {
+                    encodings.forEach {
+                        it.maxBitrateBps = if (slow) SLOW_VIDEO_BPS else MAX_VIDEO_BPS
+                        it.maxFramerate = if (slow) 15 else 30
+                    }
+                }
+                slowNetwork = slow
+            }
+        }
+    }
+
+    /** The share of our picture's packets the other phone reports lost lately, from 0 to 1. */
+    suspend fun videoLoss(): Double? = suspendCancellableCoroutine { waiting ->
+        synchronized(this) {
+            if (closed) {
+                if (waiting.isActive) waiting.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            try {
+                connection.getStats { report ->
+                    val lost = report.statsMap.values
+                        .firstOrNull { it.type == "remote-inbound-rtp" && it.members["kind"] == "video" }
+                        ?.members?.get("fractionLost") as? Number
+                    if (waiting.isActive) waiting.resume(lost?.toDouble())
+                }
+            } catch (_: RuntimeException) {
+                if (waiting.isActive) waiting.resume(null)
+            }
+        }
+    }
+
     /** Current ICE candidate-pair round-trip time in milliseconds, or null if unavailable. */
     suspend fun roundTripMs(): Int? = suspendCancellableCoroutine { waiting ->
         synchronized(this) {
@@ -474,7 +527,14 @@ internal class RtcSession(
     }
 }
 
-private const val MAX_VIDEO_BPS = 2_500_000
+/** The picture's ceiling on a good network; WebRTC still goes lower whenever the network can't carry it. */
+private const val MAX_VIDEO_BPS = 4_000_000
+
+/** The ceiling while the network is slow or losing packets (see RtcSession.fitNetwork). */
+private const val SLOW_VIDEO_BPS = 600_000
+
+/** Sound gets four times the picture's share when the two compete for a weak network. */
+private const val AUDIO_PRIORITY = 4.0
 
 /** H.264 High first, then H.264, VP8, VP9; repair and redundancy codecs keep their place after them. */
 private fun codecRank(codec: RtpCapabilities.CodecCapability): Int = when {
@@ -488,11 +548,12 @@ private fun codecRank(codec: RtpCapabilities.CodecCapability): Int = when {
 /** Changes to the description sent to the other phone, which reads them for what it sends back. */
 internal object Sdp {
     private val VIDEO_CODECS = setOf("H264", "VP8", "VP9", "AV1")
-    private const val START = "x-google-start-bitrate=1500;x-google-min-bitrate=300;x-google-max-bitrate=2500"
+    private const val START = "x-google-start-bitrate=1200;x-google-min-bitrate=80;x-google-max-bitrate=4000"
 
     /**
-     * Video starts at 1.5 Mbps instead of WebRTC's cautious default, so the first seconds are not a blur while it
-     * finds out what the network can carry.
+     * Video starts at 1.2 Mbps instead of WebRTC's cautious default, so the first seconds are not a blur while it
+     * finds out what the network can carry, and may go up to 4 Mbps on a good network. The floor is low (80 kbps):
+     * a floor of 300 kbps kept pushing more than a weak network could carry, and the call froze and lost its sound.
      */
     fun startSharp(sdp: String): String {
         val lines = sdp.split("\r\n")
