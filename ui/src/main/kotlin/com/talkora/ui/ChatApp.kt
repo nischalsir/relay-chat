@@ -610,6 +610,32 @@ private fun AuthenticatedAppShell(
                 BackHandler(enabled = selectedTab != MainNavTab.CHATS) { selectedTab = MainNavTab.CHATS }
                 val chatsVm: ChatsViewModel = hiltViewModel()
                 val savedVm: com.talkora.ui.chats.SavedMessagesViewModel = hiltViewModel()
+                // Phone numbers: the one-time "Add your number" card, the number sheet, and friends from contacts.
+                val phoneVm: com.talkora.ui.phone.PhoneViewModel = hiltViewModel()
+                val phoneState by phoneVm.state.collectAsStateWithLifecycle()
+                var phoneSheet by remember { mutableStateOf(false) }
+                val contactsPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) phoneVm.findContacts(force = true)
+                    else Toast.makeText(context, "Relay needs your contacts to find friends there.", Toast.LENGTH_SHORT).show()
+                }
+                val findContacts = {
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) phoneVm.findContacts(force = true)
+                    else contactsPermission.launch(android.Manifest.permission.READ_CONTACTS)
+                }
+                if (phoneSheet) {
+                    com.talkora.ui.phone.AddPhoneSheet(
+                        state = phoneState,
+                        onSave = { draft, done -> phoneVm.save(draft, done) },
+                        onDismiss = { phoneSheet = false; phoneVm.clearError() },
+                        onTyping = phoneVm::clearError,
+                        onDiscoverable = phoneVm::setDiscoverable,
+                        onRemove = phoneVm::remove,
+                    )
+                }
                 val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
                 val chatDrafts by chatsVm.drafts.collectAsStateWithLifecycle()
                 val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
@@ -733,6 +759,11 @@ private fun AuthenticatedAppShell(
                                             onRestore = backupVm::restore,
                                             onNotNow = backupVm::notNow,
                                         )
+                                        com.talkora.ui.phone.AddPhoneCard(
+                                            state = phoneState,
+                                            onAdd = { phoneSheet = true },
+                                            onSkip = phoneVm::skipCard,
+                                        )
                                     },
                                     onDeleteChat = { summary ->
                                         if (summary.otherUser?.isRelay == true) {
@@ -761,6 +792,13 @@ private fun AuthenticatedAppShell(
                             }
 
                             MainNavTab.FRIENDS -> {
+                                // Already allowed: look through the contacts once per visit, without a tap.
+                                LaunchedEffect(phoneState.available) {
+                                    if (phoneState.available && androidx.core.content.ContextCompat.checkSelfPermission(
+                                            context, android.Manifest.permission.READ_CONTACTS,
+                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    ) phoneVm.findContacts()
+                                }
                                 val openFriend = { f: com.talkora.core.contracts.Friend ->
                                     friendsVm.open(f.user, f.conversation) { cid -> navController.navigate(Routes.conversation(cid.value)) }
                                 }
@@ -778,6 +816,10 @@ private fun AuthenticatedAppShell(
                                     showRequests = friendsShowRequests.value,
                                     onShowRequestsChange = { friendsShowRequests.value = it },
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.STORIES) },
+                                    contacts = phoneState.contacts.takeIf { phoneState.available },
+                                    onFindContacts = findContacts,
+                                    onAddContact = phoneVm::addContact,
+                                    onOpenContact = { m -> friendsVm.open(m.user, null) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
                                 )
                             }
 
@@ -789,6 +831,8 @@ private fun AuthenticatedAppShell(
                                 var showSwitcher by remember { mutableStateOf(false) }
                                 com.talkora.ui.components.GroupedPage { ProfileScreen(
                                     uiState = profileState,
+                                    phoneNumber = phoneState.mine?.let { com.talkora.core.contracts.Phones.pretty(it.e164) },
+                                    onPhoneClick = ({ phoneSheet = true }).takeIf { phoneState.available },
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
                                     onRemoveSong = { profileVm.setProfileSong(null) },
                                     onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },

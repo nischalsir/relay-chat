@@ -225,6 +225,10 @@ internal object DataModule {
         SupabaseGroupRepository(remote, dao, engine, account)
 
     @Provides @Singleton
+    fun phones(@ApplicationContext context: Context, client: SupabaseClient): com.talkora.core.contracts.PhoneRepository =
+        SupabasePhoneRepository(context, client)
+
+    @Provides @Singleton
     fun channels(remote: ChatRemote, engine: SyncEngine, account: Account): com.talkora.core.contracts.ChannelRepository =
         SupabaseChannelRepository(remote, engine, account)
 

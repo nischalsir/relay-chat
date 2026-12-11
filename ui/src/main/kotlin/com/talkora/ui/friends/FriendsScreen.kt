@@ -232,6 +232,11 @@ fun FriendsScreen(
     onShowRequestsChange: ((Boolean) -> Unit)? = null,
     /** Friends' stories, drawn over the tabs. */
     stories: @Composable () -> Unit = {},
+    /** People in the phone's contacts who use Relay; null hides that part. */
+    contacts: com.talkora.ui.phone.ContactsState? = null,
+    onFindContacts: () -> Unit = {},
+    onAddContact: (com.talkora.core.contracts.ContactMatch) -> Unit = {},
+    onOpenContact: (com.talkora.core.contracts.ContactMatch) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -367,6 +372,53 @@ fun FriendsScreen(
                             onClick = { onOpen(f) }, onLongClick = { picked = f }, user = f.user,
                         ) {
                             if (f.user in state.busy) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (contacts != null) {
+                        item(key = "h-contacts") { Header("From your contacts") }
+                        when {
+                            contacts.loading -> item(key = "c-loading") {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text("Looking through your contacts…", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                }
+                            }
+                            !contacts.searched -> item(key = "c-find") {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text("See who's on Relay", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                                        Text(
+                                            contacts.error ?: "Numbers are scrambled on your phone before Relay checks them.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (contacts.error != null) colors.destructive else colors.textSecondary,
+                                        )
+                                    }
+                                    SmallButton("Find", primary = true, busy = false, onClick = onFindContacts)
+                                }
+                            }
+                            contacts.matches.isEmpty() -> item(key = "c-none") {
+                                Note(contacts.error ?: "None of your contacts are on Relay yet. Invite them with your code.")
+                            }
+                            else -> {
+                                items(contacts.matches, key = { "ct-" + it.user.value }) { m ->
+                                    val line = if (m.contactName.isNotBlank() && m.contactName != m.name) "${m.contactName} in your contacts" else "@" + m.username
+                                    PersonRow(
+                                        m.name, line, m.photo, false,
+                                        onClick = if (m.state == FriendState.FRIEND) ({ onOpenContact(m) }) else null,
+                                        user = m.user,
+                                    ) {
+                                        val busy = m.user in contacts.busy
+                                        when (m.state) {
+                                            FriendState.FRIEND -> SmallButton("Message", busy = busy) { onOpenContact(m) }
+                                            FriendState.OUTGOING -> SmallButton("Requested", busy = false, enabled = false) {}
+                                            FriendState.INCOMING -> SmallButton("Accept", primary = true, busy = busy) { onAddContact(m) }
+                                            null -> SmallButton("Add", primary = true, busy = busy) { onAddContact(m) }
+                                        }
+                                    }
+                                }
+                                contacts.error?.let { err -> item(key = "c-error") { Note(err) } }
+                            }
                         }
                     }
                 }

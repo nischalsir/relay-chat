@@ -58,6 +58,8 @@ data class OfficialMessage(
     val withdraw: WithdrawCard? = null,
     val announcement: AnnouncementCard? = null,
     val ticket: Long? = null,
+    /** Relay asks for a phone number: the app shows a box to type it in. */
+    val phoneAsk: Boolean = false,
 )
 
 data class WithdrawCard(

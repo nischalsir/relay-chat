@@ -14,5 +14,7 @@ android {
 
 dependencies {
     api(libs.coroutines.core)
+    // Phone numbers: country codes, checking a number, and turning contacts into +977... form.
+    api(libs.libphonenumber)
     implementation(libs.androidx.core.ktx)
 }

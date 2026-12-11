@@ -854,7 +854,7 @@ fun ResetPasswordScreen(
 fun ProfileSetupScreen(
     uiState: AuthUiState,
     onAvatarPicked: (android.net.Uri) -> Unit,
-    onComplete: (username: String, displayName: String, bio: String) -> Unit,
+    onComplete: (username: String, displayName: String, bio: String, phone: com.talkora.ui.phone.PhoneDraft?) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
     onUsernameChange: (String) -> Unit = {},
@@ -865,6 +865,7 @@ fun ProfileSetupScreen(
     var displayName by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var bio by rememberSaveable { mutableStateOf("") }
+    var phone by com.talkora.ui.phone.rememberPhoneDraft()
 
     val pickAvatar = rememberPositionedPhotoPicker(PhotoFrame.Avatar, onReady = onAvatarPicked)
 
@@ -1040,6 +1041,20 @@ fun ProfileSetupScreen(
                 }
             }
             Spacer(Modifier.height(if (uiState.usernameSuggestions.isNotEmpty()) 10.dp else 14.dp))
+            if (uiState.phoneNeeded) {
+                com.talkora.ui.phone.PhoneNumberField(
+                    draft = phone,
+                    onChange = {
+                        phone = it
+                        onClearFieldError(SetupField.PHONE)
+                    },
+                    supportingText = "Friends who have your number can find you. It isn't shown on your profile.",
+                    errorText = uiState.setupFieldErrors[SetupField.PHONE],
+                    enabled = !uiState.loading,
+                    imeAction = ImeAction.Next,
+                )
+                Spacer(Modifier.height(14.dp))
+            }
             SoftPillTextField(
                 value = bio,
                 onValueChange = {
@@ -1062,7 +1077,7 @@ fun ProfileSetupScreen(
             PrimaryPillButton(
                 text = "Finish setup",
                 loading = uiState.loading,
-                onClick = { onComplete(username, displayName, bio) },
+                onClick = { onComplete(username, displayName, bio, if (uiState.phoneNeeded) phone else null) },
             )
         }
     }

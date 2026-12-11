@@ -62,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -430,6 +431,18 @@ fun OfficialBubble(
                     Spacer(Modifier.height(4.dp))
                 }
                 if (official.text.isNotBlank()) text(official.text)
+                if (official.phoneAsk) {
+                    // Relay asks for a phone number: type it here, or reply with it.
+                    val phoneVm: com.talkora.ui.phone.PhoneViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                    val phoneState by phoneVm.state.collectAsStateWithLifecycle()
+                    com.talkora.ui.phone.PhoneAskPart(
+                        state = phoneState,
+                        onSave = { draft, done -> phoneVm.save(draft, done) },
+                        onTyping = phoneVm::clearError,
+                        // Once the chat has moved on (say, the number was sent as a reply), the box goes.
+                        canType = latest,
+                    )
+                }
                 official.announcement?.video?.let { ref ->
                     val loadingThis = loadingVideo == ref
                     Spacer(Modifier.height(8.dp))

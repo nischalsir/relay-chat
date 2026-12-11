@@ -128,6 +128,10 @@ fun ProfileScreen(
     onRelayAdminClick: (() -> Unit)? = null,
     /** Takes the song off your profile, from the song sheet. */
     onRemoveSong: (() -> Unit)? = null,
+    /** My phone number, written out; null when none is saved. */
+    phoneNumber: String? = null,
+    /** Null hides the phone number row (the server can't keep numbers yet). */
+    onPhoneClick: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -421,6 +425,15 @@ fun ProfileScreen(
             .padding(horizontal = 16.dp)
             .padding(top = 24.dp)
         SettingsSectionCard(title = "Account", modifier = groups) {
+            if (onPhoneClick != null) {
+                SettingsRow(
+                    icon = TalkoraIcons.Smartphone,
+                    title = "Phone number",
+                    value = phoneNumber ?: "Add",
+                    onClick = onPhoneClick,
+                    showDivider = true,
+                )
+            }
             SettingsRow(
                 icon = TalkoraIcons.Lock,
                 title = "Account & security",

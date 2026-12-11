@@ -96,6 +96,9 @@ object PreviewModule {
     fun channels(): com.talkora.core.contracts.ChannelRepository = com.talkora.core.testing.InMemoryChannels()
 
     @Provides @Singleton
+    fun phones(): com.talkora.core.contracts.PhoneRepository = com.talkora.core.contracts.PhoneRepository.None
+
+    @Provides @Singleton
     fun stories(): com.talkora.core.contracts.StoryRepository = com.talkora.core.testing.InMemoryStories().apply {
         val now = java.time.Instant.now()
         seenBy = listOf(

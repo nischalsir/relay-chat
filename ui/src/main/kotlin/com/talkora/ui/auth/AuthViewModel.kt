@@ -7,9 +7,12 @@ import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.PasswordRules
+import com.talkora.core.contracts.PhoneRepository
 import com.talkora.core.contracts.ProfileRepository
 import com.talkora.core.contracts.SessionState
 import com.talkora.ui.components.toUserMessage
+import com.talkora.ui.phone.PhoneDraft
+import com.talkora.ui.phone.phoneMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -26,7 +29,7 @@ import kotlin.random.Random
 
 enum class UsernameAvailability { NONE, CHECKING, AVAILABLE, TAKEN }
 
-enum class SetupField { NAME, USERNAME, BIO }
+enum class SetupField { NAME, USERNAME, PHONE, BIO }
 
 data class AuthUiState(
     val loading: Boolean = false,
@@ -40,6 +43,8 @@ data class AuthUiState(
     val usernameAvailability: UsernameAvailability = UsernameAvailability.NONE,
     val checkedUsername: String = "",
     val usernameSuggestions: List<String> = emptyList(),
+    /** The server keeps phone numbers, so setup asks for one and won't finish without it. */
+    val phoneNeeded: Boolean = false,
 )
 
 internal object UsernameSuggestions {
@@ -82,6 +87,7 @@ internal object UsernameSuggestions {
 class AuthViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val profileRepository: ProfileRepository,
+    private val phones: PhoneRepository = PhoneRepository.None,
 ) : ViewModel() {
 
     val session: StateFlow<SessionState> = authRepository.session
@@ -94,6 +100,14 @@ class AuthViewModel @Inject constructor(
     private var latestUsernameInput: String = ""
 
     init {
+        viewModelScope.launch {
+            authRepository.session.collect { current ->
+                if (current is SessionState.NeedsProfile) {
+                    val needed = phones.available()
+                    _uiState.update { it.copy(phoneNeeded = needed) }
+                }
+            }
+        }
         viewModelScope.launch {
             var previous: SessionState? = null
             authRepository.session.collect { current ->
@@ -432,7 +446,8 @@ class AuthViewModel @Inject constructor(
         picked
     }
 
-    fun completeProfileSetup(username: String, displayName: String, bio: String) {
+    fun completeProfileSetup(username: String, displayName: String, bio: String, phone: PhoneDraft? = null) {
+        val phoneNeeded = _uiState.value.phoneNeeded
         val cleanUser = username.trim().lowercase()
         val cleanName = displayName.trim()
         val cleanBio = bio.trim()
@@ -444,6 +459,8 @@ class AuthViewModel @Inject constructor(
                 SetupField.NAME to "Name must be 50 characters or fewer."
             !Regex("^[a-z0-9_]{3,20}$").matches(cleanUser) ->
                 SetupField.USERNAME to "Username must be 3–20 lowercase letters, numbers, or underscores."
+            phoneNeeded && phone?.e164 == null ->
+                SetupField.PHONE to if (phone?.number.isNullOrBlank()) "Please enter your phone number." else "Enter your full number with its country code."
             cleanBio.length > 160 ->
                 SetupField.BIO to "Bio must be 160 characters or fewer."
             else -> null
@@ -477,6 +494,16 @@ class AuthViewModel @Inject constructor(
             if (updateRes is AppResult.Failure) {
                 applySetupError(updateRes.error, cleanUser)
                 return@launch
+            }
+            val number = phone?.e164
+            if (phoneNeeded && number != null) {
+                val phoneRes = phones.save(number, phone.region)
+                if (phoneRes is AppResult.Failure) {
+                    _uiState.update {
+                        it.copy(loading = false, setupFieldErrors = it.setupFieldErrors + (SetupField.PHONE to phoneRes.error.phoneMessage()))
+                    }
+                    return@launch
+                }
             }
             when (val claimRes = profileRepository.claimUsername(cleanUser)) {
                 is AppResult.Success -> _uiState.update {
