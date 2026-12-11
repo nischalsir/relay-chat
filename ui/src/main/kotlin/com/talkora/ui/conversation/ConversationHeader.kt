@@ -65,6 +65,8 @@ internal fun ConversationHeader(
     menuExpanded: Boolean,
     onMenuToggle: (Boolean) -> Unit,
     canCall: Boolean,
+    /** A group: voice calls only. */
+    voiceOnly: Boolean = false,
     canTakePhoto: Boolean,
     onOpenTheme: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -83,10 +85,13 @@ internal fun ConversationHeader(
     /** The chat with Relay: no calls, timer, reporting or deleting. */
     official: Boolean = false,
     peer: UserId? = null,
+    /** Set for a channel: "Channel", shown in place of presence. */
+    channelLabel: String? = null,
 ) {
     val colors = TalkoraTheme.colors
     val subtitle = when {
         official -> "Official account"
+        channelLabel != null -> channelLabel
         isTyping -> "Typing..."
         members != null -> "$members members"
         else -> presence.formatLabel()
@@ -146,8 +151,8 @@ internal fun ConversationHeader(
         }
         com.talkora.ui.components.GlassButtonGroup {
             if (LocalFeatures.current.calls && canCall) {
-                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Video, "Video call", onVideoCall)
-                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Phone, "Audio call", onAudioCall)
+                if (!voiceOnly) com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Video, "Video call", onVideoCall)
+                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Phone, if (voiceOnly) "Group voice call" else "Audio call", onAudioCall)
             }
             Box {
                 com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.MoreHorizontal, "Conversation options") { onMenuToggle(true) }

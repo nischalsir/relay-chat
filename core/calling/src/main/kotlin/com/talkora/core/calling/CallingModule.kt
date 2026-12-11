@@ -21,6 +21,7 @@ import io.github.jan.supabase.SupabaseClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import javax.inject.Singleton
 
@@ -36,6 +37,7 @@ internal object CallingModule {
     fun controller(
         @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
         avatars: Avatars, sounds: SoundRepository, keys: com.talkora.core.data.CallKeys,
+        dataSaver: com.talkora.core.contracts.DataSaver,
     ) = CallController(
         server = CallServer(client),
         hints = hints.calls,
@@ -45,7 +47,34 @@ internal object CallingModule {
         platform = AndroidCallPlatform(context, avatars, scope),
         scope = scope,
         sealing = keySealing(keys),
+        savingData = dataSaver::savingNow,
+        noisePrefs = NoisePrefs.Device(context),
     )
+
+    @Provides @Singleton
+    fun groupController(
+        @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
+        sounds: SoundRepository, dataSaver: com.talkora.core.contracts.DataSaver, controller: CallController,
+    ): GroupCallController {
+        val calls = CallServer(client)
+        return GroupCallController(
+            server = GroupCallServer(client),
+            iceServers = calls::iceServers,
+            hints = hints.calls,
+            me = auth.session.map { (it as? SessionState.Ready)?.userId },
+            // Voice only: each person in the call is one more connection.
+            newSession = { servers -> rtc.session(servers, false) },
+            audio = AndroidCallAudio(context, sounds),
+            platform = AndroidGroupCallPlatform(context),
+            scope = scope,
+            inDirectCall = { controller.current.value.let { it != null && it.phase != com.talkora.core.contracts.CallPhase.ENDED } },
+            savingData = dataSaver::savingNow,
+            noisePrefs = NoisePrefs.Device(context),
+        )
+    }
+
+    @Provides
+    fun groupManager(controller: GroupCallController): com.talkora.core.contracts.GroupCallManager = controller
 
     @Provides
     fun waker(controller: CallController) = CallWaker { controller.nudge() }
@@ -58,12 +87,13 @@ internal object CallingModule {
 
     /** Calls ring from the start of the process. */
     @Provides @IntoSet
-    fun startup(controller: CallController) = AppStartup {
+    fun startup(controller: CallController, group: GroupCallController) = AppStartup {
         controller.nudge()
+        group.look()
         scope.launch {
-            controller.current.collect { call ->
-                com.talkora.core.contracts.AppWindow.inCall.value = call != null && call.phase != com.talkora.core.contracts.CallPhase.ENDED
-            }
+            combine(controller.current, com.talkora.core.contracts.AppWindow.inGroupCall) { call, inGroup ->
+                inGroup || (call != null && call.phase != com.talkora.core.contracts.CallPhase.ENDED)
+            }.collect { com.talkora.core.contracts.AppWindow.inCall.value = it }
         }
     }
 }

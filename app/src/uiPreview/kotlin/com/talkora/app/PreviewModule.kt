@@ -63,6 +63,9 @@ object PreviewModule {
     @Provides @Singleton
     fun sounds(): SoundRepository = InMemorySounds()
 
+    @Provides @Singleton
+    fun dataSaver(): DataSaver = InMemoryDataSaver()
+
     /** The preview never offers an update. */
     @Provides @Singleton
     fun updates(): AppUpdates = object : AppUpdates {
@@ -87,6 +90,13 @@ object PreviewModule {
 
     @Provides @Singleton
     fun groups(): com.talkora.core.contracts.GroupRepository = com.talkora.core.testing.InMemoryGroups()
+
+    @Provides
+    @Singleton
+    fun channels(): com.talkora.core.contracts.ChannelRepository = com.talkora.core.testing.InMemoryChannels()
+
+    @Provides @Singleton
+    fun phones(): com.talkora.core.contracts.PhoneRepository = com.talkora.core.contracts.PhoneRepository.None
 
     @Provides @Singleton
     fun stories(): com.talkora.core.contracts.StoryRepository = com.talkora.core.testing.InMemoryStories().apply {
@@ -143,6 +153,9 @@ object PreviewModule {
 
     @Provides @Singleton
     fun calls(b: InMemoryBackend): CallManager = InMemoryCallManager(b)
+
+    @Provides
+    fun groupCalls(): com.talkora.core.contracts.GroupCallManager = com.talkora.core.contracts.GroupCallManager.None
 
     @Provides @Singleton
     fun video(): CallVideoSurfaces = InMemoryCallVideoSurfaces()

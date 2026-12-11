@@ -50,7 +50,7 @@ internal data class ConversationRow(
     val realName: String = "",
     val pinnedMessageId: String? = null,
     val disappearSeconds: Int? = null,
-    /** "direct" or "group". */
+    /** "direct", "group", "channel", "story" or "story_cf". */
     val kind: String = "direct",
     /** A group's members now, me included, comma separated. */
     val members: String? = null,
@@ -59,6 +59,9 @@ internal data class ConversationRow(
     val pinnedAt: Long? = null,
 ) {
     val group get() = kind == "group"
+    val channel get() = kind == "channel"
+    /** My own chat: Saved messages. */
+    val saved get() = kind == "saved"
     val story get() = kind == "story" || kind == "story_cf"
     val closeFriendsStory get() = kind == "story_cf"
     fun memberIds(): List<String> = members?.split(',')?.filter { it.isNotEmpty() }.orEmpty()

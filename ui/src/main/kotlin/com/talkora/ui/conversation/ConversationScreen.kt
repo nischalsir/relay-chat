@@ -257,6 +257,9 @@ fun ConversationScreen(
     onCycleSpeed: () -> Unit,
     onStartCall: (video: Boolean) -> Unit,
     onToggleMute: () -> Unit,
+    /** A voice call going on in this group, which I'm not in. */
+    liveGroupCall: com.talkora.core.contracts.LiveGroupCall? = null,
+    onJoinGroupCall: () -> Unit = {},
     onTogglePin: () -> Unit,
     onReport: (MessageId?, String, com.talkora.core.contracts.UserId?) -> Unit,
     look: ChatLook?,
@@ -327,8 +330,13 @@ fun ConversationScreen(
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
     val isOutgoingRequest = uiState.summary?.accepted == true && !uiState.summary.otherAccepted
-    val canCompose = !uiState.isBlocked && group?.left != true &&
-        (group != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
+    // A channel: its admins post; followers read, react and vote.
+    val channel = uiState.summary?.channel
+    // Saved messages: my own chat, nobody else in it.
+    val saved = uiState.summary?.saved
+    val canCompose = !uiState.isBlocked && group?.left != true && channel?.admin != false &&
+        (group != null || channel != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
+    val canReact = canCompose || (channel != null && !uiState.isBlocked)
     val peerName = uiState.summary?.title?.ifBlank { null } ?: uiState.peerProfile?.displayName.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
@@ -749,15 +757,18 @@ fun ConversationScreen(
                     isTyping = uiState.typingUsers.isNotEmpty(),
                     members = group?.members?.size,
                     onBack = onBack,
-                    onTitleClick = onOpenDetails,
+                    onTitleClick = { if (saved != true) onOpenDetails() },
                     onAudioCall = { requestCall(video = false) },
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
-                    canCall = relay == null && group == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canCall = relay == null && channel == null && saved != true && canCompose &&
+                        (group != null || uiState.summary?.let { it.accepted && it.otherAccepted } != false),
+                    voiceOnly = group != null,
                     canTakePhoto = canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     official = relay != null,
                     peer = uiState.summary?.otherUser,
+                    channelLabel = if (channel != null) "Channel" else if (saved == true) "Notes to yourself" else null,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
@@ -793,6 +804,29 @@ fun ConversationScreen(
             }
             }
 
+            if (liveGroupCall != null) {
+                Surface(
+                    onClick = {
+                        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (micOk) onJoinGroupCall() else permissionRationale = PendingPermission.Call(false)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.accentSoft,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(TalkoraIcons.Phone, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (liveGroupCall.people == 1) "1 person is in a voice call" else "${liveGroupCall.people} people are in a voice call",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("Join", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                    }
+                }
+            }
             if (uiState.error != null) {
                 TalkoraErrorBanner(
                     message = uiState.error,
@@ -958,7 +992,7 @@ fun ConversationScreen(
                                             if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) reactingTo = message.id
                                         }
                                     },
-                                    onDoubleClick = if (!selectionMode && canCompose && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
+                                    onDoubleClick = if (!selectionMode && canReact && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
                                         { onReact(message, "❤️") }
                                     } else null,
                                     onMediaClick = {
@@ -993,13 +1027,13 @@ fun ConversationScreen(
                                     // Who reacted; one's own can be removed there.
                                     onReactionClick = { _ -> reactionsOf = message },
                                     onPollVote = { optionKey ->
-                                        if (canCompose && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
+                                        if (canReact && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
                                             onReact(message, optionKey)
                                         }
                                     },
                                     onRetryClick = { onRetry(message.id) },
                                     onCancelSendClick = { onCancelSend(message.id) },
-                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false) requestCall(video) },
+                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null && channel == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false) requestCall(video) },
                                     relay = relay,
                                     latest = index == 0,
                                     smart = run {
@@ -1145,6 +1179,19 @@ fun ConversationScreen(
                         ) {
                             Text(
                                 text = "You're no longer in this group. You can still read what was sent before.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                        }
+                    } else if (channel != null && !channel.admin) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceSubtle,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Only the channel's admins post here. You can react to posts.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1314,7 +1361,7 @@ fun ConversationScreen(
                                     mine = myStickers,
                                     onSticker = onSendSticker,
                                     onEmoji = { stickersVm.emoji(it, onSendSticker) },
-                                    onCreate = { stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
+                                    onCreate = { android.widget.Toast.makeText(context, "Cutting out your sticker...", android.widget.Toast.LENGTH_SHORT).show(); stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
                                     onRemove = stickersVm::remove,
                                     onGif = onSendGif,
                                     starGifts = extras.starGifts,
@@ -1337,6 +1384,9 @@ fun ConversationScreen(
             }
         }
         MessageEffectPlayer(uiState.page.messages.firstOrNull())
+        GiftEffectPlayer(uiState.page.messages.firstOrNull()) { m ->
+            if (m.fromMe) "You" else m.senderName?.ifBlank { null } ?: peerName.ifBlank { "A friend" }
+        }
     }
     if (dockShown || attachOpen) {
         com.talkora.ui.capture.AttachDock(

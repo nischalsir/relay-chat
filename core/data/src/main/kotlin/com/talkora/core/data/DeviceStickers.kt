@@ -37,7 +37,9 @@ internal class DeviceStickers(
             val photo = photos.background(source, temporary)?.let { BitmapFactory.decodeFile(it.path) }
                 ?: return@withContext fail(AppError.UnsupportedType(""))
             val sticker = try {
-                cut(photo)
+                // The person or thing cut out of its background, with a white edge; if there's nothing to cut out,
+                // or the cutting model isn't on the phone yet, the whole photo with rounded corners.
+                StickerCutter.cutOut(photo)?.let { subject -> try { outline(subject) } finally { subject.recycle() } } ?: cut(photo)
             } finally {
                 photo.recycle()
             }
@@ -125,6 +127,28 @@ internal class DeviceStickers(
         return out
     }
 
+    /** The cut-out subject, fitted into the sticker with a white edge that follows its shape. */
+    private fun outline(subject: Bitmap): Bitmap {
+        val scale = (SIZE - 2 * OUTLINE) / maxOf(subject.width, subject.height)
+        val w = subject.width * scale
+        val h = subject.height * scale
+        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val box = RectF((SIZE - w) / 2, (SIZE - h) / 2, (SIZE + w) / 2, (SIZE + h) / 2)
+        val shape = subject.extractAlpha()
+        val white = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = android.graphics.Color.WHITE }
+        // The shape drawn in white all around, a little out from its edge.
+        for (step in 0 until 24) {
+            val angle = Math.PI * 2 * step / 24
+            val dx = (Math.cos(angle) * OUTLINE * 0.7).toFloat()
+            val dy = (Math.sin(angle) * OUTLINE * 0.7).toFloat()
+            canvas.drawBitmap(shape, null, RectF(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy), white)
+        }
+        shape.recycle()
+        canvas.drawBitmap(subject, null, box, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
     private fun write(bitmap: Bitmap, file: File) = file.outputStream().use {
         @Suppress("DEPRECATION") // WEBP_LOSSY needs API 30.
         bitmap.compress(Bitmap.CompressFormat.WEBP, 88, it)
@@ -134,5 +158,6 @@ internal class DeviceStickers(
         const val SIZE = 512
         const val EDGE = 12f
         const val ROUND = 70f
+        const val OUTLINE = 14f
     }
 }

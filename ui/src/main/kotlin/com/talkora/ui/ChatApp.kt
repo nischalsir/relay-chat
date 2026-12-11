@@ -114,6 +114,7 @@ private object Routes {
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
     const val CONVERSATION_SAFETY = "conversation_safety/{conversationId}"
     const val NEW_GROUP = "new_group"
+    const val CHANNELS = "channels"
     const val GROUP_ADD = "group_add/{conversationId}"
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
@@ -406,6 +407,18 @@ private fun AuthenticatedAppShell(
     val withCallPermission = rememberCallPermission()
     val addByCode: com.talkora.ui.profile.AddByCodeViewModel = hiltViewModel()
     fun accept(call: CallState) = withCallPermission(call.video) { callViewModel.accept(call.id) }
+    // Group voice calls.
+    val groupVm: com.talkora.ui.calls.GroupCallViewModel = hiltViewModel()
+    val groupCall by groupVm.current.collectAsStateWithLifecycle()
+    var groupMinimized by remember { mutableStateOf(false) }
+    LaunchedEffect(groupCall?.id) { groupMinimized = false }
+    val groupError by groupVm.error.collectAsStateWithLifecycle()
+    LaunchedEffect(groupError) {
+        groupError?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            groupVm.clearError()
+        }
+    }
     AskForNotificationsOnce()
 
     val callError by callViewModel.error.collectAsStateWithLifecycle()
@@ -444,6 +457,16 @@ private fun AuthenticatedAppShell(
                     snapshotFlow { activeCall }.first { it?.id == startTarget.id }
                 }
                 if (startTarget.answer && call?.phase == CallPhase.INCOMING_RINGING) accept(call)
+                onTargetConsumed()
+            }
+            is StartTarget.GroupCall -> {
+                groupMinimized = false
+                val call = withTimeoutOrNull(8_000) {
+                    snapshotFlow { groupCall }.first { it?.id == startTarget.id }
+                }
+                if (startTarget.join && call?.phase == com.talkora.core.contracts.GroupCallPhase.RINGING) {
+                    withCallPermission(false) { groupVm.join(call.id) }
+                }
                 onTargetConsumed()
             }
             is StartTarget.AddUser -> {
@@ -487,6 +510,8 @@ private fun AuthenticatedAppShell(
     } == true
     // A call going on behind the app: a bar across the top that pushes everything down.
     val barCall = activeCall?.takeIf { callMinimized && it.phase != CallPhase.INCOMING_RINGING && it.phase != CallPhase.ENDED }
+    val groupBar = groupCall?.takeIf { groupMinimized && it.phase != com.talkora.core.contracts.GroupCallPhase.RINGING && it.phase != com.talkora.core.contracts.GroupCallPhase.ENDED }
+    val groupShown = groupCall != null && !groupMinimized
     // Relay's mark and verified ticks, wherever a name is shown.
     val relayVm: com.talkora.ui.relay.RelayViewModel = hiltViewModel()
     val badgeMap by relayVm.badgeMap.collectAsStateWithLifecycle()
@@ -578,7 +603,7 @@ private fun AuthenticatedAppShell(
           com.talkora.ui.relay.LocalVerified provides verifiedContext,
       ) {
       androidx.compose.foundation.layout.Column(
-          Modifier.fillMaxSize().then(if (behindCall || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
+          Modifier.fillMaxSize().then(if (behindCall || groupShown || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
       ) {
         androidx.compose.animation.AnimatedVisibility(barCall != null) {
             (barCall ?: activeCall)?.let { call ->
@@ -590,10 +615,15 @@ private fun AuthenticatedAppShell(
                 )
             }
         }
+        androidx.compose.animation.AnimatedVisibility(groupBar != null && barCall == null) {
+            (groupBar ?: groupCall)?.let { call ->
+                com.talkora.ui.calls.GroupCallBar(call = call, onOpen = { groupMinimized = false })
+            }
+        }
         CompositionLocalProvider(com.talkora.ui.packs.LocalOpenPacks provides { navController.navigate(Routes.PACKS) }) {
         NavHost(
             modifier = Modifier.weight(1f)
-                .then(if (barCall != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
+                .then(if (barCall != null || groupBar != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
             navController = navController,
             startDestination = Routes.HOME,
             enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
@@ -608,6 +638,33 @@ private fun AuthenticatedAppShell(
                 // Back returns to Chats before leaving the app.
                 BackHandler(enabled = selectedTab != MainNavTab.CHATS) { selectedTab = MainNavTab.CHATS }
                 val chatsVm: ChatsViewModel = hiltViewModel()
+                val savedVm: com.talkora.ui.chats.SavedMessagesViewModel = hiltViewModel()
+                // Phone numbers: the one-time "Add your number" card, the number sheet, and friends from contacts.
+                val phoneVm: com.talkora.ui.phone.PhoneViewModel = hiltViewModel()
+                val phoneState by phoneVm.state.collectAsStateWithLifecycle()
+                var phoneSheet by remember { mutableStateOf(false) }
+                val contactsPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) phoneVm.findContacts(force = true)
+                    else Toast.makeText(context, "Relay needs your contacts to find friends there.", Toast.LENGTH_SHORT).show()
+                }
+                val findContacts = {
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) phoneVm.findContacts(force = true)
+                    else contactsPermission.launch(android.Manifest.permission.READ_CONTACTS)
+                }
+                if (phoneSheet) {
+                    com.talkora.ui.phone.AddPhoneSheet(
+                        state = phoneState,
+                        onSave = { draft, done -> phoneVm.save(draft, done) },
+                        onDismiss = { phoneSheet = false; phoneVm.clearError() },
+                        onTyping = phoneVm::clearError,
+                        onDiscoverable = phoneVm::setDiscoverable,
+                        onRemove = phoneVm::remove,
+                    )
+                }
                 val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
                 val chatDrafts by chatsVm.drafts.collectAsStateWithLifecycle()
                 val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
@@ -686,6 +743,8 @@ private fun AuthenticatedAppShell(
                                     onOpenStory = { chatStoryFor = it },
                                     userScope = myUserId,
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
+                                    onChannelsClick = { navController.navigate(Routes.CHANNELS) },
+                                    onSavedClick = { savedVm.open(context) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
                                     onConversationClick = { cid ->
@@ -729,6 +788,11 @@ private fun AuthenticatedAppShell(
                                             onRestore = backupVm::restore,
                                             onNotNow = backupVm::notNow,
                                         )
+                                        com.talkora.ui.phone.AddPhoneCard(
+                                            state = phoneState,
+                                            onAdd = { phoneSheet = true },
+                                            onSkip = phoneVm::skipCard,
+                                        )
                                     },
                                     onDeleteChat = { summary ->
                                         if (summary.otherUser?.isRelay == true) {
@@ -757,6 +821,13 @@ private fun AuthenticatedAppShell(
                             }
 
                             MainNavTab.FRIENDS -> {
+                                // Already allowed: look through the contacts once per visit, without a tap.
+                                LaunchedEffect(phoneState.available) {
+                                    if (phoneState.available && androidx.core.content.ContextCompat.checkSelfPermission(
+                                            context, android.Manifest.permission.READ_CONTACTS,
+                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    ) phoneVm.findContacts()
+                                }
                                 val openFriend = { f: com.talkora.core.contracts.Friend ->
                                     friendsVm.open(f.user, f.conversation) { cid -> navController.navigate(Routes.conversation(cid.value)) }
                                 }
@@ -774,6 +845,26 @@ private fun AuthenticatedAppShell(
                                     showRequests = friendsShowRequests.value,
                                     onShowRequestsChange = { friendsShowRequests.value = it },
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.STORIES) },
+                                    contacts = phoneState.contacts.takeIf { phoneState.available },
+                                    onFindContacts = findContacts,
+                                    onAddContact = phoneVm::addContact,
+                                    onOpenContact = { m -> friendsVm.open(m.user, null) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
+                                    onInviteContact = { c ->
+                                        // Opens the phone's own messages app with the text filled in; they send it themselves.
+                                        val handle = profileState.me?.username.orEmpty()
+                                        val link = if (handle.isNotBlank()) com.talkora.ui.profile.Invite.inviteLink(handle) else com.talkora.ui.profile.Invite.WEB_BASE
+                                        val text = "Hi ${c.name.substringBefore(' ')}, I'm on Relay for chats and calls. Join me here: $link"
+                                        val sms = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + c.e164))
+                                            .putExtra("sms_body", text)
+                                        val opened = runCatching { context.startActivity(sms) }.isSuccess
+                                        if (!opened) context.startActivity(
+                                            android.content.Intent.createChooser(
+                                                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                                    .putExtra(android.content.Intent.EXTRA_TEXT, text),
+                                                "Invite ${c.name}",
+                                            ),
+                                        )
+                                    },
                                 )
                             }
 
@@ -785,6 +876,8 @@ private fun AuthenticatedAppShell(
                                 var showSwitcher by remember { mutableStateOf(false) }
                                 com.talkora.ui.components.GroupedPage { ProfileScreen(
                                     uiState = profileState,
+                                    phoneNumber = phoneState.mine?.let { com.talkora.core.contracts.Phones.pretty(it.e164) },
+                                    onPhoneClick = ({ phoneSheet = true }).takeIf { phoneState.available },
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
                                     onRemoveSong = { profileVm.setProfileSong(null) },
                                     onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },
@@ -1201,6 +1294,8 @@ private fun AuthenticatedAppShell(
                     onSeekVoice = vm::seekVoice,
                     onCycleSpeed = vm::cyclePlaybackSpeed,
                     onStartCall = vm::startCall,
+                    liveGroupCall = vm.liveGroupCall.collectAsStateWithLifecycle().value,
+                    onJoinGroupCall = vm::joinGroupCall,
                     onToggleMute = vm::toggleMute,
                     onTogglePin = vm::togglePin,
                     onReport = vm::reportUser,
@@ -1290,6 +1385,19 @@ private fun AuthenticatedAppShell(
                     )
                     return@composable
                 }
+                if (state.summary?.channel != null) {
+                    val channelVm: com.talkora.ui.chats.ChannelInfoViewModel = hiltViewModel()
+                    LaunchedEffect(Unit) { channelVm.load(com.talkora.core.contracts.ConversationId(vm.conversationId.value)) }
+                    com.talkora.ui.chats.ChannelInfoScreen(
+                        vm = channelVm,
+                        summary = state.summary,
+                        onBack = { navController.popBackStack() },
+                        onToggleMute = vm::toggleMute,
+                        onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
+                        onUnfollowed = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                    )
+                    return@composable
+                }
                 if (state.summary?.otherUser?.isRelay == true) {
                     val relayState by relayVm.state.collectAsStateWithLifecycle()
                     LaunchedEffect(Unit) { relayVm.refresh() }
@@ -1370,6 +1478,14 @@ private fun AuthenticatedAppShell(
                     other = state.summary?.otherUser,
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.CHANNELS) {
+                com.talkora.ui.chats.ChannelsScreen(
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
+                    onOpenChannel = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
                 )
             }
 
@@ -1635,7 +1751,7 @@ private fun AuthenticatedAppShell(
       }
       }
 
-        AppLockGate(appLocked, overDialogs = activeCall == null) {
+        AppLockGate(appLocked, overDialogs = activeCall == null && groupCall == null) {
             // Same fingerprint or PIN, so locked chats are open too.
             AppLockState.locked.value = false
             AppLockState.chatsOpen.value = true
@@ -1665,6 +1781,29 @@ private fun AuthenticatedAppShell(
                     onSendReaction = callViewModel::sendReaction,
                     onStartScreenShare = callViewModel::startScreenShare,
                     onStopScreenShare = callViewModel::stopScreenShare,
+                    onToggleNoiseCancelling = callViewModel::toggleNoiseCancelling,
+                )
+            }
+        }
+
+        // A group voice call, over everything while it is open.
+        AnimatedVisibility(
+            visible = groupShown,
+            enter = TalkoraMotion.modalEnter(reducedMotion),
+            exit = TalkoraMotion.modalExit(reducedMotion),
+        ) {
+            groupCall?.let { call ->
+                com.talkora.ui.calls.GroupCallOverlay(
+                    call = call,
+                    myName = "You",
+                    myPhoto = null,
+                    onMinimize = { context.afterUnlock { groupMinimized = true } },
+                    onJoin = { withCallPermission(false) { groupVm.join(call.id) } },
+                    onDecline = { groupVm.decline(call.id) },
+                    onLeave = groupVm::leave,
+                    onToggleMic = groupVm::toggleMic,
+                    onCycleAudioRoute = groupVm::cycleAudioRoute,
+                    onToggleNoise = groupVm::toggleNoiseCancelling,
                 )
             }
         }

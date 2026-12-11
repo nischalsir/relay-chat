@@ -84,6 +84,10 @@ internal class CallController(
     private val platform: CallPlatform,
     private val scope: CoroutineScope,
     private val sealing: CallSealing = CallSealing.None,
+    /** Whether data saver is on and the phone is on mobile data right now. */
+    private val savingData: () -> Boolean = { false },
+    /** Noise cancelling, kept on this phone. */
+    private val noisePrefs: NoisePrefs = NoisePrefs.Memory(),
 ) : CallManager {
     /** This run of the app. After a restart a call can't be picked up again. */
     private val device = UUID.randomUUID().toString()
@@ -168,6 +172,7 @@ internal class CallController(
     override suspend fun start(userId: UserId, video: Boolean): AppResult<CallId> = withContext(thread) {
         val my = myId ?: return@withContext AppResult.Failure(AppError.NotSignedIn)
         if (active != null) return@withContext AppResult.Failure(AppError.PermissionDenied)
+        if (com.talkora.core.contracts.AppWindow.inGroupCall.value) return@withContext AppResult.Failure(AppError.InvalidInput("busy"))
         platform.missingPermission(video)?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
         val id = CallId(UUID.randomUUID().toString())
         val call = Active(id, true, video, scope.coroutineContext.job, peer = userId.value)
@@ -248,6 +253,12 @@ internal class CallController(
         call.micMuted = muted
         applyMic(call)
         change(call) { it.copy(micMuted = muted) }
+    }
+
+    override fun setNoiseCancelling(on: Boolean) = onCall { call ->
+        noisePrefs.on = on
+        withContext(Dispatchers.IO) { call.session?.setNoiseCancelling(on) }
+        change(call) { it.copy(noiseCancelling = on) }
     }
 
     override fun setCameraOn(on: Boolean) = onCall { call ->
@@ -359,6 +370,8 @@ internal class CallController(
     private suspend fun look() {
         val my = myId ?: return
         val card = (attempt { server.live() } as? AppResult.Success)?.value ?: return
+        // A group call is under way here: this phone doesn't ring over it, and the caller sees a missed call.
+        if (com.talkora.core.contracts.AppWindow.inGroupCall.value) return
         if (active == null && myId == my && card.ringing && card.calleeId == my) incoming(card, my)
     }
 
@@ -487,6 +500,8 @@ internal class CallController(
             val session = try {
                 withContext(Dispatchers.IO) {
                     newSession(servers, call.video).also(created::set)
+                        .also { runCatching { it.saveData(savingData()) } }
+                        .also { runCatching { it.setNoiseCancelling(noisePrefs.on) } }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -496,6 +511,7 @@ internal class CallController(
                 return
             }
             if (call.over) return
+            noisePrefs.on.let { quiet -> change(call) { if (it.noiseCancelling == quiet) it else it.copy(noiseCancelling = quiet) } }
             // Before any setup is made: the caller's key, locked for the other person's phones.
             if (call.outgoing && call.key == null) {
                 sealing.start(call.peer)?.let { (key, wrap) ->
@@ -564,7 +580,9 @@ internal class CallController(
                     rtt > 150 || loss > 0.03 -> com.talkora.core.contracts.CallQuality.FAIR
                     else -> com.talkora.core.contracts.CallQuality.GOOD
                 }
-                change(call) { if (it.quality == q) it else it.copy(quality = q) }
+                val saving = runCatching { savingData() }.getOrDefault(false)
+                session.saveData(saving)
+                change(call) { if (it.quality == q && it.savingData == saving) it else it.copy(quality = q, savingData = saving) }
                 // A weak network gets a lighter picture; it goes back to full quality only once the network is good,
                 // so it doesn't flip back and forth.
                 when (q) {

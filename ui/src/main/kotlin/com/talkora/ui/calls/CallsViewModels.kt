@@ -131,6 +131,11 @@ class ActiveCallViewModel @Inject constructor(
         }
     }
 
+    fun toggleNoiseCancelling() {
+        val state = currentCall.value ?: return
+        callManager.setNoiseCancelling(!state.noiseCancelling)
+    }
+
     fun toggleMic() {
         val state = currentCall.value ?: return
         callManager.setMicMuted(!state.micMuted)

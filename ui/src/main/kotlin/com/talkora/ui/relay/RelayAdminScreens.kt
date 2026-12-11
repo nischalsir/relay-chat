@@ -109,7 +109,7 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 enum class AdminTab(val label: String) {
-    OVERVIEW("Overview"), STARS("Stars"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"),
+    OVERVIEW("Overview"), STARS("Stars"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"), CHANNELS("Channels"),
     ANNOUNCEMENTS("Announcements"), FESTIVALS("Festivals"), PACKS("Packs"), FAQ("FAQ"), SETTINGS("Settings"), ADMINS("Team"),
 }
 
@@ -187,8 +187,8 @@ class RelayAdminViewModel @Inject constructor(
                 viewModelScope.launch { (admin.aiSettings() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } } }
             }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
-            // Stars, festivals and packs load through their own view models.
-            AdminTab.STARS, AdminTab.FESTIVALS, AdminTab.PACKS -> Unit
+            // Stars, festivals, packs and channels load through their own view models.
+            AdminTab.STARS, AdminTab.FESTIVALS, AdminTab.PACKS, AdminTab.CHANNELS -> Unit
         }
     }
 
@@ -346,6 +346,7 @@ fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
                     AdminTab.VERIFICATION -> VerificationTab(state, vm)
                     AdminTab.INBOX -> InboxTab(state, vm)
                     AdminTab.TICKETS -> TicketsTab(state, vm)
+                    AdminTab.CHANNELS -> com.talkora.ui.chats.ChannelReviewTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
                     AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
                     AdminTab.FAQ -> FaqTab(state, vm)
                     AdminTab.FESTIVALS -> com.talkora.ui.packs.FestivalsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())

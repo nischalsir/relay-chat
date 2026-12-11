@@ -48,6 +48,7 @@ internal fun AdminTab.icon(): ImageVector = when (this) {
     AdminTab.VERIFICATION -> TalkoraIcons.Shield
     AdminTab.INBOX -> TalkoraIcons.ChatBubble
     AdminTab.TICKETS -> TalkoraIcons.Flag
+    AdminTab.CHANNELS -> TalkoraIcons.ChatBubble
     AdminTab.ANNOUNCEMENTS -> TalkoraIcons.Bell
     AdminTab.FESTIVALS -> TalkoraIcons.Star
     AdminTab.PACKS -> TalkoraIcons.Sticker

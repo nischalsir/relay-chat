@@ -64,7 +64,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
-        showOverLock(hasCall(calls.current.value?.phase))
+        showOverLock(hasCall(calls.current.value?.phase) || AppWindow.inGroupCall.value)
         AppWindow.blockScreenshots.value = com.talkora.ui.profile.PrivacyFlags.blockScreenshots(this)
         lifecycleScope.launch {
             AppWindow.blockScreenshots.collect { block ->
@@ -74,7 +74,8 @@ class MainActivity : FragmentActivity() {
         }
         // Only a call may be seen over a locked screen, and only while there is one.
         lifecycleScope.launch {
-            calls.current.map { hasCall(it?.phase) }.distinctUntilChanged().collect(::showOverLock)
+            kotlinx.coroutines.flow.combine(calls.current, AppWindow.inGroupCall) { call, group -> hasCall(call?.phase) || group }
+                .distinctUntilChanged().collect(::showOverLock)
         }
         // A video call may float in a small window when the app is left.
         lifecycleScope.launch {
@@ -192,6 +193,9 @@ class MainActivity : FragmentActivity() {
         if (isInternal) {
             intent.getStringExtra(LaunchExtras.CALL_ID)?.takeIf { it.isNotBlank() }?.let {
                 return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
+            }
+            intent.getStringExtra(LaunchExtras.GROUP_CALL_ID)?.takeIf { it.isNotBlank() }?.let {
+                return StartTarget.GroupCall(CallId(it), join = intent.getBooleanExtra(LaunchExtras.ANSWER, false))
             }
             if (intent.getBooleanExtra(LaunchExtras.UPDATES, false)) return StartTarget.Updates
             if (intent.getBooleanExtra(LaunchExtras.WALLET, false)) return StartTarget.Wallet

@@ -97,7 +97,7 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
         "verification" -> OfficialKind.VERIFICATION
         "topup" -> OfficialKind.TOPUP
         "withdraw" -> OfficialKind.WITHDRAW
-        "system" -> OfficialKind.SYSTEM
+        "system", "phone_ask", "phone_saved" -> OfficialKind.SYSTEM
         else -> OfficialKind.AUTO
     }
     val verification = if (kind == OfficialKind.VERIFICATION) {
@@ -167,6 +167,7 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
     return OfficialMessage(
         kind = kind, text = body, title = p.str("title"), chips = p.strings("chips").take(6),
         verification = verification, topup = topup, withdraw = withdraw, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
+        phoneAsk = p.str("k") == "phone_ask",
     )
 }
 

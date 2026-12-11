@@ -98,12 +98,14 @@ internal data class InboxCard(
     @SerialName("pinned_at") val pinnedAt: String? = null,
 ) {
     private val group get() = type == "group"
+    private val channel get() = type == "channel"
+    private val saved get() = type == "saved"
 
     fun toRow() = ConversationRow(
         id = id,
         otherUserId = otherUserId,
-        title = if (group) title?.ifBlank { null } ?: "Group" else nickname ?: ownName,
-        avatarPath = otherAvatarPath?.takeUnless { group }?.let { "avatars/$it" },
+        title = if (group) title?.ifBlank { null } ?: "Group" else if (channel) title?.ifBlank { null } ?: "Channel" else if (saved) "Saved messages" else nickname ?: ownName,
+        avatarPath = otherAvatarPath?.takeUnless { group || channel }?.let { "avatars/$it" },
         otherDelivered = otherDelivered,
         otherRead = otherRead,
         unread = unread,
@@ -129,7 +131,7 @@ internal data class InboxCard(
         realName = ownName,
         pinnedMessageId = pinnedMessageId,
         disappearSeconds = disappearSeconds,
-        kind = if (group) "group" else if (type == "story") (if (title == "close_friends") "story_cf" else "story") else "direct",
+        kind = if (group) "group" else if (channel) "channel" else if (saved) "saved" else if (type == "story") (if (title == "close_friends") "story_cf" else "story") else "direct",
         members = memberIds?.joinToString(","),
         admin = isAdmin == true,
         hasLeft = hasLeft == true,
@@ -153,6 +155,48 @@ internal data class InfoCard(
 internal data class ReplayCard(@SerialName("user_id") val userId: String, val replays: Int)
 
 @Serializable
+internal data class ChannelCard(
+    val id: String,
+    val title: String? = null,
+    val about: String? = null,
+    val followers: Int = 0,
+    val following: Boolean = false,
+    val admin: Boolean = false,
+)
+
+@Serializable
+internal data class ChannelRequestCard(
+    val id: String,
+    val name: String,
+    val about: String? = null,
+    val status: String,
+    val reason: String? = null,
+    @SerialName("channel_id") val channelId: String? = null,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+internal data class ChannelRequestAdminCard(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_path") val avatarPath: String? = null,
+    val friends: Int = 0,
+    val name: String,
+    val about: String? = null,
+    val status: String,
+    val reason: String? = null,
+    @SerialName("created_at") val createdAt: String,
+)
+
+/** The server doesn't have [function] yet (its migration isn't applied). */
+internal fun missingFunction(e: Throwable, function: String): Boolean {
+    val text = e.message.orEmpty()
+    return text.contains(function) && (text.contains("PGRST202") || text.contains("Could not find the function"))
+}
+
+@Serializable
 internal data class ScheduledCard(val id: String, val body: String? = null, @SerialName("send_at") val sendAt: String, val failed: String? = null)
 
 /** Postgres timestamps, with or without a zone offset. */
@@ -161,7 +205,56 @@ internal fun millis(text: String): Long =
 
 /** The messaging functions on the server. */
 internal class ChatRemote(private val client: SupabaseClient, private val r2: R2Files) {
-    suspend fun inbox(): List<InboxCard> = rpc("get_inbox").decodeList()
+    /** Until the server has channels (get_inbox_v2), the old list. */
+    @Volatile private var oldInbox = false
+
+    suspend fun inbox(): List<InboxCard> {
+        if (!oldInbox) {
+            try {
+                return rpc("get_inbox_v2").decodeList()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "get_inbox_v2")) throw e
+                oldInbox = true
+            }
+        }
+        return rpc("get_inbox").decodeList()
+    }
+
+    suspend fun applyChannel(name: String, about: String?): String = rpc("apply_channel") {
+        put("name", name)
+        put("about", about)
+    }.decodeAs()
+
+    suspend fun myChannelRequest(): ChannelRequestCard? = rpc("my_channel_request").decodeList<ChannelRequestCard>().firstOrNull()
+
+    suspend fun searchChannels(words: String): List<ChannelCard> = rpc("search_channels") { put("words", words) }.decodeList()
+
+    suspend fun channel(id: String): ChannelCard? = rpc("get_channel") { put("conversation_id", id) }.decodeList<ChannelCard>().firstOrNull()
+
+    suspend fun followChannel(id: String) { rpc("follow_channel") { put("conversation_id", id) } }
+
+    suspend fun unfollowChannel(id: String) { rpc("unfollow_channel") { put("conversation_id", id) } }
+
+    suspend fun setChannelAbout(id: String, about: String?) {
+        rpc("set_channel_about") {
+            put("conversation_id", id)
+            put("about", about)
+        }
+    }
+
+    suspend fun channelRequests(status: String): List<ChannelRequestAdminCard> =
+        rpc("relay_admin_channel_requests") { put("wanted", status) }.decodeList()
+
+    suspend fun decideChannel(requestId: String, approve: Boolean, reason: String?) {
+        rpc("relay_admin_decide_channel") {
+            put("request_id", requestId)
+            put("approve", approve)
+            put("reason", reason)
+        }
+    }
+
+    /** My own chat for notes, links and files; made the first time. */
+    suspend fun openSaved(): String = rpc("open_saved_messages").decodeAs()
 
     suspend fun openDirect(userId: String): String =
         rpc("open_direct_conversation") { put("user_id", userId) }.decodeAs()

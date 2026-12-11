@@ -43,16 +43,17 @@ internal data class MediaInfo(
  * Whether a message that just arrived has its file fetched straight away, so it opens or plays without a wait. Voice
  * messages and photos always (they are small); videos and documents only on Wi-Fi and up to [ARRIVAL_BYTES_WIFI].
  * Never one's own, a sticker, view once (that has its own way), a removed one, or anything older than [ARRIVAL_WINDOW_MS]
- * (a chat's history coming down again after a reinstall is not "arriving").
+ * (a chat's history coming down again after a reinstall is not "arriving"). With data saver on mobile data
+ * ([savingData]), photos wait for a tap as well; voice messages still come, since they are small.
  */
-internal fun fetchesOnArrival(row: MessageRow, me: String, now: Long, wifi: Boolean): Boolean {
+internal fun fetchesOnArrival(row: MessageRow, me: String, now: Long, wifi: Boolean, savingData: Boolean = false): Boolean {
     if (row.senderId == me || row.unsent || row.hidden || row.type == "encrypted") return false
     if (now - row.sentAt > ARRIVAL_WINDOW_MS) return false
     val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return false
     if (info.path.isEmpty() || info.sticker || info.once) return false
     return when (row.type) {
         "voice" -> info.sizeBytes <= ARRIVAL_BYTES
-        "image" -> info.sizeBytes <= ARRIVAL_BYTES
+        "image" -> !savingData && info.sizeBytes <= ARRIVAL_BYTES
         "video", "file" -> wifi && info.sizeBytes in 1..ARRIVAL_BYTES_WIFI
         else -> false
     }

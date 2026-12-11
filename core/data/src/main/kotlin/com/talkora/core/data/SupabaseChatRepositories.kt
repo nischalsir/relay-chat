@@ -21,6 +21,7 @@ import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.GroupSummary
+import com.talkora.core.contracts.ChannelSummary
 import com.talkora.core.contracts.LastMessage
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Message
@@ -181,6 +182,18 @@ internal class SupabaseConversationRepository(
     override fun observeTotalUnread(): Flow<Int> =
         observeInbox(archived = false).map { list -> list.sumOf { it.unreadCount } }.distinctUntilChanged()
 
+    override suspend fun openSaved(): AppResult<ConversationId> {
+        val opened = attempt {
+            val id = remote.openSaved()
+            if (dao.conversation(id) == null) engine.refresh()
+            id
+        }
+        if (opened is AppResult.Failure) return opened
+        val id = (opened as AppResult.Success).value
+        if (dao.conversation(id) == null) return fail(AppError.Unknown)
+        return AppResult.Success(ConversationId(id))
+    }
+
     override suspend fun openDirect(userId: UserId): AppResult<ConversationId> {
         val opened = attempt {
             val id = remote.openDirect(userId.value)
@@ -269,6 +282,8 @@ internal class SupabaseConversationRepository(
             pinnedMessage = row.pinnedMessageId?.let(::MessageId),
             disappearSeconds = row.disappearSeconds,
             group = if (row.group) GroupSummary(row.memberIds().map(::UserId), row.admin, row.hasLeft) else null,
+            channel = if (row.channel) ChannelSummary(admin = row.admin) else null,
+            saved = row.saved,
         )
     }
 }

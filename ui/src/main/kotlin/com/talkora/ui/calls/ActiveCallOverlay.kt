@@ -150,6 +150,7 @@ fun ActiveCallOverlay(
     onSendReaction: (String) -> Unit = {},
     onStartScreenShare: (android.content.Intent) -> Unit = {},
     onStopScreenShare: () -> Unit = {},
+    onToggleNoiseCancelling: () -> Unit = {},
 ) {
     val statusText = rememberCallStatus(call)
 
@@ -342,6 +343,7 @@ fun ActiveCallOverlay(
                     onTurnIntoVideo = onTurnIntoVideo,
                     onToggleCamera = onToggleCamera,
                     onShareScreen = shareScreen,
+                    onToggleNoise = { touch(); onToggleNoiseCancelling() },
                     onEnd = onEnd,
                 )
             }
@@ -472,6 +474,9 @@ private fun StatusLine(call: CallState, statusText: String) {
                 },
             )
             if (call.phase == CallPhase.ACTIVE) QualityBars(call.quality)
+            if (call.phase == CallPhase.ACTIVE && call.savingData) {
+                Text("Data saver", style = MaterialTheme.typography.labelMedium, color = Soft)
+            }
         }
     }
 }
@@ -616,6 +621,7 @@ private fun VoiceDeck(
     onTurnIntoVideo: () -> Unit,
     onToggleCamera: () -> Unit,
     onShareScreen: () -> Unit,
+    onToggleNoise: () -> Unit,
     onEnd: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
@@ -637,6 +643,10 @@ private fun VoiceDeck(
             on = call.micMuted,
             onClick = onToggleMic,
         )
+        // Noise cancelling: lit while traffic, fans and other background noise are filtered out.
+        if (!call.video) {
+            DeckKey(TalkoraIcons.Waveform, "Quiet", on = call.noiseCancelling, onClick = onToggleNoise)
+        }
         if (call.video) {
             DeckKey(
                 if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,

@@ -87,4 +87,26 @@ class WalletAndGiftCodecTest {
         val tooSmall = rich.requestWithdrawalForTest(50L, null)
         assertTrue(tooSmall is AppResult.Failure)
     }
+
+    @Test
+    fun `gift catalogue runs from 1 to 5000 Stars with still and moving gifts at each price`() {
+        val gifts = RelayGifts.all
+        assertTrue(gifts.size >= 50)
+        assertEquals(gifts.size, gifts.map { it.id }.toSet().size)
+        assertEquals(1L, gifts.minOf { it.stars })
+        assertEquals(5000L, gifts.maxOf { it.stars })
+        gifts.groupBy { it.stars }.forEach { (price, atPrice) ->
+            if (price < 999) {
+                assertTrue("$price has a still gift", atPrice.any { !it.animated })
+                assertTrue("$price has a moving gift", atPrice.any { it.animated })
+            } else {
+                assertTrue("every gift at $price moves", atPrice.all { it.animated })
+            }
+        }
+        // None of the new ids clash with the old Star stickers, which older chats still show.
+        assertTrue(gifts.none { g -> RelayStarSticker.all.any { it.id == g.id } })
+        assertEquals("5,000 Stars", giftStars(5000L))
+        assertEquals("1 Star", giftStars(1L))
+        assertEquals("#F43F5E", RelayGifts.catalog().first { it.id == "little_heart" }.accentHex)
+    }
 }

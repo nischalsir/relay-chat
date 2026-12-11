@@ -25,4 +25,16 @@ class MessageNotificationsDescribeTest {
         assertEquals("New message", MessageNotifications.describe(null, ""))
         assertEquals("Hello there", MessageNotifications.describe("text", "Hello there"))
     }
+
+    @Test
+    fun describe_turnsGiftCodeIntoWords() {
+        val raw = "[[RELAY_GIFT]]{\"id\":\"fireworks\",\"name\":\"Fireworks\",\"emoji\":\"🎆\",\"stars\":999,\"accent\":\"#6366F1\",\"tx\":\"b42016e1-1234\"}"
+        val words = MessageNotifications.describe("text", raw)
+        assertEquals("Sent you Fireworks 🎆 · 999 Stars", words)
+        assertEquals(false, words.contains("tx") || words.contains("{"))
+        assertEquals("Sent you Rose 🌹 · 1 Star: for you", MessageNotifications.describe("encrypted", "[[RELAY_GIFT]]{\"name\":\"Rose\",\"emoji\":\"🌹\",\"stars\":1,\"note\":\"for you\"}"))
+        assertEquals("🎁 Sent you a gift", MessageNotifications.describe("text", "[[RELAY_GIFT]]{broken"))
+        assertEquals("✨ Sent you a sticker", MessageNotifications.describe("text", "[[RELAY_STAR_STICKER:golden_star]]"))
+        assertEquals("5,000 Stars", com.talkora.core.contracts.GiftText.stars(5000))
+    }
 }

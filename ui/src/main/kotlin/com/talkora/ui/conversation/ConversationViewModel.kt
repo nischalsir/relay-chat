@@ -146,6 +146,7 @@ class ConversationViewModel @Inject constructor(
     private val deviceLocation: com.talkora.core.contracts.DeviceLocation,
     private val drafts: com.talkora.core.contracts.Drafts = NoDrafts,
     private val locks: com.talkora.core.contracts.PrivacyLocks = NoPrivacyLocks,
+    private val groupCalls: com.talkora.core.contracts.GroupCallManager = com.talkora.core.contracts.GroupCallManager.None,
 ) : ViewModel() {
 
     private val instanceToken = Any()
@@ -1099,7 +1100,33 @@ class ConversationViewModel @Inject constructor(
 
     // --- Calls & Conversation Controls ---
 
+    /** A call going on in this group now, which can be joined. */
+    val liveGroupCall = groupCalls.live
+        .combine(groupCalls.current) { live, current ->
+            live.firstOrNull { it.conversation == conversationId }?.takeIf { current?.conversation != conversationId }
+        }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        groupCalls.look()
+    }
+
+    fun joinGroupCall() {
+        val live = liveGroupCall.value ?: return startCall(video = false)
+        viewModelScope.launch {
+            val res = groupCalls.join(live.id)
+            if (res is AppResult.Failure) localState.update { it.copy(error = com.talkora.ui.calls.groupCallMessage(res.error)) }
+        }
+    }
+
     fun startCall(video: Boolean) {
+        if (uiState.value.summary?.group != null) {
+            viewModelScope.launch {
+                val res = groupCalls.start(conversationId)
+                if (res is AppResult.Failure) localState.update { it.copy(error = com.talkora.ui.calls.groupCallMessage(res.error)) }
+            }
+            return
+        }
         val peerId = uiState.value.summary?.otherUser ?: return
         viewModelScope.launch {
             val res = callManager.start(peerId, video)
