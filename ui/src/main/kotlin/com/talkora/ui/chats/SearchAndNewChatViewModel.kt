@@ -79,7 +79,10 @@ class SearchAndNewChatViewModel @Inject constructor(
 
     val uiState: StateFlow<SearchUiState> = combine(
         queryFlow,
-        conversationRepository.observeInbox(archived = false),
+        combine(
+            conversationRepository.observeInbox(archived = false),
+            conversationRepository.observeInbox(archived = true),
+        ) { active, archived -> active to archived },
         locks.chats,
         userResults,
         searchingUsers,
@@ -88,7 +91,7 @@ class SearchAndNewChatViewModel @Inject constructor(
     ) { values ->
         val q = values[0] as String
         @Suppress("UNCHECKED_CAST")
-        val rawInbox = values[1] as List<ConversationSummary>
+        val (rawInbox, archivedInbox) = values[1] as Pair<List<ConversationSummary>, List<ConversationSummary>>
         @Suppress("UNCHECKED_CAST")
         val locked = values[2] as Set<String>
         @Suppress("UNCHECKED_CAST")
@@ -98,7 +101,7 @@ class SearchAndNewChatViewModel @Inject constructor(
         val err = values[6] as String?
 
         val inbox = rawInbox.filterNot { it.id.value in locked }
-        val lockedUsers = rawInbox.filter { it.id.value in locked }.mapNotNull { it.otherUser?.value }.toSet()
+        val lockedUsers = (rawInbox + archivedInbox).filter { it.id.value in locked }.mapNotNull { it.otherUser?.value }.toSet()
         val filteredChats = if (q.isBlank()) {
             inbox
         } else {

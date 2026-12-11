@@ -13,7 +13,8 @@ export function cleanName(raw: string | null): string | null {
   return /^[a-z0-9_]{3,20}$/.test(name) ? name : null
 }
 
-export const cardLink = (username: string) => `${SITE}/u/${username}`
+export const cardLink = (username: string, ref?: string | null) =>
+  `${SITE}/u/${username}${ref && ref === username ? `?ref=${encodeURIComponent(ref)}` : ''}`
 
 /** Unknown designs show as Mint, like the app does. */
 export const shownDesign = (design: unknown): Design =>

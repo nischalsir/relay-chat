@@ -264,6 +264,7 @@ class WalletViewModel @Inject constructor(
 
 fun AppError.walletMessage(): String = when (this) {
     is AppError.InvalidInput if field == "insufficientStars" -> "Not enough Stars. Buy more Stars to continue."
+    is AppError.InvalidInput if field == "bonusStarsNotWithdrawable" -> "Invite bonus Stars can be used for Star Gifts and Relay Verified, but can't be withdrawn to eSewa."
     is AppError.InvalidInput if field == "slowDown" -> "Please wait a moment before making another Star transaction."
     is AppError.InvalidInput if field == "duplicateReceipt" -> "That receipt screenshot has already been used."
     is AppError.InvalidInput if field == "duplicateTransaction" -> "That transaction ID has already been submitted."

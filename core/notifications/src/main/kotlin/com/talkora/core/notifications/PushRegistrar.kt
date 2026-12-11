@@ -41,6 +41,7 @@ internal class PushRegistrar(
 ) {
     private val store = context.getSharedPreferences("push", Context.MODE_PRIVATE)
     private val installation = MutableStateFlow(store.getString(ID, null))
+    private val reregister = MutableStateFlow(0)
 
     /** Must run before any push is handled, so at the start of the process. */
     fun start() {
@@ -58,9 +59,11 @@ internal class PushRegistrar(
                 client.awaitSession()
                 FirebaseMessaging.getInstance().register()
                 // Allowing or refusing notifications in Settings is noticed on coming back.
-                combine(installation, visible) { id, _ -> id to NotificationManagerCompat.from(context).areNotificationsEnabled() }
+                combine(installation, visible, reregister) { id, _, tick ->
+                    Triple(id, NotificationManagerCompat.from(context).areNotificationsEnabled(), tick)
+                }
                     .distinctUntilChanged()
-                    .collectLatest { (id, enabled) -> if (id != null) send(id, enabled) }
+                    .collectLatest { (id, enabled, _) -> if (id != null) send(id, enabled) }
             }
         }
     }
@@ -95,6 +98,11 @@ internal class PushRegistrar(
         withTimeoutOrNull(3_000) {
             attempt { client.postgrest.rpc("unregister_device", buildJsonObject { put("fid", id) }) }
         }
+    }
+
+    /** Re-registers this device if a global sign-out failed after [forget] already unregistered it. */
+    fun reRegister() {
+        reregister.value++
     }
 
     private companion object {

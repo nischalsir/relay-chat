@@ -14,8 +14,11 @@ export default {
   async fetch(req: Request): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders })
     if (req.method !== 'GET') return reply(405, { error: 'method_not_allowed' })
-    const name = cleanName(new URL(req.url).searchParams.get('u'))
+    const url = new URL(req.url)
+    const name = cleanName(url.searchParams.get('u'))
     if (!name) return reply(400, { error: 'invalid_username' })
+    const rawRef = cleanName(url.searchParams.get('ref'))
+    const ref = rawRef && rawRef === name ? rawRef : null
 
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
       auth: { persistSession: false },
@@ -34,7 +37,7 @@ export default {
       const signed = await admin.storage.from('avatars').createSignedUrl(card.avatar_path, PHOTO_SECONDS)
       photo = signed.data?.signedUrl ?? null
     }
-    const link = cardLink(card.username)
+    const link = cardLink(card.username, ref)
     const qr = QRCode.create(link, { errorCorrectionLevel: 'M' })
     return reply(200, {
       username: card.username,

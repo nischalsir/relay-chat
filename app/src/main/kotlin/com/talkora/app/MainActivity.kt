@@ -57,7 +57,7 @@ class MainActivity : FragmentActivity() {
             val lock = locks.app.value
             if (lock.enabled) {
                 val away = if (leftAt == 0L) -1L else SystemClock.elapsedRealtime() - leftAt
-                val threshold = if (leftForLockPrompt) lock.afterMs.coerceAtLeast(3_000L) else lock.afterMs
+                val threshold = if (leftForLockPrompt) lock.afterMs.coerceAtLeast(60_000L) else lock.afterMs
                 if (coldProcess || (leftAt != 0L && (away < 0L || away >= threshold))) {
                     AppLockState.chatsOpen.value = false
                     AppLockState.locked.value = true
@@ -139,8 +139,8 @@ class MainActivity : FragmentActivity() {
         pickedSomething = false
         if (away < 0) return
         val lock = locks.app.value
-        val promptThreshold = lock.afterMs.coerceAtLeast(3_000L)
-        if (promptWasShowing && (!lock.enabled || away < 2_000L) && away < promptThreshold) return
+        val promptThreshold = lock.afterMs.coerceAtLeast(60_000L)
+        if (promptWasShowing && away < promptThreshold) return
         AppLockState.chatsOpen.value = false
         val threshold = if (promptWasShowing) promptThreshold else lock.afterMs
         if (lock.enabled && away >= threshold) AppLockState.locked.value = true

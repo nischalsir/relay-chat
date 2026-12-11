@@ -107,6 +107,7 @@ internal object DataModule {
         safetyNumbers: com.talkora.core.data.e2e.SafetyNumberService,
         vault: AccountVault,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
+        afterGlobalSignOutFailed: Set<@JvmSuppressWildcards AfterGlobalSignOutFailed>,
         remote: ChatRemote,
     ): AuthRepository =
         SupabaseAuthRepository(
@@ -123,7 +124,10 @@ internal object DataModule {
                 looks.clear()
                 sounds.clear()
                 locks.clear()
+                com.talkora.core.contracts.AppLockState.chatsOpen.value = false
+                com.talkora.core.contracts.AppLockState.locked.value = false
                 context.getSharedPreferences(vault.scopedName("privacy_flags"), Context.MODE_PRIVATE).edit().clear().apply()
+                context.getSharedPreferences(vault.scopedName("recent_searches"), Context.MODE_PRIVATE).edit().clear().apply()
                 previews.clear()
                 safetyNumbers.clear()
                 drafts.clear()
@@ -136,7 +140,10 @@ internal object DataModule {
                 attempt { kotlinx.coroutines.withTimeoutOrNull(4_000) { remote.goOffline() } }
                 before.forEach { it.run() }
             },
-            onGlobalSignOutFailed = { engine.recheckKeys() },
+            onGlobalSignOutFailed = {
+                engine.recheckKeys()
+                afterGlobalSignOutFailed.forEach { it.run() }
+            },
         )
 
     @Provides @Singleton

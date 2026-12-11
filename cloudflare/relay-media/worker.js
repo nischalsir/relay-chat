@@ -35,7 +35,12 @@ export default {
       if (url.pathname === '/health') return new Response('ok')
       if (url.pathname === '/push' && request.method === 'POST') return await push(request, env, ctx)
       if (url.pathname.startsWith('/media/')) {
-        const path = decodeURIComponent(url.pathname.slice('/media/'.length))
+        let path
+        try {
+          path = decodeURIComponent(url.pathname.slice('/media/'.length))
+        } catch {
+          return fail(400, 'invalid_media')
+        }
         if (!validPath(path)) return fail(400, 'invalid_media')
         const auth = request.headers.get('authorization')
         if (!auth || !auth.startsWith('Bearer ')) return fail(401, 'not_signed_in')

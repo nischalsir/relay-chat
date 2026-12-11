@@ -571,14 +571,14 @@ fun ProfileScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter your friend's username or paste their invite link. You and your friend will both get 50 ★ Stars in your Wallet.",
+                        text = "Enter your friend's username or paste their invite link within 7 days of joining. You and your friend will both get 50 ★ bonus Stars for Star Gifts & Relay Verified.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
                     SoftPillTextField(
                         value = refInput,
                         onValueChange = {
-                            refInput = it.take(120)
+                            refInput = it.take(400)
                             refError = null
                         },
                         label = "Friend's username or invite link",

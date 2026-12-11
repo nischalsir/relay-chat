@@ -16,10 +16,14 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const parts = location.pathname.split('/').filter(Boolean);
-  const raw = (parts[1] || params.get('u') || '').replace(/^@/, '').toLowerCase();
+  const safeDecode = (v) => {
+    try { return decodeURIComponent(v); } catch { return v; }
+  };
+  const raw = safeDecode(parts[1] || params.get('u') || '').replace(/^@/, '').toLowerCase();
   const name = /^[a-z0-9_]{3,20}$/.test(raw) ? raw : null;
   const rawRef = (params.get('ref') || '').replace(/^@/, '').toLowerCase();
-  const ref = /^[a-z0-9_]{3,20}$/.test(rawRef) ? rawRef : null;
+  // Only honor ?ref= when it matches the profile card owner (prevents spoofing another user's card with an attacker's ref).
+  const ref = /^[a-z0-9_]{3,20}$/.test(rawRef) && rawRef === name ? rawRef : null;
   const link = name ? `${SITE}/u/${name}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}` : SITE;
 
   const stage = $('stage');
@@ -429,6 +433,13 @@
     });
   }
 
+  let activeCardEl = null;
+  window.addEventListener('resize', () => {
+    if (!activeCardEl) return;
+    activeCardEl.querySelectorAll('.fit').forEach((f) => (f.style.fontSize = ''));
+    fitAll(activeCardEl);
+  });
+
   function renderCard(card) {
     const design = DESIGNS.includes(card.design) ? card.design : 'mint';
     const family = FAMILY[design];
@@ -447,11 +458,8 @@
     el.setAttribute('aria-label', `${card.displayName} (@${card.username}) on Relay`);
     const wrap = h('div', 'tc-wrap', el);
     stage.replaceChildren(wrap);
+    activeCardEl = el;
     fitAll(el);
-    window.addEventListener('resize', () => {
-      el.querySelectorAll('.fit').forEach((f) => (f.style.fontSize = ''));
-      fitAll(el);
-    });
   }
 
   // ---- Page states ----
@@ -472,7 +480,8 @@
     stage.hidden = false;
     stage.replaceChildren(h('div', 'tc-wrap', h('div', 'tc tc-skeleton')), h('p', 'status', 'Loading card…'));
     try {
-      const response = await fetch(`${API}?u=${encodeURIComponent(name)}`, { headers: { accept: 'application/json' } });
+      const query = `${API}?u=${encodeURIComponent(name)}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`;
+      const response = await fetch(query, { headers: { accept: 'application/json' } });
       if (response.status === 404) {
         return showInvite(ref
           ? `Join Relay via @${ref}'s invite — you both get 50 ★ Stars! Tap below to open Relay, or enter @${ref} in Settings → Invites → Who invited you? after signing up.`

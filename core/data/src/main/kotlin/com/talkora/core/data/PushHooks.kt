@@ -46,3 +46,8 @@ interface OpenChat {
 fun interface BeforeSignOut {
     suspend fun run()
 }
+
+/** Runs if global sign-out failed after [BeforeSignOut] hooks already ran, to restore local registrations. */
+fun interface AfterGlobalSignOutFailed {
+    fun run()
+}

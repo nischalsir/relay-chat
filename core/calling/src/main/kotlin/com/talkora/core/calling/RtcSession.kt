@@ -348,7 +348,7 @@ internal class RtcSession(
         runCatching { sc.stopCapture() }
         runCatching { sc.dispose() }
         if (!closed && cameraOn) {
-            capturer?.let {
+            (capturer ?: openCamera())?.let {
                 runCatching { it.startCapture(1280, 720, 30); capturing = true }
             }
             localVideo.setEnabled(capturing)

@@ -91,22 +91,32 @@ object Invite {
     fun inviteLink(username: String) = "$WEB_BASE/u/$username?ref=$username"
     fun username(text: String): String? {
         val raw = text.trim()
+        val schemePrefix = "$SCHEME://$HOST/"
+        val webPrefix = "$WEB_BASE/u/"
         val name = when {
-            raw.startsWith("$SCHEME://$HOST/") -> raw.removePrefix("$SCHEME://$HOST/").substringBefore('?')
-            raw.startsWith("$WEB_BASE/u/") -> raw.removePrefix("$WEB_BASE/u/").substringBefore('?').substringBefore('/')
+            raw.startsWith(schemePrefix, ignoreCase = true) ->
+                raw.substring(schemePrefix.length).substringBefore('?').substringBefore('#').substringBefore('/')
+            raw.startsWith(webPrefix, ignoreCase = true) ->
+                raw.substring(webPrefix.length).substringBefore('?').substringBefore('#').substringBefore('/')
             raw.startsWith("@") -> raw.removePrefix("@")
             else -> return null
-        }.trim().lowercase()
+        }.trim().removePrefix("@").lowercase()
         return name.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
     }
 
-    /** Extracts a referrer username from plain input, @handle, or a full invite URL (?ref=... or /u/<user>). */
+    /** Extracts a referrer username from plain input, @handle, invite URL, or a full pasted invite message. */
     fun parseReferrer(input: String): String? {
         val raw = input.trim()
         if (raw.isEmpty()) return null
         val fromRef = Regex("[?&]ref=([^&#\\s]+)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
             ?.removePrefix("@")?.trim()?.lowercase()
         if (fromRef != null && Regex("^[a-z0-9_]{3,20}$").matches(fromRef)) return fromRef
+        val fromWeb = Regex("/u/@?([a-z0-9_]{3,20})(?:[/?#\\s]|$)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
+            ?.lowercase()
+        if (fromWeb != null && Regex("^[a-z0-9_]{3,20}$").matches(fromWeb)) return fromWeb
+        val fromDeep = Regex("relay://add/@?([a-z0-9_]{3,20})(?:[/?#\\s]|$)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
+            ?.lowercase()
+        if (fromDeep != null && Regex("^[a-z0-9_]{3,20}$").matches(fromDeep)) return fromDeep
         username(raw)?.let { return it }
         val plain = raw.removePrefix("@").trim().lowercase()
         return plain.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }

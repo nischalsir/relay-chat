@@ -4,7 +4,7 @@ import { usable } from './ice.ts'
 // Short-lived relay access for someone who is in a call right now. Without the relay key, only STUN is returned:
 // most calls still connect, but some mobile networks need the relay.
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478'] }]
-const LIFETIME_SECONDS = 7200
+const LIFETIME_SECONDS = 3600
 
 const fail = (status: number, error: string) => Response.json({ error }, { status })
 
@@ -15,6 +15,12 @@ export default {
     const { data, error } = await ctx.supabase.rpc('get_live_call')
     if (error) return fail(500, 'call_check_failed')
     if (!data || data.length === 0) return fail(403, 'not_allowed')
+
+    const { error: rateError } = await ctx.supabase.rpc('check_turn_rate')
+    if (rateError) {
+      if (rateError.message?.includes('rate_limited')) return fail(429, 'rate_limited')
+      return fail(500, 'rate_check_failed')
+    }
 
     const id = Deno.env.get('TURN_KEY_ID')
     const token = Deno.env.get('TURN_KEY_API_TOKEN')

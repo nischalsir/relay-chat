@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -78,6 +79,7 @@ class ProfileViewModel @Inject constructor(
     ) : this(profileRepository, settingsRepository, authRepository, NoopExtrasRepository)
 
     private val busy = MutableStateFlow(false)
+    private var claimingPending = false
     private val passwordCodeSent = MutableStateFlow(false)
     private val passkeys = MutableStateFlow<List<PasskeyInfo>>(emptyList())
     private val devices = MutableStateFlow<List<ActiveDevice>>(emptyList())
@@ -528,25 +530,23 @@ class ProfileViewModel @Inject constructor(
         val clean = Invite.parseReferrer(referrerUsername)
         if (clean == null) {
             val msg = "Enter a valid Relay username (3–20 letters, numbers or _) or paste their invite link."
-            error.value = msg
-            onResult?.invoke(false, msg)
+            if (onResult == null) error.value = msg else onResult.invoke(false, msg)
             return
         }
         val self = uiState.value.me?.username
         if (self != null && clean.equals(self, ignoreCase = true)) {
             val msg = "You can't enter your own username."
-            error.value = msg
-            onResult?.invoke(false, msg)
+            if (onResult == null) error.value = msg else onResult.invoke(false, msg)
             return
         }
         busy.value = true
         viewModelScope.launch {
-            error.value = null
+            if (onResult == null) error.value = null
             when (val res = extrasRepository.claimReferral(clean)) {
                 is AppResult.Success -> {
                     busy.value = false
-                    val msg = "Invite linked to @$clean! You and @$clean both got 50 ★."
-                    message.value = msg
+                    val msg = "Invite linked to @$clean! You and @$clean both got 50 ★ bonus Stars."
+                    if (onResult == null) message.value = msg
                     loadReferrals()
                     onResult?.invoke(true, msg)
                 }
@@ -557,7 +557,7 @@ class ProfileViewModel @Inject constructor(
                         AppError.PermissionDenied -> "You can't link that username as your inviter."
                         else -> res.error.toUserMessage()
                     }
-                    error.value = msg
+                    if (onResult == null) error.value = msg
                     onResult?.invoke(false, msg)
                 }
             }
@@ -569,26 +569,35 @@ class ProfileViewModel @Inject constructor(
         referrerUsername: String,
         onDone: (claimed: Boolean, shouldClear: Boolean, cleanRef: String) -> Unit,
     ) {
+        if (claimingPending) return
         val clean = Invite.parseReferrer(referrerUsername) ?: run {
             onDone(false, true, "")
             return
         }
+        claimingPending = true
         viewModelScope.launch {
-            val self = uiState.value.me?.username
-            if (self != null && clean.equals(self, ignoreCase = true)) {
-                onDone(false, true, clean)
-                return@launch
-            }
-            when (val res = extrasRepository.claimReferral(clean)) {
-                is AppResult.Success -> {
-                    loadReferrals()
-                    onDone(true, true, clean)
+            try {
+                val self = uiState.value.me?.username ?: profileRepository.observeMe().firstOrNull()?.username
+                if (self != null && clean.equals(self, ignoreCase = true)) {
+                    onDone(false, true, clean)
+                    return@launch
                 }
-                is AppResult.Failure -> {
-                    // Retry later only on offline / transient unknown / not-signed-in; clear on permanent errors.
-                    val retryable = res.error == AppError.Offline || res.error == AppError.NotSignedIn || res.error == AppError.Unknown
-                    onDone(false, !retryable, clean)
+                when (val res = extrasRepository.claimReferral(clean)) {
+                    is AppResult.Success -> {
+                        loadReferrals()
+                        onDone(true, true, clean)
+                    }
+                    is AppResult.Failure -> {
+                        // Retry later on offline / transient unknown / not-signed-in / daily cap; clear on permanent errors.
+                        val retryable = res.error == AppError.Offline ||
+                            res.error == AppError.NotSignedIn ||
+                            res.error == AppError.Unknown ||
+                            res.error is AppError.RateLimited
+                        onDone(false, !retryable, clean)
+                    }
                 }
+            } finally {
+                claimingPending = false
             }
         }
     }

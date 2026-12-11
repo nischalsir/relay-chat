@@ -41,7 +41,7 @@ internal class AndroidVaultStore(private val context: Context) : VaultStore {
             androidx.work.WorkManager.getInstance(context)
                 .cancelUniqueWork(AccountVault.scopedNameFor(slotId, "chat-backup"))
         }
-        for (base in listOf("secure", "drafts", "looks", "text_size", "backup", "locks", "sounds", "chat_sounds", "privacy_flags", "safety_numbers", "profile_cache")) {
+        for (base in listOf("secure", "drafts", "looks", "text_size", "backup", "locks", "sounds", "chat_sounds", "privacy_flags", "safety_numbers", "profile_cache", "recent_searches")) {
             val name = AccountVault.scopedNameFor(slotId, base)
             runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
             if (slotId != AccountVault.DEFAULT_SLOT) {
@@ -148,6 +148,8 @@ internal class AccountVault(
      */
     @Synchronized
     fun onActiveSignedOut() {
+        AppLockState.chatsOpen.value = false
+        AppLockState.locked.value = false
         val current = loadEntries().toMutableList()
         val removed = current.removeAll { it.slotId == activeSlot }
         if (removed) saveEntries(current)

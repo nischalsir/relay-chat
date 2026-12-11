@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -160,7 +161,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                 SessionState.Loading -> Unit
                 SessionState.SignedOut -> {
                     signingIn.cancel()
-                    com.talkora.ui.conversation.MessageReminders.setActiveUser(appContext, null)
+                    com.talkora.ui.conversation.MessageReminders.onSignedOut(appContext)
                 }
                 is SessionState.Ready -> {
                     com.talkora.ui.auth.WelcomePrefs.markSeen(appContext)
@@ -489,15 +490,18 @@ private fun AuthenticatedAppShell(
     var officialSheetOpen by remember { mutableStateOf(false) }
     var upsellPerk by remember { mutableStateOf<com.talkora.ui.relay.VerifiedPerk?>(null) }
 
-    LaunchedEffect(myUserId, startTarget) {
-        val pendingRef = com.talkora.ui.profile.PendingInvitePrefs.get(context)
+    var referralRefreshTick by remember { mutableIntStateOf(0) }
+    val pendingRefKey = (startTarget as? StartTarget.AddUser)?.referrer
+    LaunchedEffect(myUserId, pendingRefKey) {
+        val pendingRef = pendingRefKey ?: com.talkora.ui.profile.PendingInvitePrefs.get(context)
         if (myUserId.isNotBlank() && pendingRef != null) {
             shellProfileVm.claimPendingReferral(pendingRef) { claimed, shouldClear, cleanRef ->
                 if (shouldClear) com.talkora.ui.profile.PendingInvitePrefs.clear(context)
                 if (claimed) {
+                    referralRefreshTick++
                     walletVm.refresh()
                     relayVm.refresh()
-                    Toast.makeText(context, "Invite reward! You and @$cleanRef both got 50 ★!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Invite reward! You and @$cleanRef both got 50 ★ bonus Stars!", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -619,6 +623,9 @@ private fun AuthenticatedAppShell(
                 val callsState by callsVm.uiState.collectAsStateWithLifecycle()
                 val profileVm: ProfileViewModel = hiltViewModel()
                 val profileState by profileVm.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(referralRefreshTick) {
+                    if (referralRefreshTick > 0) profileVm.loadReferrals()
+                }
                 val friendsVm: com.talkora.ui.friends.FriendsViewModel = hiltViewModel()
                 val friendsState by friendsVm.uiState.collectAsStateWithLifecycle()
                 val friendsOnline by friendsVm.online.collectAsStateWithLifecycle()

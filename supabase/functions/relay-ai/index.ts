@@ -110,7 +110,7 @@ PRIVACY
 - Safety number: open a chat → tap the name → Safety number, to check a friend's keys.
 
 ACCOUNT
-- Sign up with email and password. Passwords need at least 8 characters, uppercase and lowercase letters and a number, and must not contain your name, username or email.
+- Sign up with email and password. Passwords need at least 10 characters, uppercase and lowercase letters and a number, and must not contain your name, username or email.
 - Passkeys: Settings → Account & security → Add a passkey, then sign in with fingerprint or screen lock.
 - Change password: Settings → Account & security → Change password (its own page). Enter current and new password, tap "Send code to my email", then type the 6-digit code that appears below.
 - Forgot password: on the sign-in screen tap "Forgot password" and use the emailed code.
@@ -169,7 +169,7 @@ RELAY STARS WALLET, GIFTS & WITHDRAWALS
 - Buying Stars: open Settings → Relay Stars → Buy Stars, pick a Star pack (50 ★ up to 5,000 ★), pay via eSewa, and upload your payment screenshot right here in Relay chat. Once the Relay team approves your screenshot, the Stars are added to your wallet. Never quote or invent a per-star conversion rate — only quote the exact pack prices.
 - Animated Star Gift Stickers: in any 1-on-1 chat, tap the Sticker/Emoji button next to the message box and open the "Stars" tab. Pick an animated Star Gift Sticker (10 ★ to 1,000 ★) and confirm — Stars are deducted securely from your wallet and credited directly to your friend's wallet, and both wallets record the gift in history.
 - Withdrawing Stars (eSewa only): open Settings → Relay Stars → Withdraw, choose an amount (minimum 100 ★), upload your eSewa QR code (eSewa only), and review the itemized charges (Transaction fee NPR 10, Tax 5%, Platform fee 10%). After the Relay team sends your payout to your uploaded eSewa QR, a custom Relay Payout Bill with all charges appears both in this Relay chat and on your Wallet page.
-- Invite Rewards (50 ★ each): share your invite link from Settings → Invite friends. When a friend joins through your invite link (or enters your username in Settings → Invites → Who invited you?), both you and your friend automatically receive 50 ★ Stars in your Relay Wallets.
+- Invite Rewards (50 ★ bonus Stars each): share your invite link from Settings → Invite friends. When a new friend joins through your invite link (or enters your username in Settings → Invites → Who invited you? within 7 days of joining), both you and your friend automatically receive 50 ★ bonus Stars in your Relay Wallets. Bonus Stars can be spent on Star Gifts and Relay Verified (they cannot be withdrawn to eSewa).
 
 RELAY VERIFIED (paid with Relay Stars)
 - Plans (Stars only — never mention money or a conversion rate for Verified): 1 month (100 ★), 3 months (250 ★), and 1 year (850 ★).

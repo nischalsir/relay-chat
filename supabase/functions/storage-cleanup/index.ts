@@ -19,10 +19,15 @@ Deno.serve(async (req) => {
   const { r2, supabase } = split((data ?? []) as Queued[])
   const removed: string[] = []
 
+  let hadError = false
   if (supabase.length > 0) {
     const { error: removeError } = await db.storage.from('chat-media').remove(supabase)
-    if (removeError) return Response.json({ error: 'remove_failed' }, { status: 500 })
-    removed.push(...supabase)
+    if (removeError) {
+      console.error('storage-cleanup supabase remove failed', removeError)
+      hadError = true
+    } else {
+      removed.push(...supabase)
+    }
   }
 
   // Without the R2 keys, R2 files stay queued until they are set.
@@ -45,5 +50,6 @@ Deno.serve(async (req) => {
   }
 
   if (removed.length > 0) await db.rpc('files_removed', { paths: removed })
-  return Response.json({ removed: removed.length })
+  if (hadError && removed.length === 0) return Response.json({ error: 'remove_failed' }, { status: 500 })
+  return Response.json({ removed: removed.length, partial: hadError })
 })

@@ -10,6 +10,7 @@ import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.contracts.SoundRepository
+import com.talkora.core.data.AfterGlobalSignOutFailed
 import com.talkora.core.data.BeforeSignOut
 import com.talkora.core.data.OpenChat
 import dagger.Module
@@ -50,6 +51,9 @@ internal object NotificationsModule {
 
     @Provides @IntoSet
     fun beforeSignOut(registrar: PushRegistrar) = BeforeSignOut { registrar.forget() }
+
+    @Provides @IntoSet
+    fun afterGlobalSignOutFailed(registrar: PushRegistrar) = AfterGlobalSignOutFailed { registrar.reRegister() }
 
     @Provides @IntoSet
     fun startup(
