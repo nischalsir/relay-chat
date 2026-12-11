@@ -182,6 +182,18 @@ internal class SupabaseConversationRepository(
     override fun observeTotalUnread(): Flow<Int> =
         observeInbox(archived = false).map { list -> list.sumOf { it.unreadCount } }.distinctUntilChanged()
 
+    override suspend fun openSaved(): AppResult<ConversationId> {
+        val opened = attempt {
+            val id = remote.openSaved()
+            if (dao.conversation(id) == null) engine.refresh()
+            id
+        }
+        if (opened is AppResult.Failure) return opened
+        val id = (opened as AppResult.Success).value
+        if (dao.conversation(id) == null) return fail(AppError.Unknown)
+        return AppResult.Success(ConversationId(id))
+    }
+
     override suspend fun openDirect(userId: UserId): AppResult<ConversationId> {
         val opened = attempt {
             val id = remote.openDirect(userId.value)
@@ -271,6 +283,7 @@ internal class SupabaseConversationRepository(
             disappearSeconds = row.disappearSeconds,
             group = if (row.group) GroupSummary(row.memberIds().map(::UserId), row.admin, row.hasLeft) else null,
             channel = if (row.channel) ChannelSummary(admin = row.admin) else null,
+            saved = row.saved,
         )
     }
 }

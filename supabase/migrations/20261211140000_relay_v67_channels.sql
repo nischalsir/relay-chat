@@ -14,7 +14,7 @@
 -- Data -----------------------------------------------------------------------------------------------------------
 alter table private.conversations drop constraint conversations_type_check;
 alter table private.conversations add constraint conversations_type_check
-  check (type = any (array['direct', 'group', 'story', 'channel']));
+  check (type = any (array['direct', 'group', 'story', 'channel', 'saved']));
 alter table private.conversations add column if not exists about text
   check (about is null or char_length(about) <= 300);
 create index if not exists conversations_channels on private.conversations (type) where type = 'channel';
@@ -290,7 +290,7 @@ declare m private.messages;
 begin
   select x.* into m from private.messages x where x.id = message;
   if not found or m.files_gone_at is not null or m.deleted_at is not null or m.media ->> 'path' is null or m.media ->> 'once' = 'true' then return; end if;
-  if exists (select 1 from private.conversations c where c.id = m.conversation_id and (c.type in ('story', 'channel') or c.close_story_of is not null)) then return; end if;
+  if exists (select 1 from private.conversations c where c.id = m.conversation_id and (c.type in ('story', 'channel', 'saved') or c.close_story_of is not null)) then return; end if;
   if exists (select 1 from private.media_recipients r where r.message_id = message) then
     if exists (select 1 from private.media_recipients r where r.message_id = message
         and not exists (select 1 from private.media_receipts x where x.message_id = r.message_id and x.user_id = r.user_id and x.device_id = r.device_id)) then return; end if;
@@ -383,7 +383,8 @@ as $function$
         and not exists (select 1 from private.hidden_messages h where h.user_id = uid and h.message_id = m.id)
       order by m.seq desc limit 1) l on true
     where me.user_id = uid and not me.declined
-      and (with_channels or c.type <> 'channel')
+      -- Channels and saved messages are new kinds of chat: apps older than 2.5.0 don't get them.
+      and (with_channels or c.type not in ('channel', 'saved'))
       and (c.type = 'story' or c.close_story_of is not null) = story
       and (
         c.close_story_of is null

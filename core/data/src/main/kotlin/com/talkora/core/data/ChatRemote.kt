@@ -99,11 +99,12 @@ internal data class InboxCard(
 ) {
     private val group get() = type == "group"
     private val channel get() = type == "channel"
+    private val saved get() = type == "saved"
 
     fun toRow() = ConversationRow(
         id = id,
         otherUserId = otherUserId,
-        title = if (group) title?.ifBlank { null } ?: "Group" else if (channel) title?.ifBlank { null } ?: "Channel" else nickname ?: ownName,
+        title = if (group) title?.ifBlank { null } ?: "Group" else if (channel) title?.ifBlank { null } ?: "Channel" else if (saved) "Saved messages" else nickname ?: ownName,
         avatarPath = otherAvatarPath?.takeUnless { group || channel }?.let { "avatars/$it" },
         otherDelivered = otherDelivered,
         otherRead = otherRead,
@@ -130,7 +131,7 @@ internal data class InboxCard(
         realName = ownName,
         pinnedMessageId = pinnedMessageId,
         disappearSeconds = disappearSeconds,
-        kind = if (group) "group" else if (channel) "channel" else if (type == "story") (if (title == "close_friends") "story_cf" else "story") else "direct",
+        kind = if (group) "group" else if (channel) "channel" else if (saved) "saved" else if (type == "story") (if (title == "close_friends") "story_cf" else "story") else "direct",
         members = memberIds?.joinToString(","),
         admin = isAdmin == true,
         hasLeft = hasLeft == true,
@@ -251,6 +252,9 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
             put("reason", reason)
         }
     }
+
+    /** My own chat for notes, links and files; made the first time. */
+    suspend fun openSaved(): String = rpc("open_saved_messages").decodeAs()
 
     suspend fun openDirect(userId: String): String =
         rpc("open_direct_conversation") { put("user_id", userId) }.decodeAs()

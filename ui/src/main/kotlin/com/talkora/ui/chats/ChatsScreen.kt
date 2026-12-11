@@ -99,6 +99,7 @@ fun ChatsScreen(
     onNewChatClick: () -> Unit,
     onNewGroupClick: () -> Unit = {},
     onChannelsClick: () -> Unit = {},
+    onSavedClick: () -> Unit = {},
     onCamera: () -> Unit,
     requestCount: Int,
     onRequests: () -> Unit,
@@ -197,6 +198,7 @@ fun ChatsScreen(
                     )
                     item("New group", TalkoraIcons.Friends, onNewGroupClick)
                     item("Channels", TalkoraIcons.ChatBubble, onChannelsClick)
+                    item("Saved messages", TalkoraIcons.Bookmark, onSavedClick)
                     item(if (requestCount > 0) "Message requests ($requestCount)" else "Message requests", TalkoraIcons.PersonAdd, onRequests)
                     item("Archived chats", TalkoraIcons.Archive) { activeFolderId = null; onSelectFilter(ChatFilter.ARCHIVED) }
                     item("Settings", TalkoraIcons.Settings, onSettingsClick)

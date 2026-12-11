@@ -609,6 +609,7 @@ private fun AuthenticatedAppShell(
                 // Back returns to Chats before leaving the app.
                 BackHandler(enabled = selectedTab != MainNavTab.CHATS) { selectedTab = MainNavTab.CHATS }
                 val chatsVm: ChatsViewModel = hiltViewModel()
+                val savedVm: com.talkora.ui.chats.SavedMessagesViewModel = hiltViewModel()
                 val chatsState by chatsVm.uiState.collectAsStateWithLifecycle()
                 val chatDrafts by chatsVm.drafts.collectAsStateWithLifecycle()
                 val updateVm: com.talkora.ui.chats.UpdateViewModel = hiltViewModel()
@@ -688,6 +689,7 @@ private fun AuthenticatedAppShell(
                                     userScope = myUserId,
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
                                     onChannelsClick = { navController.navigate(Routes.CHANNELS) },
+                                    onSavedClick = { savedVm.open(appContext) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
                                     onConversationClick = { cid ->

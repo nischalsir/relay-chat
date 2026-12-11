@@ -329,6 +329,8 @@ fun ConversationScreen(
     val isOutgoingRequest = uiState.summary?.accepted == true && !uiState.summary.otherAccepted
     // A channel: its admins post; followers read, react and vote.
     val channel = uiState.summary?.channel
+    // Saved messages: my own chat, nobody else in it.
+    val saved = uiState.summary?.saved
     val canCompose = !uiState.isBlocked && group?.left != true && channel?.admin != false &&
         (group != null || channel != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
     val canReact = canCompose || (channel != null && !uiState.isBlocked)
@@ -752,16 +754,16 @@ fun ConversationScreen(
                     isTyping = uiState.typingUsers.isNotEmpty(),
                     members = group?.members?.size,
                     onBack = onBack,
-                    onTitleClick = onOpenDetails,
+                    onTitleClick = { if (saved != true) onOpenDetails() },
                     onAudioCall = { requestCall(video = false) },
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
-                    canCall = relay == null && group == null && channel == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canCall = relay == null && group == null && channel == null && saved != true && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     canTakePhoto = canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     official = relay != null,
                     peer = uiState.summary?.otherUser,
-                    channelLabel = if (channel != null) "Channel" else null,
+                    channelLabel = if (channel != null) "Channel" else if (saved == true) "Notes to yourself" else null,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },

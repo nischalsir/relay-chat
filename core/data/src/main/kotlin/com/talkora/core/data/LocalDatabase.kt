@@ -60,6 +60,8 @@ internal data class ConversationRow(
 ) {
     val group get() = kind == "group"
     val channel get() = kind == "channel"
+    /** My own chat: Saved messages. */
+    val saved get() = kind == "saved"
     val story get() = kind == "story" || kind == "story_cf"
     val closeFriendsStory get() = kind == "story_cf"
     fun memberIds(): List<String> = members?.split(',')?.filter { it.isNotEmpty() }.orEmpty()

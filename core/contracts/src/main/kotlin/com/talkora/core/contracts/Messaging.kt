@@ -32,6 +32,8 @@ data class ConversationSummary(
     val group: GroupSummary? = null,
     /** Set for a channel: its admins post, followers read and react. */
     val channel: ChannelSummary? = null,
+    /** My own chat for notes, links and files. Nobody else is in it. */
+    val saved: Boolean = false,
 )
 
 data class ChannelSummary(
@@ -68,6 +70,8 @@ interface ConversationRepository {
     fun observe(id: ConversationId): Flow<ConversationSummary?>
     fun observeTotalUnread(): Flow<Int>
     suspend fun openDirect(userId: UserId): AppResult<ConversationId>
+    /** Saved messages: my own chat, made the first time it is opened. */
+    suspend fun openSaved(): AppResult<ConversationId> = AppResult.Failure(AppError.Unknown)
     suspend fun accept(id: ConversationId): AppResult<Unit>
     /** Removes the request. They are not told. */
     suspend fun decline(id: ConversationId): AppResult<Unit>
