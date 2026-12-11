@@ -63,6 +63,9 @@ object PreviewModule {
     @Provides @Singleton
     fun sounds(): SoundRepository = InMemorySounds()
 
+    @Provides @Singleton
+    fun dataSaver(): DataSaver = InMemoryDataSaver()
+
     /** The preview never offers an update. */
     @Provides @Singleton
     fun updates(): AppUpdates = object : AppUpdates {

@@ -39,6 +39,13 @@ class FetchesOnArrivalTest {
     }
 
     @Test
+    fun `data saver on mobile data keeps photos for a tap, voice messages still come`() {
+        assertFalse(fetchesOnArrival(row("image"), me, now, wifi = false, savingData = true))
+        assertTrue(fetchesOnArrival(row("voice"), me, now, wifi = false, savingData = true))
+        assertFalse(fetchesOnArrival(row("video", size = 5_000_000), me, now, wifi = false, savingData = true))
+    }
+
+    @Test
     fun `never ones own, stickers, view once, removed, unopened or old ones`() {
         assertFalse(fetchesOnArrival(row("voice", sender = me), me, now, wifi = true))
         assertFalse(fetchesOnArrival(row("image", sticker = true), me, now, wifi = true))

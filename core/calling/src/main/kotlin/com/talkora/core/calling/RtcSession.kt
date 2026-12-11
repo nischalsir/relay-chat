@@ -112,7 +112,9 @@ internal class RtcSession(
     private val connection: PeerConnection
     private val state: DataChannel
     private val videoSender: org.webrtc.RtpSender
+    private val audioSender: org.webrtc.RtpSender
     @Volatile private var slowNetwork = false
+    @Volatile private var savingData = false
 
     init {
         val config = PeerConnection.RTCConfiguration(
@@ -129,7 +131,7 @@ internal class RtcSession(
             if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
         }
         connection = checkNotNull(rtc.factory.createPeerConnection(config, Observer())) { "no connection" }
-        val audioSender = connection.addTrack(audioTrack, listOf("talkora"))
+        audioSender = connection.addTrack(audioTrack, listOf("talkora"))
         // On a weak network the voice goes first: picture gives way before sound does, and sound may use longer
         // packets (less overhead) when the network can carry little.
         runCatching {
@@ -379,14 +381,40 @@ internal class RtcSession(
     fun fitNetwork(slow: Boolean) {
         synchronized(this) {
             if (closed || slow == slowNetwork) return
-            runCatching {
-                videoSender.parameters = videoSender.parameters.apply {
-                    encodings.forEach {
-                        it.maxBitrateBps = if (slow) SLOW_VIDEO_BPS else MAX_VIDEO_BPS
-                        it.maxFramerate = if (slow) 15 else 30
+            slowNetwork = slow
+            applyCeiling()
+        }
+    }
+
+    /**
+     * Data saver on mobile data: a small picture (half the camera's size, 15 frames a second, at most 300 kbps) and
+     * sound at 24 kbps, about a fifth of what a full-quality video call uses. Off again when the phone reaches Wi-Fi.
+     */
+    fun saveData(on: Boolean) {
+        synchronized(this) {
+            if (closed || on == savingData) return
+            savingData = on
+            applyCeiling()
+        }
+    }
+
+    private fun applyCeiling() {
+        runCatching {
+            videoSender.parameters = videoSender.parameters.apply {
+                encodings.forEach {
+                    it.maxBitrateBps = when {
+                        savingData -> LOW_DATA_VIDEO_BPS
+                        slowNetwork -> SLOW_VIDEO_BPS
+                        else -> MAX_VIDEO_BPS
                     }
+                    it.maxFramerate = if (savingData || slowNetwork) 15 else 30
+                    it.scaleResolutionDownBy = if (savingData) 2.0 else 1.0
                 }
-                slowNetwork = slow
+            }
+        }
+        runCatching {
+            audioSender.parameters = audioSender.parameters.apply {
+                encodings.forEach { it.maxBitrateBps = if (savingData) LOW_DATA_AUDIO_BPS else null }
             }
         }
     }
@@ -532,6 +560,12 @@ private const val MAX_VIDEO_BPS = 4_000_000
 
 /** The ceiling while the network is slow or losing packets (see RtcSession.fitNetwork). */
 private const val SLOW_VIDEO_BPS = 600_000
+
+/** The picture's ceiling with data saver on mobile data (see RtcSession.saveData). */
+private const val LOW_DATA_VIDEO_BPS = 300_000
+
+/** The sound's ceiling with data saver on mobile data: still clear speech with Opus. */
+private const val LOW_DATA_AUDIO_BPS = 24_000
 
 /** Sound gets four times the picture's share when the two compete for a weak network. */
 private const val AUDIO_PRIORITY = 4.0

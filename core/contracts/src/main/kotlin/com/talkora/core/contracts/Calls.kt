@@ -39,6 +39,8 @@ data class CallState(
     val quality: CallQuality = CallQuality.UNKNOWN,
     val lastReaction: CallReaction? = null,
     val screenSharing: Boolean = false,
+    /** Data saver is on and the phone is on mobile data: the call uses a lighter picture and sound. */
+    val savingData: Boolean = false,
 )
 
 data class CallRecord(

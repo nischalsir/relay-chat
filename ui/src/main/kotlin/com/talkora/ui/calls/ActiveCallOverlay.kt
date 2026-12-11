@@ -472,6 +472,9 @@ private fun StatusLine(call: CallState, statusText: String) {
                 },
             )
             if (call.phase == CallPhase.ACTIVE) QualityBars(call.quality)
+            if (call.phase == CallPhase.ACTIVE && call.savingData) {
+                Text("Data saver", style = MaterialTheme.typography.labelMedium, color = Soft)
+            }
         }
     }
 }

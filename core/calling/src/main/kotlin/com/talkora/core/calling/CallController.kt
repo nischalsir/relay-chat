@@ -84,6 +84,8 @@ internal class CallController(
     private val platform: CallPlatform,
     private val scope: CoroutineScope,
     private val sealing: CallSealing = CallSealing.None,
+    /** Whether data saver is on and the phone is on mobile data right now. */
+    private val savingData: () -> Boolean = { false },
 ) : CallManager {
     /** This run of the app. After a restart a call can't be picked up again. */
     private val device = UUID.randomUUID().toString()
@@ -487,6 +489,7 @@ internal class CallController(
             val session = try {
                 withContext(Dispatchers.IO) {
                     newSession(servers, call.video).also(created::set)
+                        .also { runCatching { it.saveData(savingData()) } }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -564,7 +567,9 @@ internal class CallController(
                     rtt > 150 || loss > 0.03 -> com.talkora.core.contracts.CallQuality.FAIR
                     else -> com.talkora.core.contracts.CallQuality.GOOD
                 }
-                change(call) { if (it.quality == q) it else it.copy(quality = q) }
+                val saving = runCatching { savingData() }.getOrDefault(false)
+                session.saveData(saving)
+                change(call) { if (it.quality == q && it.savingData == saving) it else it.copy(quality = q, savingData = saving) }
                 // A weak network gets a lighter picture; it goes back to full quality only once the network is good,
                 // so it doesn't flip back and forth.
                 when (q) {

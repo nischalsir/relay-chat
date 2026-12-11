@@ -466,7 +466,9 @@ fun ProfileScreen(
                 subtitle = backupSubtitle.takeIf { it != "Off" },
                 value = "Off".takeIf { backupSubtitle == "Off" },
                 onClick = onBackupClick,
+                showDivider = true,
             )
+            DataSaverRow()
         }
         SettingsSectionCard(title = "App", modifier = groups) {
             SettingsRow(

@@ -36,6 +36,7 @@ internal object CallingModule {
     fun controller(
         @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
         avatars: Avatars, sounds: SoundRepository, keys: com.talkora.core.data.CallKeys,
+        dataSaver: com.talkora.core.contracts.DataSaver,
     ) = CallController(
         server = CallServer(client),
         hints = hints.calls,
@@ -45,6 +46,7 @@ internal object CallingModule {
         platform = AndroidCallPlatform(context, avatars, scope),
         scope = scope,
         sealing = keySealing(keys),
+        savingData = dataSaver::savingNow,
     )
 
     @Provides

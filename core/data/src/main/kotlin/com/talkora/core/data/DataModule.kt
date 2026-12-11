@@ -177,6 +177,7 @@ internal object DataModule {
     fun engine(
         client: SupabaseClient, remote: ChatRemote, database: LocalDatabase, account: Account, outbox: MediaOutbox,
         e2e: com.talkora.core.data.e2e.E2e, @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+        dataSaver: com.talkora.core.contracts.DataSaver,
     ): SyncEngine {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
@@ -199,7 +200,7 @@ internal object DataModule {
                     }
                 }
         }
-        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e) {
+        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e, dataSaver::savingNow) {
             connectivity?.let { !it.isActiveNetworkMetered } ?: false
         }
     }
@@ -387,6 +388,9 @@ internal object DataModule {
 
     @Provides
     fun sounds(sounds: DeviceSounds): SoundRepository = sounds
+
+    @Provides @Singleton
+    fun dataSaver(@ApplicationContext context: Context): com.talkora.core.contracts.DataSaver = DeviceDataSaver(context)
 
     @Provides
     fun stickerRepository(stickers: DeviceStickers): StickerRepository = stickers

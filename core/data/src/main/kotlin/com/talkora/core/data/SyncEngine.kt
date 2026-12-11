@@ -47,6 +47,8 @@ internal class SyncEngine(
     private val foreground: Flow<Boolean>,
     private val scope: CoroutineScope,
     private val e2e: com.talkora.core.data.e2e.E2e,
+    /** Whether data saver is on and the phone is on mobile data: then photos wait for a tap too. */
+    private val savingData: () -> Boolean = { false },
     /** Whether the phone is on Wi-Fi (or another connection that isn't metered). */
     private val wifi: () -> Boolean = { false },
 ) : CallHints, PushSync {
@@ -293,7 +295,8 @@ internal class SyncEngine(
         val me = account.userId ?: return
         val now = System.currentTimeMillis()
         val onWifi = runCatching { wifi() }.getOrDefault(false)
-        rows.filter { fetchesOnArrival(it, me, now, onWifi) }
+        val saving = runCatching { savingData() }.getOrDefault(false)
+        rows.filter { fetchesOnArrival(it, me, now, onWifi, saving) }
             // The newest first: that's the one about to be looked at.
             .sortedByDescending { it.sentAt }
             .forEach { row -> scope.launch { arrivals.withPermit { attempt { media.fetchOnArrival(row) } } } }
