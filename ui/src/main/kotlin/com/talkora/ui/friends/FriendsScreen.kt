@@ -237,8 +237,11 @@ fun FriendsScreen(
     onFindContacts: () -> Unit = {},
     onAddContact: (com.talkora.core.contracts.ContactMatch) -> Unit = {},
     onOpenContact: (com.talkora.core.contracts.ContactMatch) -> Unit = {},
+    /** Opens a text to someone in the contacts who isn't on Relay yet. */
+    onInviteContact: ((com.talkora.core.contracts.PhoneContact) -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
+    var showAllInvites by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var picked by remember { mutableStateOf<Friend?>(null) }
     var removing by remember { mutableStateOf<Friend?>(null) }
@@ -398,7 +401,7 @@ fun FriendsScreen(
                                 }
                             }
                             contacts.matches.isEmpty() -> item(key = "c-none") {
-                                Note(contacts.error ?: "None of your contacts are on Relay yet. Invite them with your code.")
+                                Note(contacts.error ?: if (contacts.others.isNotEmpty() && onInviteContact != null) "None of your contacts are on Relay yet. Invite them below." else "None of your contacts are on Relay yet.")
                             }
                             else -> {
                                 items(contacts.matches, key = { "ct-" + it.user.value }) { m ->
@@ -418,6 +421,20 @@ fun FriendsScreen(
                                     }
                                 }
                                 contacts.error?.let { err -> item(key = "c-error") { Note(err) } }
+                            }
+                        }
+                        if (onInviteContact != null && contacts.others.isNotEmpty()) {
+                            item(key = "h-invite") { Header("Invite to Relay") }
+                            val shown = if (showAllInvites) contacts.others else contacts.others.take(INVITES_SHOWN)
+                            items(shown, key = { "iv-" + it.e164 }) { c ->
+                                PersonRow(c.name, com.talkora.core.contracts.Phones.pretty(c.e164), null, false) {
+                                    SmallButton("Invite", busy = false) { onInviteContact(c) }
+                                }
+                            }
+                            if (!showAllInvites && contacts.others.size > INVITES_SHOWN) item(key = "iv-more") {
+                                TextButton(onClick = { showAllInvites = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    Text("Show all ${contacts.others.size}", color = colors.accent)
+                                }
                             }
                         }
                     }
@@ -790,3 +807,6 @@ private fun SmallButton(label: String, primary: Boolean = false, busy: Boolean, 
         }
     }
 }
+
+/** Contacts to invite shown before "Show all". */
+private const val INVITES_SHOWN = 30

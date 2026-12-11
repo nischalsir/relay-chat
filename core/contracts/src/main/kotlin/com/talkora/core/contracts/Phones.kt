@@ -28,6 +28,20 @@ data class ContactMatch(
     val name: String get() = displayName.ifBlank { username }
 }
 
+/** Someone in the phone's contacts who isn't on Relay yet. */
+data class PhoneContact(
+    val name: String,
+    /** Like +9779812345678. */
+    val e164: String,
+)
+
+/** What a look through the phone's contacts found. */
+data class ContactsFound(
+    val onRelay: List<ContactMatch> = emptyList(),
+    /** Everyone else in the contacts, by name, to invite. Never sent anywhere. */
+    val notOnRelay: List<PhoneContact> = emptyList(),
+)
+
 interface PhoneRepository {
     /** False until the server can keep phone numbers; screens then leave phone numbers out. */
     suspend fun available(): Boolean = false
@@ -41,7 +55,7 @@ interface PhoneRepository {
      * Reads the phone's contacts (the permission must already be granted) and finds the people on Relay. Only scrambled
      * numbers leave the phone (see [Phones.hash]); the server keeps none of them.
      */
-    suspend fun findContacts(): AppResult<List<ContactMatch>> = AppResult.Success(emptyList())
+    suspend fun findContacts(): AppResult<ContactsFound> = AppResult.Success(ContactsFound())
 
     /** For tests and previews: a server that doesn't know phone numbers. */
     object None : PhoneRepository

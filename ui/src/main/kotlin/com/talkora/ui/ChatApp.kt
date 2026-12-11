@@ -820,6 +820,22 @@ private fun AuthenticatedAppShell(
                                     onFindContacts = findContacts,
                                     onAddContact = phoneVm::addContact,
                                     onOpenContact = { m -> friendsVm.open(m.user, null) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
+                                    onInviteContact = { c ->
+                                        // Opens the phone's own messages app with the text filled in; they send it themselves.
+                                        val handle = profileState.me?.username.orEmpty()
+                                        val link = if (handle.isNotBlank()) com.talkora.ui.profile.Invite.inviteLink(handle) else com.talkora.ui.profile.Invite.WEB_BASE
+                                        val text = "Hi ${c.name.substringBefore(' ')}, I'm on Relay for chats and calls. Join me here: $link"
+                                        val sms = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + c.e164))
+                                            .putExtra("sms_body", text)
+                                        val opened = runCatching { context.startActivity(sms) }.isSuccess
+                                        if (!opened) context.startActivity(
+                                            android.content.Intent.createChooser(
+                                                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                                    .putExtra(android.content.Intent.EXTRA_TEXT, text),
+                                                "Invite ${c.name}",
+                                            ),
+                                        )
+                                    },
                                 )
                             }
 

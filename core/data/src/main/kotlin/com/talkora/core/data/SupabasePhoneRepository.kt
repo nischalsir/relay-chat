@@ -8,6 +8,8 @@ import android.telephony.TelephonyManager
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ContactMatch
+import com.talkora.core.contracts.ContactsFound
+import com.talkora.core.contracts.PhoneContact
 import com.talkora.core.contracts.FriendState
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.MyPhone
@@ -81,20 +83,22 @@ internal class SupabasePhoneRepository(
         Unit
     }
 
-    override suspend fun findContacts(): AppResult<List<ContactMatch>> {
+    override suspend fun findContacts(): AppResult<ContactsFound> {
         if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             return AppResult.Failure(AppError.PermissionMissing(Manifest.permission.READ_CONTACTS))
         }
         val region = (mine() as? AppResult.Success)?.value?.country ?: homeRegion()
         val contacts = withContext(Dispatchers.IO) { readContacts(region) }
-        if (contacts.isEmpty()) return AppResult.Success(emptyList())
+        if (contacts.isEmpty()) return AppResult.Success(ContactsFound())
         // Only the scrambled copies leave the phone; the names stay here to label the matches.
         val byHash = contacts.entries.associate { (number, name) -> Phones.hash(number) to name }
-        return probe("match_contacts", fallback = emptyList()) {
+        val matched = HashSet<String>()
+        val onRelay = probe("match_contacts", fallback = emptyList()) {
             rpc("match_contacts") { putJsonArray("hashes") { byHash.keys.take(MAX_CONTACTS).forEach { add(it) } } }
                 .decodeList<ContactMatchRow>()
                 .distinctBy { it.userId }
                 .map { row ->
+                    matched += row.hash.lowercase()
                     ContactMatch(
                         user = UserId(row.userId),
                         username = row.username.orEmpty(),
@@ -111,6 +115,16 @@ internal class SupabasePhoneRepository(
                 }
                 .sortedBy { it.contactName.ifBlank { it.name }.lowercase() }
         }
+        if (onRelay is AppResult.Failure) return onRelay
+        val people = (onRelay as AppResult.Success).value
+        // Everyone else, to invite: once per person (by name), read on this phone and never sent anywhere.
+        val found = people.mapTo(HashSet()) { it.contactName }
+        val notOnRelay = contacts.entries
+            .filter { (number, name) -> name.isNotBlank() && name !in found && Phones.hash(number) !in matched }
+            .distinctBy { it.value.lowercase() }
+            .map { PhoneContact(name = it.value, e164 = it.key) }
+            .sortedBy { it.name.lowercase() }
+        return AppResult.Success(ContactsFound(people, notOnRelay))
     }
 
     /** Every number in the contacts as +977..., with the name it is saved under. */

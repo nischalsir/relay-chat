@@ -277,6 +277,8 @@ data class ContactsState(
     val searched: Boolean = false,
     val loading: Boolean = false,
     val matches: List<ContactMatch> = emptyList(),
+    /** Contacts who aren't on Relay, to invite. */
+    val others: List<com.talkora.core.contracts.PhoneContact> = emptyList(),
     val busy: Set<UserId> = emptySet(),
     val error: String? = null,
 )
@@ -373,7 +375,9 @@ class PhoneViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     contacts = when (res) {
-                        is AppResult.Success -> it.contacts.copy(searched = true, loading = false, matches = res.value)
+                        is AppResult.Success -> it.contacts.copy(
+                            searched = true, loading = false, matches = res.value.onRelay, others = res.value.notOnRelay,
+                        )
                         is AppResult.Failure -> it.contacts.copy(
                             searched = res.error !is AppError.PermissionMissing,
                             loading = false,
