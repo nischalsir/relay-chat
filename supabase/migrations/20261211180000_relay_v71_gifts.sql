@@ -7,7 +7,7 @@
 -- The eight Star stickers are switched off, not deleted, so old gift messages and wallet history keep their names.
 -- Apps older than 2.5.0 read the gift list from the server too, so they show and send the new gifts as well.
 --
--- Not applied to the live database until NIS says yes.
+-- Applied to the live database on Dec 11, 2026, on NIS's yes.
 
 update private.gift_catalog set active = false
   where id in ('golden_star', 'lucky_star', 'star_heart', 'shooting_star', 'star_burst', 'star_crown', 'galaxy_star', 'supernova');
