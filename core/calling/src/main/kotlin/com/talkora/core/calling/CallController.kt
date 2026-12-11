@@ -86,6 +86,8 @@ internal class CallController(
     private val sealing: CallSealing = CallSealing.None,
     /** Whether data saver is on and the phone is on mobile data right now. */
     private val savingData: () -> Boolean = { false },
+    /** Noise cancelling, kept on this phone. */
+    private val noisePrefs: NoisePrefs = NoisePrefs.Memory(),
 ) : CallManager {
     /** This run of the app. After a restart a call can't be picked up again. */
     private val device = UUID.randomUUID().toString()
@@ -250,6 +252,12 @@ internal class CallController(
         call.micMuted = muted
         applyMic(call)
         change(call) { it.copy(micMuted = muted) }
+    }
+
+    override fun setNoiseCancelling(on: Boolean) = onCall { call ->
+        noisePrefs.on = on
+        withContext(Dispatchers.IO) { call.session?.setNoiseCancelling(on) }
+        change(call) { it.copy(noiseCancelling = on) }
     }
 
     override fun setCameraOn(on: Boolean) = onCall { call ->
@@ -490,6 +498,7 @@ internal class CallController(
                 withContext(Dispatchers.IO) {
                     newSession(servers, call.video).also(created::set)
                         .also { runCatching { it.saveData(savingData()) } }
+                        .also { runCatching { it.setNoiseCancelling(noisePrefs.on) } }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -499,6 +508,7 @@ internal class CallController(
                 return
             }
             if (call.over) return
+            noisePrefs.on.let { quiet -> change(call) { if (it.noiseCancelling == quiet) it else it.copy(noiseCancelling = quiet) } }
             // Before any setup is made: the caller's key, locked for the other person's phones.
             if (call.outgoing && call.key == null) {
                 sealing.start(call.peer)?.let { (key, wrap) ->

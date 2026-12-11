@@ -47,6 +47,7 @@ internal object CallingModule {
         scope = scope,
         sealing = keySealing(keys),
         savingData = dataSaver::savingNow,
+        noisePrefs = NoisePrefs.Device(context),
     )
 
     @Provides

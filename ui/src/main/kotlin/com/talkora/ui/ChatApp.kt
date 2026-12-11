@@ -1690,6 +1690,7 @@ private fun AuthenticatedAppShell(
                     onSendReaction = callViewModel::sendReaction,
                     onStartScreenShare = callViewModel::startScreenShare,
                     onStopScreenShare = callViewModel::stopScreenShare,
+                    onToggleNoiseCancelling = callViewModel::toggleNoiseCancelling,
                 )
             }
         }

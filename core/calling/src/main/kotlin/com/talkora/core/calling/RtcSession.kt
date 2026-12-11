@@ -107,8 +107,9 @@ internal class RtcSession(
     private var cameraOn = false
     private val helper: SurfaceTextureHelper
     private val videoSource: VideoSource
-    private val audioSource = rtc.factory.createAudioSource(MediaConstraints())
-    private val audioTrack: AudioTrack = rtc.factory.createAudioTrack("audio", audioSource)
+    private var audioSource = rtc.factory.createAudioSource(audioConstraints(quiet = true))
+    private var audioTrack: AudioTrack = rtc.factory.createAudioTrack("audio", audioSource)
+    @Volatile private var noiseCancelling = true
     private val connection: PeerConnection
     private val state: DataChannel
     private val videoSender: org.webrtc.RtpSender
@@ -228,6 +229,30 @@ internal class RtcSession(
     private fun addEarly() {
         early.forEach { connection.addIceCandidate(IceCandidate(it.mid, it.line, it.sdp)) }
         early.clear()
+    }
+
+    /**
+     * Noise cancelling: the phone's own noise filter plus WebRTC's, at its strongest, and a filter for low hum like
+     * fans and traffic. Off sends the microphone as it is, for music. The microphone gets a new source and track,
+     * swapped in on the same sender, so the call carries on without renegotiating.
+     */
+    @Synchronized
+    fun setNoiseCancelling(on: Boolean) {
+        if (closed || on == noiseCancelling) return
+        noiseCancelling = on
+        val source = rtc.factory.createAudioSource(audioConstraints(quiet = on))
+        val track = rtc.factory.createAudioTrack("audio-${System.nanoTime()}", source)
+        track.setEnabled(audioTrack.enabled())
+        if (!audioSender.setTrack(track, false)) {
+            track.dispose()
+            source.dispose()
+            noiseCancelling = !on
+            return
+        }
+        audioTrack.dispose()
+        audioSource.dispose()
+        audioTrack = track
+        audioSource = source
     }
 
     @Synchronized
@@ -637,4 +662,13 @@ internal object Sdp {
         flush()
         return out.joinToString("\r\n")
     }
+}
+
+/** The microphone's processing. Echo cancelling and level control always stay on: without them calls break up. */
+internal fun audioConstraints(quiet: Boolean) = MediaConstraints().apply {
+    fun put(key: String, on: Boolean) = mandatory.add(MediaConstraints.KeyValuePair(key, on.toString()))
+    put("googEchoCancellation", true)
+    put("googAutoGainControl", true)
+    put("googNoiseSuppression", quiet)
+    put("googHighpassFilter", quiet)
 }

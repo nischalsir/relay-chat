@@ -41,6 +41,8 @@ data class CallState(
     val screenSharing: Boolean = false,
     /** Data saver is on and the phone is on mobile data: the call uses a lighter picture and sound. */
     val savingData: Boolean = false,
+    /** Traffic, fan and other steady noise around me is filtered out of what I send. */
+    val noiseCancelling: Boolean = true,
 )
 
 data class CallRecord(
@@ -66,6 +68,8 @@ interface CallManager {
     fun switchCamera()
     fun setAudioRoute(route: AudioRoute)
     fun sendReaction(emoji: String) {}
+    /** Filters steady background noise out of my microphone. Kept on this phone for later calls. */
+    fun setNoiseCancelling(on: Boolean) {}
     fun startScreenShare(permissionData: android.content.Intent) {}
     fun stopScreenShare() {}
     fun observeHistory(): Flow<List<CallRecord>>
