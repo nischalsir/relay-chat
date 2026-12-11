@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.ktor.okhttp)
     implementation(libs.coil.core)
+    implementation(libs.mlkit.subject.segmentation)
     implementation(libs.libsignal.android)
     implementation(libs.coil.gif)
     implementation(libs.coil.network.okhttp)

@@ -1333,7 +1333,7 @@ fun ConversationScreen(
                                     mine = myStickers,
                                     onSticker = onSendSticker,
                                     onEmoji = { stickersVm.emoji(it, onSendSticker) },
-                                    onCreate = { stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
+                                    onCreate = { android.widget.Toast.makeText(context, "Cutting out your sticker...", android.widget.Toast.LENGTH_SHORT).show(); stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
                                     onRemove = stickersVm::remove,
                                     onGif = onSendGif,
                                     starGifts = extras.starGifts,
