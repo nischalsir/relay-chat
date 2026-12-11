@@ -198,7 +198,7 @@ fun GiftPriceTag(stars: Long, fontSize: TextUnit = 11.sp, color: Color = StarGol
 fun StarCoin(size: Dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension
-        val c = center
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
         drawCircle(Brush.linearGradient(listOf(Color(0xFFFFE08A), Color(0xFFF59E0B), Color(0xFFB45309)), start = Offset.Zero, end = Offset(s, s)), s / 2f, c)
         drawCircle(Color(0xFFFFF3C4).copy(alpha = 0.7f), s * 0.38f, c, style = Stroke(width = s * 0.06f))
         drawPath(starShape(c, s * 0.28f, s * 0.12f), Color(0xFFFFFBEB))
@@ -259,7 +259,7 @@ fun GiftArt(
             .drawWithCache {
                 // Built once per size, not on every frame.
                 val s = this.size.minDimension
-                val c = center
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
                 val halo = Brush.radialGradient(
                     listOf(gift.accent.copy(alpha = 0.42f), gift.accent.copy(alpha = 0.12f), Color.Transparent),
                     center = c, radius = s * 0.48f,
@@ -331,7 +331,7 @@ fun GiftThumb(gift: RelayGift, size: Dp, modifier: Modifier = Modifier) {
             .size(size)
             .drawWithCache {
                 val s = this.size.minDimension
-                val c = center
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
                 val halo = Brush.radialGradient(
                     listOf(gift.accent.copy(alpha = 0.55f), gift.accent.copy(alpha = 0.15f), Color.Transparent),
                     center = c, radius = s * 0.50f,
@@ -361,7 +361,7 @@ private fun StillGift(gift: RelayGift, size: Dp, modifier: Modifier) {
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val s = this.size.minDimension
-            val c = center
+            val c = Offset(this.size.width / 2f, this.size.height / 2f)
             // A die-cut sticker: soft shadow, white rim, a tinted face.
             drawCircle(Color.Black.copy(alpha = 0.10f), s * 0.42f, c + Offset(0f, s * 0.025f))
             drawCircle(Color.White, s * 0.42f, c)
