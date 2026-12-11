@@ -188,8 +188,6 @@ fun GiftPickerSheet(
             ?: catalog.first().id
     }
     var selectedId by rememberSaveable(initialSelected) { mutableStateOf(initialSelected) }
-    var note by rememberSaveable { mutableStateOf("") }
-    var confirming by rememberSaveable(initialGiftId) { mutableStateOf(initialGiftId != null) }
     val selected = catalog.firstOrNull { it.id == selectedId } ?: catalog.first()
     val canAfford = balance >= selected.stars
     val deficit = (selected.stars - balance).coerceAtLeast(0L)
@@ -201,14 +199,13 @@ fun GiftPickerSheet(
         shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
+        // The gifts fill the page; Back and Send float over its bottom edge.
+        Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(horizontal = 20.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
@@ -284,19 +281,17 @@ fun GiftPickerSheet(
                 columns = GridCells.Fixed(4),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 104.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp),
+                    .height(400.dp),
             ) {
                 items(catalog, key = { it.id }) { gift ->
                     val isSelected = gift.id == selected.id
                     val accent = remember(gift.accentHex) { parseAccentColor(gift.accentHex, StarGold) }
                     Surface(
                         onClick = {
-                            if (!busy) {
-                                selectedId = gift.id
-                                confirming = false
-                            }
+                            if (!busy) selectedId = gift.id
                         },
                         shape = RoundedCornerShape(16.dp),
                         color = if (isSelected) accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.groupedCard,
@@ -325,107 +320,65 @@ fun GiftPickerSheet(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            SoftPillTextField(
-                value = note,
-                onValueChange = { note = it.take(120) },
-                placeholder = "Add a short note (optional)",
-                enabled = !busy,
-                cornerRadius = 18.dp,
-            )
+        }
 
-            Spacer(Modifier.height(14.dp))
+        // Floating over the bottom of the gifts: Back and Send, nothing else.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to colors.groupedBackground.copy(alpha = 0f),
+                        0.35f to colors.groupedBackground.copy(alpha = 0.94f),
+                        1f to colors.groupedBackground,
+                    ),
+                )
+                .padding(horizontal = 20.dp)
+                .padding(top = 26.dp, bottom = 14.dp),
+        ) {
             if (!canAfford) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.groupedCard,
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    text = "You need ${giftStars(deficit)} more to send ${selected.emoji} ${selected.name}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !busy,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(50.dp),
                 ) {
-                    Text(
-                        text = "You need ${giftStars(deficit)} more to send ${selected.emoji} ${selected.name}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(12.dp),
-                    )
+                    Text("Back", fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(10.dp))
                 Button(
-                    onClick = onBuyStars,
+                    onClick = { if (canAfford) onConfirmSend(selected, "") else onBuyStars() },
                     enabled = !busy,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = StarGold, contentColor = Color(0xFF1A1200)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
+                    modifier = Modifier.weight(1.6f).height(50.dp),
                 ) {
-                    Text("Buy Stars", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                }
-            } else if (confirming) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.groupedCard,
-                    border = BorderStroke(1.dp, StarGold.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Confirm your gift",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${giftStars(selected.stars)} will move securely from your wallet to $recipientName's wallet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { confirming = false },
-                                enabled = !busy,
-                                shape = CircleShape,
-                                modifier = Modifier.weight(1f).height(46.dp),
-                            ) {
-                                Text("Back")
-                            }
-                            Button(
-                                onClick = { onConfirmSend(selected, note) },
-                                enabled = !busy,
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = StarGold, contentColor = Color(0xFF1A1200)),
-                                modifier = Modifier.weight(1.4f).height(46.dp),
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFF1A1200), modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(securingText ?: "Sending…", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                } else {
-                                    Text("Send · -${giftPrice(selected.stars)} ★", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
+                    when {
+                        busy -> {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFF1A1200), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(securingText ?: "Sending…", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
+                        canAfford -> Text(
+                            "Send · ${giftPrice(selected.stars)} ★",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                        )
+                        else -> Text("Buy Stars", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     }
                 }
-            } else {
-                Button(
-                    onClick = { confirming = true },
-                    enabled = !busy,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                ) {
-                    Text(
-                        text = "Send ${selected.emoji} ${selected.name} · ${giftPrice(selected.stars)} ★",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
             }
+        }
         }
     }
     }
