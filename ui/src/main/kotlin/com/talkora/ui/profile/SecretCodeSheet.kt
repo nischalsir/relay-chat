@@ -74,7 +74,7 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
     val colors = TalkoraTheme.colors
     val vm: LockedChatsViewModel = hiltViewModel()
     val scope = rememberCoroutineScope()
-    val hasCode = remember { PrivacyFlags.hasVaultCode(context) }
+    var hasCode by remember { mutableStateOf(PrivacyFlags.hasVaultCode(context)) }
     var step by remember { mutableStateOf(if (hasCode) CodeStep.MENU else CodeStep.SET) }
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
@@ -135,6 +135,7 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
                             unlockWithPhone(context, "Reset secret code") { why ->
                                 if (why == null) {
                                     PrivacyFlags.setVaultCode(context, null)
+                                    hasCode = false
                                     onChanged(false)
                                     step = CodeStep.SET
                                     problem = null
@@ -169,6 +170,7 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
                             }
                             newCodeProblem()?.let { problem = it; return@PrimaryPillButton }
                             PrivacyFlags.setVaultCode(context, next)
+                            hasCode = true
                             onChanged(true)
                             toast("Secret code saved")
                             onDismiss()
@@ -186,6 +188,7 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
                                 return@PrimaryPillButton
                             }
                             PrivacyFlags.setVaultCode(context, null)
+                            hasCode = false
                             onChanged(false)
                             toast("Secret code turned off")
                             onDismiss()
@@ -224,6 +227,7 @@ internal fun SecretCodeSheet(onDismiss: () -> Unit, onChanged: (hasCode: Boolean
                         scope.launch {
                             val n = vm.clearLockedChats()
                             PrivacyFlags.setVaultCode(context, null)
+                            hasCode = false
                             onChanged(false)
                             toast(if (n == 0) "No locked chats to clear" else "Cleared $n locked chat(s)")
                             onDismiss()

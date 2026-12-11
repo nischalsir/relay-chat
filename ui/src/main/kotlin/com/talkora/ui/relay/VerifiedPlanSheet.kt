@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -167,6 +168,7 @@ internal fun VerifiedPlanSheet(
     val colors = TalkoraTheme.colors
     val standing = verifiedStanding(info)
     val options = remember(info?.verified, info?.planMonths, info?.trialUsed) { planOptions(info) }
+    val isExtendingTopPlan = standing == VerifiedStanding.PAID && options.none { it.action == PlanAction.UPGRADE }
     var selected by rememberSaveable(options) { mutableStateOf(defaultPlan(options)) }
     val chosen = options.firstOrNull { it.plan == selected }
     fun starsFor(plan: VerifiedPlan): Long =
@@ -179,16 +181,22 @@ internal fun VerifiedPlanSheet(
     val canAfford = starBalance >= chosenStars
     val deficit = (chosenStars - starBalance).coerceAtLeast(0L)
     val daysLeft = info?.verifiedUntil?.let { Duration.between(Instant.now(), it).toDays().coerceAtLeast(0L) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isBusy by rememberUpdatedState(busy)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { !isBusy },
+    )
     val scope = rememberCoroutineScope()
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+        if (!isBusy) {
+            scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+        }
     }
 
     val listState = rememberScrollState()
     val density = LocalDensity.current
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isBusy) onDismiss() },
         sheetState = sheetState,
         // The sheet is about as tall as the screen. Letting the plan list's scroll also drag the sheet made
         // it bounce up and down on every swipe down; only the handle and header close it now.
@@ -222,7 +230,7 @@ internal fun VerifiedPlanSheet(
             // The kit's sheet bar: glass close, the title centred, the Star balance in a glass pill.
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(44.dp)) {
                 com.talkora.ui.components.SoftCircleIconButton(
-                    icon = TalkoraIcons.Close, contentDescription = "Close", onClick = close,
+                    icon = TalkoraIcons.Close, contentDescription = "Close", onClick = close, enabled = !busy,
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
                 Text(
@@ -298,14 +306,15 @@ internal fun VerifiedPlanSheet(
                                     selected = option.plan == selected,
                                     stars = starsFor(option.plan),
                                     enabled = !busy,
+                                    allowExtendCurrent = isExtendingTopPlan,
                                     showDivider = i < options.lastIndex,
                                     onSelect = { selected = option.plan },
                                 )
                             }
                         }
-                        chosen?.takeIf { it.action != PlanAction.CURRENT }?.let { option ->
+                        chosen?.takeIf { it.action != PlanAction.CURRENT || isExtendingTopPlan }?.let { option ->
                             com.talkora.ui.components.SettingsSectionCard(title = "What you get") {
-                                val first = if (option.action == PlanAction.ADD_TIME) {
+                                val first = if (option.action == PlanAction.ADD_TIME || (option.action == PlanAction.CURRENT && isExtendingTopPlan)) {
                                     "${option.plan.days()} more days on top of your plan"
                                 } else {
                                     "${option.plan.days()} days of every Verified perk"
@@ -347,7 +356,8 @@ internal fun VerifiedPlanSheet(
                     .padding(top = 12.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (chosen != null && chosen.action != PlanAction.CURRENT && !canAfford && onBuyStars != null) {
+                val actionable = chosen != null && (chosen.action != PlanAction.CURRENT || isExtendingTopPlan)
+                if (actionable && !canAfford && onBuyStars != null) {
                     com.talkora.ui.components.KitPillButton(
                         text = "Buy Stars · Need $deficit ★ more",
                         onClick = onBuyStars,
@@ -358,10 +368,14 @@ internal fun VerifiedPlanSheet(
                 } else {
                     com.talkora.ui.components.KitPillButton(
                         text = if (busy) securingText ?: "Working…" else chosen?.let {
-                            if (it.action == PlanAction.CURRENT) ctaLabel(it) else "${ctaLabel(it)} · $chosenStars ★"
+                            when {
+                                it.action == PlanAction.CURRENT && isExtendingTopPlan -> "Add ${it.plan.label} · $chosenStars ★"
+                                it.action == PlanAction.CURRENT -> ctaLabel(it)
+                                else -> "${ctaLabel(it)} · $chosenStars ★"
+                            }
                         } ?: "Choose a plan",
                         onClick = { chosen?.let { onChoose(it.plan.months) } },
-                        enabled = !busy && chosen != null && chosen.action != PlanAction.CURRENT && canAfford,
+                        enabled = !busy && actionable && canAfford,
                         loading = busy && securingText == null,
                         container = VerifiedAccent,
                         content = Color.White,
@@ -386,18 +400,20 @@ private fun PlanOptionCard(
     selected: Boolean,
     stars: Long,
     enabled: Boolean,
+    allowExtendCurrent: Boolean,
     showDivider: Boolean,
     onSelect: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
     val plan = option.plan
     val isCurrent = option.action == PlanAction.CURRENT
+    val canSelect = !isCurrent || allowExtendCurrent
     val line = colors.surfaceBorder
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (isCurrent) 0.6f else 1f }
-            .selectable(selected = selected, enabled = enabled && !isCurrent, role = Role.RadioButton, onClick = onSelect)
+            .graphicsLayer { alpha = if (canSelect) 1f else 0.6f }
+            .selectable(selected = selected, enabled = enabled && canSelect, role = Role.RadioButton, onClick = onSelect)
             .then(if (showDivider) Modifier.drawBehind {
                 drawLine(line, Offset(56.dp.toPx(), size.height), Offset(size.width, size.height), 0.5.dp.toPx())
             } else Modifier)

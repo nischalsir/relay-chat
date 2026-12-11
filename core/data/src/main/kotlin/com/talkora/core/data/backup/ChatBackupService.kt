@@ -93,7 +93,7 @@ internal class ChatBackupService(
                 schedule.start(_auto.value)
             }
             _offer.value = null
-                _waiting.value = null
+            _waiting.value = null
         } else {
             _waiting.value = info?.takeIf { it.instant("made_at") != null }
                 ?.let { BackupOffer(it.instant("made_at"), it.long("size"), it.int("tries_left") ?: 0) }
@@ -151,7 +151,7 @@ internal class ChatBackupService(
                     remote.upload(file)
                 } catch (e: BackupRefused) {
                     // The backup was turned off elsewhere, or deleted after wrong PINs.
-                    if (e.error == AppError.NotFound) forgetHere()
+                    if (e.error == AppError.NotFound) forgetHereLocked()
                     throw e
                 }
                 prefs.edit().putLong(MADE_AT, now()).putLong(SIZE, file.size.toLong()).apply()
@@ -164,7 +164,7 @@ internal class ChatBackupService(
     override suspend fun turnOff(): AppResult<Unit> = tryBackup {
         lock.withLock {
             remote.delete()
-            forgetHere()
+            forgetHereLocked()
         }
     }
 
@@ -180,7 +180,7 @@ internal class ChatBackupService(
                 if (answer.bool("ok") != true) {
                     return@withLock if (answer.bool("deleted") == true) {
                         _offer.value = null
-                _waiting.value = null
+                        _waiting.value = null
                         RestoreOutcome.Deleted
                     } else {
                         val left = answer.int("tries_left") ?: 0
@@ -205,6 +205,19 @@ internal class ChatBackupService(
                     // A blocking database call: never on the main thread, where Android refuses it and the restore failed.
                     if (restoredKeys.isNotEmpty()) withContext(Dispatchers.IO) { e2eDao?.putFileKeys(restoredKeys) }
                     dao.applyRestored()
+                    val needQuote = dao.unquotedReplyTargets().toSet()
+                    if (needQuote.isNotEmpty()) {
+                        for (msg in contents.messages) {
+                            if (msg.id !in needQuote) continue
+                            val fileName = msg.media?.let {
+                                runCatching {
+                                    com.talkora.core.data.mediaJson.decodeFromString(com.talkora.core.data.MediaInfo.serializer(), it)
+                                        .fileName.takeIf { s -> s.isNotEmpty() }
+                                }.getOrNull()
+                            }
+                            dao.quoteOpened(msg.id, msg.type, (msg.text ?: fileName)?.take(200))
+                        }
+                    }
                     dao.pruneRestored()
                     contents.nicknames.forEach { (chat, name) ->
                         if (dao.conversation(chat)?.nickname == null) dao.setNickname(chat, name)
@@ -231,11 +244,17 @@ internal class ChatBackupService(
     }
 
     /** Stops backups on this phone only. Signing out calls this too. */
-    suspend fun forgetHere() {
+    suspend fun forgetHere() = lock.withLock {
+        forgetHereLocked()
+    }
+
+    private suspend fun forgetHereLocked() {
         store.put(KEY, "")
         prefs.edit().remove(MADE_AT).remove(SIZE).apply()
         schedule.stop()
         _status.value = BackupStatus()
+        _offer.value = null
+        _waiting.value = null
     }
 
     private companion object {

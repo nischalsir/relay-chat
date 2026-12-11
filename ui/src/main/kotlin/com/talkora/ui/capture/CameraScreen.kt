@@ -286,8 +286,8 @@ private fun Viewfinder(
         }
     }
     val recent: RecentMediaViewModel = hiltViewModel()
-    val strip by recent.items.collectAsStateWithLifecycle()
-    LaunchedEffect(story) { recent.reset(limit = if (story) 1 else 40) }
+    val strip by recent.strip.collectAsStateWithLifecycle()
+    LaunchedEffect(story) { recent.loadStrip(limit = if (story) 1 else 40) }
 
     Box(Modifier.fillMaxSize()) {
         AndroidView(

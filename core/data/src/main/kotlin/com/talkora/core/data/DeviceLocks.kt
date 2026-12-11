@@ -31,6 +31,14 @@ internal class DeviceLocks(context: Context, prefsName: String = "locks") : Priv
         _chats.value = next
     }
 
+    /** Part of signing out. */
+    @Synchronized
+    fun clear() {
+        store.edit().clear().apply()
+        _app.value = AppLockSetting(false, 0)
+        _chats.value = emptySet()
+    }
+
     private companion object {
         const val ENABLED = "app"
         const val AFTER = "after"

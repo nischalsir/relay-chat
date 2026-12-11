@@ -69,12 +69,12 @@ import com.talkora.ui.icons.TalkoraIcons
 import com.talkora.ui.components.SettingsRow
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -102,7 +102,6 @@ data class FriendsUiState(
     fun stateOf(user: UserId) = all.orEmpty().firstOrNull { it.user == user }?.state
 }
 
-@OptIn(FlowPreview::class)
 @HiltViewModel
 class FriendsViewModel @Inject constructor(
     private val friends: FriendRepository,
@@ -132,13 +131,14 @@ class FriendsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            query.debounce(260).collect { raw ->
+            query.collectLatest { raw ->
                 val clean = raw.trim().removePrefix("@").lowercase()
                 if (clean.length < 3) {
                     results.value = emptyList()
                     searching.value = false
-                    return@collect
+                    return@collectLatest
                 }
+                delay(260)
                 searching.value = true
                 error.value = null
                 when (val res = profiles.search(clean)) {

@@ -152,9 +152,24 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
         val reducedMotion = rememberReducedMotion()
         // Anyone who has an account on this phone has been welcomed: signing out goes straight to Sign in.
         val appContext = LocalContext.current
+        // Signing in (not a normal launch): the app loads under the "Logging in as" cover.
+        val signingIn: com.talkora.ui.auth.SigningInViewModel = hiltViewModel()
+        val signingInLoading by signingIn.loading.collectAsStateWithLifecycle()
         LaunchedEffect(session) {
-            if (session != SessionState.Loading && session != SessionState.SignedOut) {
-                com.talkora.ui.auth.WelcomePrefs.markSeen(appContext)
+            when (val s = session) {
+                SessionState.Loading -> Unit
+                SessionState.SignedOut -> {
+                    signingIn.cancel()
+                    com.talkora.ui.conversation.MessageReminders.setActiveUser(appContext, null)
+                }
+                is SessionState.Ready -> {
+                    com.talkora.ui.auth.WelcomePrefs.markSeen(appContext)
+                    com.talkora.ui.conversation.MessageReminders.setActiveUser(appContext, s.userId.value)
+                }
+                else -> {
+                    signingIn.cancel()
+                    com.talkora.ui.auth.WelcomePrefs.markSeen(appContext)
+                }
             }
         }
 
@@ -162,12 +177,9 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
         // (with its own button loading spinner) while the next session state resolves so SplashScreen
         // never flashes between Verify email / Sign in and Profile setup.
         var displaySession by remember { mutableStateOf(session) }
-        // Signing in (not a normal launch): the app loads under the "Logging in as" cover.
-        val signingIn: com.talkora.ui.auth.SigningInViewModel = hiltViewModel()
-        val signingInLoading by signingIn.loading.collectAsStateWithLifecycle()
+        val enteringReady = session is SessionState.Ready && displaySession != SessionState.Loading && displaySession !is SessionState.Ready
         if (session != SessionState.Loading) {
-            val before = displaySession
-            if (session is SessionState.Ready && before != SessionState.Loading && before !is SessionState.Ready) {
+            if (enteringReady) {
                 // Once, as the switch to the app is applied; the warm-up runs in the view model, not here.
                 androidx.compose.runtime.SideEffect { signingIn.begin() }
             }
@@ -208,7 +220,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                         email = state.email,
                         uiState = authUiState,
                         onVerify = { code -> authViewModel.verifyEmail(state.email, code) },
-                        onResend = { onSent -> authViewModel.resendVerification(state.email, onSent) },
+                        onResend = { onDone -> authViewModel.resendVerification(state.email, onDone) },
                         onSignOut = authViewModel::signOut,
                         onDismissError = authViewModel::clearMessages,
                     )
@@ -236,7 +248,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                 }
             }
         }
-        com.talkora.ui.auth.SigningInCover(visible = signingInLoading && displaySession is SessionState.Ready, vm = signingIn)
+        com.talkora.ui.auth.SigningInCover(visible = (signingInLoading || enteringReady) && displaySession is SessionState.Ready, vm = signingIn)
         }
     } }
 }
@@ -432,6 +444,7 @@ private fun AuthenticatedAppShell(
                 onTargetConsumed()
             }
             is StartTarget.AddUser -> {
+                startTarget.referrer?.let { com.talkora.ui.profile.PendingInvitePrefs.save(context, it) }
                 addByCode.open(startTarget.username.lowercase(), null) { id ->
                     navController.navigate(Routes.conversation(id.value)) { launchSingleTop = true }
                 }
@@ -468,6 +481,7 @@ private fun AuthenticatedAppShell(
     val walletVm: com.talkora.ui.wallet.WalletViewModel = hiltViewModel()
     val walletSummary by walletVm.summary.collectAsStateWithLifecycle()
     val walletUiState by walletVm.state.collectAsStateWithLifecycle()
+    val shellProfileVm: ProfileViewModel = hiltViewModel()
 
     var verifiedDialogBadge by remember { mutableStateOf<com.talkora.ui.relay.BadgeTap?>(null) }
     var showVerifiedDialog by remember { mutableStateOf(false) }
@@ -475,6 +489,19 @@ private fun AuthenticatedAppShell(
     var officialSheetOpen by remember { mutableStateOf(false) }
     var upsellPerk by remember { mutableStateOf<com.talkora.ui.relay.VerifiedPerk?>(null) }
 
+    LaunchedEffect(myUserId, startTarget) {
+        val pendingRef = com.talkora.ui.profile.PendingInvitePrefs.get(context)
+        if (myUserId.isNotBlank() && pendingRef != null) {
+            shellProfileVm.claimPendingReferral(pendingRef) { claimed, shouldClear, cleanRef ->
+                if (shouldClear) com.talkora.ui.profile.PendingInvitePrefs.clear(context)
+                if (claimed) {
+                    walletVm.refresh()
+                    relayVm.refresh()
+                    Toast.makeText(context, "Invite reward! You and @$cleanRef both got 50 ★!", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     LaunchedEffect(myUserId) {
         com.talkora.ui.relay.VerifiedPrefs.load(context, myUserId)
         relayVm.refresh()
@@ -582,7 +609,7 @@ private fun AuthenticatedAppShell(
                         backupVm.clearNote()
                     }
                 }
-                LaunchedEffect(Unit) { com.talkora.ui.conversation.MessageReminders.restore(context) }
+                LaunchedEffect(myUserId) { com.talkora.ui.conversation.MessageReminders.restore(context, myUserId) }
                 androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                     updateVm.check()
                     backupVm.refresh()
@@ -600,7 +627,7 @@ private fun AuthenticatedAppShell(
                 val takePhoto = rememberPhotoToSend(chatsState.allActiveConversations) { id ->
                     navController.navigate(Routes.conversation(id.value))
                 }
-                val userScopeKey = profileState.me?.id?.value.orEmpty()
+                val userScopeKey = myUserId
                 val seen = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
                 val missedKey = if (userScopeKey.isBlank()) "missedCalls" else "missedCalls_$userScopeKey"
                 var missedSeen by remember(missedKey) { mutableLongStateOf(seen.getLong(missedKey, 0)) }
@@ -637,7 +664,7 @@ private fun AuthenticatedAppShell(
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.NOTES) },
                                     storyRings = chatStoryRings,
                                     onOpenStory = { chatStoryFor = it },
-                                    userScope = profileState.me?.id?.value.orEmpty(),
+                                    userScope = myUserId,
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
@@ -759,7 +786,15 @@ private fun AuthenticatedAppShell(
                                     savedAccountCount = savedAccounts.size.coerceAtLeast(1),
                                     onSwitchAccountClick = { showSwitcher = true },
                                     onLoadReferrals = profileVm::loadReferrals,
-                                    onClaimReferral = profileVm::claimReferral,
+                                    onClaimReferral = { raw, cb ->
+                                        profileVm.claimReferral(raw) { ok, text ->
+                                            if (ok) {
+                                                walletVm.refresh()
+                                                relayVm.refresh()
+                                            }
+                                            cb(ok, text)
+                                        }
+                                    },
                                     onLoadPasskeys = profileVm::loadPasskeys,
                                     onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
                                 ) }
@@ -908,12 +943,12 @@ private fun AuthenticatedAppShell(
 
             composable(Routes.STARRED) {
                 val vm: StarredViewModel = hiltViewModel()
-                val lockedChats by AppLockState.chatsOpen.collectAsStateWithLifecycle()
-                val locksVm: LockedChatsViewModel = hiltViewModel()
-                val hidden by locksVm.chats.collectAsStateWithLifecycle()
+                val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
+                val locksVm: LocksViewModel = hiltViewModel()
+                val lockedIds by locksVm.lockedChats.collectAsStateWithLifecycle()
                 StarredScreen(
                     vm = vm,
-                    lockedChats = if (lockedChats) emptySet() else hidden.map { it.id.value }.toSet(),
+                    lockedChats = if (chatsOpen) emptySet() else lockedIds,
                     onBack = { navController.popBackStack() },
                     onOpen = { navController.navigate(Routes.conversation(it.value)) },
                 )
@@ -1039,12 +1074,6 @@ private fun AuthenticatedAppShell(
                     }
                 }
                 LaunchedEffect(peer) { if (peer?.isRelay == true) relayVm.refresh() }
-                relayState.notice?.let { notice ->
-                    LaunchedEffect(notice) {
-                        android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_SHORT).show()
-                        relayVm.dismiss()
-                    }
-                }
                 if (receiptFor == null && relayState.error != null && peer?.isRelay == true) {
                     LaunchedEffect(relayState.error) {
                         android.widget.Toast.makeText(context, relayState.error, android.widget.Toast.LENGTH_LONG).show()
@@ -1215,6 +1244,17 @@ private fun AuthenticatedAppShell(
                 }
                 val vm: ConversationViewModel = hiltViewModel(owner)
                 val state by vm.uiState.collectAsStateWithLifecycle()
+                val detailTools: com.talkora.ui.conversation.ChatToolsViewModel = hiltViewModel()
+                val detailLocked by detailTools.locked.collectAsStateWithLifecycle()
+                val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
+                if (detailLocked && !chatsOpen) {
+                    com.talkora.ui.components.LockedCover(
+                        "This chat is locked",
+                        "Unlock to read it.",
+                        onUnlocked = { AppLockState.chatsOpen.value = true },
+                    )
+                    return@composable
+                }
                 val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
                 val safety by safetyVm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state.summary?.otherUser) { state.summary?.otherUser?.let(safetyVm::watch) }
@@ -1233,12 +1273,6 @@ private fun AuthenticatedAppShell(
                 if (state.summary?.otherUser?.isRelay == true) {
                     val relayState by relayVm.state.collectAsStateWithLifecycle()
                     LaunchedEffect(Unit) { relayVm.refresh() }
-                    relayState.notice?.let { notice ->
-                        LaunchedEffect(notice) {
-                            Toast.makeText(context, notice, Toast.LENGTH_SHORT).show()
-                            relayVm.dismiss()
-                        }
-                    }
                     val openRelayChat = {
                         val prev = navController.previousBackStackEntry
                         if (prev?.destination?.route == Routes.CONVERSATION && prev.arguments?.getString("conversationId") == cid) {
@@ -1263,8 +1297,6 @@ private fun AuthenticatedAppShell(
                     )
                     return@composable
                 }
-                val detailTools: com.talkora.ui.conversation.ChatToolsViewModel = hiltViewModel()
-                val detailLocked by detailTools.locked.collectAsStateWithLifecycle()
                 ConversationDetailsScreen(
                     chatLocked = detailLocked,
                     onToggleLock = {
@@ -1583,7 +1615,7 @@ private fun AuthenticatedAppShell(
       }
       }
 
-        AppLockGate(appLocked) {
+        AppLockGate(appLocked, overDialogs = activeCall == null) {
             // Same fingerprint or PIN, so locked chats are open too.
             AppLockState.locked.value = false
             AppLockState.chatsOpen.value = true

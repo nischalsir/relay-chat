@@ -292,9 +292,10 @@ private fun ProfileSongSheet(
     androidx.compose.runtime.DisposableEffect(player) { onDispose { player.release() } }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { playing = false }
     androidx.compose.runtime.LaunchedEffect(song) {
+        val clipMs = song.clipDurationMs.toLong().takeIf { it > 0L } ?: com.talkora.ui.stories.NOTE_CLIP_MS
         val result = com.talkora.ui.stories.OnlineMusicEngine.prepareSongOnPlayer(
             player = player, song = song, startMs = song.startMs,
-            clipDurationMs = song.clipDurationMs.toLong(), playWhenReady = true,
+            clipDurationMs = clipMs, playWhenReady = true,
         )
         loading = false
         failed = result.isFailure

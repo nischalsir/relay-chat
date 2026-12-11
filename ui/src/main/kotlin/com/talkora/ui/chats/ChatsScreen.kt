@@ -196,7 +196,7 @@ fun ChatsScreen(
                     )
                     item("New group", TalkoraIcons.Friends, onNewGroupClick)
                     item(if (requestCount > 0) "Message requests ($requestCount)" else "Message requests", TalkoraIcons.PersonAdd, onRequests)
-                    item("Archived chats", TalkoraIcons.Archive) { onSelectFilter(ChatFilter.ARCHIVED) }
+                    item("Archived chats", TalkoraIcons.Archive) { activeFolderId = null; onSelectFilter(ChatFilter.ARCHIVED) }
                     item("Settings", TalkoraIcons.Settings, onSettingsClick)
                 }
             }
@@ -407,6 +407,12 @@ fun ChatsScreen(
                             actionTarget = null
                             if (!verifiedCtx.isVerified) {
                                 verifiedCtx.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.PIN_MORE_CHATS)
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "You can pin up to $pinLimit chats.",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
                             }
                         } else {
                             onTogglePin(target)

@@ -71,8 +71,10 @@ internal class DeviceAppearance(
     /** Part of signing out. */
     fun clear() {
         store.edit().clear().apply()
+        sizes.edit().clear().apply()
         folder.deleteRecursively()
         looks.value = emptyMap()
+        _textScale.value = 1f
     }
 
     private fun read(text: String): ChatLook? {

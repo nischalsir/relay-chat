@@ -30,8 +30,13 @@ interface HeartbeatEntry {
  */
 class PresenceHeartbeatWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        EntryPointAccessors.fromApplication(applicationContext, HeartbeatEntry::class.java).sync().heartbeat()
-        pulse(applicationContext, ExistingWorkPolicy.REPLACE)
+        val signedIn = EntryPointAccessors.fromApplication(applicationContext, HeartbeatEntry::class.java)
+            .sync().heartbeatIfSignedIn()
+        if (signedIn) {
+            pulse(applicationContext, ExistingWorkPolicy.REPLACE)
+        } else {
+            cancel(applicationContext)
+        }
         return Result.success()
     }
 
@@ -47,6 +52,12 @@ class PresenceHeartbeatWorker(context: Context, params: WorkerParameters) : Coro
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
             pulse(context, ExistingWorkPolicy.KEEP)
+        }
+
+        fun cancel(context: Context) {
+            val manager = WorkManager.getInstance(context)
+            manager.cancelUniqueWork(PULSE)
+            manager.cancelUniqueWork(NAME)
         }
 
         private fun pulse(context: Context, policy: ExistingWorkPolicy) {

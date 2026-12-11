@@ -191,26 +191,34 @@ fun StoryEditor(
     }
 
     // Live audio preview while editing when a song is attached to the story.
-    val previewPlayer = remember { buildMusicExoPlayer(context) }
+    var previewPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     DisposableEffect(Unit) {
-        onDispose { previewPlayer.release() }
+        onDispose { previewPlayer?.release() }
     }
+    val musicPreviewActive by rememberUpdatedState(selectedSong != null && !pickingMusic && sharing == null)
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        previewPlayer.pause()
+        previewPlayer?.pause()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (musicPreviewActive) previewPlayer?.play()
     }
     LaunchedEffect(selectedSong?.previewUrl, selectedSong?.startMs, selectedSong?.clipDurationMs, pickingMusic, sharing) {
         val song = selectedSong
         if (song == null || pickingMusic || sharing != null) {
-            previewPlayer.pause()
+            previewPlayer?.pause()
         } else {
+            val player = previewPlayer ?: buildMusicExoPlayer(context).also { previewPlayer = it }
             OnlineMusicEngine.prepareSongOnPlayer(
-                player = previewPlayer,
+                player = player,
                 song = song,
                 startMs = song.startMs,
                 clipDurationMs = song.clipDurationMs.toLong().coerceIn(MIN_CLIP_MS, MAX_CLIP_MS),
                 playWhenReady = true,
             )
         }
+    }
+    LaunchedEffect(draft.musicSticker?.variant) {
+        draft.musicSticker?.variant?.let { musicVariant = it }
     }
 
     val empty = draft.labels.isEmpty() && draft.strokes.isEmpty() && draft.musicSticker == null && selectedSong == null
@@ -358,7 +366,10 @@ fun StoryEditor(
                         hint = start is StoryStart.Words && empty,
                         paused = sharing != null || pickingMusic,
                         musicArt = musicArt,
-                        onChange = { next -> change(next) },
+                        onChange = { next ->
+                            next.musicSticker?.variant?.let { musicVariant = it }
+                            change(next)
+                        },
                         onLive = { draft = it }, onEditLabel = { writing = it },
                         onTapEmpty = { if (!drawing) writing = newLabel() },
                     )
@@ -947,7 +958,8 @@ private fun VideoPreview(video: StoryVideo, part: LongRange, muted: Boolean, dra
     LaunchedEffect(paused) { if (paused) player.pause() else player.play() }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(part.first) { player.seekTo(part.first) }
-    LaunchedEffect(part) {
+    LaunchedEffect(part, paused) {
+        if (paused) return@LaunchedEffect
         while (true) {
             val at = player.currentPosition
             if (at >= part.last || at < part.first - 250) player.seekTo(part.first)

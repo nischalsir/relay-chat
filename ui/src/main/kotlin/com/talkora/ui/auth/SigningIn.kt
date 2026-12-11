@@ -69,6 +69,12 @@ class SigningInViewModel @Inject constructor(
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
     private var job: Job? = null
 
+    fun cancel() {
+        job?.cancel()
+        job = null
+        _loading.value = false
+    }
+
     fun begin() {
         job?.cancel()
         _loading.value = true

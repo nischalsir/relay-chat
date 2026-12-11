@@ -37,7 +37,11 @@ internal class AndroidVaultStore(private val context: Context) : VaultStore {
     override fun purgeSlot(slotId: String) {
         val dbName = AccountVault.scopedNameFor(slotId, "chats.db")
         runCatching { context.deleteDatabase(dbName) }
-        for (base in listOf("secure", "drafts", "looks", "text_size", "backup", "locks", "sounds", "chat_sounds", "privacy_flags", "safety_numbers")) {
+        runCatching {
+            androidx.work.WorkManager.getInstance(context)
+                .cancelUniqueWork(AccountVault.scopedNameFor(slotId, "chat-backup"))
+        }
+        for (base in listOf("secure", "drafts", "looks", "text_size", "backup", "locks", "sounds", "chat_sounds", "privacy_flags", "safety_numbers", "profile_cache")) {
             val name = AccountVault.scopedNameFor(slotId, base)
             runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
             if (slotId != AccountVault.DEFAULT_SLOT) {

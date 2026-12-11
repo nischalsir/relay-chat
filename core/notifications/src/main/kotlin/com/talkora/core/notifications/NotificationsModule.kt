@@ -3,9 +3,11 @@ package com.talkora.core.notifications
 import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.talkora.core.contracts.AppLockState
 import com.talkora.core.contracts.AppStartup
 import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AuthRepository
+import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.SessionState
 import com.talkora.core.contracts.SoundRepository
 import com.talkora.core.data.BeforeSignOut
@@ -51,14 +53,17 @@ internal object NotificationsModule {
 
     @Provides @IntoSet
     fun startup(
-        registrar: PushRegistrar, openChat: OpenChat, notifications: MessageNotifications, sounds: SoundRepository,
+        registrar: PushRegistrar, openChat: OpenChat, notifications: MessageNotifications,
+        sounds: SoundRepository, locks: PrivacyLocks,
     ) = AppStartup {
         registrar.start()
         scope.launch { sounds.message.collect { notifications.channel() } }
-        // A chat on screen needs no notification.
+        // A chat on screen needs no notification, unless it is hidden behind a lock.
         scope.launch {
-            combine(openChat.id, AppWindow.focused) { id, focused -> id.takeIf { focused } }
-                .collect { it?.let { id -> notifications.clear(id.value) } }
+            combine(openChat.id, AppWindow.focused, AppLockState.locked, AppLockState.chatsOpen, locks.chats) {
+                id, focused, locked, chatsOpen, lockedChats ->
+                id?.takeIf { focused && !locked && (it.value !in lockedChats || chatsOpen) }
+            }.collect { it?.let { id -> notifications.clear(id.value) } }
         }
     }
 }

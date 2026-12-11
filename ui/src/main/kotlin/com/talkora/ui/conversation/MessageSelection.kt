@@ -344,8 +344,8 @@ private val EMOJI_CATEGORIES = listOf(
             "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🛵 🏍️ 🚲 🛴 🚂 🚆 🚇 " +
                 "🚊 🚉 ✈️ 🛫 🛬 🛩️ 🚀 🛸 🚁 🛶 ⛵ 🚤 🛥️ 🛳️ ⛴️ 🚢 ⚓ ⛽ 🚦 🚥 🗺️ " +
                 "🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ ⛱️ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ " +
-                "🏠 🏡 🏢 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🌆 🌇 🌉 🌌 🌍 🌎 🌏"
-            ).split(' '),
+                "🏠 🏡 🏢 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 💒 🌆 🌇 🌉 🌌 🌍 🌎 🌏"
+            ).split(' ').distinct(),
     ),
     EmojiCategory(
         id = "objects",
@@ -436,7 +436,7 @@ internal fun MoreReactionsSheet(onPick: (String) -> Unit, onDismiss: () -> Unit)
     val filteredEmojis = remember(search, selectedCategory) {
         val q = search.trim().lowercase()
         if (q.isEmpty()) {
-            EMOJI_CATEGORIES[selectedCategory].emojis
+            EMOJI_CATEGORIES[selectedCategory].emojis.distinct()
         } else {
             EMOJI_CATEGORIES
                 .filter { it.label.lowercase().contains(q) || it.keywords.contains(q) }
@@ -625,7 +625,13 @@ internal fun ReactionsSheet(
 ) {
     val colors = TalkoraTheme.colors
     var selectedEmoji by androidx.compose.runtime.remember(message.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    val allRows = message.reactions.flatMap { (emoji, people) -> people.map { it to emoji } }
+    val isPollMessage = (message.content as? com.talkora.core.contracts.MessageContent.Text)?.let { RelayPoll.parse(it.text) != null } == true
+    val visibleReactions = if (isPollMessage) {
+        message.reactions.filterKeys { it !in RelayPoll.OPTION_KEYS }
+    } else {
+        message.reactions
+    }
+    val allRows = visibleReactions.flatMap { (emoji, people) -> people.map { it to emoji } }
     val shownRows = if (selectedEmoji == null) allRows else allRows.filter { it.second == selectedEmoji }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
         androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
@@ -640,7 +646,7 @@ internal fun ReactionsSheet(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (message.reactions.size > 1) {
+                if (visibleReactions.size > 1) {
                     item(key = "all") {
                         val active = selectedEmoji == null
                         Surface(
@@ -656,7 +662,7 @@ internal fun ReactionsSheet(
                         }
                     }
                 }
-                lazyItems(message.reactions.entries.toList(), key = { it.key }) { (emoji, people) ->
+                lazyItems(visibleReactions.entries.toList(), key = { it.key }) { (emoji, people) ->
                     val active = selectedEmoji == emoji
                     Surface(
                         onClick = { selectedEmoji = if (active) null else emoji },

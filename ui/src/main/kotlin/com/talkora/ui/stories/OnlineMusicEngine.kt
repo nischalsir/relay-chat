@@ -49,6 +49,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 internal data class ResolvedAudioStream(
     val videoId: String,
@@ -295,14 +296,22 @@ object OnlineMusicEngine {
             streamCache.remove(key)
         }
 
-        val shared = activeResolves.computeIfAbsent(key) {
+        fun createDeferred(): Deferred<ResolvedAudioStream> {
             val deferred = engineScope.async(start = CoroutineStart.LAZY) {
                 withTimeout(STREAM_RESOLVE_TOTAL_TIMEOUT_MS) {
                     resolveAudioStreamInternal(videoId, preferM4a)
                 }
             }
             deferred.invokeOnCompletion { activeResolves.remove(key, deferred) }
-            deferred
+            return deferred
+        }
+
+        val shared = if (forceRefresh) {
+            createDeferred().also { fresh ->
+                activeResolves.put(key, fresh)?.cancel()
+            }
+        } else {
+            activeResolves.computeIfAbsent(key) { createDeferred() }
         }
         shared.start()
         shared.await()
@@ -347,12 +356,14 @@ object OnlineMusicEngine {
             .setReadTimeoutMs(12_000)
             .setDefaultRequestProperties(resolved.requestHeaders)
 
+        val activeProfile = AtomicReference(resolved.clientProfile)
         val refresher = ChunkedRangeDataSource.StreamRefresher {
-            reportPlaybackFailure(videoId, resolved.clientProfile)
+            reportPlaybackFailure(videoId, activeProfile.get())
             runCatching {
                 val fresh = runBlocking(Dispatchers.IO) {
                     resolveAudioStream(videoId, preferM4a = false, forceRefresh = true)
                 }
+                activeProfile.set(fresh.clientProfile)
                 ChunkedRangeDataSource.Replacement(Uri.parse(fresh.url), fresh.requestHeaders)
             }.getOrNull()
         }
@@ -895,8 +906,10 @@ object OnlineMusicEngine {
     }
 
     internal fun parseDurationSeconds(value: String): Int? {
-        val parts = value.trim().split(':').mapNotNull(String::toIntOrNull)
-        if (parts.size !in 2..3) return null
+        val rawParts = value.trim().split(':')
+        if (rawParts.size !in 2..3) return null
+        val parts = rawParts.map { it.toIntOrNull() ?: return null }
+        if (parts.any { it < 0 }) return null
         return parts.fold(0) { total, part -> total * 60 + part }
     }
 

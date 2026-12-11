@@ -64,6 +64,7 @@ import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.components.TalkoraLoadingListSkeleton
 import com.talkora.ui.theme.TalkoraTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,6 +98,8 @@ class StarsAdminViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(StarsAdminUiState())
     val state: StateFlow<StarsAdminUiState> = _state.asStateFlow()
+    private var loadJob: Job? = null
+    private var loadWithdrawalsJob: Job? = null
 
     fun setSection(section: StarsAdminSection) {
         _state.update { it.copy(section = section, error = null) }
@@ -105,8 +108,9 @@ class StarsAdminViewModel @Inject constructor(
     }
 
     fun load(filter: String = _state.value.filter) {
+        loadJob?.cancel()
         _state.update { it.copy(filter = filter, items = null, error = null) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             when (val r = wallet.adminTopups(filter.takeIf { it != "all" })) {
                 is AppResult.Success -> _state.update { it.copy(items = r.value) }
                 is AppResult.Failure -> _state.update { it.copy(error = r.error.walletMessage(), items = emptyList()) }
@@ -115,8 +119,9 @@ class StarsAdminViewModel @Inject constructor(
     }
 
     fun loadWithdrawals(filter: String = _state.value.withdrawFilter) {
+        loadWithdrawalsJob?.cancel()
         _state.update { it.copy(withdrawFilter = filter, withdrawals = null, error = null) }
-        viewModelScope.launch {
+        loadWithdrawalsJob = viewModelScope.launch {
             when (val r = wallet.adminWithdrawals(filter.takeIf { it != "all" })) {
                 is AppResult.Success -> _state.update { it.copy(withdrawals = r.value) }
                 is AppResult.Failure -> _state.update { it.copy(error = r.error.walletMessage(), withdrawals = emptyList()) }
@@ -198,6 +203,9 @@ class StarsAdminViewModel @Inject constructor(
 
 private val adminTimeFmt = DateTimeFormatter.ofPattern("d MMM, HH:mm")
 private fun Instant?.fmt(): String = this?.let { adminTimeFmt.format(it.atZone(ZoneId.systemDefault())) } ?: "—"
+private fun fmtAmount(value: Double): String =
+    if (value.isFinite() && value % 1.0 == 0.0) value.toLong().toString()
+    else "%.2f".format(java.util.Locale.US, value)
 
 @Composable
 fun StarsAdminTab(vm: StarsAdminViewModel) {
@@ -245,7 +253,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { grantOpen = true }, shape = CircleShape) {
+            OutlinedButton(onClick = { vm.dismiss(); grantOpen = true }, shape = CircleShape) {
                 Text("Grant Stars")
             }
         }
@@ -373,12 +381,12 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "Gross ${wd.currency} ${wd.grossAmount} · Tx -${wd.txFee} · Tax -${wd.taxAmount} · Platform -${wd.platformFee}",
+                                    text = "Gross ${wd.currency} ${fmtAmount(wd.grossAmount)} · Tx -${fmtAmount(wd.txFee)} · Tax -${fmtAmount(wd.taxAmount)} · Platform -${fmtAmount(wd.platformFee)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colors.textSecondary,
                                 )
                                 Text(
-                                    text = "Send to eSewa: ${wd.currency} ${wd.netAmount} (${wd.status})",
+                                    text = "Send to eSewa: ${wd.currency} ${fmtAmount(wd.netAmount)} (${wd.status})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = esewaGreen,
@@ -475,7 +483,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Pack: ${req.packId} · ${req.currency} ${req.amount.toLong()} · Status: ${req.status}",
+                                text = "Pack: ${req.packId} · ${req.currency} ${fmtAmount(req.amount)} · Status: ${req.status}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                             )
@@ -513,7 +521,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
                                 }
                                 val meta = listOfNotNull(
                                     r.transactionId?.let { "TX: $it" },
-                                    r.amount?.let { "Paid: ${it.toLong()}" },
+                                    r.amount?.let { "Paid: ${fmtAmount(it)}" },
                                     r.note,
                                 ).joinToString(" · ")
                                 if (meta.isNotBlank()) {
@@ -560,7 +568,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Confirm only after sending ${wd.currency} ${wd.netAmount} to @${wd.person.username}'s eSewa QR. Relay will generate & deliver the official Payout Bill in chat and Wallet.",
+                        "Confirm only after sending ${wd.currency} ${fmtAmount(wd.netAmount)} to @${wd.person.username}'s eSewa QR. Relay will generate & deliver the official Payout Bill in chat and Wallet.",
                         color = colors.textSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -627,7 +635,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
             title = { Text("Confirm payment & credit ${req.stars} ★?", color = colors.textPrimary) },
             text = {
                 Text(
-                    "Only approve after confirming you received ${req.currency} ${req.amount.toLong()} from @${req.person.username}. This immediately adds ${req.stars} ★ Stars to their wallet.",
+                    "Only approve after confirming you received ${req.currency} ${fmtAmount(req.amount)} from @${req.person.username}. This immediately adds ${req.stars} ★ Stars to their wallet.",
                     color = colors.textSecondary,
                 )
             },
@@ -679,21 +687,26 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
 
     if (grantOpen) {
         AlertDialog(
-            onDismissRequest = { grantOpen = false },
+            onDismissRequest = { if (!state.busy) grantOpen = false },
             containerColor = colors.surfaceElevated,
             title = { Text("Grant Stars (audited)", color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.error?.let { err ->
+                        Text(err, color = colors.destructive, style = MaterialTheme.typography.bodySmall)
+                    }
                     OutlinedTextField(
                         value = grantUser,
                         onValueChange = { grantUser = it.removePrefix("@").take(30) },
                         label = { Text("Username") },
+                        enabled = !state.busy,
                         singleLine = true,
                     )
                     OutlinedTextField(
                         value = grantStars,
                         onValueChange = { grantStars = it.filter(Char::isDigit).take(6) },
                         label = { Text("Stars amount") },
+                        enabled = !state.busy,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                     )
@@ -701,6 +714,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
                         value = grantReason,
                         onValueChange = { grantReason = it.take(200) },
                         label = { Text("Reason (e.g. Manual eSewa top-up)") },
+                        enabled = !state.busy,
                     )
                 }
             },
@@ -721,7 +735,7 @@ fun StarsAdminTab(vm: StarsAdminViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { grantOpen = false }) { Text("Cancel", color = colors.textSecondary) }
+                TextButton(enabled = !state.busy, onClick = { grantOpen = false }) { Text("Cancel", color = colors.textSecondary) }
             },
         )
     }

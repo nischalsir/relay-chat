@@ -54,8 +54,8 @@ sealed interface StartTarget {
     data class Conversation(val id: ConversationId, val message: MessageId?) : StartTarget
     /** [answer]: "Answer" was pressed on the notification. */
     data class Call(val id: CallId, val answer: Boolean = false) : StartTarget
-    /** From a shared Relay link. */
-    data class AddUser(val username: String) : StartTarget
+    /** From a shared Relay link. [referrer] is set when opened from an invite link (?ref=...). */
+    data class AddUser(val username: String, val referrer: String? = null) : StartTarget
     /** A friend request or answer. [requests] opens the Requests sub-tab directly. */
     data class Friends(val requests: Boolean = false) : StartTarget
     /** A new version was announced: the Updates page. */

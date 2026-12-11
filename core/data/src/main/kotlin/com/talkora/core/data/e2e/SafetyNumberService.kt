@@ -30,6 +30,8 @@ internal class SafetyNumberService(
 
     private fun key(kind: String, me: String, other: String) = "$kind:$me:$other"
 
+    private fun stateKey(me: String, other: String) = "$me:$other"
+
     private fun stored(me: String, other: String): SafetyState {
         val seen = prefs.getString(key(SEEN, me, other), null)
         return SafetyState(
@@ -38,11 +40,23 @@ internal class SafetyNumberService(
         )
     }
 
-    private fun publish(me: String, other: String) = states.update { it + (other to stored(me, other)) }
+    private fun publish(me: String, other: String) = states.update { it + (stateKey(me, other) to stored(me, other)) }
 
     override fun state(user: UserId): Flow<SafetyState> {
-        signedIn()?.let { me -> if (user.value !in states.value) publish(me, user.value) }
-        return states.map { it[user.value] ?: SafetyState() }
+        signedIn()?.let { me ->
+            val k = stateKey(me, user.value)
+            if (k !in states.value) publish(me, user.value)
+        }
+        return states.map { map ->
+            val me = signedIn() ?: return@map SafetyState()
+            map[stateKey(me, user.value)] ?: SafetyState()
+        }
+    }
+
+    /** Part of signing out: clears cached and persisted safety states so accounts never bleed into each other. */
+    fun clear() {
+        states.value = emptyMap()
+        prefs.edit().clear().apply()
     }
 
     /** The current code, noted as seen. */

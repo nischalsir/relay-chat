@@ -532,7 +532,7 @@ fun RestoreCard(offer: BackupOffer?, busy: Boolean, onRestore: (String, (Restore
     var gone by remember { mutableStateOf(false) }
     // The dialog outlives the card: after the last wrong PIN the offer is gone, but the dialog still says why.
     var last by remember { mutableStateOf(offer) }
-    if (offer != null) last = offer
+    LaunchedEffect(offer) { if (offer != null) last = offer }
 
     // The dialog closes at once and the restore carries on here; only a problem brings it back.
     fun restore(pin: String) {

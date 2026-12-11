@@ -62,6 +62,7 @@ import javax.inject.Inject
 @HiltViewModel
 class LocksViewModel @Inject constructor(private val locks: PrivacyLocks) : ViewModel() {
     val app: StateFlow<AppLockSetting> = locks.app
+    val lockedChats: StateFlow<Set<String>> = locks.chats
     fun setApp(setting: AppLockSetting) = locks.setApp(setting)
 }
 

@@ -564,7 +564,7 @@ fun VerifyEmailScreen(
     email: String,
     uiState: AuthUiState,
     onVerify: (String) -> Unit,
-    onResend: (onSent: () -> Unit) -> Unit,
+    onResend: (onDone: (sent: Boolean) -> Unit) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
 ) {
@@ -659,18 +659,17 @@ fun VerifyEmailScreen(
                 enabled = canResend,
                 onClick = {
                     resending = true
-                    onResend {
+                    onResend { sent ->
                         resending = false
-                        val now = System.currentTimeMillis()
-                        nowMillis = now
-                        resendState = ResendSchedule.recordSent(context, email, resendState, now)
+                        if (sent) {
+                            val now = System.currentTimeMillis()
+                            nowMillis = now
+                            resendState = ResendSchedule.recordSent(context, email, resendState, now)
+                        }
                     }
                 },
             )
         }
-    }
-    LaunchedEffect(uiState.loading) {
-        if (!uiState.loading && resending) resending = false
     }
 }
 

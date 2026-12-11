@@ -62,6 +62,11 @@
             </intent-filter>
         </activity>
         <activity-alias
+            android:name=".InternalLauncher"
+            android:enabled="true"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+        <activity-alias
             android:name=".MainActivityClassic"
             android:enabled="true"
             android:exported="true"

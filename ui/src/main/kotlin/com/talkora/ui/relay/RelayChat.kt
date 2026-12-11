@@ -243,7 +243,7 @@ class RelayViewModel @Inject constructor(private val relay: RelayService, privat
     fun startVerificationPlan(months: Int, done: () -> Unit = {}) = run(done = done) { relay.startVerificationPlan(months) }
     fun submitReceipt(request: String, file: Uri, transactionId: String, amount: String, note: String, done: () -> Unit) {
         val paid = amount.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-            raw.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return _state.update { s -> s.copy(error = "Check the amount.") }
+            raw.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return _state.update { s -> s.copy(error = "Check the amount.") }
         }
         run("Receipt sent. The Relay team will check it.", done) { relay.submitReceipt(request, file, transactionId, paid, note) }
     }
@@ -775,6 +775,16 @@ private fun WithdrawPart(
         val v = amount ?: 0.0
         return "$currency ${if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v)}"
     }
+    fun feeLabel(base: String, fee: Double): String {
+        if (card.gross <= 0.0 || fee <= 0.0) return base
+        val pct = kotlin.math.round((fee * 100.0 / card.gross) * 100.0) / 100.0
+        val pctStr = if (pct.isFinite() && pct % 1.0 == 0.0) {
+            "${pct.toLong()}%"
+        } else {
+            "%.2f".format(java.util.Locale.US, pct).trimEnd('0').trimEnd('.') + "%"
+        }
+        return "$base ($pctStr)"
+    }
 
     when (card.stage) {
         VerificationStage.APPROVED -> {
@@ -810,8 +820,8 @@ private fun WithdrawPart(
                     WithdrawFeeLine("Stars redeemed", "${card.stars} ★", colors.textPrimary)
                     if (card.gross > 0.0) WithdrawFeeLine("Gross amount", fmtMoney(card.gross), colors.textPrimary)
                     if (card.txFee > 0.0) WithdrawFeeLine("Transaction fee", "-${fmtMoney(card.txFee)}", colors.textSecondary)
-                    if (card.taxAmount > 0.0) WithdrawFeeLine("Tax (5%)", "-${fmtMoney(card.taxAmount)}", colors.textSecondary)
-                    if (card.platformFee > 0.0) WithdrawFeeLine("Platform fee (10%)", "-${fmtMoney(card.platformFee)}", colors.textSecondary)
+                    if (card.taxAmount > 0.0) WithdrawFeeLine(feeLabel("Tax", card.taxAmount), "-${fmtMoney(card.taxAmount)}", colors.textSecondary)
+                    if (card.platformFee > 0.0) WithdrawFeeLine(feeLabel("Platform fee", card.platformFee), "-${fmtMoney(card.platformFee)}", colors.textSecondary)
                     if (card.netAmount > 0.0) {
                         Spacer(Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -858,8 +868,8 @@ private fun WithdrawPart(
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         WithdrawFeeLine("Stars withdrawn", "${card.stars} ★", colors.textPrimary)
                         if (card.txFee > 0.0) WithdrawFeeLine("Transaction fee", "-${fmtMoney(card.txFee)}", colors.textSecondary)
-                        if (card.taxAmount > 0.0) WithdrawFeeLine("Tax (5%)", "-${fmtMoney(card.taxAmount)}", colors.textSecondary)
-                        if (card.platformFee > 0.0) WithdrawFeeLine("Platform fee (10%)", "-${fmtMoney(card.platformFee)}", colors.textSecondary)
+                        if (card.taxAmount > 0.0) WithdrawFeeLine(feeLabel("Tax", card.taxAmount), "-${fmtMoney(card.taxAmount)}", colors.textSecondary)
+                        if (card.platformFee > 0.0) WithdrawFeeLine(feeLabel("Platform fee", card.platformFee), "-${fmtMoney(card.platformFee)}", colors.textSecondary)
                         WithdrawFeeLine("Net to ${card.method}", fmtMoney(card.netAmount), esewaGreen, bold = true)
                     }
                 }

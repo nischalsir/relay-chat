@@ -41,6 +41,7 @@ internal class DeviceVoiceRecorder(
     private val context: Context,
     private val scope: CoroutineScope,
     private val folder: File = File(context.cacheDir, "voice"),
+    private val protectedFiles: () -> Set<String> = { emptySet() },
 ) : VoiceRecorder {
     private val _state = MutableStateFlow<RecorderState>(RecorderState.Idle)
     override val state: StateFlow<RecorderState> = _state
@@ -58,8 +59,11 @@ internal class DeviceVoiceRecorder(
         }
         reset(delete = true)
         val dir = folder.apply { mkdirs() }
-        // Sent ones were copied for sending long ago.
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
+        // Sent ones were copied for sending long ago; keep files still referenced by saved drafts.
+        val kept = runCatching { protectedFiles() }.getOrDefault(emptySet())
+        dir.listFiles()
+            ?.filter { it.path !in kept && System.currentTimeMillis() - it.lastModified() > RETENTION_MS }
+            ?.forEach { it.delete() }
         val id = UUID.randomUUID().toString()
         // Opus where the phone has it: speech sounds the same as AAC at twice the size, so it sends and arrives
         // twice as fast. Every phone that runs Relay plays it. A recorder that won't do Opus falls back to AAC.
@@ -71,28 +75,43 @@ internal class DeviceVoiceRecorder(
             }
         return try {
             made.start()
-            recorder = made
-            file = target
-            started = System.currentTimeMillis()
-            pausedAt = 0L
-            pausedFor = 0L
-            levels.clear()
-            _state.value = RecorderState.Recording(0, 0f)
-            meter = scope.launch {
-                while (isActive) {
-                    delay(80)
-                    if (pausedAt != 0L) continue
-                    val level = synchronized(this@DeviceVoiceRecorder) { recorder?.let { runCatching { it.maxAmplitude }.getOrDefault(0) } } ?: break
-                    val shown = sqrt(level / 32_767f).coerceIn(0f, 1f)
-                    val recent = synchronized(levels) { levels += shown; levels.takeLast(LIVE) }
-                    _state.value = RecorderState.Recording(elapsed(), shown, false, recent)
+            synchronized(this) {
+                recorder = made
+                file = target
+                started = System.currentTimeMillis()
+                pausedAt = 0L
+                pausedFor = 0L
+                synchronized(levels) { levels.clear() }
+                _state.value = RecorderState.Recording(0, 0f)
+                meter = scope.launch {
+                    while (isActive) {
+                        delay(80)
+                        val level = synchronized(this@DeviceVoiceRecorder) {
+                            val active = recorder ?: return@synchronized -1
+                            if (pausedAt != 0L) return@synchronized -2
+                            runCatching { active.maxAmplitude }.getOrDefault(0)
+                        }
+                        if (level == -1) break
+                        if (level == -2) continue
+                        val shown = sqrt(level / 32_767f).coerceIn(0f, 1f)
+                        val recent = synchronized(levels) { levels += shown; levels.takeLast(LIVE) }
+                        val elapsedMs = synchronized(this@DeviceVoiceRecorder) {
+                            if (recorder == null || pausedAt != 0L) -1L else elapsed()
+                        }
+                        if (elapsedMs < 0L) continue
+                        _state.value = RecorderState.Recording(elapsedMs, shown, false, recent)
+                    }
                 }
             }
             done
         } catch (e: Exception) {
             made.release()
             target.delete()
-            _state.value = RecorderState.Failed(AppError.Unknown)
+            synchronized(this) {
+                if (recorder === made) recorder = null
+                if (file === target) file = null
+                _state.value = RecorderState.Failed(AppError.Unknown)
+            }
             fail(AppError.Unknown)
         }
     }
@@ -136,20 +155,24 @@ internal class DeviceVoiceRecorder(
     override suspend fun stop(): AppResult<VoiceRecording> {
         val made: MediaRecorder
         val target: File
+        val length: Long
         synchronized(this) {
             made = recorder ?: return fail(AppError.NotFound)
             target = file ?: return fail(AppError.NotFound)
+            length = elapsed()
             recorder = null
+            meter?.cancel()
+            meter = null
         }
-        meter?.cancel()
-        val length = elapsed()
         val fine = runCatching { made.stop() }.isSuccess
         made.release()
         // A tap is not a message.
         if (!fine || length < MIN_MS) {
             target.delete()
-            file = null
-            _state.value = RecorderState.Idle
+            synchronized(this) {
+                if (file === target) file = null
+                _state.value = RecorderState.Idle
+            }
             return fail(AppError.InvalidInput("tooShort"))
         }
         val recording = VoiceRecording(Uri.fromFile(target), length, bars())
@@ -215,6 +238,7 @@ internal class DeviceVoiceRecorder(
         const val MAX_MS = 15 * 60 * 1000
         const val BARS = 48
         const val LIVE = 60
+        const val RETENTION_MS = 24L * 60 * 60 * 1000
     }
 }
 
@@ -236,6 +260,7 @@ internal class DeviceVoicePlayer(
      * Voice messages are often recorded quietly (and older ones were recorded through the call-tuned source), so
      * playback gets a loudness boost. LoudnessEnhancer limits the peaks, so loud messages do not clip.
      */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun boost(session: Int) {
         louder?.let { runCatching { it.release() } }
         louder = null
@@ -248,6 +273,7 @@ internal class DeviceVoicePlayer(
         }.getOrNull()
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun player(): ExoPlayer = player ?: ExoPlayer.Builder(context).build().also { made ->
         made.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
         boost(made.audioSessionId)

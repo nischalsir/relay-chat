@@ -649,6 +649,7 @@ internal object StoryArt {
         // Nothing changed: the video goes as it is.
         if (musicFile == null && !hasAnimatedMusic && overlay == null && !muted && !moved(draft) && part.first == 0L && part.last >= video.durationMs) return video.uri
         val target = withContext(Dispatchers.IO) { newFile(context, "mp4") }
+        val fileDurMs = if (musicFile != null) withContext(Dispatchers.IO) { audioDurationMs(musicFile) } else null
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { waiting ->
                 val clip = MediaItem.Builder().setUri(video.uri).setClippingConfiguration(
@@ -692,7 +693,6 @@ internal object StoryArt {
                     })
                     .build()
                 if (musicFile != null) {
-                    val fileDurMs = audioDurationMs(musicFile)
                     val videoDurMs = (part.last - part.first).coerceAtLeast(1_500L)
                     val audioStart = if (fileDurMs != null) {
                         musicStartMs.toLong().coerceIn(0L, (fileDurMs - 1_500L).coerceAtLeast(0L))
@@ -754,9 +754,9 @@ internal object StoryArt {
         onProgress: (Float) -> Unit,
     ): Uri? {
         val target = withContext(Dispatchers.IO) { newFile(context, "mp4") }
+        val fileDurMs = withContext(Dispatchers.IO) { audioDurationMs(musicFile) }
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { waiting ->
-                val fileDurMs = audioDurationMs(musicFile)
                 val safeClip = clipDurationMs.coerceIn(MIN_CLIP_MS, MAX_CLIP_MS)
                 val audioStart = if (fileDurMs != null) {
                     musicStartMs.toLong().coerceIn(0L, (fileDurMs - 1_500L).coerceAtLeast(0L))

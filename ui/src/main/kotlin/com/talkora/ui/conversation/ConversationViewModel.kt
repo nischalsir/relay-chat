@@ -64,6 +64,13 @@ object NoDrafts : com.talkora.core.contracts.Drafts {
     override fun setVoice(id: ConversationId, voice: com.talkora.core.contracts.VoiceRecording?) {}
 }
 
+object NoPrivacyLocks : com.talkora.core.contracts.PrivacyLocks {
+    override val app = MutableStateFlow(com.talkora.core.contracts.AppLockSetting(false, 0))
+    override val chats = MutableStateFlow(emptySet<String>())
+    override fun setApp(setting: com.talkora.core.contracts.AppLockSetting) {}
+    override fun setChatLocked(id: ConversationId, locked: Boolean) {}
+}
+
 object SharedPhoto {
     private var waiting: Triple<ConversationId, Uri, MessageKind>? = null
 
@@ -138,7 +145,11 @@ class ConversationViewModel @Inject constructor(
     private val linkPreviews: com.talkora.core.contracts.LinkPreviews,
     private val deviceLocation: com.talkora.core.contracts.DeviceLocation,
     private val drafts: com.talkora.core.contracts.Drafts = NoDrafts,
+    private val locks: com.talkora.core.contracts.PrivacyLocks = NoPrivacyLocks,
 ) : ViewModel() {
+
+    private val instanceToken = Any()
+    private val reactionSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     val conversationId: ConversationId = ConversationId(
         checkNotNull(savedStateHandle.get<String>("conversationId")) { "conversationId required" },
@@ -146,8 +157,14 @@ class ConversationViewModel @Inject constructor(
 
     private val localState = MutableStateFlow(LocalConversationState())
 
+    private data class OptimisticReaction(
+        val token: Long,
+        val reactions: Map<String, List<UserId>>,
+    )
+
     private data class LocalConversationState(
         val linkPreview: com.talkora.core.contracts.LinkPreview? = null,
+        val linkPreviewSourceUrl: String? = null,
         val linkPreviewLoading: Boolean = false,
         val dismissedLink: String? = null,
         val resolvedPreviews: Map<String, com.talkora.core.contracts.LinkPreview> = emptyMap(),
@@ -166,7 +183,7 @@ class ConversationViewModel @Inject constructor(
         val showAttachmentBar: Boolean = true,
         val snackbar: String? = null,
         val error: String? = null,
-        val optimisticReactions: Map<MessageId, Map<String, List<UserId>>> = emptyMap(),
+        val optimisticReactions: Map<MessageId, OptimisticReaction> = emptyMap(),
         val translations: Map<MessageId, TranslationResult> = emptyMap(),
         val translatingIds: Set<MessageId> = emptySet(),
     )
@@ -206,17 +223,33 @@ class ConversationViewModel @Inject constructor(
         .map { it.forwardingMessage != null }
         .distinctUntilChanged()
         .flatMapLatest { open ->
-            if (open) conversationRepository.observeInbox(archived = false) else flowOf(emptyList())
+            if (open) {
+                combine(
+                    conversationRepository.observeInbox(archived = false),
+                    locks.chats,
+                    com.talkora.core.contracts.AppLockState.chatsOpen,
+                ) { inbox, locked, chatsOpen ->
+                    if (chatsOpen) inbox else inbox.filterNot { it.id.value in locked }
+                }
+            } else {
+                flowOf(emptyList())
+            }
         }
 
     init {
+        activeOwner.set(instanceToken)
         activeConversation.set(conversationId)
         // A photo taken from the chat list, on its way to this chat.
         SharedPhoto.take(conversationId)?.let { (uri, kind) -> stageMedia(uri, kind, "") }
         // What was left unsent here last time.
         drafts.all.value[conversationId]?.let { draft ->
             if (draft.text.isNotBlank()) localState.update { it.copy(draftText = draft.text) }
-            draft.voice?.let { if (voiceRecorder.state.value is RecorderState.Idle) voiceRecorder.restore(it) }
+            draft.voice?.let {
+                if (voiceRecorder.state.value is RecorderState.Idle) {
+                    voiceRecorderOwner.set(instanceToken)
+                    voiceRecorder.restore(it)
+                }
+            }
         }
         viewModelScope.launch {
             localState.map { it.draftText }.distinctUntilChanged().collect { drafts.setText(conversationId, it) }
@@ -233,28 +266,34 @@ class ConversationViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         localState.value.openedOnce?.let(messageRepository::closeOnce)
-        activeConversation.set(null)
+        if (activeOwner.compareAndSet(instanceToken, null)) {
+            activeConversation.set(null)
+        }
         presenceRepository.setTyping(conversationId, false)
-        voicePlayer.stop()
+        if (voicePlayerOwner.compareAndSet(instanceToken, null)) {
+            voicePlayer.stop()
+        }
         drafts.setText(conversationId, localState.value.draftText)
         // A voice message being recorded is kept as a draft without blocking the main thread onCleared().
-        if (voiceRecorder.state.value is RecorderState.Recording) {
-            val convId = conversationId
-            val rec = voiceRecorder
-            val draftStore = drafts
-            cleanupScope.launch {
-                val stopped = rec.stop()
-                val recorded = (stopped as? AppResult.Success)?.value
-                    ?: (rec.state.value as? RecorderState.Recorded)?.recording
-                if (recorded != null) {
-                    draftStore.setVoice(convId, recorded)
-                    rec.handOff()
+        if (voiceRecorderOwner.compareAndSet(instanceToken, null)) {
+            if (voiceRecorder.state.value is RecorderState.Recording) {
+                val convId = conversationId
+                val rec = voiceRecorder
+                val draftStore = drafts
+                cleanupScope.launch {
+                    val stopped = rec.stop()
+                    val recorded = (stopped as? AppResult.Success)?.value
+                        ?: (rec.state.value as? RecorderState.Recorded)?.recording
+                    if (recorded != null) {
+                        draftStore.setVoice(convId, recorded)
+                        rec.handOff()
+                    }
                 }
-            }
-        } else {
-            (voiceRecorder.state.value as? RecorderState.Recorded)?.let {
-                drafts.setVoice(conversationId, it.recording)
-                voiceRecorder.handOff()
+            } else {
+                (voiceRecorder.state.value as? RecorderState.Recorded)?.let {
+                    drafts.setVoice(conversationId, it.recording)
+                    voiceRecorder.handOff()
+                }
             }
         }
     }
@@ -307,7 +346,7 @@ class ConversationViewModel @Inject constructor(
         } else {
             thread.page.copy(
                 messages = thread.page.messages.map { m ->
-                    val reactionOverride = local.optimisticReactions[m.id]
+                    val reactionOverride = local.optimisticReactions[m.id]?.reactions
                     val fallbackPreview = if (m.preview == null && m.content is MessageContent.Text) {
                         extractPreviewUrl(MessageEffect.strip((m.content as MessageContent.Text).text))
                             ?.let { url -> local.resolvedPreviews[url] }
@@ -424,18 +463,24 @@ class ConversationViewModel @Inject constructor(
         if (url == null) {
             previewJob?.cancel()
             if (shown != null || localState.value.linkPreviewLoading) {
-                localState.update { it.copy(linkPreview = null, linkPreviewLoading = false) }
+                localState.update { it.copy(linkPreview = null, linkPreviewSourceUrl = null, linkPreviewLoading = false) }
             }
             return
         }
-        if (url == shown?.url || url == localState.value.dismissedLink) return
+        if (url == localState.value.linkPreviewSourceUrl || url == shown?.url || url == localState.value.dismissedLink) return
         previewJob?.cancel()
         localState.update { it.copy(linkPreviewLoading = true) }
         previewJob = viewModelScope.launch {
             kotlinx.coroutines.delay(300)
             val found = runCatching { linkPreviews.fetch(url) }.getOrNull()
-            if (localState.value.draftText.contains(url)) {
-                localState.update { it.copy(linkPreview = found, linkPreviewLoading = false) }
+            if (extractDraftHttpsUrl(localState.value.draftText) == url) {
+                localState.update {
+                    it.copy(
+                        linkPreview = found,
+                        linkPreviewSourceUrl = if (found != null) url else null,
+                        linkPreviewLoading = false,
+                    )
+                }
             } else {
                 localState.update { it.copy(linkPreviewLoading = false) }
             }
@@ -444,8 +489,12 @@ class ConversationViewModel @Inject constructor(
 
     fun dismissLinkPreview() {
         previewJob?.cancel()
-        val activeUrl = localState.value.linkPreview?.url ?: extractDraftHttpsUrl(localState.value.draftText)
-        localState.update { it.copy(dismissedLink = activeUrl, linkPreview = null, linkPreviewLoading = false) }
+        val activeUrl = localState.value.linkPreviewSourceUrl
+            ?: extractDraftHttpsUrl(localState.value.draftText)
+            ?: localState.value.linkPreview?.url
+        localState.update {
+            it.copy(dismissedLink = activeUrl, linkPreview = null, linkPreviewSourceUrl = null, linkPreviewLoading = false)
+        }
     }
 
     private var locateJob: kotlinx.coroutines.Job? = null
@@ -547,9 +596,16 @@ class ConversationViewModel @Inject constructor(
         if (trimmed.isEmpty()) return
         val editing = state.editingMessage
         val replyId = state.replyingTo?.id
-        val readyPreview = state.linkPreview?.takeIf { trimmed.contains(it.url) }
+        val detectedUrl = extractDraftHttpsUrl(trimmed)
+        val readyPreview = if (editing == null && detectedUrl != null && detectedUrl != state.dismissedLink) {
+            state.linkPreview?.takeIf {
+                state.linkPreviewSourceUrl == detectedUrl || trimmed.contains(it.url)
+            }
+        } else {
+            null
+        }
         val pendingUrl = if (editing == null && readyPreview == null) {
-            extractDraftHttpsUrl(trimmed)?.takeIf { it != state.dismissedLink }
+            detectedUrl?.takeIf { it != state.dismissedLink }
         } else {
             null
         }
@@ -560,6 +616,7 @@ class ConversationViewModel @Inject constructor(
                 replyingTo = null,
                 editingMessage = null,
                 linkPreview = null,
+                linkPreviewSourceUrl = null,
                 linkPreviewLoading = false,
                 dismissedLink = null,
             )
@@ -571,12 +628,18 @@ class ConversationViewModel @Inject constructor(
                 // If user pasted a link and tapped Send quickly, fetch the preview briefly before queuing.
                 kotlinx.coroutines.withTimeoutOrNull(2_500L) {
                     runCatching { linkPreviews.fetch(pendingUrl) }.getOrNull()
-                }?.takeIf { trimmed.contains(it.url) }
+                }
             } else {
                 null
             }
             val res = if (editing != null) {
-                messageRepository.edit(conversationId, editing.id, trimmed)
+                val originalEffect = MessageEffect.of(editing)
+                val editedText = if (originalEffect != null) {
+                    MessageEffect.encode(MessageEffect.strip(trimmed), originalEffect)
+                } else {
+                    trimmed
+                }
+                messageRepository.edit(conversationId, editing.id, editedText)
             } else {
                 messageRepository.sendText(conversationId, trimmed, replyId, preview)
             }
@@ -621,13 +684,19 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun startEdit(message: Message) {
-        val text = (message.content as? com.talkora.core.contracts.MessageContent.Text)?.text ?: return
-        if (StoryReplyCodec.parse(text) != null || RelayPoll.parse(text) != null) return
+        val raw = (message.content as? com.talkora.core.contracts.MessageContent.Text)?.text ?: return
+        val clean = MessageEffect.strip(raw)
+        if (
+            StoryReplyCodec.parse(clean) != null ||
+            RelayPoll.parse(clean) != null ||
+            com.talkora.ui.wallet.RelayGiftMessage.parse(clean) != null ||
+            com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null
+        ) return
         localState.update {
             it.copy(
                 editingMessage = message,
                 replyingTo = null,
-                draftText = text,
+                draftText = clean,
                 selectedIds = emptySet(),
             )
         }
@@ -661,18 +730,29 @@ class ConversationViewModel @Inject constructor(
 
     fun react(message: Message, emoji: String) {
         val myId = uiState.value.myUserId
-        val alreadyReacted = myId != null && message.reactions[emoji]?.contains(myId) == true
+        val isPoll = (message.content as? MessageContent.Text)?.text?.let { RelayPoll.parse(it) != null } == true
+        val isPollVote = isPoll && emoji in RelayPoll.OPTION_KEYS
+        val baseReactions = localState.value.optimisticReactions[message.id]?.reactions ?: message.reactions
+        val alreadyReacted = myId != null && baseReactions[emoji]?.contains(myId) == true
+        val token = reactionSeq.incrementAndGet()
         if (myId != null) {
             val updated = buildMap<String, List<UserId>> {
-                message.reactions.forEach { (k, users) ->
-                    val cleaned = users.filterNot { it == myId }
+                baseReactions.forEach { (k, users) ->
+                    val shouldStrip = if (isPoll) {
+                        if (isPollVote) k in RelayPoll.OPTION_KEYS else k !in RelayPoll.OPTION_KEYS
+                    } else {
+                        true
+                    }
+                    val cleaned = if (shouldStrip) users.filterNot { it == myId } else users
                     if (cleaned.isNotEmpty()) put(k, cleaned)
                 }
                 if (!alreadyReacted) {
                     put(emoji, get(emoji).orEmpty() + myId)
                 }
             }
-            localState.update { it.copy(optimisticReactions = it.optimisticReactions + (message.id to updated)) }
+            localState.update {
+                it.copy(optimisticReactions = it.optimisticReactions + (message.id to OptimisticReaction(token, updated)))
+            }
         }
         viewModelScope.launch {
             val res = messageRepository.react(
@@ -680,7 +760,13 @@ class ConversationViewModel @Inject constructor(
                 message.id,
                 if (alreadyReacted) null else emoji,
             )
-            localState.update { it.copy(optimisticReactions = it.optimisticReactions - message.id) }
+            localState.update { state ->
+                if (state.optimisticReactions[message.id]?.token == token) {
+                    state.copy(optimisticReactions = state.optimisticReactions - message.id)
+                } else {
+                    state
+                }
+            }
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
         }
     }
@@ -821,19 +907,27 @@ class ConversationViewModel @Inject constructor(
         // Already playing in its bubble: pause and go on, but never from the start again.
         if (local.onceVoiceId == message.id) {
             val file = local.openedOnce?.file ?: return
-            if (voicePlayer.state.value.playing) voicePlayer.pause() else voicePlayer.playFile(message.id, file)
+            if (voicePlayer.state.value.playing) {
+                voicePlayer.pause()
+            } else {
+                voicePlayerOwner.set(instanceToken)
+                voicePlayer.playFile(message.id, file)
+            }
             return
         }
         if (local.openingOnce) return
+        if (local.openedOnce != null) closeOnce()
         localState.update { it.copy(openingOnce = true) }
         viewModelScope.launch {
             when (val opened = messageRepository.openOnce(conversationId, message.id)) {
                 is AppResult.Success -> if (opened.value.voice) {
-                    localState.value.openedOnce?.let(messageRepository::closeOnce)
+                    if (localState.value.openedOnce != null) closeOnce()
                     localState.update { it.copy(openedOnce = opened.value, onceVoiceId = message.id, openingOnce = false) }
+                    voicePlayerOwner.set(instanceToken)
                     voicePlayer.playFile(message.id, opened.value.file)
                 } else {
-                    localState.update { it.copy(openedOnce = opened.value, openingOnce = false) }
+                    if (localState.value.openedOnce != null) closeOnce()
+                    localState.update { it.copy(openedOnce = opened.value, onceVoiceId = null, openingOnce = false) }
                 }
                 is AppResult.Failure -> localState.update { it.copy(error = opened.error.toUserMessage(), openingOnce = false) }
             }
@@ -900,9 +994,13 @@ class ConversationViewModel @Inject constructor(
 
     fun startVoiceRecording() {
         voicePlayer.stop()
+        voiceRecorderOwner.set(instanceToken)
         viewModelScope.launch {
             val res = voiceRecorder.start()
-            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+            if (res is AppResult.Failure) {
+                voiceRecorderOwner.compareAndSet(instanceToken, null)
+                localState.update { it.copy(error = res.error.toUserMessage()) }
+            }
         }
     }
 
@@ -930,6 +1028,7 @@ class ConversationViewModel @Inject constructor(
             }
             voicePlayer.stop()
             voiceRecorder.handOff()
+            voiceRecorderOwner.compareAndSet(instanceToken, null)
             drafts.setVoice(conversationId, null)
             localState.update { it.copy(replyingTo = null) }
             val res = messageRepository.sendVoice(conversationId, recording, replyId, once)
@@ -947,6 +1046,7 @@ class ConversationViewModel @Inject constructor(
     fun cancelVoiceRecording() {
         voicePlayer.stop()
         voiceRecorder.cancel()
+        voiceRecorderOwner.compareAndSet(instanceToken, null)
         drafts.setVoice(conversationId, null)
     }
 
@@ -956,6 +1056,7 @@ class ConversationViewModel @Inject constructor(
         if (pb.messageId == null && pb.playing) {
             voicePlayer.pause()
         } else {
+            voicePlayerOwner.set(instanceToken)
             voicePlayer.preview(recorded)
         }
     }
@@ -965,6 +1066,7 @@ class ConversationViewModel @Inject constructor(
         val replyId = localState.value.replyingTo?.id
         voicePlayer.stop()
         voiceRecorder.handOff()
+        voiceRecorderOwner.compareAndSet(instanceToken, null)
         drafts.setVoice(conversationId, null)
         localState.update { it.copy(replyingTo = null) }
         viewModelScope.launch {
@@ -978,6 +1080,7 @@ class ConversationViewModel @Inject constructor(
         if (pb.messageId == messageId && pb.playing) {
             voicePlayer.pause()
         } else {
+            voicePlayerOwner.set(instanceToken)
             voicePlayer.play(messageId, ref)
         }
     }
@@ -1080,6 +1183,9 @@ class ConversationViewModel @Inject constructor(
     }
 
     private companion object {
+        val activeOwner = java.util.concurrent.atomic.AtomicReference<Any?>(null)
+        val voicePlayerOwner = java.util.concurrent.atomic.AtomicReference<Any?>(null)
+        val voiceRecorderOwner = java.util.concurrent.atomic.AtomicReference<Any?>(null)
         val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val HTTPS_URL_REGEX = Regex("""https://[^\s<>"]+""")
         val ANY_URL_REGEX = Regex("""(?:https?://|www\.)[^\s<>"]+""", RegexOption.IGNORE_CASE)

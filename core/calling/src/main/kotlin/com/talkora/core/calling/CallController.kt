@@ -12,6 +12,7 @@ import com.talkora.core.contracts.CallState
 import com.talkora.core.contracts.UserId
 import com.talkora.core.data.CallHint
 import com.talkora.core.data.attempt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +38,7 @@ import org.webrtc.PeerConnection
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /** Sound: routes, focus and ringing. */
 internal interface CallAudio {
@@ -116,9 +118,12 @@ internal class CallController(
         var lastAlive = 0L
         var micMuted = false
         var cameraOn = video
+        var ringing: Job? = null
         var recovery: Job? = null
         var connecting: Job? = null
         var quality: Job? = null
+        val offerSent = CompletableDeferred<Unit>()
+        val pendingSealed = mutableListOf<Signal>()
         var over = false
     }
 
@@ -193,7 +198,8 @@ internal class CallController(
         }
         audio.start(video)
         audio.ringback()
-        _current.value?.let(platform::show)
+        showPlatform(call)
+        startRingingTimeout(call)
         call.scope.launch { watch(call) }
         call.scope.launch { connect(call) }
         AppResult.Success(id)
@@ -206,11 +212,11 @@ internal class CallController(
         // Still ringing: the person can allow it and try again.
         platform.missingPermission(call.video)?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
         call.accepted = true
+        call.ringing?.cancel()
         audio.quiet()
-        platform.clear()
         audio.start(call.video)
         change(call) { it.copy(phase = CallPhase.CONNECTING, cameraOn = call.video) }
-        _current.value?.let(platform::show)
+        showPlatform(call)
         when (val result = attempt { server.accept(id.value, device) }) {
             is AppResult.Success -> {
                 if (call.over) return@withContext AppResult.Failure(AppError.NotFound)
@@ -263,24 +269,27 @@ internal class CallController(
     override fun startScreenShare(permissionData: android.content.Intent) = onCall { call ->
         val session = call.session ?: return@onCall
         // Android 14+ requires the foreground service to declare mediaProjection BEFORE getMediaProjection().
-        _current.value?.let { platform.show(it.copy(video = true, screenSharing = true)) }
+        showPlatform(call) { it.copy(video = true, screenSharing = true) }
         platform.awaitScreenShareReady()
+        if (call.over || call.session !== session) return@onCall
         val started = withContext(Dispatchers.IO) {
             session.startScreenShare(permissionData) { stopScreenShare() }
         }
+        if (call.over) return@onCall
         if (started) {
             call.video = true
             change(call) { it.copy(video = true, screenSharing = true) }
         } else {
-            _current.value?.let(platform::show)
+            showPlatform(call)
         }
     }
 
     override fun stopScreenShare() = onCall { call ->
         val session = call.session ?: return@onCall
         withContext(Dispatchers.IO) { session.stopScreenShare() }
+        if (call.over) return@onCall
         change(call) { it.copy(screenSharing = false) }
-        _current.value?.let(platform::show)
+        showPlatform(call)
     }
 
     /** An audio call becomes a video call: the camera comes on, and the sound moves to the speaker. */
@@ -290,13 +299,14 @@ internal class CallController(
         call.video = true
         call.cameraOn = true
         withContext(Dispatchers.IO) { session.setCamera(true) }
+        if (call.over) return
         if (audio.routes.value.current == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
         change(call) { it.copy(video = true, cameraOn = session.cameraWorks) }
-        _current.value?.let(platform::show)
+        showPlatform(call)
     }
 
     override fun switchCamera() = onCall { call ->
-        call.session?.switchCamera { front -> scope.launch(thread) { change(call) { it.copy(frontCamera = front) } } }
+        call.session?.switchCamera { front -> call.scope.launch { change(call) { it.copy(frontCamera = front) } } }
     }
 
     override fun setAudioRoute(route: AudioRoute) = audio.select(route)
@@ -329,7 +339,19 @@ internal class CallController(
     }
 
     private fun onCall(block: suspend (Active) -> Unit) {
-        scope.launch(thread) { active?.takeIf { !it.over }?.let { block(it) } }
+        scope.launch(thread) {
+            val call = active?.takeIf { !it.over } ?: return@launch
+            call.scope.launch {
+                if (!call.over) block(call)
+            }
+        }
+    }
+
+    private fun showPlatform(call: Active, transform: (CallState) -> CallState = { it }) {
+        if (call.over) return
+        _current.value?.takeIf { it.id == call.id && it.phase != CallPhase.ENDED }?.let {
+            platform.show(transform(it))
+        }
     }
 
     // Incoming ---------------------------------------------------------------------------------------
@@ -352,6 +374,7 @@ internal class CallController(
                 if (!shown && state?.id == call.id && state.phase == CallPhase.INCOMING_RINGING) platform.showIncoming(state)
             }
         }
+        startRingingTimeout(call)
         call.scope.launch { watch(call) }
     }
 
@@ -379,6 +402,7 @@ internal class CallController(
             card.ended -> finish(call, outcome(card), tell = false)
             card.accepted && call.outgoing && !call.accepted -> {
                 call.accepted = true
+                call.ringing?.cancel()
                 audio.quiet()
                 startConnecting(call)
                 change(call) { if (it.phase == CallPhase.OUTGOING_RINGING) it.copy(phase = CallPhase.CONNECTING) else it }
@@ -403,12 +427,28 @@ internal class CallController(
     }
 
     private suspend fun receive(call: Active, session: RtcSession, signal: Signal) {
+        if (!call.outgoing && call.key == null) {
+            val parsed = SealedSignals.parse(signal.payload)
+            if (parsed != null && parsed.wrap == null) {
+                if (call.pendingSealed.size < MAX_PENDING_SEALED) call.pendingSealed += signal
+                return
+            }
+        }
+        val hadKey = call.key != null
         val payload = opened(call, signal) ?: return
         when (signal.kind) {
             "offer" -> if (!call.outgoing) sendUntilDone(call, "answer", session.answer(payload))
             "answer" -> if (call.outgoing) session.answered(payload)
             "candidate" -> session.candidates(callJson.decodeFromString(ListSerializer(CandidateInfo.serializer()), payload))
             "restart" -> if (call.outgoing) sendUntilDone(call, "offer", session.offer(restart = true))
+        }
+        if (!hadKey && call.key != null && call.pendingSealed.isNotEmpty() && !call.over) {
+            val buffered = call.pendingSealed.toList()
+            call.pendingSealed.clear()
+            for (early in buffered) {
+                if (call.over) break
+                attempt { receive(call, session, early) }
+            }
         }
     }
 
@@ -442,39 +482,46 @@ internal class CallController(
     private suspend fun connect(call: Active) {
         val servers = server.iceServers()
         if (call.over) return
-        val session = try {
-            withContext(Dispatchers.IO) { newSession(servers, call.video) }
-        } catch (_: RuntimeException) {
-            finish(call, CallOutcome.FAILED, tell = true)
-            return
-        }
-        if (call.over) {
-            withContext(NonCancellable + Dispatchers.IO) { session.close() }
-            return
-        }
-        // Before any setup is made: the caller's key, locked for the other person's phones.
-        if (call.outgoing && call.key == null) {
-            sealing.start(call.peer)?.let { (key, wrap) ->
-                call.key = key
-                call.wrap = wrap
-            }
-            if (call.over) {
-                withContext(NonCancellable + Dispatchers.IO) { session.close() }
+        val created = AtomicReference<RtcSession?>(null)
+        try {
+            val session = try {
+                withContext(Dispatchers.IO) {
+                    newSession(servers, call.video).also(created::set)
+                }
+            } catch (_: RuntimeException) {
+                finish(call, CallOutcome.FAILED, tell = true)
                 return
             }
-        }
-        call.session = session
-        _session.value = session
-        applyMic(call)
-        if (call.video) withContext(Dispatchers.IO) { session.setCamera(call.cameraOn) }
-        call.scope.launch { listen(call, session) }
-        if (call.outgoing) {
-            when (val offer = attempt { session.offer(restart = false) }) {
-                is AppResult.Success -> sendUntilDone(call, "offer", offer.value)
-                is AppResult.Failure -> finish(call, CallOutcome.FAILED, tell = true)
+            if (call.over) return
+            // Before any setup is made: the caller's key, locked for the other person's phones.
+            if (call.outgoing && call.key == null) {
+                sealing.start(call.peer)?.let { (key, wrap) ->
+                    call.key = key
+                    call.wrap = wrap
+                }
+                if (call.over) return
+            }
+            call.session = session
+            created.set(null) // Ownership transferred to call.session (closed by finish()).
+            _session.value = session
+            applyMic(call)
+            if (call.video) withContext(Dispatchers.IO) { session.setCamera(call.cameraOn) }
+            call.scope.launch { listen(call, session) }
+            if (call.outgoing) {
+                when (val offer = attempt { session.offer(restart = false) }) {
+                    is AppResult.Success -> {
+                        sendUntilDone(call, "offer", offer.value)
+                        call.offerSent.complete(Unit)
+                    }
+                    is AppResult.Failure -> finish(call, CallOutcome.FAILED, tell = true)
+                }
+            }
+            call.wake.trySend(Unit)
+        } finally {
+            created.getAndSet(null)?.let { orphan ->
+                withContext(NonCancellable + Dispatchers.IO) { orphan.close() }
             }
         }
-        call.wake.trySend(Unit)
     }
 
     private suspend fun listen(call: Active, session: RtcSession) {
@@ -492,6 +539,7 @@ internal class CallController(
                         }
                     }
                     call.scope.launch {
+                        if (call.outgoing) call.offerSent.await()
                         sendUntilDone(
                             call, "candidate", callJson.encodeToString(ListSerializer(CandidateInfo.serializer()), batch),
                         )
@@ -534,12 +582,13 @@ internal class CallController(
             }
             is RtcEvent.Connection -> when (event.state) {
                 PeerConnection.PeerConnectionState.CONNECTED -> {
+                    call.ringing?.cancel()
                     call.recovery?.cancel()
                     call.connecting?.cancel()
                     call.accepted = true
                     audio.quiet()
                     change(call) { it.copy(phase = CallPhase.ACTIVE, connectedAt = it.connectedAt ?: Instant.now(), canAddVideo = session.canSendVideo) }
-                    _current.value?.let(platform::show)
+                    showPlatform(call)
                     call.quality?.cancel()
                     call.quality = call.scope.launch { monitorQuality(call, session) }
                 }
@@ -584,6 +633,17 @@ internal class CallController(
         call.connecting = call.scope.launch {
             delay(CONNECT_MS)
             if (_current.value?.connectedAt == null) finish(call, CallOutcome.FAILED, tell = true)
+        }
+    }
+
+    private fun startRingingTimeout(call: Active) {
+        if (call.ringing != null) return
+        call.ringing = call.scope.launch {
+            delay(RING_MS)
+            val phase = _current.value?.takeIf { it.id == call.id }?.phase
+            if (!call.over && (phase == CallPhase.INCOMING_RINGING || phase == CallPhase.OUTGOING_RINGING)) {
+                finish(call, CallOutcome.MISSED, tell = call.outgoing)
+            }
         }
     }
 
@@ -668,10 +728,12 @@ internal class CallController(
     companion object {
         private const val POLL_MS = 2_500L
         private const val ALIVE_MS = 20_000L
+        private const val RING_MS = 50_000L
         private const val CONNECT_MS = 30_000L
         private const val RECOVER_MS = 30_000L
         private const val SHOW_END_MS = 1_800L
         private const val VIEW_RELEASE_MS = 300L
+        private const val MAX_PENDING_SEALED = 64
 
         fun outcome(card: CallCard): CallOutcome =
             CallOutcome.entries.firstOrNull { it.name.equals(card.outcome, ignoreCase = true) } ?: CallOutcome.FAILED

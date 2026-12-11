@@ -23,6 +23,7 @@ function r2() {
 
 // The database's own words for what went wrong.
 function refusal(message: string | undefined): Response {
+  if (message?.includes('already_done')) return fail(400, 'invalid_media')
   for (const code of ['invalid_media', 'too_large']) if (message?.includes(code)) return fail(400, code)
   if (message?.includes('gone')) return fail(410, 'gone')
   if (message?.includes('not_found')) return fail(403, 'not_allowed')

@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.talkora.core.contracts.AppLockState
@@ -100,9 +102,22 @@ internal tailrec fun Context.findActivity(): FragmentActivity? = when (this) {
 
 /** Covers the whole app while it is locked. Calls still show over it. */
 @Composable
-fun AppLockGate(locked: Boolean, onUnlocked: () -> Unit) {
+fun AppLockGate(locked: Boolean, overDialogs: Boolean = true, onUnlocked: () -> Unit) {
     BackHandler(enabled = locked) {}
-    AnimatedVisibility(locked, enter = fadeIn(), exit = fadeOut()) {
+    if (locked && overDialogs) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            LockedCover("Relay is locked", "Unlock to see your chats.", onUnlocked, forApp = true)
+        }
+    }
+    AnimatedVisibility(locked && !overDialogs, enter = fadeIn(), exit = fadeOut()) {
         LockedCover("Relay is locked", "Unlock to see your chats.", onUnlocked, forApp = true)
     }
 }

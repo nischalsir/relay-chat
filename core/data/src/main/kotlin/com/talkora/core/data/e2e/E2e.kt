@@ -2,8 +2,10 @@ package com.talkora.core.data.e2e
 
 import android.util.Base64
 import java.io.File
+import java.io.IOException
 import com.talkora.core.data.LocalDatabase
 import com.talkora.core.data.MessageRow
+import com.talkora.core.data.ServerCodeException
 import io.github.jan.supabase.exceptions.RestException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,8 +18,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.InvalidMessageException
+import org.signal.libsignal.protocol.NoSessionException
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -173,7 +178,8 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             if (wirePreview != null) put("preview", wirePreview)
         }
         val files = previewPath?.let { buildJsonObject { put("preview_path", it) } }
-        val card = send(row, content, files) ?: return null
+        val card = send(row, content, files)
+            ?: throw if (isGroup(row.conversationId)) ServerCodeException("encrypted_only") else IOException("e2e_send_failed")
         if (wirePreview != null) remember(fileKeysOf(null, wirePreview))
         val savedPreview = if (wirePreview != null && previewJson["local_image"] != null) {
             buildJsonObject {
@@ -195,17 +201,21 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     /** Whether a message to this chat would go out encrypted now (sending is on, and the other person has keys). */
     suspend fun willEncrypt(conversation: String): Boolean {
         if (!sending) return false
-        val local = io { dao.local() } ?: return false
-        val people = peopleOf(conversation, local.userId) ?: return false
         val chat = chats.conversation(conversation)
         // Stories use membership-gated authenticated media so they remain viewable after logout/login.
         if (chat?.story == true) return false
         // A group is always encrypted: everyone in it has an app that can.
         if (chat?.group == true) return true
+        val local = io { dao.local() } ?: throw IOException("e2e keys not ready")
+        val people = peopleOf(conversation, local.userId) ?: return false
         // Only when every phone in the chat can open what is sent; otherwise it goes the old way until they update.
-        val devices = runCatching { remote.devicesOf(people) }.getOrNull() ?: return false
+        // Do not swallow RPC/network errors: transient failures must retry rather than downgrading to plaintext.
+        val devices = remote.devicesOf(people)
         return devices.any { it.userId != local.userId } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
     }
+
+    /** Whether [conversation] is a group chat (which must never fall back to plaintext). */
+    suspend fun isGroup(conversation: String): Boolean = chats.conversation(conversation)?.group == true
 
     /** People in a story chat (not me) with no phone that can show stories; null if that can't be told now. */
     suspend fun withoutStories(conversation: String): List<String>? {
@@ -241,8 +251,10 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
      */
     suspend fun send(row: MessageRow, content: JsonObject, files: JsonObject?): com.talkora.core.data.MessageCard? = lock.withLock {
         if (!sending) return@withLock null
-        val local = io { dao.local() } ?: return@withLock null
-        val store = io { storeFor(local) } ?: return@withLock null
+        val chat = chats.conversation(row.conversationId)
+        val group = chat?.group == true
+        val local = io { dao.local() } ?: throw IOException("e2e keys not ready")
+        val store = io { storeFor(local) } ?: throw IOException("e2e keys not ready")
         val members = peopleOf(row.conversationId, local.userId) ?: return@withLock null
         val plain = content.toString().toByteArray()
         repeat(2) { attempt ->
@@ -253,13 +265,13 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             } catch (e: RestException) {
                 val m = e.message.orEmpty()
                 when {
-                    "no_keys" in m -> return@withLock null
+                    "no_keys" in m -> if (group) throw ServerCodeException("encrypted_only") else return@withLock null
                     "devices_changed" in m && attempt == 0 -> Unit
                     else -> throw e
                 }
             }
         }
-        null
+        if (group) throw ServerCodeException("encrypted_only") else throw IOException("devices_changed")
     }
 
     /**
@@ -376,19 +388,33 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         val envelopes = remote.envelopes(local.deviceId, (waiting + edits).map { it.id }).associateBy { it.messageId }
         val opened = mutableListOf<String>()
         val unopened = mutableListOf<String>()
+        val brokenSessions = mutableSetOf<SignalProtocolAddress>()
+        val workingSessions = mutableSetOf<SignalProtocolAddress>()
         for (row in edits) {
             val e = envelopes[row.id] ?: continue
             val sender = e.senderId ?: row.senderId ?: continue
+            val senderDevice = e.senderDevice
+            var duplicate = false
             val plain = io {
-                runCatching { decrypt(store, sender, e) }.onFailure {
-                    if (e.senderDevice != null) store.deleteSession(SignalProtocolAddress(sender, e.senderDevice))
+                runCatching { decrypt(store, sender, e) }.onFailure { err ->
+                    when (err) {
+                        is DuplicateMessageException -> duplicate = true
+                        is InvalidMessageException, is NoSessionException ->
+                            if (senderDevice != null) brokenSessions += SignalProtocolAddress(sender, senderDevice)
+                    }
                 }.getOrNull()
             }
-            val content = plain?.let { runCatching { Json.parseToJsonElement(it.decodeToString()).jsonObject }.getOrNull() }
-            if (content?.get("edit")?.jsonPrimitive?.contentOrNull == "true" || content?.get("edit")?.toString() == "true") {
-                content["text"]?.jsonPrimitive?.contentOrNull?.let { chats.editedHere(row.id, it) }
+            if (plain != null) {
+                if (senderDevice != null) workingSessions += SignalProtocolAddress(sender, senderDevice)
+                val content = runCatching { Json.parseToJsonElement(plain.decodeToString()).jsonObject }.getOrNull()
+                if (content?.get("edit")?.jsonPrimitive?.contentOrNull == "true" || content?.get("edit")?.toString() == "true") {
+                    content["text"]?.jsonPrimitive?.contentOrNull?.let { chats.editedHere(row.id, it) }
+                }
+                opened += row.id
+            } else if (duplicate) {
+                // Already decrypted on an earlier pass whose ack failed: retire the stale envelope without dropping the session.
+                opened += row.id
             }
-            if (plain != null) opened += row.id
         }
         for (row in waiting) {
             // Scheduled from this phone: the server has no envelope for it here, but this phone kept what it said.
@@ -401,13 +427,18 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             }
             val e = envelopes[row.id]
             val sender = e?.senderId ?: row.senderId
-            val plain = if (e == null || sender == null || e.senderDevice == null) null else io {
-                runCatching { decrypt(store, sender, e) }.onFailure {
-                    // A broken session is dropped, so the next message starts a fresh one.
-                    store.deleteSession(SignalProtocolAddress(sender, e.senderDevice))
+            val senderDevice = e?.senderDevice
+            val plain = if (e == null || sender == null || senderDevice == null) null else io {
+                runCatching { decrypt(store, sender, e) }.onFailure { err ->
+                    when (err) {
+                        is DuplicateMessageException -> Unit // Message key already consumed; keep the live session intact.
+                        is InvalidMessageException, is NoSessionException ->
+                            brokenSessions += SignalProtocolAddress(sender, senderDevice)
+                    }
                 }.getOrNull()
             }
             if (plain != null) {
+                if (sender != null && senderDevice != null) workingSessions += SignalProtocolAddress(sender, senderDevice)
                 val content = runCatching { Json.parseToJsonElement(plain.decodeToString()).jsonObject }.getOrNull()
                 val type = typeOf(content)
                 val media = content?.get("media") as? JsonObject
@@ -425,6 +456,9 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
                 if (row.e2eTries in 1 until MessageRow.E2E_LOST) unopened += row.id
             }
         }
+        // Defer session resets until the batch finishes, and never drop a session that decrypted another message cleanly.
+        val toReset = brokenSessions - workingSessions
+        if (toReset.isNotEmpty()) io { toReset.forEach { store.deleteSession(it) } }
         if (opened.isNotEmpty()) remote.ack(local.deviceId, opened)
         // Sent before this phone was set up, and no phone that had it is left: say so instead of waiting forever.
         if (unopened.isNotEmpty()) {
@@ -467,8 +501,8 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     /** Scheduled, encrypted now for the phones there are; the server only releases it on time. False: not encrypted. */
     suspend fun schedule(messageId: String, conversation: String, text: String, at: String, replyTo: String?): Boolean = lock.withLock {
         if (!sending) return@withLock false
-        val local = io { dao.local() } ?: return@withLock false
-        val store = io { storeFor(local) } ?: return@withLock false
+        val local = io { dao.local() } ?: throw IOException("e2e keys not ready")
+        val store = io { storeFor(local) } ?: throw IOException("e2e keys not ready")
         val people = peopleOf(conversation, local.userId) ?: return@withLock false
         val content = buildJsonObject {
             put("v", 1)
@@ -495,23 +529,31 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         }
     }
 
+    internal data class OpenedIncoming(
+        val rows: List<MessageRow>,
+        val ackIds: List<String> = emptyList(),
+        val outgoingIds: List<String> = emptyList(),
+    )
+
     /**
      * Opens encrypted messages as they arrive, before they are stored, so the chat never shows them unopened.
      * Those that can't be opened yet are left for [openWaiting], which asks the sender again.
+     * Callers MUST persist [OpenedIncoming.rows] to Room before calling [confirmOpened] so a crash never loses messages.
      */
-    suspend fun openIncoming(rows: List<MessageRow>, me: String): List<MessageRow> = lock.withLock {
+    suspend fun openIncoming(rows: List<MessageRow>, me: String): OpenedIncoming = lock.withLock {
         val need = rows.filter { it.type == "encrypted" && !it.unsent && !it.hidden }
-        if (need.isEmpty()) return@withLock rows
-        val local = io { dao.local() } ?: return@withLock rows
-        val store = io { storeFor(local) } ?: return@withLock rows
+        if (need.isEmpty()) return@withLock OpenedIncoming(rows)
+        val local = io { dao.local() } ?: return@withLock OpenedIncoming(rows)
+        val store = io { storeFor(local) } ?: return@withLock OpenedIncoming(rows)
         val envelopes = runCatching { remote.envelopes(local.deviceId, need.map { it.id }) }.getOrDefault(emptyList()).associateBy { it.messageId }
         val opened = mutableListOf<String>()
+        val outgoingIds = mutableListOf<String>()
         val decrypted = mutableMapOf<String, MessageRow>()
         val firstPass = rows.map { row ->
             if (row !in need) return@map row
             val kept = if (row.senderId == me) io { dao.outgoing(row.id) } else null
             val content = if (kept != null) {
-                runCatching { Json.parseToJsonElement(kept.content).jsonObject }.getOrNull()?.also { io { dao.removeOutgoing(row.id) } }
+                runCatching { Json.parseToJsonElement(kept.content).jsonObject }.getOrNull()?.also { outgoingIds += row.id }
             } else {
                 val e = envelopes[row.id] ?: return@map row
                 val sender = e.senderId ?: row.senderId ?: return@map row
@@ -535,26 +577,58 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
                 row.copy(replyText = quote?.take(200), replyType = q.type)
             }
         }
-        if (opened.isNotEmpty()) runCatching { remote.ack(local.deviceId, opened) }
-        result
+        OpenedIncoming(result, opened, outgoingIds)
+    }
+
+    /** Retires server envelopes and local scheduled copies after decrypted rows are safely persisted in Room. */
+    suspend fun confirmOpened(ackIds: List<String>, outgoingIds: List<String> = emptyList()) {
+        if (outgoingIds.isNotEmpty()) io { outgoingIds.forEach { dao.removeOutgoing(it) } }
+        if (ackIds.isEmpty()) return
+        val deviceId = io { dao.local()?.deviceId } ?: return
+        runCatching { remote.ack(deviceId, ackIds) }
     }
 
     /** Other phones that could not open a message from this phone get a fresh envelope. */
     suspend fun answerRequests() = lock.withLock {
         val local = io { dao.local() } ?: return@withLock
         val store = io { storeFor(local) } ?: return@withLock
-        for (ask in remote.asked(local.deviceId)) {
+        val membersCache = mutableMapOf<String, Set<String>?>()
+        val eligible = remote.asked(local.deviceId).mapNotNull { ask ->
             val row = chats.message(ask.messageId)?.takeIf {
                 it.encrypted && it.state == MessageRow.STORED && it.type != "encrypted" && !it.unsent && !it.hidden && (it.text != null || it.media != null)
-            } ?: continue
-            runCatching {
-                val address = SignalProtocolAddress(ask.userId, ask.deviceId)
+            } ?: return@mapNotNull null
+            val members = membersCache.getOrPut(row.conversationId) {
+                peopleOf(row.conversationId, local.userId)?.toSet()
+            } ?: return@mapNotNull null
+            if (ask.userId !in members) return@mapNotNull null
+            ask to row
+        }
+        for ((target, requests) in eligible.groupBy { (ask, _) -> ask.userId to ask.deviceId }) {
+            val (userId, deviceId) = target
+            val address = SignalProtocolAddress(userId, deviceId)
+            val ready = runCatching {
                 io { store.deleteSession(address) }
-                startSessions(store, ask.userId, listOf(ask.deviceId))
-                val message = io { SessionCipher(store, address).encrypt(contentOf(row).toString().toByteArray()) }
-                remote.sendAgain(local.deviceId, row.id, ask.userId, ask.deviceId, message.type, b64(message.serialize()))
+                startSessions(store, userId, listOf(deviceId))
+            }.isSuccess
+            if (!ready) continue
+            for ((ask, row) in requests) {
+                runCatching {
+                    val message = io { SessionCipher(store, address).encrypt(contentOf(row).toString().toByteArray()) }
+                    remote.sendAgain(local.deviceId, row.id, ask.userId, ask.deviceId, message.type, b64(message.serialize()))
+                }
             }
         }
+    }
+
+    /** Tells the server this device is leaving while the session is still valid, without wiping local keys yet. */
+    suspend fun forgetRemote() = lock.withLock {
+        val local = io { dao.local() }
+        if (local != null) runCatching { remote.forget(local.deviceId) }
+    }
+
+    /** Wipes local E2E keys and sessions after sign-out succeeds. */
+    suspend fun wipeLocal() = lock.withLock {
+        io { wipeKeys() }
     }
 
     /** Signing out: this phone's keys leave the server and the phone. */

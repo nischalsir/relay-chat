@@ -272,6 +272,10 @@ internal interface ChatDao {
     @Query("UPDATE messages SET replyText = :text, replyType = :type WHERE replyToId = :id AND replyText IS NULL")
     suspend fun quoteOpened(id: String, type: String, text: String?)
 
+    /** Reply targets whose quotes have not been filled in yet (used after backup restore). */
+    @Query("SELECT DISTINCT replyToId FROM messages WHERE replyText IS NULL AND replyToId IS NOT NULL")
+    suspend fun unquotedReplyTargets(): List<String>
+
     @Query("SELECT * FROM messages WHERE conversationId = :conversation AND seq = :seq")
     suspend fun messageAt(conversation: String, seq: Long): MessageRow?
 
@@ -349,11 +353,17 @@ internal interface ChatDao {
             val known = old[row.id]
             put(
                 if (known == null) row
-                else row.copy(
-                    syncedChange = known.syncedChange, floorSeq = known.floorSeq, hasOlder = known.hasOlder,
-                    deliveredSent = known.deliveredSent, readWanted = known.readWanted, readSent = known.readSent,
-                    pinnedAt = if (row.pinned) (row.pinnedAt ?: known.pinnedAt) else null,
-                ),
+                else {
+                    val keptNickname = row.nickname ?: known.nickname
+                    val keptTitle = if (!row.group && row.nickname == null && known.nickname != null) known.nickname else row.title
+                    row.copy(
+                        syncedChange = known.syncedChange, floorSeq = known.floorSeq, hasOlder = known.hasOlder,
+                        deliveredSent = known.deliveredSent, readWanted = known.readWanted, readSent = known.readSent,
+                        pinnedAt = if (row.pinned) (row.pinnedAt ?: known.pinnedAt) else null,
+                        nickname = keptNickname,
+                        title = keptTitle,
+                    )
+                },
             )
         }
         for (id in old.keys - rows.map { it.id }.toSet()) {

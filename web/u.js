@@ -14,10 +14,13 @@
   const SVG = 'http://www.w3.org/2000/svg';
 
   const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
   const parts = location.pathname.split('/').filter(Boolean);
-  const raw = (parts[1] || new URLSearchParams(location.search).get('u') || '').replace(/^@/, '').toLowerCase();
+  const raw = (parts[1] || params.get('u') || '').replace(/^@/, '').toLowerCase();
   const name = /^[a-z0-9_]{3,20}$/.test(raw) ? raw : null;
-  const link = name ? `${SITE}/u/${name}` : SITE;
+  const rawRef = (params.get('ref') || '').replace(/^@/, '').toLowerCase();
+  const ref = /^[a-z0-9_]{3,20}$/.test(rawRef) ? rawRef : null;
+  const link = name ? `${SITE}/u/${name}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}` : SITE;
 
   const stage = $('stage');
   const status = $('status');
@@ -470,13 +473,19 @@
     stage.replaceChildren(h('div', 'tc-wrap', h('div', 'tc tc-skeleton')), h('p', 'status', 'Loading card…'));
     try {
       const response = await fetch(`${API}?u=${encodeURIComponent(name)}`, { headers: { accept: 'application/json' } });
-      if (response.status === 404) return showInvite('Tap below to add them directly in Relay.');
+      if (response.status === 404) {
+        return showInvite(ref
+          ? `Join Relay via @${ref}'s invite — you both get 50 ★ Stars! Tap below to open Relay, or enter @${ref} in Settings → Invites → Who invited you? after signing up.`
+          : 'Tap below to add them directly in Relay.');
+      }
       if (!response.ok) return showError();
       const card = await response.json();
       if (!card || !card.qr || !Array.isArray(card.qr.rows)) return showError();
       document.title = `${card.displayName} (@${card.username}) on Relay`;
       $('handle').textContent = card.displayName;
-      $('lead').textContent = `@${card.username} · Scan the card in Relay or tap below to add them.`;
+      $('lead').textContent = ref
+        ? `@${card.username} invited you — join Relay and you both get 50 ★ Stars! Tap below to open Relay, or enter @${ref} in Settings → Invites → Who invited you?`
+        : `@${card.username} · Scan the card in Relay or tap below to add them.`;
       renderCard(card);
     } catch {
       showError();
@@ -496,7 +505,7 @@
 
   if (name) {
     $('handle').textContent = '@' + name;
-    openBtn.href = 'relay://add/' + encodeURIComponent(name);
+    openBtn.href = 'relay://add/' + encodeURIComponent(name) + (ref ? '?ref=' + encodeURIComponent(ref) : '');
     document.title = '@' + name + ' on Relay';
     load();
   } else {

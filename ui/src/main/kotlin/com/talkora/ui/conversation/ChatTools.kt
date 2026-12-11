@@ -160,19 +160,29 @@ class ChatToolsViewModel @Inject constructor(
 
     private val _scheduled = MutableStateFlow<List<com.talkora.core.contracts.ScheduledMessage>>(emptyList())
     val scheduled: StateFlow<List<com.talkora.core.contracts.ScheduledMessage>> = _scheduled
+    private val _scheduling = MutableStateFlow(false)
+    val scheduling: StateFlow<Boolean> = _scheduling
 
     fun refreshScheduled() = viewModelScope.launch {
         (messages.scheduled(conversationId) as? AppResult.Success)?.let { _scheduled.value = it.value }
     }
 
-    fun schedule(text: String, at: java.time.Instant, done: () -> Unit) = viewModelScope.launch {
-        when (val res = messages.schedule(conversationId, text, at)) {
-            is AppResult.Success -> {
-                done()
-                _note.value = "Scheduled for " + at.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a"))
-                refreshScheduled()
+    fun schedule(text: String, at: java.time.Instant, done: () -> Unit) {
+        if (_scheduling.value) return
+        _scheduling.value = true
+        viewModelScope.launch {
+            try {
+                when (val res = messages.schedule(conversationId, text, at)) {
+                    is AppResult.Success -> {
+                        done()
+                        _note.value = "Scheduled for " + at.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a"))
+                        refreshScheduled()
+                    }
+                    is AppResult.Failure -> _note.value = res.error.toUserMessage()
+                }
+            } finally {
+                _scheduling.value = false
             }
-            is AppResult.Failure -> _note.value = res.error.toUserMessage()
         }
     }
 
@@ -428,12 +438,24 @@ fun MessageInfoDialog(info: com.talkora.core.contracts.MessageInfo, onDismiss: (
 /** Picks a day and a time for a message to go out. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Unit) {
+fun ScheduleDialog(
+    onDismiss: () -> Unit,
+    busy: Boolean = false,
+    onSchedule: (java.time.Instant) -> Unit,
+) {
     val colors = TalkoraTheme.colors
     val zone = java.time.ZoneId.systemDefault()
     val start = remember { java.time.ZonedDateTime.now(zone).plusHours(1).withMinute(0).withSecond(0).withNano(0) }
     var choosingTime by remember { androidx.compose.runtime.mutableStateOf(false) }
     var timeError by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var submitted by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(busy, submitted) {
+        if (submitted && !busy) {
+            delay(300)
+            if (!busy) submitted = false
+        }
+    }
+    val inFlight = busy || submitted
     val dateState = androidx.compose.material3.rememberDatePickerState(
         initialSelectedDateMillis = start.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
         selectableDates = object : androidx.compose.material3.SelectableDates {
@@ -525,20 +547,28 @@ fun ScheduleDialog(onDismiss: () -> Unit, onSchedule: (java.time.Instant) -> Uni
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        androidx.compose.material3.TextButton(onClick = { timeError = null; choosingTime = false }) {
+                        androidx.compose.material3.TextButton(
+                            enabled = !inFlight,
+                            onClick = { timeError = null; choosingTime = false },
+                        ) {
                             Text("Back", color = colors.textSecondary)
                         }
-                        androidx.compose.material3.TextButton(onClick = {
-                            val day = dateState.selectedDateMillis?.let {
-                                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
-                            } ?: start.toLocalDate()
-                            val chosen = day.atTime(timeState.hour, timeState.minute).atZone(zone).toInstant()
-                            if (!chosen.isAfter(java.time.Instant.now())) {
-                                timeError = "Choose a time in the future."
-                            } else {
-                                onSchedule(chosen)
-                            }
-                        }) {
+                        androidx.compose.material3.TextButton(
+                            enabled = !inFlight,
+                            onClick = {
+                                if (inFlight) return@TextButton
+                                val day = dateState.selectedDateMillis?.let {
+                                    java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                                } ?: start.toLocalDate()
+                                val chosen = day.atTime(timeState.hour, timeState.minute).atZone(zone).toInstant()
+                                if (!chosen.isAfter(java.time.Instant.now())) {
+                                    timeError = "Choose a time in the future."
+                                } else {
+                                    submitted = true
+                                    onSchedule(chosen)
+                                }
+                            },
+                        ) {
                             Text("Schedule", color = colors.accent, fontWeight = FontWeight.SemiBold)
                         }
                     }

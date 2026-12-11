@@ -151,10 +151,24 @@ internal class SyncEngine(
     }
 
     override suspend fun heartbeat() {
+        heartbeatIfSignedIn()
+    }
+
+    override suspend fun heartbeatIfSignedIn(): Boolean {
         // Woken from the background, the account may still be loading.
-        withTimeoutOrNull(10_000) { ready.first { it != null } } ?: return
-        withTimeoutOrNull(10_000) { client.auth.sessionStatus.first { it !is SessionStatus.Initializing } } ?: return
+        val status = withTimeoutOrNull(10_000) { client.auth.sessionStatus.first { it !is SessionStatus.Initializing } }
+            ?: return false
+        if (status is SessionStatus.NotAuthenticated) return false
+        if (withTimeoutOrNull(10_000) { ready.first { it != null } } == null) return false
         attempt { remote.touchLastSeen() }
+        return true
+    }
+
+    /** Forces key registration/refill on the next sync (e.g. if a global sign-out failed mid-teardown). */
+    fun recheckKeys() {
+        keysCheckedAt = 0L
+        keysCheckedFor = null
+        nudge()
     }
 
     override fun heartbeatSoon() {
@@ -234,7 +248,7 @@ internal class SyncEngine(
         val stories = attempt { remote.stories().map { it.toRow() } }
         val incoming = remote.inbox().map { it.toRow() } +
             ((stories as? AppResult.Success)?.value ?: existingAll.filter { it.story })
-        val fetched = mutableListOf<Triple<ConversationRow, List<MessageRow>, Boolean>>()
+        val fetched = mutableListOf<Triple<ConversationRow, OpenedBatch, Boolean>>()
         val before = existingAll.associateBy { it.id }
         // Chats already here whose newest message is encrypted are caught up (and opened) first, so the list shows
         // the words straight away.
@@ -249,12 +263,13 @@ internal class SyncEngine(
                 }
             } else if (here.syncedChange < row.changeCounter) each { catchUp(here.copy(changeCounter = row.changeCounter)) }
         }
-        dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second.orEmpty()) })
+        dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second?.rows.orEmpty()) })
         attempt { learnPeople(before, incoming) }
         // Now that those chats are listed, they also know how far their history goes.
-        for ((row, opened, more) in fetched) {
-            dao.storeFirstPage(row.id, opened, row.changeCounter, more)
-            fetchOnArrival(opened)
+        for ((row, batch, more) in fetched) {
+            dao.storeFirstPage(row.id, batch.rows, row.changeCounter, more)
+            e2e.confirmOpened(batch.ackIds, batch.outgoingIds)
+            fetchOnArrival(batch.rows)
         }
         val currentAll = dao.allConversations()
         for (row in currentAll) {
@@ -265,7 +280,7 @@ internal class SyncEngine(
         attempt { e2e.openWaiting(me) }
         attempt { e2e.answerRequests() }
         for (row in currentAll) {
-            if (row.lastType == "encrypted") withOpenedLast(row).takeIf { it != row }?.let { dao.put(it) }
+            if (row.lastType == "encrypted") listOpened(row.id)
         }
         trouble?.let { throw ChatsBehind(it) }
     }
@@ -328,7 +343,7 @@ internal class SyncEngine(
         val hasMembers = if (chat?.group == true) true else chat?.otherUserId != null
         if (hasMembers) {
             e2e.sendText(row)?.let { return it }
-            if (chat?.group == true) error("encrypted_only")
+            if (chat?.group == true) throw ServerCodeException("encrypted_only")
         }
         return remote.send(row).toRow()
     }
@@ -343,11 +358,17 @@ internal class SyncEngine(
         }
     }
 
+    private data class OpenedBatch(
+        val rows: List<MessageRow>,
+        val ackIds: List<String> = emptyList(),
+        val outgoingIds: List<String> = emptyList(),
+    )
+
     /**
      * The server keeps nothing readable of an encrypted message, so what this phone has already opened (or wrote)
      * is kept when the server's copy comes back; everything else (ticks, reactions, unsend) is the server's.
      */
-    private suspend fun keepOpened(rows: List<MessageRow>): List<MessageRow> {
+    private suspend fun keepOpened(rows: List<MessageRow>): OpenedBatch {
       // Unsent in this same batch: not quoted any more.
       val gone = rows.filter { it.unsent }.map { it.id }.toSet()
       return rows.map { incoming ->
@@ -383,25 +404,27 @@ internal class SyncEngine(
             else -> row.copy(e2eTries = known.e2eTries)
         }
     }.let { merged ->
-        val me = account.userId ?: return@let merged
+        val me = account.userId ?: return@let OpenedBatch(merged)
         val opened = attempt { e2e.openIncoming(merged, me) }
         if (opened is AppResult.Success) {
+            val batch = opened.value
             // A view-once picture just opened is fetched now, so opening it later does not wait.
-            opened.value.filter { it.encrypted && it.senderId != me && it.media?.contains("\"once\":true") == true && it.media.contains("\"opened\":true").not() }
+            batch.rows.filter { it.encrypted && it.senderId != me && it.media?.contains("\"once\":true") == true && it.media.contains("\"opened\":true").not() }
                 .forEach { row -> scope.launch { attempt { media.fetchAhead(row) } } }
-            opened.value
-        } else merged
+            OpenedBatch(batch.rows, batch.ackIds, batch.outgoingIds)
+        } else OpenedBatch(merged)
     }
     }
 
     private suspend fun catchUp(row: ConversationRow) {
         if (row.syncedChange == 0L) {
             val page = remote.page(row.id, null, PAGE)
-            val opened = keepOpened(page.map { it.toRow() })
-            dao.storeFirstPage(row.id, opened, row.changeCounter, more = page.size == PAGE)
+            val batch = keepOpened(page.map { it.toRow() })
+            dao.storeFirstPage(row.id, batch.rows, row.changeCounter, more = page.size == PAGE)
+            e2e.confirmOpened(batch.ackIds, batch.outgoingIds)
             listOpened(row.id)
             fetchAhead(page)
-            fetchOnArrival(opened)
+            fetchOnArrival(batch.rows)
             return
         }
         var after = row.syncedChange
@@ -415,11 +438,12 @@ internal class SyncEngine(
             // Changes to history older than what is loaded wait for that page. Opening them now would use up their
             // envelopes (an edit is sent once to each phone) for rows that are then not kept.
             val floor = dao.conversation(row.id)?.floorSeq ?: 0
-            val opened = keepOpened(changes.map { it.toRow() }.filter { (it.seq ?: 0) >= floor })
-            dao.storeChanges(row.id, opened, complete)
+            val batch = keepOpened(changes.map { it.toRow() }.filter { (it.seq ?: 0) >= floor })
+            dao.storeChanges(row.id, batch.rows, complete)
+            e2e.confirmOpened(batch.ackIds, batch.outgoingIds)
             listOpened(row.id)
             fetchAhead(changes)
-            fetchOnArrival(opened)
+            fetchOnArrival(batch.rows)
             if (changes.size < SYNC_ROWS) break
             after = complete
         }
@@ -451,7 +475,9 @@ internal class SyncEngine(
     /** A single answer from the server, with any files it removed. */
     suspend fun store(answer: MessageRow) {
         if (answer.unsent || answer.hidden) dao.message(answer.id)?.let(media::forget)
-        dao.storeAnswer(keepOpened(listOf(answer)).single())
+        val batch = keepOpened(listOf(answer))
+        dao.storeAnswer(batch.rows.single())
+        e2e.confirmOpened(batch.ackIds, batch.outgoingIds)
         listOpened(answer.conversationId)
     }
 
@@ -464,7 +490,9 @@ internal class SyncEngine(
         val row = dao.conversation(id) ?: return
         if (!row.hasOlder || row.syncedChange == 0L) return
         val page = remote.page(id, row.floorSeq, PAGE)
-        dao.storeOlder(id, keepOpened(page.map { it.toRow() }), more = page.size == PAGE)
+        val batch = keepOpened(page.map { it.toRow() })
+        dao.storeOlder(id, batch.rows, more = page.size == PAGE)
+        e2e.confirmOpened(batch.ackIds, batch.outgoingIds)
     }
 
     private suspend fun listen(me: String) {

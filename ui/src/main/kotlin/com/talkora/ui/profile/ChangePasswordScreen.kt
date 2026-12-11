@@ -78,7 +78,7 @@ internal fun ChangePasswordScreen(
     BackHandler(onBack = onBack)
 
     fun confirm() {
-        if (uiState.busy || code.length != 6) return
+        if (uiState.busy || code.length != 6 || !strong || confirmPw != newPw) return
         onConfirmPasswordChange(newPw, code) {
             currentPw = ""; newPw = ""; confirmPw = ""; code = ""
         }
@@ -113,6 +113,7 @@ internal fun ChangePasswordScreen(
                 onValueChange = { currentPw = it },
                 label = "Current password",
                 placeholder = "Enter current password",
+                enabled = !sent,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
             )
             Spacer(Modifier.height(12.dp))
@@ -122,6 +123,7 @@ internal fun ChangePasswordScreen(
                 label = "New password",
                 placeholder = "At least 8 characters",
                 isError = newPw.isNotEmpty() && !strong,
+                enabled = !sent,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
             )
             PasswordChecklist(newPw, personal)
@@ -133,6 +135,7 @@ internal fun ChangePasswordScreen(
                 placeholder = "Repeat new password",
                 isError = confirmPw.isNotEmpty() && confirmPw != newPw,
                 supportingText = if (confirmPw.isNotEmpty() && confirmPw != newPw) "Passwords do not match" else null,
+                enabled = !sent,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             )
             Spacer(Modifier.height(16.dp))

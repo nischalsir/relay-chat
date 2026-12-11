@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.AudioAttributes
+import android.os.Bundle
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -21,11 +23,19 @@ import com.talkora.core.contracts.AppSounds
 import com.talkora.core.contracts.LaunchExtras
 import com.talkora.core.contracts.NotificationChannels
 import com.talkora.core.contracts.SoundRepository
+import java.util.concurrent.ConcurrentHashMap
 
 /** One notification per chat, holding its unread messages. */
 internal class MessageNotifications(private val context: Context, private val sounds: SoundRepository) {
+    private data class ChatMeta(
+        val hidden: Boolean,
+        val request: Boolean,
+        val accountId: String?,
+    )
+
     private val manager = NotificationManagerCompat.from(context)
     private val system = context.getSystemService(NotificationManager::class.java)
+    private val metadata = ConcurrentHashMap<String, ChatMeta>()
 
     init {
         manager.createNotificationChannelsCompat(
@@ -72,6 +82,8 @@ internal class MessageNotifications(private val context: Context, private val so
         val group: String? = null,
         /** Account that owns this notification, verified in [MessageActionReceiver]. */
         val accountId: String? = null,
+        /** Hidden/locked chat: notification stays generic and non-actionable. */
+        val hidden: Boolean = false,
     )
 
     @Synchronized
@@ -82,23 +94,62 @@ internal class MessageNotifications(private val context: Context, private val so
         if (old?.messages?.any { it.extras.getString(MESSAGE) == message.messageId } == true) return
         val icon = message.picture?.let(IconCompat::createWithBitmap)
         val sender = Person.Builder().setKey(message.senderId).setName(message.senderName.ifBlank { "Relay" }).setIcon(icon).build()
-        val actionable = !message.request && message.conversationId.isNotBlank()
+        val actionable = !message.request && !message.hidden && message.conversationId.isNotBlank()
         if (actionable) remember(message.conversationId, sender)
+        metadata[tag] = ChatMeta(hidden = message.hidden, request = message.request, accountId = message.accountId)
         val style = copyOf(old)
         if (message.group != null) style.setConversationTitle(message.group).setGroupConversation(true)
         style.addMessage(
             NotificationCompat.MessagingStyle.Message(message.text, message.sentAt, sender)
                 .apply { extras.putString(MESSAGE, message.messageId) },
         )
-        show(message.conversationId, style, message.messageId, quiet = false, message.picture, !actionable, message.accountId)
+        show(
+            conversationId = message.conversationId,
+            style = style,
+            lastMessage = message.messageId,
+            quiet = false,
+            picture = message.picture,
+            request = message.request,
+            hidden = message.hidden,
+            accountId = message.accountId,
+        )
     }
 
     /** An answer typed in the notification. */
     @Synchronized
-    fun addReply(conversationId: String, text: String, lastMessage: String) {
+    fun addReply(conversationId: String, text: String, lastMessage: String, accountId: String? = null) {
+        val meta = metaOf(conversationId)
         val style = copyOf(styleOf(conversationId))
         style.addMessage(NotificationCompat.MessagingStyle.Message(text, System.currentTimeMillis(), null as Person?))
-        show(conversationId, style, lastMessage, quiet = true)
+        show(
+            conversationId = conversationId,
+            style = style,
+            lastMessage = lastMessage,
+            quiet = true,
+            request = meta?.request == true,
+            hidden = meta?.hidden == true,
+            accountId = meta?.accountId ?: accountId,
+        )
+    }
+
+    /** Re-posts the existing notification quietly so an active RemoteInput spinner stops without altering messages. */
+    @Synchronized
+    fun refresh(conversationId: String, lastMessage: String, accountId: String? = null) {
+        val old = styleOf(conversationId)
+        if (old == null) {
+            clear(conversationId)
+            return
+        }
+        val meta = metaOf(conversationId)
+        show(
+            conversationId = conversationId,
+            style = copyOf(old, limit = MAX_LINES),
+            lastMessage = lastMessage,
+            quiet = true,
+            request = meta?.request == true,
+            hidden = meta?.hidden == true,
+            accountId = meta?.accountId ?: accountId,
+        )
     }
 
     @Synchronized
@@ -108,32 +159,56 @@ internal class MessageNotifications(private val context: Context, private val so
         if (kept.size == old.messages.size) return
         val last = kept.lastOrNull { it.extras.containsKey(MESSAGE) }?.extras?.getString(MESSAGE)
         if (last == null) return clear(conversationId)
+        val meta = metaOf(conversationId)
         val style = NotificationCompat.MessagingStyle(me())
         old.conversationTitle?.let { style.setConversationTitle(it).setGroupConversation(true) }
         kept.forEach(style::addMessage)
-        show(conversationId, style, last, quiet = true)
+        show(
+            conversationId = conversationId,
+            style = style,
+            lastMessage = last,
+            quiet = true,
+            request = meta?.request == true,
+            hidden = meta?.hidden == true,
+            accountId = meta?.accountId,
+        )
     }
 
-    fun clear(conversationId: String) = manager.cancel(conversationId, ID)
+    fun clear(conversationId: String) {
+        metadata.remove(conversationId.ifBlank { "story_react" })
+        manager.cancel(conversationId, ID)
+    }
 
     fun clearFriend(senderId: String) = manager.cancel("friend:$senderId", FRIEND_ID)
 
     /** Part of signing out. */
     fun clearAll() {
+        metadata.clear()
         manager.cancelAll()
         runCatching {
-            ShortcutManagerCompat.removeLongLivedShortcuts(context, ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
+            val ids = ShortcutManagerCompat.getShortcuts(
+                context,
+                ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED,
+            ).map { it.id }.distinct()
+            if (ids.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
             ShortcutManagerCompat.removeAllDynamicShortcuts(context)
         }
     }
 
     @SuppressLint("MissingPermission")
     fun missedCall(callId: String, conversationId: String, name: String, video: Boolean, picture: Bitmap?) {
+        val publicVersion = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
+            .setSmallIcon(R.drawable.ic_relay_mark)
+            .setContentTitle("Relay")
+            .setContentText("Missed call")
+            .build()
         val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
             .setSmallIcon(R.drawable.ic_relay_mark)
             .setContentTitle(name.ifBlank { "Relay" })
             .setContentText(if (video) "Missed video call" else "Missed call")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setContentIntent(open(conversationId))
             .setOnlyAlertOnce(true)
             .apply { picture?.let(::setLargeIcon) }
@@ -146,9 +221,8 @@ internal class MessageNotifications(private val context: Context, private val so
     @SuppressLint("MissingPermission")
     fun update(version: String, title: String, notes: String) {
         if (!manager.areNotificationsEnabled()) return
-        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
+        val intent = internalLaunchIntent()
             .putExtra(LaunchExtras.UPDATES, true)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val heading = title.ifBlank { "Relay $version is out" }
         val body = notes.lineSequence().map { it.trim().removePrefix("-").removePrefix("*").trim() }
             .filter { it.isNotBlank() && !it.startsWith("#") }.take(4).joinToString("\n")
@@ -172,10 +246,9 @@ internal class MessageNotifications(private val context: Context, private val so
     /** [request]: they want to be friends (Confirm / Delete buttons + opens Requests); otherwise they accepted. */
     @SuppressLint("MissingPermission")
     fun friend(senderId: String, name: String, request: Boolean, picture: Bitmap?, accountId: String? = null) {
-        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
+        val intent = internalLaunchIntent()
             .putExtra(LaunchExtras.FRIENDS, true)
             .putExtra(LaunchExtras.FRIENDS_REQUESTS, request)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val notification = NotificationCompat.Builder(context, channel())
             .setSmallIcon(R.drawable.ic_relay_mark)
             .setColor(0xFF0A84FF.toInt())
@@ -225,8 +298,22 @@ internal class MessageNotifications(private val context: Context, private val so
         system.activeNotifications.firstOrNull { it.tag == conversationId && it.id == ID }
             ?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }
 
-    private fun copyOf(old: NotificationCompat.MessagingStyle?) = NotificationCompat.MessagingStyle(me()).also { style ->
-        old?.messages?.takeLast(MAX_LINES - 1)?.forEach(style::addMessage)
+    private fun metaOf(conversationId: String): ChatMeta? {
+        val tag = conversationId.ifBlank { "story_react" }
+        return metadata[tag] ?: system.activeNotifications
+            .firstOrNull { it.tag == tag && it.id == ID }
+            ?.notification?.extras
+            ?.let { extras ->
+                ChatMeta(
+                    hidden = extras.getBoolean(EXTRA_HIDDEN, false),
+                    request = extras.getBoolean(EXTRA_REQUEST, false),
+                    accountId = extras.getString(EXTRA_ACCOUNT),
+                )
+            }
+    }
+
+    private fun copyOf(old: NotificationCompat.MessagingStyle?, limit: Int = MAX_LINES - 1) = NotificationCompat.MessagingStyle(me()).also { style ->
+        old?.messages?.takeLast(limit)?.forEach(style::addMessage)
         // A group keeps its name.
         old?.conversationTitle?.let { style.setConversationTitle(it).setGroupConversation(true) }
     }
@@ -236,9 +323,10 @@ internal class MessageNotifications(private val context: Context, private val so
     @SuppressLint("MissingPermission") // Without it nothing is shown, which is what was chosen.
     private fun show(
         conversationId: String, style: NotificationCompat.MessagingStyle, lastMessage: String, quiet: Boolean,
-        picture: Bitmap? = null, request: Boolean = false, accountId: String? = null,
+        picture: Bitmap? = null, request: Boolean = false, hidden: Boolean = false, accountId: String? = null,
     ) {
         val tag = conversationId.ifBlank { "story_react" }
+        val actionable = !request && !hidden && conversationId.isNotBlank()
         val reply = NotificationCompat.Action.Builder(
             R.drawable.ic_message, "Reply", action(MessageActionReceiver.REPLY, conversationId, lastMessage, mutable = true, accountId = accountId),
         )
@@ -267,7 +355,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .setShowsUserInterface(false)
             .build()
         val channel = channel(conversationId.ifBlank { null })
-        val hidden = NotificationCompat.Builder(context, channel)
+        val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_relay_mark).setContentTitle("Relay").setContentText("New message").build()
         val notification: Notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_relay_mark)
@@ -277,13 +365,20 @@ internal class MessageNotifications(private val context: Context, private val so
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             // On a locked phone set to hide private content, the words stay hidden.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(hidden)
+            .setPublicVersion(publicVersion)
             .setContentIntent(open(conversationId))
             .setAutoCancel(true)
             .setSilent(quiet)
+            .addExtras(
+                Bundle().apply {
+                    putBoolean(EXTRA_REQUEST, request)
+                    putBoolean(EXTRA_HIDDEN, hidden)
+                    if (accountId != null) putString(EXTRA_ACCOUNT, accountId)
+                },
+            )
             .apply {
                 picture?.let(::setLargeIcon)
-                if (!request && conversationId.isNotBlank()) {
+                if (actionable) {
                     setShortcutId(conversationId)
                     setLocusId(LocusIdCompat(conversationId))
                     addAction(reply)
@@ -302,7 +397,7 @@ internal class MessageNotifications(private val context: Context, private val so
             .setLongLived(true)
             .setPerson(person)
             .setLocusId(LocusIdCompat(conversationId))
-            .setIntent(openIntent(conversationId).setAction(Intent.ACTION_VIEW))
+            .setIntent(shortcutIntent(conversationId))
             .apply { person.icon?.let(::setIcon) }
             .build()
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
@@ -316,11 +411,17 @@ internal class MessageNotifications(private val context: Context, private val so
         uri
     }.getOrNull()
 
-    private fun openIntent(conversationId: String): Intent =
-        // A missing launcher entry must not stop the notification from showing.
-        (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
-            .apply { if (conversationId.isNotBlank()) putExtra(LaunchExtras.CONVERSATION_ID, conversationId) }
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    private fun internalLaunchIntent(): Intent = Intent(Intent.ACTION_MAIN)
+        .setComponent(ComponentName(context.packageName, INTERNAL_LAUNCHER))
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    private fun openIntent(conversationId: String): Intent = internalLaunchIntent()
+        .apply { if (conversationId.isNotBlank()) putExtra(LaunchExtras.CONVERSATION_ID, conversationId) }
+
+    private fun shortcutIntent(conversationId: String): Intent = Intent(Intent.ACTION_VIEW)
+        .setComponent(ComponentName(context.packageName, MAIN_ACTIVITY))
+        .apply { if (conversationId.isNotBlank()) putExtra(LaunchExtras.CONVERSATION_ID, conversationId) }
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     private fun open(conversationId: String): PendingIntent {
         val intent = openIntent(conversationId)
@@ -345,6 +446,11 @@ internal class MessageNotifications(private val context: Context, private val so
         private const val UPDATE_ID = 4242
         private const val MESSAGE = "messageId"
         private const val MAX_LINES = 8
+        private const val INTERNAL_LAUNCHER = "com.talkora.app.InternalLauncher"
+        private const val MAIN_ACTIVITY = "com.talkora.app.MainActivity"
+        private const val EXTRA_REQUEST = "talkora.meta.request"
+        private const val EXTRA_HIDDEN = "talkora.meta.hidden"
+        private const val EXTRA_ACCOUNT = "talkora.meta.account"
 
         /** What to say about a message. An empty [type] means previews are switched off. */
         fun describe(type: String?, preview: String): String {

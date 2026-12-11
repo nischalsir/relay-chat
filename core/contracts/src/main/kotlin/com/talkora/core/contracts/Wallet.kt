@@ -68,6 +68,7 @@ enum class StarTxKind {
     ADMIN_GRANT,
     WITHDRAW,
     WITHDRAW_REFUND,
+    REFERRAL_BONUS,
 }
 
 data class StarCounterparty(

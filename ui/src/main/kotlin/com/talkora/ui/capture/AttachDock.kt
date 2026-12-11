@@ -168,6 +168,7 @@ fun AttachDock(
     var hd by remember { mutableStateOf(false) }
     var once by remember { mutableStateOf(false) }
     var folders by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         access = MediaAccess.any(context)
         fullAccess = MediaAccess.full(context)
@@ -427,10 +428,20 @@ fun AttachDock(
                         onCaption = { caption = it.take(1000) },
                         once = once,
                         onOnce = { once = !once },
+                        sending = sending,
                         onEdit = { editing = it },
                         onSend = {
+                            if (sending || chosen.isEmpty()) return@CaptionBar
+                            sending = true
                             val picked = chosen.map { PickedMedia(edited[it.id] ?: it.uri, it.kind) }
-                            scope.launch { onSend(picked, caption, hd, once) }
+                            chosen = emptyList()
+                            scope.launch {
+                                try {
+                                    onSend(picked, caption, hd, once)
+                                } finally {
+                                    sending = false
+                                }
+                            }
                         },
                     )
                 }
@@ -461,6 +472,7 @@ private fun CaptionBar(
     onCaption: (String) -> Unit,
     once: Boolean,
     onOnce: () -> Unit,
+    sending: Boolean,
     onEdit: (RecentMedia) -> Unit,
     onSend: () -> Unit,
 ) {
@@ -524,7 +536,7 @@ private fun CaptionBar(
         Spacer(Modifier.width(8.dp))
         Box {
             Surface(
-                onClick = onSend, shape = CircleShape, color = colors.accent,
+                onClick = onSend, enabled = !sending, shape = CircleShape, color = colors.accent,
                 modifier = Modifier.size(52.dp).semantics { contentDescription = "Send ${chosen.size}" },
             ) {
                 Box(contentAlignment = Alignment.Center) {

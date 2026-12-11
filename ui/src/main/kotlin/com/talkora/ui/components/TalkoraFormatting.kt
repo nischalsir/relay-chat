@@ -180,6 +180,7 @@ fun AppError.toUserMessage(): String = when (this) {
     is AppError.InvalidInput -> when (field) {
         "email" -> "Please enter a valid email address."
         "username" -> "Username must be 3–20 lowercase letters, numbers, or underscores."
+        "alreadyClaimed" -> "You've already linked who invited you."
         "usernameCooldown" -> "You can only change your username once every 15 days."
         "passkeyDisabled" -> "Passkey sign-in isn't enabled on the server yet."
         "tooManyPasskeys" -> "You've reached the maximum number of passkeys for this account."

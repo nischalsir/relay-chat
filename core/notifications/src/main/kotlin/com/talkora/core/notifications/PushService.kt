@@ -2,6 +2,7 @@ package com.talkora.core.notifications
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import com.talkora.core.contracts.AppLockState
 import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.CallManager
@@ -58,9 +59,12 @@ internal class PushHandler @Inject constructor(
                 sync.hurry(conversation)
                 // At once, and whatever else happens: the sender should see that it arrived.
                 val confirming = data["seq"]?.toLongOrNull()?.let { seq -> async { withTimeoutOrNull(15_000) { sync.delivered(conversation, seq) } } }
-                if (conversation.isNotBlank() && AppWindow.focused.value && openChat.id.value?.value == conversation) return@coroutineScope
-                val request = data["request"] == "true"
                 val hidden = conversation.isNotBlank() && conversation in locks.chats.value
+                val visibleAndUnlocked = AppWindow.focused.value &&
+                    !AppLockState.locked.value &&
+                    (!hidden || AppLockState.chatsOpen.value)
+                if (conversation.isNotBlank() && visibleAndUnlocked && openChat.id.value?.value == conversation) return@coroutineScope
+                val request = data["request"] == "true"
                 val showPreview = runCatching { withTimeoutOrNull(1_500) { settings.observe().first().showPreview } }.getOrNull() ?: true
                 // Encrypted: the push carries nothing readable, so the phone opens the message first (only if previews are allowed).
                 val opened = if (data["type"] == "encrypted" && !request && !hidden && showPreview) sync.opened(data["messageId"].orEmpty()) else null
@@ -78,9 +82,10 @@ internal class PushHandler @Inject constructor(
                             data["senderId"] == com.talkora.core.contracts.RELAY_USER_ID -> RelayPicture.of(context)
                             else -> avatarOf(data["senderAvatar"])
                         },
-                        request || hidden,
+                        request,
                         group = data["groupName"]?.takeIf { !hidden && it.isNotBlank() },
                         accountId = me.userId.value,
+                        hidden = hidden,
                     ),
                 )
                 // Kept awake until the message is stored, so opening the chat from the notification shows it.
@@ -146,9 +151,16 @@ internal class PushHandler @Inject constructor(
 
     private suspend fun avatarOf(path: String?) = path?.takeIf { it.isNotBlank() }?.let { avatars.round("avatars/$it") }
 
-    private suspend fun missed(data: Map<String, String>) = notifications.missedCall(
-        data["callId"].orEmpty(), data["conversationId"].orEmpty(), data["callerName"].orEmpty(), data["video"] == "true",
-        avatarOf(data["callerAvatar"]),
-    )
+    private suspend fun missed(data: Map<String, String>) {
+        val conversationId = data["conversationId"].orEmpty()
+        val hidden = conversationId.isNotBlank() && conversationId in locks.chats.value
+        notifications.missedCall(
+            data["callId"].orEmpty(),
+            conversationId,
+            if (hidden) "Missed call" else data["callerName"].orEmpty(),
+            if (hidden) false else data["video"] == "true",
+            if (hidden) null else avatarOf(data["callerAvatar"]),
+        )
+    }
 }
 

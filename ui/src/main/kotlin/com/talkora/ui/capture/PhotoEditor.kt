@@ -338,6 +338,7 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
     var writing by remember { mutableStateOf<Label?>(null) }
     var choosingEmoji by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var applyingCrop by remember { mutableStateOf(false) }
     var caption by remember { mutableStateOf("") }
     var hd by remember { mutableStateOf(false) }
     var once by remember { mutableStateOf(false) }
@@ -401,31 +402,37 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
                     tool == Tool.CROP -> CropView(
                         scene = current,
                         onApply = { turns, area ->
+                            if (applyingCrop) return@CropView
                             val cropped = area.left > 0.001f || area.top > 0.001f || area.right < 0.999f || area.bottom < 0.999f
                             if (turns != 0 || cropped) {
+                                applyingCrop = true
                                 scope.launch {
-                                    val result = withContext(Dispatchers.Default) {
-                                        var bitmap = SceneArt.flatten(current)
-                                        if (turns != 0) {
-                                            val turned = SceneArt.rotate(bitmap, -90f * turns)
-                                            if (turned !== bitmap) bitmap.recycle()
-                                            bitmap = turned
+                                    try {
+                                        val result = withContext(Dispatchers.Default) {
+                                            var bitmap = SceneArt.flatten(current)
+                                            if (turns != 0) {
+                                                val turned = SceneArt.rotate(bitmap, -90f * turns)
+                                                if (turned !== bitmap && bitmap !== current.picture) bitmap.recycle()
+                                                bitmap = turned
+                                            }
+                                            if (cropped) {
+                                                val cut = SceneArt.crop(bitmap, area)
+                                                if (cut !== bitmap && bitmap !== current.picture) bitmap.recycle()
+                                                bitmap = cut
+                                            }
+                                            bitmap
                                         }
-                                        if (cropped) {
-                                            val cut = SceneArt.crop(bitmap, area)
-                                            if (cut !== bitmap) bitmap.recycle()
-                                            bitmap = cut
-                                        }
-                                        bitmap
+                                        change(Scene(result))
+                                        tool = Tool.NONE
+                                    } finally {
+                                        applyingCrop = false
                                     }
-                                    change(Scene(result))
-                                    tool = Tool.NONE
                                 }
                             } else {
                                 tool = Tool.NONE
                             }
                         },
-                        onCancel = { tool = Tool.NONE },
+                        onCancel = { if (!applyingCrop) tool = Tool.NONE },
                     )
                     else -> SceneView(
                         scene = current,
@@ -736,6 +743,7 @@ private fun SceneView(
 private fun CropView(scene: Scene, onApply: (quarterTurns: Int, area: RectF) -> Unit, onCancel: () -> Unit) {
     var quarterTurns by remember(scene) { mutableIntStateOf(0) }
     var rect by remember(scene) { mutableStateOf(RectF(0f, 0f, 1f, 1f)) }
+    var applying by remember(scene) { mutableStateOf(false) }
     val baseFlat by androidx.compose.runtime.produceState<Bitmap?>(initialValue = null, scene) {
         value = withContext(Dispatchers.Default) { SceneArt.flatten(scene) }
     }
@@ -843,16 +851,26 @@ private fun CropView(scene: Scene, onApply: (quarterTurns: Int, area: RectF) -> 
                 rect = RectF(0f, 0f, 1f, 1f)
             }
             Spacer(Modifier.weight(1f))
-            CropText("Done", bold = true, onClick = { onApply(quarterTurns, RectF(rect)) })
+            CropText(
+                "Done",
+                bold = true,
+                enabled = !applying,
+                onClick = {
+                    if (!applying) {
+                        applying = true
+                        onApply(quarterTurns, RectF(rect))
+                    }
+                },
+            )
         }
     }
 }
 
 @Composable
-internal fun CropText(text: String, bold: Boolean = false, onClick: () -> Unit) {
+internal fun CropText(text: String, bold: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
-        text, color = Color.White, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp,
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+        text, color = Color.White.copy(alpha = if (enabled) 1f else 0.45f), fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp,
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
     )
 }
 

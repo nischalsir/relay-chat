@@ -702,19 +702,26 @@ fun MusicPickerSheet(
                 val playerDur = player.duration
                 if (playerDur > 0L && playerDur != trackDurationMs) {
                     trackDurationMs = playerDur
+                    val maxClip = playerDur.coerceAtMost(MAX_CLIP_MS)
+                    if (clipDurationMs > maxClip) clipDurationMs = maxClip
+                    val maxStart = (playerDur - clipDurationMs).coerceAtLeast(0L).toInt()
+                    if (startMs > maxStart) startMs = maxStart
+                    if (playFromMs > maxStart) playFromMs = maxStart
                 }
                 val pos = player.currentPosition
-                val clipStart = playFromMs.toLong()
-                val clipEnd = clipStart + clipDurationMs
+                val effectiveClip = if (playerDur > 0L) clipDurationMs.coerceAtMost(playerDur) else clipDurationMs
+                val maxClipStart = if (playerDur > 0L) (playerDur - effectiveClip).coerceAtLeast(0L) else playFromMs.toLong()
+                val clipStart = playFromMs.toLong().coerceIn(0L, maxClipStart)
+                val clipEnd = clipStart + effectiveClip
                 if (scrubberPlaying && player.playbackState == Player.STATE_READY) {
                     if (pos >= clipEnd || pos < clipStart - 500L) {
                         player.seekTo(clipStart)
                         positionMs = 0L
                     } else {
-                        positionMs = (pos - clipStart).coerceIn(0L, clipDurationMs)
+                        positionMs = (pos - clipStart).coerceIn(0L, effectiveClip)
                     }
                 } else {
-                    positionMs = (pos - clipStart).coerceIn(0L, clipDurationMs)
+                    positionMs = (pos - clipStart).coerceIn(0L, effectiveClip)
                 }
             }
             delay(50)
@@ -736,7 +743,7 @@ fun MusicPickerSheet(
         }
     }
 
-    LaunchedEffect(activeTerm, selectedChip, query, retryToken) {
+    LaunchedEffect(activeTerm, selectedChip, retryToken) {
         if (query.isBlank() && selectedChip == "Saved") {
             loading = false
             searchError = null
@@ -1605,16 +1612,22 @@ private fun InstagramVinylTrimmerDialog(
                     }
 
                     // Top-right crisp white checkmark (Screenshot 2)
+                    val canConfirm = !resolving && error == null
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .size(44.dp)
                             .clip(CircleShape)
-                            .clickable(onClick = onDone)
+                            .clickable(enabled = canConfirm, onClick = onDone)
                             .semantics { contentDescription = "Confirm song selection" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(TalkoraIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        Icon(
+                            TalkoraIcons.Check,
+                            contentDescription = null,
+                            tint = if (canConfirm) Color.White else Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(28.dp),
+                        )
                     }
                 }
 

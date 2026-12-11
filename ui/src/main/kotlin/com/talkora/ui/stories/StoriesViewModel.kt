@@ -38,7 +38,9 @@ import com.talkora.ui.components.toUserMessage
 import com.talkora.ui.conversation.StoryReplyCodec
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,10 +48,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @HiltViewModel
@@ -82,13 +87,12 @@ class StoriesViewModel @Inject constructor(
      */
     fun addToHighlight(story: com.talkora.core.contracts.Story, into: com.talkora.core.contracts.Highlight?, newTitle: String?, done: (String) -> Unit) {
         if (_highlighting.value) return
+        _highlighting.value = true
         viewModelScope.launch {
-            _highlighting.value = true
-            val result = runCatching {
-                val id = into?.id ?: when (val made = profiles.createHighlight(newTitle.orEmpty())) {
-                    is AppResult.Success -> made.value
-                    is AppResult.Failure -> error("create")
-                }
+            var createdId: String? = null
+            var errorMessage: String? = null
+            var succeeded = false
+            try {
                 val content = story.message.content
                 val (kind, attachment, caption) = when (content) {
                     is com.talkora.core.contracts.MessageContent.Image -> Triple(com.talkora.core.contracts.HighlightKind.PHOTO, content.media, StorySongTag.parse(content.caption).caption)
@@ -100,21 +104,60 @@ class StoriesViewModel @Inject constructor(
                 var mime: String? = null
                 if (attachment != null) {
                     val uri = attachment.localPreview ?: attachment.ref?.let { (media.download(it) as? AppResult.Success)?.value } ?: error("file")
-                    bytes = withContext(kotlinx.coroutines.Dispatchers.IO) { appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } } ?: error("file")
+                    bytes = withContext(Dispatchers.IO) { readHighlightBytes(uri) } ?: run {
+                        errorMessage = "This story is too large to add to a highlight."
+                        error("too_large")
+                    }
                     mime = attachment.mimeType
                 }
+                val id = into?.id ?: when (val made = profiles.createHighlight(newTitle.orEmpty())) {
+                    is AppResult.Success -> made.value.also { createdId = it }
+                    is AppResult.Failure -> error("create")
+                }
                 when (profiles.addToHighlight(id, kind, bytes, mime, caption, attachment?.durationMs?.toInt())) {
-                    is AppResult.Success -> Unit
+                    is AppResult.Success -> succeeded = true
                     is AppResult.Failure -> error("add")
                 }
+            } catch (e: CancellationException) {
+                createdId?.let { id ->
+                    withContext(NonCancellable) {
+                        runCatching { profiles.deleteHighlight(id) }
+                    }
+                }
+                throw e
+            } catch (_: Throwable) {
+                createdId?.let { id -> runCatching { profiles.deleteHighlight(id) } }
+            } finally {
+                _highlighting.value = false
             }
-            _highlighting.value = false
-            if (result.isSuccess) {
+            if (succeeded) {
                 loadMyHighlights()
                 done("Added to your highlight.")
             } else {
-                done("That didn't add. Try again.")
+                done(errorMessage ?: "That didn't add. Try again.")
             }
+        }
+    }
+
+    /** Reads [uri] up to [MAX_HIGHLIGHT_MEDIA_BYTES], returning null if it exceeds the safe memory cap. */
+    private fun readHighlightBytes(uri: Uri): ByteArray? {
+        val declaredSize = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull() ?: -1L
+        if (declaredSize > MAX_HIGHLIGHT_MEDIA_BYTES) return null
+        val input = appContext.contentResolver.openInputStream(uri) ?: error("file")
+        return input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > MAX_HIGHLIGHT_MEDIA_BYTES) return null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
         }
     }
 
@@ -123,11 +166,12 @@ class StoriesViewModel @Inject constructor(
     val me: StateFlow<UserId?> = auth.session.map { (it as? SessionState.Ready)?.userId }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val notes: StateFlow<Map<UserId, StatusNote>> = extras.notes
-    private val pendingCloseFriends = MutableStateFlow<Map<UserId, Boolean>>(emptyMap())
+    private val pendingCloseFriends = MutableStateFlow<Map<UserId, Pair<Long, Boolean>>>(emptyMap())
+    private val closeFriendRevision = AtomicLong(0L)
     val closeFriends: StateFlow<Set<UserId>> = combine(extras.closeFriends, pendingCloseFriends) { server, pending ->
         buildSet {
             addAll(server)
-            pending.forEach { (id, on) -> if (on) add(id) else remove(id) }
+            pending.forEach { (id, entry) -> if (entry.second) add(id) else remove(id) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val friendsLoaded: StateFlow<Boolean> = friendsRepo.observe()
@@ -174,10 +218,13 @@ class StoriesViewModel @Inject constructor(
     }
 
     fun toggleCloseFriend(friendId: UserId, close: Boolean) {
-        pendingCloseFriends.value = pendingCloseFriends.value + (friendId to close)
+        val token = closeFriendRevision.incrementAndGet()
+        pendingCloseFriends.update { it + (friendId to (token to close)) }
         viewModelScope.launch {
             val res = extras.setCloseFriend(friendId, close)
-            pendingCloseFriends.value = pendingCloseFriends.value - friendId
+            pendingCloseFriends.update { map ->
+                if (map[friendId]?.first == token) map - friendId else map
+            }
             if (res is AppResult.Failure) {
                 message = res.error.toUserMessage()
             }
@@ -234,6 +281,7 @@ class StoriesViewModel @Inject constructor(
         song: com.talkora.core.contracts.NoteSong? = null,
         mentions: List<Friend> = emptyList(),
     ) {
+        if (posting) return
         posting = true
         // The song's name rides in the caption so friends see it under my name (the audio is in the video).
         val caption = song?.let { StorySongTag.encode("", it.title, it.artist) }.orEmpty()
@@ -456,6 +504,10 @@ class StoriesViewModel @Inject constructor(
         (stories.replays(story.message.id) as? AppResult.Success)?.value.orEmpty()
 
     suspend fun video(ref: MediaRef): Uri? = (media.download(ref) as? AppResult.Success)?.value
+
+    private companion object {
+        const val MAX_HIGHLIGHT_MEDIA_BYTES = 25 * 1024 * 1024L
+    }
 }
 
 /** Who won't see a story, and what they need to do. */

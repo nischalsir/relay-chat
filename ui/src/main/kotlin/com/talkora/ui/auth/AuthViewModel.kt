@@ -89,8 +89,52 @@ class AuthViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+    private var actionJob: Job? = null
     private var usernameCheckJob: Job? = null
     private var latestUsernameInput: String = ""
+
+    init {
+        viewModelScope.launch {
+            var previous: SessionState? = null
+            authRepository.session.collect { current ->
+                if (previous != null && previous != current) {
+                    if (current == SessionState.SignedOut) {
+                        onSessionReset()
+                    } else {
+                        usernameCheckJob?.cancel()
+                        usernameCheckJob = null
+                        latestUsernameInput = ""
+                        _uiState.update {
+                            it.copy(
+                                pickedAvatarUri = null,
+                                photoError = null,
+                                setupFieldErrors = emptyMap(),
+                                usernameAvailability = UsernameAvailability.NONE,
+                                checkedUsername = "",
+                                usernameSuggestions = emptyList(),
+                                error = null,
+                                infoMessage = null,
+                            )
+                        }
+                    }
+                }
+                previous = current
+            }
+        }
+    }
+
+    private fun cancelInFlight() {
+        actionJob?.cancel()
+        actionJob = null
+        usernameCheckJob?.cancel()
+        usernameCheckJob = null
+        latestUsernameInput = ""
+    }
+
+    fun onSessionReset() {
+        cancelInFlight()
+        _uiState.value = AuthUiState()
+    }
 
     fun clearMessages() {
         _uiState.update { it.copy(error = null, infoMessage = null) }
@@ -118,7 +162,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(error = "Enter your email and password.") }
             return
         }
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             when (val res = authRepository.signIn(trimmedEmail, password)) {
                 is AppResult.Success -> _uiState.update { it.copy(loading = false) }
@@ -152,7 +197,8 @@ class AuthViewModel @Inject constructor(
     fun register(email: String, password: String, confirmPassword: String, humanCheck: String? = null) {
         if (!canRegister(email, password, confirmPassword)) return
         val trimmedEmail = email.trim()
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             when (val res = authRepository.register(trimmedEmail, password, humanCheck)) {
                 is AppResult.Success -> _uiState.update { it.copy(loading = false) }
@@ -165,7 +211,8 @@ class AuthViewModel @Inject constructor(
 
     fun signInWithPasskey(runCeremony: suspend (requestJson: String) -> PasskeyCeremonyResult) {
         if (_uiState.value.loading) return
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             val challenge = when (val started = authRepository.startPasskeySignIn()) {
                 is AppResult.Success -> started.value
@@ -193,7 +240,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(error = "Enter the 6-digit verification code.") }
             return
         }
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             when (val res = authRepository.verifyEmail(email, clean)) {
                 is AppResult.Success -> _uiState.update { it.copy(loading = false) }
@@ -204,22 +252,28 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun resendVerification(email: String, onSent: () -> Unit = {}) {
-        viewModelScope.launch {
+    fun resendVerification(email: String, onDone: (sent: Boolean) -> Unit = {}) {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
-            when (val res = authRepository.resendVerification(email)) {
-                is AppResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            infoMessage = "We sent a new code to $email.",
-                        )
+            var sent = false
+            try {
+                when (val res = authRepository.resendVerification(email)) {
+                    is AppResult.Success -> {
+                        sent = true
+                        _uiState.update {
+                            it.copy(
+                                loading = false,
+                                infoMessage = "We sent a new code to $email.",
+                            )
+                        }
                     }
-                    onSent()
+                    is AppResult.Failure -> _uiState.update {
+                        it.copy(loading = false, error = res.error.toUserMessage())
+                    }
                 }
-                is AppResult.Failure -> _uiState.update {
-                    it.copy(loading = false, error = res.error.toUserMessage())
-                }
+            } finally {
+                onDone(sent)
             }
         }
     }
@@ -230,7 +284,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(error = "Please enter a valid email address.") }
             return
         }
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             when (val res = authRepository.sendPasswordReset(trimmedEmail)) {
                 is AppResult.Success -> _uiState.update {
@@ -256,7 +311,8 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(error = problem) }
             return
         }
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
             when (val res = authRepository.resetPassword(email.trim(), code.trim(), newPassword)) {
                 is AppResult.Success -> _uiState.update {
@@ -401,7 +457,8 @@ class AuthViewModel @Inject constructor(
             }
             return
         }
-        viewModelScope.launch {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, photoError = null, setupFieldErrors = emptyMap()) }
             val photoUri = _uiState.value.pickedAvatarUri
             if (photoUri != null) {
@@ -476,9 +533,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun signOut() {
-        usernameCheckJob?.cancel()
-        latestUsernameInput = ""
-        _uiState.value = AuthUiState()
+        onSessionReset()
         viewModelScope.launch {
             authRepository.signOut()
         }

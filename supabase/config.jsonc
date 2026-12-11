@@ -468,6 +468,7 @@
     // Called by the database with its own secret, checked inside.
     "push-dispatch": { "verify_jwt": false },
     "storage-cleanup": { "verify_jwt": false },
+    "relay-ai": { "verify_jwt": false },
     // Called by Supabase Auth with its own signed hook secret, checked inside.
     "signup-check": { "verify_jwt": false },
     // The public profile card page: anyone with the link, answers only for public cards.

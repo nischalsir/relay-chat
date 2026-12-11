@@ -178,7 +178,7 @@ internal class SupabaseProfileRepository(
     override suspend fun addToHighlight(
         highlightId: String, kind: com.talkora.core.contracts.HighlightKind, bytes: ByteArray?, mime: String?, caption: String, durationMs: Int?,
     ): AppResult<Unit> = attempt {
-        val me = account.userId ?: throw IllegalStateException("signed out")
+        val me = account.userId ?: throw ServerCodeException("not_signed_in")
         val item = java.util.UUID.randomUUID().toString()
         val path = if (kind == com.talkora.core.contracts.HighlightKind.TEXT || bytes == null) null else {
             val ext = when {

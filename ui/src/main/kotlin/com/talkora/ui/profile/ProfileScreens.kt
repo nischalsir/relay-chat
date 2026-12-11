@@ -122,7 +122,7 @@ fun ProfileScreen(
     savedAccountCount: Int = 1,
     onSwitchAccountClick: (() -> Unit)? = null,
     onLoadReferrals: () -> Unit = {},
-    onClaimReferral: (String) -> Unit = {},
+    onClaimReferral: (String, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onLoadPasskeys: () -> Unit = {},
     /** Shown to the Relay team only; the server checks every admin action anyway. */
     onRelayAdminClick: (() -> Unit)? = null,
@@ -136,6 +136,7 @@ fun ProfileScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
     var showReferralDialog by remember { mutableStateOf(false) }
     var refInput by rememberSaveable { mutableStateOf("") }
+    var refError by remember { mutableStateOf<String?>(null) }
     // Closing the card is remembered (and saved with the account's settings), so it stays closed.
     val bannerPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
     val bannerKey = "passkeyBanner_" + me?.id?.value.orEmpty()
@@ -375,7 +376,7 @@ fun ProfileScreen(
         val invite = {
             if (myHandle.isNotBlank()) {
                 val link = Invite.inviteLink(myHandle)
-                val text = "Join me on Relay — private, end-to-end encrypted messaging!\n$link"
+                val text = "Join me on Relay — private, end-to-end encrypted messaging! Use my invite link and we both get 50 ★ Stars:\n$link"
                 context.startActivity(
                     Intent.createChooser(
                         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
@@ -488,21 +489,27 @@ fun ProfileScreen(
             title = "Invites",
             modifier = groups,
             footer = when (invited) {
-                0 -> "Tap Invite above to share your link. You'll see here who joins."
-                1 -> "1 friend joined through your invite."
-                else -> "$invited friends joined through your invite."
+                0 -> "Share your invite link — you and each friend who joins both get 50 ★ Stars."
+                1 -> "1 friend joined through your invite · 50 ★ earned."
+                else -> "$invited friends joined through your invite · ${invited * 50} ★ earned."
             },
         ) {
             if (referredBy == null) {
                 SettingsRow(
                     icon = TalkoraIcons.PersonCircle,
                     title = "Who invited you?",
-                    onClick = { showReferralDialog = true },
+                    subtitle = "Enter their username — you both get 50 ★",
+                    onClick = {
+                        refInput = ""
+                        refError = null
+                        showReferralDialog = true
+                    },
                 )
             } else {
                 SettingsRow(
                     icon = TalkoraIcons.PersonCircle,
                     title = "Invited by @$referredBy",
+                    subtitle = "50 ★ invite bonus claimed",
                     onClick = null,
                 )
             }
@@ -556,29 +563,64 @@ fun ProfileScreen(
     }
 
     if (showReferralDialog) {
+        val parsedRef = remember(refInput) { Invite.parseReferrer(refInput) }
         AlertDialog(
-            onDismissRequest = { showReferralDialog = false },
+            onDismissRequest = { if (!uiState.busy) showReferralDialog = false },
             containerColor = colors.surfaceElevated,
             title = { Text("Who invited you?", color = colors.textPrimary) },
             text = {
-                SoftPillTextField(
-                    value = refInput,
-                    onValueChange = { refInput = it.removePrefix("@").lowercase().take(20) },
-                    label = "Friend's username",
-                    placeholder = "username",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter your friend's username or paste their invite link. You and your friend will both get 50 ★ Stars in your Wallet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    SoftPillTextField(
+                        value = refInput,
+                        onValueChange = {
+                            refInput = it.take(120)
+                            refError = null
+                        },
+                        label = "Friend's username or invite link",
+                        placeholder = "@username",
+                    )
+                    if (refError != null) {
+                        Text(
+                            text = refError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.destructive,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
-                    enabled = refInput.trim().length >= 3 && !uiState.busy,
+                    enabled = parsedRef != null && !uiState.busy,
                     onClick = {
-                        showReferralDialog = false
-                        onClaimReferral(refInput)
+                        refError = null
+                        onClaimReferral(refInput) { ok, feedback ->
+                            if (ok) {
+                                showReferralDialog = false
+                                refInput = ""
+                                android.widget.Toast.makeText(context, feedback, android.widget.Toast.LENGTH_LONG).show()
+                            } else {
+                                refError = feedback
+                            }
+                        }
                     },
-                ) { Text("Link", color = colors.accent, fontWeight = FontWeight.SemiBold) }
+                ) {
+                    Text(
+                        if (uiState.busy) "Claiming..." else "Claim 50 ★",
+                        color = colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showReferralDialog = false }) {
+                TextButton(
+                    enabled = !uiState.busy,
+                    onClick = { showReferralDialog = false },
+                ) {
                     Text("Cancel", color = colors.textSecondary)
                 }
             },
@@ -1508,7 +1550,10 @@ fun AccountSecurityScreen(
 
     if (showDeleteDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
+            onDismissRequest = {
+                showDeleteDialog = false
+                deletePw = ""
+            },
             containerColor = colors.surfaceElevated,
             title = { Text("Delete account?", color = colors.textPrimary) },
             text = {
@@ -1527,17 +1572,19 @@ fun AccountSecurityScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = deletePw.isNotBlank() && !uiState.busy,
                     onClick = {
+                        val pw = deletePw
                         showDeleteDialog = false
-                        onDeleteAccount(deletePw)
                         deletePw = ""
+                        onDeleteAccount(pw)
                     },
                 ) {
                     Text("Delete", color = colors.destructive, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
+                TextButton(onClick = { showDeleteDialog = false; deletePw = "" }) {
                     Text("Cancel", color = colors.textSecondary)
                 }
             },

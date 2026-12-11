@@ -96,9 +96,9 @@ private fun serverCode(code: String): AppError = when (code) {
     "no_receipt", "invalid_fee", "invalid_faq", "name_taken", "last_owner", "invalid_role", "invalid_audience",
     "invalid_time", "invalid_status", "invalid_mode", "invalid_decision", "too_many",
     "already_verified", "trial_already_used", "trial_unavailable", "invalid_key", "invalid_model", "invalid_url",
-    "invalid_card", "verified_required",
-    // Stars Wallet & Gifts.
-    "insufficient_stars", "slow_down", "invalid_pack", "invalid_gift", "withdrawal_pending",
+    "invalid_card", "verified_required", "invalid_input", "invalid_plan",
+    // Stars Wallet, Gifts & Referrals.
+    "insufficient_stars", "slow_down", "invalid_pack", "invalid_gift", "withdrawal_pending", "already_claimed",
     -> AppError.InvalidInput(code.split('_').mapIndexed { i, w -> if (i == 0) w else w.replaceFirstChar { it.uppercase() } }.joinToString(""))
     else -> AppError.Unknown
 }

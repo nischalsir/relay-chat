@@ -711,9 +711,22 @@ fun FullScreenMediaViewerDialog(
                         }
                     }
                 }
-                val model: Any? = attachment.localPreview?.takeIf {
-                    it.scheme != "file" || java.io.File(it.path.orEmpty()).exists()
-                } ?: attachment.ref ?: attachment.thumbnail
+                val localPreview = attachment.localPreview
+                val model by androidx.compose.runtime.produceState<Any?>(
+                    initialValue = if (localPreview?.scheme == "file") null else (localPreview ?: attachment.ref ?: attachment.thumbnail),
+                    key1 = localPreview,
+                    key2 = attachment.ref,
+                    key3 = attachment.thumbnail,
+                ) {
+                    value = if (localPreview != null && localPreview.scheme == "file") {
+                        val exists = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            java.io.File(localPreview.path.orEmpty()).exists()
+                        }
+                        if (exists) localPreview else (attachment.ref ?: attachment.thumbnail)
+                    } else {
+                        localPreview ?: attachment.ref ?: attachment.thumbnail
+                    }
+                }
                 if (model != null && isImage) {
                     androidx.compose.runtime.key(imageAttempt) {
                         AsyncImage(

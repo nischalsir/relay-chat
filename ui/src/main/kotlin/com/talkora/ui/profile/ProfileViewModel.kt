@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.ActiveDevice
+import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.AuthRepository
 import com.talkora.core.contracts.ExtrasRepository
@@ -139,8 +140,9 @@ class ProfileViewModel @Inject constructor(
         links: List<SocialLink>? = null,
         onSuccess: () -> Unit = {},
     ) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             val current = uiState.value.me
             // Checked before anything is saved, so a refused list never leaves half a profile behind.
@@ -150,7 +152,7 @@ class ProfileViewModel @Inject constructor(
                 return@launch
             }
             val wantedUsername = username?.trim()?.removePrefix("@")?.lowercase()
-            val usernameChanged = wantedUsername != null && wantedUsername != current?.username
+            val usernameChanged = current != null && wantedUsername != null && wantedUsername != current.username
             if (usernameChanged) {
                 if (!Regex("^[a-z0-9_]{3,20}$").matches(wantedUsername)) {
                     busy.value = false
@@ -196,8 +198,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun setPhoto(uri: Uri) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = profileRepository.setPhoto(uri)) {
                 is AppResult.Success -> {
@@ -213,8 +216,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun removePhoto() {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = profileRepository.removePhoto()) {
                 is AppResult.Success -> {
@@ -230,8 +234,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun setCoverPhoto(uri: Uri) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = profileRepository.setCoverPhoto(uri)) {
                 is AppResult.Success -> {
@@ -247,8 +252,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun setProfileSong(song: com.talkora.core.contracts.NoteSong?) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = profileRepository.setProfileSong(song)) {
                 is AppResult.Success -> message.value = if (song == null) "Profile song removed." else "Profile song saved."
@@ -259,8 +265,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun setNameStyle(style: String?) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = profileRepository.setNameStyle(style)) {
                 is AppResult.Success -> message.value = if (style == null) "Your name is plain again." else "Name style saved."
@@ -271,8 +278,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun removeCoverPhoto() {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = profileRepository.removeCoverPhoto()) {
                 is AppResult.Success -> {
@@ -312,6 +320,7 @@ class ProfileViewModel @Inject constructor(
         confirmPassword: String,
         onSent: () -> Unit = {},
     ) {
+        if (busy.value) return
         if (currentPassword.isBlank()) {
             error.value = "Enter your current password."
             return
@@ -328,8 +337,8 @@ class ProfileViewModel @Inject constructor(
             error.value = "Choose a new password different from your current one."
             return
         }
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             message.value = null
             val reauth = authRepository.reauthenticate(currentPassword)
@@ -354,8 +363,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun resendPasswordChangeCode(onSent: () -> Unit = {}) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val sent = authRepository.requestPasswordChangeCode()) {
                 is AppResult.Success -> {
@@ -372,6 +382,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun confirmPasswordChange(newPassword: String, code: String, onSuccess: () -> Unit) {
+        if (busy.value) return
         val clean = code.trim()
         if (clean.length < 6) {
             error.value = "Enter the 6-digit verification code."
@@ -381,8 +392,8 @@ class ProfileViewModel @Inject constructor(
             error.value = problem
             return
         }
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = authRepository.changePassword(newPassword, clean)) {
                 is AppResult.Success -> {
@@ -413,12 +424,13 @@ class ProfileViewModel @Inject constructor(
         com.talkora.core.contracts.PasswordRules.problem(password, passwordPersonalWords())
 
     fun changePassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit) {
+        if (busy.value) return
         passwordProblem(newPassword)?.let { problem ->
             error.value = problem
             return
         }
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             val reauth = authRepository.reauthenticate(currentPassword)
             if (reauth is AppResult.Failure) {
@@ -508,24 +520,74 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun claimReferral(referrerUsername: String) {
-        val clean = referrerUsername.trim().removePrefix("@").lowercase()
-        if (clean.length < 3) {
-            error.value = "Enter your friend's Relay username."
+    fun claimReferral(
+        referrerUsername: String,
+        onResult: ((ok: Boolean, text: String) -> Unit)? = null,
+    ) {
+        if (busy.value) return
+        val clean = Invite.parseReferrer(referrerUsername)
+        if (clean == null) {
+            val msg = "Enter a valid Relay username (3–20 letters, numbers or _) or paste their invite link."
+            error.value = msg
+            onResult?.invoke(false, msg)
             return
         }
+        val self = uiState.value.me?.username
+        if (self != null && clean.equals(self, ignoreCase = true)) {
+            val msg = "You can't enter your own username."
+            error.value = msg
+            onResult?.invoke(false, msg)
+            return
+        }
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             when (val res = extrasRepository.claimReferral(clean)) {
                 is AppResult.Success -> {
                     busy.value = false
-                    message.value = "Referral linked to @$clean!"
+                    val msg = "Invite linked to @$clean! You and @$clean both got 50 ★."
+                    message.value = msg
                     loadReferrals()
+                    onResult?.invoke(true, msg)
                 }
                 is AppResult.Failure -> {
                     busy.value = false
-                    error.value = res.error.toUserMessage()
+                    val msg = when (res.error) {
+                        AppError.NotFound -> "Nobody is called @$clean on Relay."
+                        AppError.PermissionDenied -> "You can't link that username as your inviter."
+                        else -> res.error.toUserMessage()
+                    }
+                    error.value = msg
+                    onResult?.invoke(false, msg)
+                }
+            }
+        }
+    }
+
+    /** Automatically claims a ?ref= invite link captured before/during sign-in. */
+    fun claimPendingReferral(
+        referrerUsername: String,
+        onDone: (claimed: Boolean, shouldClear: Boolean, cleanRef: String) -> Unit,
+    ) {
+        val clean = Invite.parseReferrer(referrerUsername) ?: run {
+            onDone(false, true, "")
+            return
+        }
+        viewModelScope.launch {
+            val self = uiState.value.me?.username
+            if (self != null && clean.equals(self, ignoreCase = true)) {
+                onDone(false, true, clean)
+                return@launch
+            }
+            when (val res = extrasRepository.claimReferral(clean)) {
+                is AppResult.Success -> {
+                    loadReferrals()
+                    onDone(true, true, clean)
+                }
+                is AppResult.Failure -> {
+                    // Retry later only on offline / transient unknown / not-signed-in; clear on permanent errors.
+                    val retryable = res.error == AppError.Offline || res.error == AppError.NotSignedIn || res.error == AppError.Unknown
+                    onDone(false, !retryable, clean)
                 }
             }
         }
@@ -588,8 +650,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun signOut() {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             val res = authRepository.signOut()
             busy.value = false
             if (res is AppResult.Failure) error.value = res.error.toUserMessage()
@@ -597,8 +660,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun signOutEverywhere() {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             val res = authRepository.signOutEverywhere()
             busy.value = false
             if (res is AppResult.Failure) error.value = res.error.toUserMessage()
@@ -606,8 +670,9 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun deleteAccount(currentPassword: String) {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             error.value = null
             val reauth = authRepository.reauthenticate(currentPassword)
             if (reauth is AppResult.Failure) {

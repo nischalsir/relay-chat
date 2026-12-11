@@ -337,12 +337,15 @@ internal class SupabaseMessageRepository(
     override suspend fun loadOlder(id: ConversationId): AppResult<Unit> {
         if (id.value in loading.value) return done
         loading.update { it + id.value }
-        val result = attempt { engine.loadOlder(id.value) }
-        // Offline, whatever is already on the device is still shown.
-        shown.update { it + (id.value to (it[id.value] ?: PAGE) + PAGE) }
-        errors.update { if (result is AppResult.Failure) it + (id.value to result.error) else it - id.value }
-        loading.update { it - id.value }
-        return result
+        return try {
+            val result = attempt { engine.loadOlder(id.value) }
+            // Offline, whatever is already on the device is still shown.
+            shown.update { it + (id.value to (it[id.value] ?: PAGE) + PAGE) }
+            errors.update { if (result is AppResult.Failure) it + (id.value to result.error) else it - id.value }
+            result
+        } finally {
+            loading.update { it - id.value }
+        }
     }
 
     override suspend fun sendText(id: ConversationId, text: String, replyTo: MessageId?, preview: LinkPreview?): AppResult<MessageId> {
@@ -350,7 +353,10 @@ internal class SupabaseMessageRepository(
         return queue(id, text, replyTo, forwarded = false, preview = preview?.takeIf { it.url in text })
     }
 
-    override suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId?): AppResult<MessageId> {
+    override suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId?): AppResult<MessageId> =
+        postLocation(id, place, replyTo, forwarded = false)
+
+    private suspend fun postLocation(id: ConversationId, place: Place, replyTo: MessageId?, forwarded: Boolean): AppResult<MessageId> {
         if (place.latitude !in -90.0..90.0 || place.longitude !in -180.0..180.0) return fail(AppError.InvalidInput("place"))
         val messageId = newMessageId(now())
         val where = buildJsonObject {
@@ -360,8 +366,11 @@ internal class SupabaseMessageRepository(
             place.address?.take(200)?.let { put("address", it) }
         }
         return attempt {
-            val card = sendEncrypted(messageId, id, "location", where, replyTo, forwarded = false)
-                ?: remote.sendLocation(messageId, id.value, where, replyTo?.value).toRow()
+            val card = sendEncrypted(messageId, id, "location", where, replyTo, forwarded = forwarded)
+                ?: run {
+                    if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
+                    remote.sendLocation(messageId, id.value, where, replyTo?.value).toRow()
+                }
             engine.store(card)
             engine.nudge()
             MessageId(messageId)
@@ -378,7 +387,10 @@ internal class SupabaseMessageRepository(
         val messageId = newMessageId(now())
         return attempt {
             val card = sendEncrypted(messageId, id, "gif", gifJson(gif), replyTo, forwarded)
-                ?: remote.sendGif(messageId, id.value, gifJson(gif), replyTo?.value, forwarded).toRow()
+                ?: run {
+                    if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
+                    remote.sendGif(messageId, id.value, gifJson(gif), replyTo?.value, forwarded).toRow()
+                }
             engine.store(card)
             engine.nudge()
             MessageId(messageId)
@@ -391,7 +403,7 @@ internal class SupabaseMessageRepository(
     ): MessageRow? {
         val e2e = e2e ?: return null
         if (!e2e.willEncrypt(id.value)) return null
-        val me = account.userId ?: return null
+        val me = account.userId ?: throw ServerCodeException("not_signed_in")
         val row = waiting(messageId, id, me, type, null, replyTo?.let { dao.message(it.value) }, forwarded)
             .copy(media = what.toString(), encrypted = true)
         dao.put(row)
@@ -407,7 +419,8 @@ internal class SupabaseMessageRepository(
             throw t
         } ?: run {
             dao.deleteWaiting(messageId)
-            return null
+            if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
+            throw java.io.IOException("e2e_send_failed")
         }
         return card.toRow().copy(type = type, media = what.toString(), encrypted = true)
     }
@@ -432,8 +445,17 @@ internal class SupabaseMessageRepository(
         if (text.isBlank() || text.length > MAX_TEXT) return fail(AppError.InvalidInput("text"))
         val messageId = newMessageId(now())
         return attempt {
-            val encrypted = e2e?.takeIf { it.willEncrypt(id.value) }?.schedule(messageId, id.value, text, at.toString(), replyTo?.value) == true
-            if (!encrypted) remote.schedule(messageId, id.value, text, at.toString(), replyTo?.value)
+            val crypto = e2e
+            if (crypto != null && crypto.willEncrypt(id.value)) {
+                val encrypted = crypto.schedule(messageId, id.value, text, at.toString(), replyTo?.value)
+                if (!encrypted) {
+                    if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
+                    throw java.io.IOException("e2e_schedule_failed")
+                }
+            } else {
+                if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
+                remote.schedule(messageId, id.value, text, at.toString(), replyTo?.value)
+            }
         }
     }
 
@@ -565,6 +587,23 @@ internal class SupabaseMessageRepository(
             }
             return done
         }
+        if (row.type == "location") {
+            val m = row.media?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                ?: return fail(AppError.NotFound)
+            val lat = m["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return fail(AppError.NotFound)
+            val lng = m["lng"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return fail(AppError.NotFound)
+            val place = Place(
+                latitude = lat,
+                longitude = lng,
+                accuracyMeters = m["accuracy"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt(),
+                address = m["address"]?.jsonPrimitive?.contentOrNull,
+            )
+            for (target in to) {
+                val result = postLocation(target, place, null, forwarded = true)
+                if (result is AppResult.Failure) return result
+            }
+            return done
+        }
         if (row.type != "text") return forwardMedia(row, to)
         val text = row.text ?: return fail(AppError.NotFound)
         for (target in to) {
@@ -646,7 +685,26 @@ internal class SupabaseMessageRepository(
         val people = names()
         remote.starred().map { found ->
             val conversation = dao.conversation(found.conversationId)
-            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(found.card.toRow(), conversation, emptyMap(), people))
+            val remoteRow = found.card.toRow()
+            val row = if (remoteRow.type == "encrypted" && !remoteRow.unsent) {
+                val local = dao.message(remoteRow.id)?.takeIf { it.type != "encrypted" }
+                if (local != null) {
+                    remoteRow.copy(
+                        type = local.type,
+                        text = local.text,
+                        preview = local.preview,
+                        media = local.media,
+                        localPath = local.localPath,
+                        encrypted = true,
+                        e2eTries = local.e2eTries,
+                    )
+                } else {
+                    remoteRow
+                }
+            } else {
+                remoteRow
+            }
+            StarredMessage(ConversationId(found.conversationId), conversation?.title.orEmpty(), toMessage(row, conversation, emptyMap(), people))
         }
     }
 

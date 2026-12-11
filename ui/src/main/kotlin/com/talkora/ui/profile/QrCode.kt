@@ -3,6 +3,7 @@ package com.talkora.ui.profile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -98,6 +99,40 @@ object Invite {
         }.trim().lowercase()
         return name.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
     }
+
+    /** Extracts a referrer username from plain input, @handle, or a full invite URL (?ref=... or /u/<user>). */
+    fun parseReferrer(input: String): String? {
+        val raw = input.trim()
+        if (raw.isEmpty()) return null
+        val fromRef = Regex("[?&]ref=([^&#\\s]+)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
+            ?.removePrefix("@")?.trim()?.lowercase()
+        if (fromRef != null && Regex("^[a-z0-9_]{3,20}$").matches(fromRef)) return fromRef
+        username(raw)?.let { return it }
+        val plain = raw.removePrefix("@").trim().lowercase()
+        return plain.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
+    }
+}
+
+/** Remembers a ?ref=<username> invite link across Sign Up / Sign In so both users get 50 ★ automatically. */
+object PendingInvitePrefs {
+    private const val PREFS = "pending_invite"
+    private const val KEY_REF = "referrer"
+
+    fun save(context: Context, referrer: String) {
+        val clean = Invite.parseReferrer(referrer) ?: return
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_REF, clean).apply()
+    }
+
+    fun get(context: Context): String? =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_REF, null)
+            ?.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
+
+    fun clear(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY_REF).apply()
+    }
 }
 
 @HiltViewModel
@@ -113,13 +148,13 @@ class AddByCodeViewModel @Inject constructor(
     var notice by mutableStateOf<String?>(null)
         private set
 
-    fun open(username: String, me: String?, onOpened: (ConversationId) -> Unit) {
-        if (busy) return
+    fun open(username: String, me: String?, onOpened: (ConversationId) -> Unit): Boolean {
+        if (busy) return false
         busy = true
         problem = null
         notice = null
         viewModelScope.launch {
-            val self = me ?: kotlinx.coroutines.withTimeoutOrNull(2_000) { profiles.observeMe().first() }?.username
+            val self = me ?: kotlinx.coroutines.withTimeoutOrNull(2_000) { profiles.observeMe().filterNotNull().first() }?.username
             if (self != null && username.equals(self, ignoreCase = true)) {
                 busy = false
                 problem = "That is your own code."
@@ -149,6 +184,7 @@ class AddByCodeViewModel @Inject constructor(
             }
             busy = false
         }
+        return true
     }
 
     fun clearProblem() {
@@ -185,7 +221,14 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
     LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
     com.talkora.ui.calls.LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (allowed) CodeCamera(onText = { text -> Invite.username(text)?.let { vm.open(it, me, onOpened) } }, resetKey = scanReset)
+        if (allowed) {
+            CodeCamera(
+                resetKey = scanReset,
+                onAccept = { text ->
+                    Invite.username(text)?.let { vm.open(it, me, onOpened) } ?: false
+                },
+            )
+        }
         Box(
             Modifier.align(Alignment.Center).size(250.dp).border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(28.dp)),
         )
@@ -241,12 +284,18 @@ fun ScanCodeScreen(vm: AddByCodeViewModel, me: String?, onBack: () -> Unit, onOp
 }
 
 @Composable
-internal fun CodeCamera(onText: (String) -> Unit, resetKey: Int = 0) {
+internal fun CodeCamera(
+    onText: (String) -> Unit = {},
+    resetKey: Int = 0,
+    onAccept: ((String) -> Boolean)? = null,
+) {
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val latestOnText by rememberUpdatedState(onText)
+    val latestOnAccept by rememberUpdatedState(onAccept)
     val worker = remember { Executors.newSingleThreadExecutor() }
     val reader = remember { MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) } }
     val last = remember { java.util.concurrent.atomic.AtomicReference("") }
+    val pending = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val boundProvider = remember { java.util.concurrent.atomic.AtomicReference<ProcessCameraProvider?>(null) }
     LaunchedEffect(resetKey) { last.set("") }
@@ -280,9 +329,19 @@ internal fun CodeCamera(onText: (String) -> Unit, resetKey: Int = 0) {
                         val source = PlanarYUVLuminanceSource(frameBuf, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
                         val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
                         reader.reset()
-                        if (text != null && !disposed.get() && last.getAndSet(text) != text) {
+                        if (text != null && !disposed.get() && last.get() != text && pending.compareAndSet(false, true)) {
                             ContextCompat.getMainExecutor(ctx).execute {
-                                if (!disposed.get()) latestOnText(text)
+                                try {
+                                    if (!disposed.get()) {
+                                        val accepted = latestOnAccept?.invoke(text) ?: run {
+                                            latestOnText(text)
+                                            true
+                                        }
+                                        if (accepted) last.set(text)
+                                    }
+                                } finally {
+                                    pending.set(false)
+                                }
                             }
                         }
                     } finally {

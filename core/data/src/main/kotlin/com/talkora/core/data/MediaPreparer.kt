@@ -289,6 +289,7 @@ internal class MediaPreparer(
     }
 
     /** Media3 must be driven from a thread with a looper. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private suspend fun compress(source: File, target: File, hd: Boolean): Boolean = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { waiting: CancellableContinuation<Boolean> ->
             val transformer = Transformer.Builder(context)

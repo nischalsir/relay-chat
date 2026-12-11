@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -42,11 +43,14 @@ internal class AndroidCallPlatform(
     private val avatars: Avatars,
     private val scope: CoroutineScope,
 ) : CallPlatform {
+    private val stateLock = Any()
+
     /** The current call's picture, once loaded. */
-    private var picture: Pair<CallId, Bitmap>? = null
+    @Volatile private var picture: Pair<CallId, Bitmap>? = null
 
     @Volatile private var showing: CallId? = null
     @Volatile private var ongoing = false
+    private var latestCall: CallState? = null
     private val notifications = NotificationManagerCompat.from(context)
 
     override val visible: Flow<Boolean> = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
@@ -71,20 +75,20 @@ internal class AndroidCallPlatform(
         listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { video })
             .firstOrNull { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
-    /** Shows at once, then again with the picture. */
-    private fun withPicture(call: CallState, again: (CallState) -> Unit) {
-        showing = call.id
-        if (picture?.first == call.id) return
+    /** Loads the peer's picture asynchronously and re-posts using the latest state if the call is still active. */
+    private fun loadPicture(id: CallId, path: String?) {
         scope.launch {
-            val loaded = avatars.round(call.peer.photo?.path) ?: return@launch
-            picture = call.id to loaded
-            if (showing == call.id) again(call)
+            val loaded = avatars.round(path) ?: return@launch
+            synchronized(stateLock) {
+                if (showing != id) return@launch
+                picture = id to loaded
+                val current = latestCall?.takeIf { it.id == id } ?: return@launch
+                if (ongoing) postOngoingLocked(current) else postIncomingLocked(current)
+            }
         }
     }
 
-    override fun show(call: CallState) {
-        ongoing = true
-        withPicture(call) { if (ongoing) show(it) }
+    private fun postOngoingLocked(call: CallState) {
         val notification = base(call, NotificationChannels.CALLS_ONGOING)
             .setContentText(if (call.connectedAt == null) "Calling" else if (call.video) "Video call" else "Audio call")
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(call), action(call.id, CallActionReceiver.END)))
@@ -101,9 +105,7 @@ internal class AndroidCallPlatform(
         CallService.show(context, notification, call.video, ringing = false, withScreenShare = call.screenSharing)
     }
 
-    override fun showIncoming(call: CallState) {
-        ongoing = false
-        withPicture(call) { if (!ongoing) showIncoming(it) }
+    private fun postIncomingLocked(call: CallState) {
         val open = open(call.id, answer = false)
         val notification = base(call, NotificationChannels.CALLS_INCOMING)
             .setContentText(if (call.video) "Incoming video call" else "Incoming audio call")
@@ -120,33 +122,68 @@ internal class AndroidCallPlatform(
         if (!CallService.show(context, notification, call.video, ringing = true)) post(INCOMING, notification)
     }
 
+    override fun show(call: CallState) {
+        val needPicture = synchronized(stateLock) {
+            ongoing = true
+            showing = call.id
+            latestCall = call
+            postOngoingLocked(call)
+            picture?.first != call.id
+        }
+        if (needPicture) loadPicture(call.id, call.peer.photo?.path)
+    }
+
+    override fun showIncoming(call: CallState) {
+        val needPicture = synchronized(stateLock) {
+            ongoing = false
+            showing = call.id
+            latestCall = call
+            postIncomingLocked(call)
+            picture?.first != call.id
+        }
+        if (needPicture) loadPicture(call.id, call.peer.photo?.path)
+    }
+
     override suspend fun awaitScreenShareReady() {
         CallService.awaitScreenShareReady()
     }
 
     override fun showMissed(call: CallState) {
-        showing = null
-        val launch = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val openApp = PendingIntent.getActivity(context, ("missed:" + call.id.value).hashCode(), launch, FLAGS)
+        val pic = synchronized(stateLock) {
+            showing = null
+            latestCall = null
+            ongoing = false
+            picture?.takeIf { it.first == call.id }?.second
+        }
+        val openApp = PendingIntent.getActivity(context, ("missed:" + call.id.value).hashCode(), launchIntent(), FLAGS)
+        val publicVersion = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
+            .setSmallIcon(R.drawable.ic_call)
+            .setContentTitle("Relay")
+            .setContentText("Missed call")
+            .build()
         val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_MISSED)
             .setSmallIcon(R.drawable.ic_call)
             .setContentTitle(call.peer.displayName)
             .setContentText(if (call.video) "Missed video call" else "Missed call")
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setContentIntent(openApp)
             .setAutoCancel(true)
-            .apply { picture?.takeIf { it.first == call.id }?.second?.let(::setLargeIcon) }
+            .apply { pic?.let(::setLargeIcon) }
             .build()
         notifications.cancel(INCOMING)
         post(call.id.value.hashCode(), notification)
     }
 
     override fun clear() {
-        showing = null
-        notifications.cancel(INCOMING)
-        CallService.hide(context)
+        synchronized(stateLock) {
+            showing = null
+            latestCall = null
+            ongoing = false
+            notifications.cancel(INCOMING)
+            CallService.hide(context)
+        }
     }
 
     @SuppressLint("MissingPermission") // Without it nothing is shown, which is what was chosen.
@@ -163,11 +200,14 @@ internal class AndroidCallPlatform(
     private fun person(call: CallState) = Person.Builder().setName(call.peer.displayName.ifBlank { "Relay" }).setImportant(true)
         .setIcon(picture?.takeIf { it.first == call.id }?.second?.let(IconCompat::createWithBitmap)).build()
 
+    private fun launchIntent(): Intent = Intent(Intent.ACTION_MAIN)
+        .setComponent(ComponentName(context.packageName, INTERNAL_LAUNCHER))
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
     private fun open(id: CallId, answer: Boolean): PendingIntent {
-        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName))
+        val intent = launchIntent()
             .putExtra(LaunchExtras.CALL_ID, id.value)
             .putExtra(LaunchExtras.ANSWER, answer)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(context, if (answer) 1 else 0, intent, FLAGS)
     }
 
@@ -178,6 +218,7 @@ internal class AndroidCallPlatform(
     private companion object {
         const val INCOMING = 4101
         const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        const val INTERNAL_LAUNCHER = "com.talkora.app.InternalLauncher"
     }
 }
 
@@ -214,30 +255,51 @@ internal class CallService : Service() {
             // Android insists on seeing the notification even if the call ended meanwhile.
             val shown = next ?: NotificationCompat.Builder(this, NotificationChannels.CALLS_ONGOING)
                 .setSmallIcon(R.drawable.ic_call).build()
-            var types = 0
-            if (Build.VERSION.SDK_INT >= 29 && ringing) {
-                types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-            } else if (Build.VERSION.SDK_INT >= 30) {
-                types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                if (mic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                if (video && camera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            } else if (Build.VERSION.SDK_INT >= 29) {
-                types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            val minimal = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
+            var types = minimal
+            if (next != null && !ringing) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    if (mic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (video && camera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                    if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                }
             }
             var foregroundOk = false
+            var fullTypesOk = false
             try {
                 ServiceCompat.startForeground(this, ID, shown, types)
                 started = true
                 foregroundOk = true
+                fullTypesOk = true
             } catch (_: RuntimeException) {
-                started = false
-                stopSelf() // Started while not on screen. The call goes on for as long as Android lets it.
+                // On Android 14+, restricted FGS types (camera/mic/mediaProjection) can throw from background.
+                // Always satisfy startForeground() with a minimal safe type before stopping so the system
+                // never throws ForegroundServiceDidNotStartInTimeException.
+                foregroundOk = runCatching {
+                    if (types != minimal) {
+                        ServiceCompat.startForeground(this, ID, shown, minimal)
+                    } else {
+                        ServiceCompat.startForeground(this, ID, shown, 0)
+                    }
+                    true
+                }.getOrElse {
+                    if (types != minimal && minimal != 0) {
+                        runCatching {
+                            ServiceCompat.startForeground(this, ID, shown, 0)
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                }
+                started = foregroundOk
+                if (!foregroundOk) stopSelf()
             }
-            if (screenSharing) screenShareReady.complete(foregroundOk)
+            if (screenSharing) screenShareReady.complete(fullTypesOk)
             if (next == null && foregroundOk) end()
         }
         return START_NOT_STICKY

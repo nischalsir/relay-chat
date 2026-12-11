@@ -119,11 +119,13 @@ class ProfileCardViewModel @Inject constructor(
     fun save(design: CardDesign?, public: Boolean) {
         if (design != null) pendingDesign = design
         pendingPublic = public
+        val effectiveDesign = pendingDesign
+        val effectivePublic = pendingPublic ?: public
         problem = null
         saving = true
         job?.cancel()
         job = viewModelScope.launch {
-            when (val result = profiles.setProfileCard(design?.key, public)) {
+            when (val result = profiles.setProfileCard(effectiveDesign?.key, effectivePublic)) {
                 is AppResult.Success -> Unit
                 is AppResult.Failure -> problem = result.error.toUserMessage()
             }

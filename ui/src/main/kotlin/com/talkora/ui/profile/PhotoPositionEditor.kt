@@ -299,7 +299,8 @@ private fun saveCrop(context: Context, bitmap: Bitmap, crop: android.graphics.Re
     val matrix = Matrix().apply { postScale(scale, scale) }
     val out = Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width(), crop.height(), matrix, true)
     val dir = File(context.cacheDir, "photo_edit").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
+    val cutoff = System.currentTimeMillis() - 10 * 60_000L
+    dir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
     val file = File(dir, "edit_${System.currentTimeMillis()}.jpg")
     file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
     if (out !== bitmap) out.recycle()
@@ -316,7 +317,10 @@ private fun decodeUpright(context: Context, uri: Uri, maxSide: Int): Bitmap {
             val longest = max(info.size.width, info.size.height)
             if (longest > maxSide) {
                 val s = maxSide.toFloat() / longest
-                decoder.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
+                decoder.setTargetSize(
+                    (info.size.width * s).roundToInt().coerceAtLeast(1),
+                    (info.size.height * s).roundToInt().coerceAtLeast(1),
+                )
             }
         }
     }

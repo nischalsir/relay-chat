@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.talkora.core.contracts.AppLockState
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.UserId
@@ -76,7 +78,15 @@ fun SearchAndNewChatScreen(
         }
     }
     val searchMode = onOpenVault != null
-    var recents by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (searchMode) RecentSearches.load(context) else emptyList()) }
+    val chatsOpen by AppLockState.chatsOpen.collectAsStateWithLifecycle()
+    var rawRecents by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (searchMode) RecentSearches.load(context) else emptyList()) }
+    val recents = androidx.compose.runtime.remember(rawRecents, uiState.lockedChatIds, uiState.lockedUserIds, chatsOpen) {
+        if (chatsOpen) rawRecents
+        else rawRecents.filterNot { r ->
+            (r.conversationId != null && r.conversationId in uiState.lockedChatIds) ||
+                (r.userId != null && r.userId in uiState.lockedUserIds)
+        }
+    }
     fun keepRecent(item: RecentSearch) { if (searchMode) RecentSearches.add(context, item) }
     // Relay takes no calls and calls are one-to-one, so picking someone to call leaves Relay and groups out.
     val people = if (onCall == null) uiState.userResults else uiState.userResults.filterNot { it.id.isRelay }
@@ -162,7 +172,7 @@ fun SearchAndNewChatScreen(
                     item(key = "recent_header") {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             SectionLabel("Recent", Modifier.weight(1f), padded = false)
-                            androidx.compose.material3.TextButton(onClick = { RecentSearches.clear(context); recents = emptyList() }) {
+                            androidx.compose.material3.TextButton(onClick = { RecentSearches.clear(context); rawRecents = emptyList() }) {
                                 Text("Clear", style = MaterialTheme.typography.bodyMedium, color = colors.accent)
                             }
                         }
@@ -188,7 +198,7 @@ fun SearchAndNewChatScreen(
                                             },
                                             onLongClick = {
                                                 RecentSearches.remove(context, r.key)
-                                                recents = recents.filterNot { it.key == r.key }
+                                                rawRecents = rawRecents.filterNot { it.key == r.key }
                                             },
                                             onLongClickLabel = "Remove ${r.name}",
                                         )

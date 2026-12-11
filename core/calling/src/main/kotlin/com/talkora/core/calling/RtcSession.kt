@@ -102,7 +102,7 @@ internal class RtcSession(
 
     private val lock = Mutex()
     private val early = mutableListOf<CandidateInfo>()
-    private var closed = false
+    @Volatile private var closed = false
     private var capturing = false
     private var cameraOn = false
     private val helper: SurfaceTextureHelper
@@ -160,7 +160,7 @@ internal class RtcSession(
         state.registerObserver(object : DataChannel.Observer {
             override fun onBufferedAmountChange(previous: Long) = Unit
             override fun onStateChange() {
-                if (state.state() == DataChannel.State.OPEN) announceCamera()
+                if (!closed && state.state() == DataChannel.State.OPEN) announceCamera()
             }
 
             override fun onMessage(buffer: DataChannel.Buffer) {
@@ -196,6 +196,7 @@ internal class RtcSession(
     }
 
     suspend fun answered(answer: String) = lock.withLock {
+        if (closed) return@withLock
         // A repeated answer is not an error.
         if (connection.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return@withLock
         apply { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
@@ -203,6 +204,7 @@ internal class RtcSession(
     }
 
     suspend fun candidates(list: List<CandidateInfo>) = lock.withLock {
+        if (closed) return@withLock
         early += list
         if (connection.remoteDescription != null) addEarly()
     }
@@ -212,8 +214,10 @@ internal class RtcSession(
         early.clear()
     }
 
+    @Synchronized
     fun setMic(on: Boolean) {
-        if (!closed) audioTrack.setEnabled(on)
+        if (closed) return
+        audioTrack.setEnabled(on)
     }
 
     /** The camera is on and there is one. */
@@ -229,7 +233,7 @@ internal class RtcSession(
 
     /** Whether the other phone agreed to a picture channel; phones on older versions of the app did not. */
     val canSendVideo: Boolean
-        get() = !closed && connection.transceivers.any {
+        @Synchronized get() = !closed && connection.transceivers.any {
             it.mediaType == org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO &&
                 (it.currentDirection == org.webrtc.RtpTransceiver.RtpTransceiverDirection.SEND_RECV ||
                     it.currentDirection == org.webrtc.RtpTransceiver.RtpTransceiverDirection.SEND_ONLY)
@@ -261,7 +265,9 @@ internal class RtcSession(
         announceCamera()
     }
 
+    @Synchronized
     fun switchCamera(done: (front: Boolean) -> Unit) {
+        if (closed) return
         (capturer as? CameraVideoCapturer)?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
             override fun onCameraSwitchDone(front: Boolean) {
                 frontCamera = front
@@ -272,12 +278,14 @@ internal class RtcSession(
         })
     }
 
+    @Synchronized
     private fun announceCamera() {
         if (closed || state.state() != DataChannel.State.OPEN) return
         val on = (cameraOn && capturer != null) || screenCapturer != null
         state.send(DataChannel.Buffer(ByteBuffer.wrap((if (on) "camera:on" else "camera:off").toByteArray()), false))
     }
 
+    @Synchronized
     fun sendReaction(emoji: String) {
         if (closed || state.state() != DataChannel.State.OPEN) return
         val payload = "react:${emoji.take(16)}".toByteArray()
@@ -287,6 +295,7 @@ internal class RtcSession(
     @Synchronized
     fun startScreenShare(permissionData: android.content.Intent, onStopped: () -> Unit): Boolean {
         if (closed) return false
+        var sc: org.webrtc.ScreenCapturerAndroid? = null
         return try {
             if (capturing) {
                 runCatching { capturer?.stopCapture() }
@@ -296,7 +305,8 @@ internal class RtcSession(
                 runCatching { it.stopCapture() }
                 runCatching { it.dispose() }
             }
-            val sc = org.webrtc.ScreenCapturerAndroid(
+            screenCapturer = null
+            val created = org.webrtc.ScreenCapturerAndroid(
                 permissionData,
                 object : android.media.projection.MediaProjection.Callback() {
                     override fun onStop() {
@@ -304,14 +314,29 @@ internal class RtcSession(
                     }
                 },
             )
-            sc.initialize(helper, context, videoSource.capturerObserver)
-            sc.startCapture(720, 1280, 15)
-            screenCapturer = sc
+            sc = created
+            created.initialize(helper, context, videoSource.capturerObserver)
+            created.startCapture(720, 1280, 15)
+            screenCapturer = created
             localVideo.setEnabled(true)
             announceCamera()
             true
         } catch (_: Exception) {
+            sc?.let {
+                runCatching { it.stopCapture() }
+                runCatching { it.dispose() }
+            }
             screenCapturer = null
+            if (!closed && cameraOn) {
+                capturer?.let {
+                    runCatching {
+                        it.startCapture(1280, 720, 30)
+                        capturing = true
+                    }
+                }
+                localVideo.setEnabled(capturing)
+                announceCamera()
+            }
             false
         }
     }
@@ -380,9 +405,18 @@ internal class RtcSession(
     @Synchronized
     fun close() {
         if (closed) return
-        stopScreenShare()
-        setCamera(false)
         closed = true
+        cameraOn = false
+        stopScreenShare()
+        if (capturing) {
+            try {
+                capturer?.stopCapture()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: RuntimeException) {
+            }
+            capturing = false
+        }
         _remoteVideo.value = null
         state.unregisterObserver()
         connection.close()

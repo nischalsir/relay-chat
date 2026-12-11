@@ -506,6 +506,7 @@ fun ConversationDetailsScreen(
             onSaveToDevice = onSaveMedia,
             onDownload = onDownloadMedia,
             feedback = uiState.snackbarMessage ?: uiState.error,
+            onDismissFeedback = onDismissFeedback,
         )
     }
 

@@ -5,7 +5,9 @@ const UUID = '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 const PATH = new RegExp(`^${UUID}/${UUID}/${UUID}/[A-Za-z0-9._-]{1,80}$`)
 
 export function validPath(path: unknown): path is string {
-  return typeof path === 'string' && PATH.test(path)
+  if (typeof path !== 'string' || !PATH.test(path)) return false
+  const file = path.slice(path.lastIndexOf('/') + 1)
+  return file !== '.' && file !== '..'
 }
 
 export function objectUrl(account: string, bucket: string, path: string): string {

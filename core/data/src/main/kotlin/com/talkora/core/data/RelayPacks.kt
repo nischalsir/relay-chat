@@ -150,6 +150,7 @@ internal class RelayPacks(
     private val root = File(context.filesDir, "packs").apply { mkdirs() }
     private val store = context.getSharedPreferences("packs", Context.MODE_PRIVATE)
     private val lock = Mutex()
+    private val downloadGate = Mutex()
 
     private val _catalog = MutableStateFlow(PackJson.list(store.getString(CATALOG, null) ?: "[]"))
     override val catalog: StateFlow<List<ContentPack>> = _catalog.asStateFlow()
@@ -161,11 +162,11 @@ internal class RelayPacks(
     override val eventIcon: StateFlow<String?> = _eventIcon.asStateFlow()
 
     override suspend fun refresh(force: Boolean): AppResult<Unit> {
+        runCatching { client.auth.awaitInitialization() }
         if (client.auth.currentSessionOrNull() == null) return AppResult.Success(Unit)
         refreshEvent()
         if (!force && now() - store.getLong(CHECKED, 0) < EVERY && store.contains(CATALOG)) return AppResult.Success(Unit)
         val loaded = attempt {
-            client.auth.awaitInitialization()
             client.postgrest.rpc("relay_packs").data
         }
         val text = when (loaded) {
@@ -192,8 +193,9 @@ internal class RelayPacks(
 
     /** Cheap, so every time: an event icon shows up the next time the app opens. */
     private suspend fun refreshEvent() {
+        runCatching { client.auth.awaitInitialization() }
+        if (client.auth.currentSessionOrNull() == null) return
         val loaded = attempt {
-            client.auth.awaitInitialization()
             client.postgrest.rpc("relay_app_event").data
         }
         if (loaded !is AppResult.Success) return
@@ -206,8 +208,14 @@ internal class RelayPacks(
 
     override suspend fun download(id: String): AppResult<Unit> {
         val pack = _catalog.value.firstOrNull { it.id == id } ?: return fail(AppError.NotFound)
-        if (id in _downloading.value) return AppResult.Success(Unit)
-        _downloading.update { it + (id to 0f) }
+        val alreadyDownloading = downloadGate.withLock {
+            if (id in _downloading.value) true
+            else {
+                _downloading.update { it + (id to 0f) }
+                false
+            }
+        }
+        if (alreadyDownloading) return AppResult.Success(Unit)
         try {
             return attempt {
                 withContext(Dispatchers.IO) {
@@ -232,8 +240,10 @@ internal class RelayPacks(
                 }
             }
         } finally {
-            _downloading.update { it - id }
-            File(root, "$id.part").deleteRecursively()
+            withContext(kotlinx.coroutines.NonCancellable) {
+                downloadGate.withLock { _downloading.update { it - id } }
+                withContext(Dispatchers.IO) { File(root, "$id.part").deleteRecursively() }
+            }
         }
     }
 

@@ -532,14 +532,30 @@ fun GlassFolderTabs(
 ) {
     val colors = TalkoraTheme.colors
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Where each segment sits, measured from the capsule's left edge, so the light pill can glide between them.
     var origin by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val spots = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<Float, Float>>() }
     val pillX = remember { androidx.compose.animation.core.Animatable(0f) }
     val pillW = remember { androidx.compose.animation.core.Animatable(0f) }
     var shownKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    val target = selectedKey?.let { spots[it] }
-    LaunchedEffect(selectedKey, target) {
+    val selectedVisible by remember(equalWidth, selectedKey, tabs) {
+        androidx.compose.runtime.derivedStateOf {
+            if (selectedKey == null) {
+                false
+            } else if (equalWidth) {
+                tabs.any { it.key == selectedKey }
+            } else {
+                listState.layoutInfo.visibleItemsInfo.any { it.key == selectedKey }
+            }
+        }
+    }
+    val target = if (selectedVisible) selectedKey?.let { spots[it] } else null
+    LaunchedEffect(selectedKey, target, selectedVisible) {
+        if (!selectedVisible) {
+            shownKey = null
+            return@LaunchedEffect
+        }
         val (x, w) = target ?: return@LaunchedEffect
         if (shownKey == null || shownKey == selectedKey || pillW.value == 0f) {
             // First show, or the row scrolled: follow at once.
@@ -628,6 +644,7 @@ fun GlassFolderTabs(
                     trailing?.invoke()
                 }
             } else androidx.compose.foundation.lazy.LazyRow(
+                state = listState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

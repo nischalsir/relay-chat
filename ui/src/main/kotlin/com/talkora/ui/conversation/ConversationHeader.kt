@@ -167,6 +167,11 @@ internal fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Clock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onDisappearing() },
                     )
+                    if (!official) DropdownMenuItem(
+                        text = { Text(if (chatLocked) "Unlock chat" else "Lock chat", color = colors.textPrimary) },
+                        leadingIcon = { Icon(TalkoraIcons.Lock, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
+                        onClick = { onMenuToggle(false); onToggleLock() },
+                    )
                     if (members != null) {
                         DropdownMenuItem(
                             text = { Text("Theme & background", color = colors.textPrimary) },

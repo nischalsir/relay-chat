@@ -263,7 +263,16 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                     }
                     .pointerInput(ring.conversation, story.message.id, panel, replyFocused) {
                         detectTapGestures(
-                            onPress = { if (!panel && !replyFocused) { paused = true; tryAwaitRelease(); paused = false } },
+                            onPress = {
+                                if (!panel && !replyFocused) {
+                                    paused = true
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        paused = false
+                                    }
+                                }
+                            },
                             onDoubleTap = if (ring.mine || panel || replyFocused) null else { o ->
                                 doubleTap = o to ((doubleTap?.second ?: 0) + 1)
                             },
@@ -288,28 +297,32 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
                             dragX = 0f
                             dragY = 0f
                         }
-                        detectDragGestures(
-                            onDragStart = { dx = 0f; dy = 0f; dragging = true; paused = true },
-                            onDragCancel = { settle() },
-                            onDragEnd = {
-                                val vertical = abs(dy) > abs(dx)
-                                when {
-                                    panel && vertical && dy > far * 0.7f -> panel = false
-                                    panel -> Unit
-                                    vertical && dy > far -> onClose()
-                                    vertical && dy < -far * 0.7f && ring.mine -> panel = true
-                                    !vertical && dx < -far -> nextRing()
-                                    !vertical && dx > far -> previousRing()
+                        try {
+                            detectDragGestures(
+                                onDragStart = { dx = 0f; dy = 0f; dragging = true; paused = true },
+                                onDragCancel = { settle() },
+                                onDragEnd = {
+                                    val vertical = abs(dy) > abs(dx)
+                                    when {
+                                        panel && vertical && dy > far * 0.7f -> panel = false
+                                        panel -> Unit
+                                        vertical && dy > far -> onClose()
+                                        vertical && dy < -far * 0.7f && ring.mine -> panel = true
+                                        !vertical && dx < -far -> nextRing()
+                                        !vertical && dx > far -> previousRing()
+                                    }
+                                    settle()
+                                },
+                            ) { change, amount ->
+                                change.consume()
+                                dx += amount.x
+                                dy += amount.y
+                                if (!panel) {
+                                    if (abs(dy) >= abs(dx)) { dragY = dy.coerceAtLeast(0f); dragX = 0f } else { dragX = dx; dragY = 0f }
                                 }
-                                settle()
-                            },
-                        ) { change, amount ->
-                            change.consume()
-                            dx += amount.x
-                            dy += amount.y
-                            if (!panel) {
-                                if (abs(dy) >= abs(dx)) { dragY = dy.coerceAtLeast(0f); dragX = 0f } else { dragX = dx; dragY = 0f }
                             }
+                        } finally {
+                            settle()
                         }
                     },
             ) {

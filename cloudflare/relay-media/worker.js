@@ -21,7 +21,9 @@ const PUSH_FRESH_SECONDS = 120
 const encoder = new TextEncoder()
 
 export function validPath(path) {
-  return typeof path === 'string' && PATH.test(path)
+  if (typeof path !== 'string' || !PATH.test(path)) return false
+  const file = path.slice(path.lastIndexOf('/') + 1)
+  return file !== '.' && file !== '..'
 }
 
 const fail = (status, error) => Response.json({ error }, { status })
@@ -59,8 +61,8 @@ async function upload(request, env, path, auth) {
   const [allowed, here] = await Promise.all([rpc(env, 'allow_upload', { path, size, mime }, auth), env.MEDIA.head(path)])
   if (!allowed.ok) {
     await request.body?.cancel()
-    // A finished file is never replaced: an earlier attempt got it here, and that is what was wanted.
-    if (allowed.status === 400 && said(allowed, 'invalid_media') && here && here.size === size) return Response.json({ ok: true })
+    // Idempotent retry by the verified owner after upload already completed.
+    if (allowed.status === 400 && said(allowed, 'already_done') && here && here.size === size) return Response.json({ ok: true })
     return refusal(allowed)
   }
   let object = here
@@ -68,7 +70,12 @@ async function upload(request, env, path, auth) {
     await request.body?.cancel()
   } else {
     try {
-      object = await env.MEDIA.put(path, request.body, { httpMetadata: { contentType: mime } })
+      // Never overwrite an object that already landed from a concurrent retry.
+      object = await env.MEDIA.put(path, request.body, {
+        httpMetadata: { contentType: mime },
+        onlyIf: { etagDoesNotMatch: '*' },
+      })
+      if (!object) object = await env.MEDIA.head(path)
     } catch (e) {
       // Usually the phone went away halfway; whatever arrived is not kept.
       console.error('put', String(e))
@@ -140,7 +147,10 @@ async function sendAll(env, key, pushes) {
       if (response?.ok) {
         // sent
       } else if (response?.status === 404) gone.push(fid)
-      else if (response === null || response.status === 429 || response.status >= 500) retry = true
+      else if (response?.status === 401) {
+        cachedToken = null
+        retry = true
+      } else if (response === null || response.status === 429 || response.status >= 500) retry = true
       else console.error('fcm', item.kind, response.status)
       await response?.body?.cancel().catch(() => {})
     }))

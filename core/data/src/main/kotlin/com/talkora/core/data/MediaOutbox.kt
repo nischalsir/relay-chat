@@ -91,7 +91,11 @@ internal class MediaOutbox(
             // Nothing of a view-once picture may be seen before it is opened.
             val media = if (info.once) ready.copy(thumbnail = null) else ready
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
-            sendEncrypted(row, info, media, folder)?.let { return AppResult.Success(it) }
+            val crypto = e2e
+            if (crypto != null && crypto.willEncrypt(row.conversationId)) {
+                return AppResult.Success(sendEncrypted(crypto, row, info, media, folder))
+            }
+            if (crypto?.isGroup(row.conversationId) == true) throw ServerCodeException("encrypted_only")
             val path = "$folder/" + when (kind) {
                 MessageKind.IMAGE -> "photo"; MessageKind.VIDEO -> "video"; MessageKind.VOICE -> "voice"; else -> "file"
             }
@@ -124,12 +128,16 @@ internal class MediaOutbox(
     }
 
     /**
-     * End-to-end encrypted, when the chat is: the files are encrypted here and uploaded under neutral names; their
-     * description and keys go inside the encrypted message. Null means it goes the old way.
+     * End-to-end encrypted: the files are encrypted here and uploaded under neutral names; their description and keys
+     * go inside the encrypted message. Throws rather than returning null so an expected E2E upload never downgrades to plaintext.
      */
-    private suspend fun sendEncrypted(row: MessageRow, info: MediaInfo, media: PreparedMedia, folder: String): MessageRow? {
-        val e2e = e2e ?: return null
-        if (!e2e.willEncrypt(row.conversationId)) return null
+    private suspend fun sendEncrypted(
+        e2e: com.talkora.core.data.e2e.E2e,
+        row: MessageRow,
+        info: MediaInfo,
+        media: PreparedMedia,
+        folder: String,
+    ): MessageRow {
         val path = "$folder/f1"
         val thumbPath = media.thumbnail?.let { "$folder/f2" }
         val (key, thumbKey) = coroutineScope {
@@ -153,7 +161,8 @@ internal class MediaOutbox(
             thumbPath?.let { put("thumb_path", kotlinx.serialization.json.JsonPrimitive(it)) }
             if (info.once) put("once", kotlinx.serialization.json.JsonPrimitive(true))
         }
-        val card = e2e.send(row, content, where) ?: return null
+        val card = e2e.send(row, content, where)
+            ?: throw if (e2e.isGroup(row.conversationId)) ServerCodeException("encrypted_only") else java.io.IOException("e2e_send_failed")
         e2e.remember(com.talkora.core.data.e2e.E2e.fileKeysOf(kotlinx.serialization.json.Json.parseToJsonElement(described) as kotlinx.serialization.json.JsonObject, null))
         if (!info.once) files.keep("$BUCKET/$path", media.file)
         media.thumbnail?.let { files.keep("$BUCKET/$thumbPath", it) }

@@ -861,18 +861,29 @@ private fun BoxScope.CornerPicture(
     val y = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var placed by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    val currentUpper by androidx.compose.runtime.rememberUpdatedState(upper)
+    val currentLower by androidx.compose.runtime.rememberUpdatedState(lower)
     fun targetX() = if (corner % 2 == 0) left else right
-    fun targetY() = if (corner < 2) upper else lower
+    fun targetY() = if (corner < 2) currentUpper else currentLower
     LaunchedEffect(containerSize, upper, lower) {
         if (containerSize == IntSize.Zero) return@LaunchedEffect
         if (!placed) {
             x.snapTo(targetX()); y.snapTo(targetY()); placed = true
-        } else {
+        } else if (!dragging) {
             launch { x.animateTo(targetX(), TalkoraMotion.standardSpring()) }
             launch { y.animateTo(targetY(), TalkoraMotion.standardSpring()) }
         }
     }
     if (!placed) return
+    fun settleToNearestCorner() {
+        dragging = false
+        val cx = x.value + wPx / 2f
+        val cy = y.value + hPx / 2f
+        corner = (if (cx < containerSize.width / 2f) 0 else 1) + (if (cy < containerSize.height / 2f) 0 else 2)
+        scope.launch { x.animateTo(targetX(), TalkoraMotion.standardSpring()) }
+        scope.launch { y.animateTo(targetY(), TalkoraMotion.standardSpring()) }
+    }
     Box(
         Modifier
             .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
@@ -880,20 +891,16 @@ private fun BoxScope.CornerPicture(
             .graphicsLayer { shadowElevation = 18f; shape = RoundedCornerShape(18.dp); clip = true }
             .border(BorderStroke(2.dp, Talk.copy(alpha = 0.85f)), RoundedCornerShape(18.dp))
             .background(Color.Black)
-            .pointerInput(containerSize, upper, lower) {
+            .pointerInput(containerSize) {
                 detectDragGestures(
-                    onDragEnd = {
-                        val cx = x.value + wPx / 2f
-                        val cy = y.value + hPx / 2f
-                        corner = (if (cx < containerSize.width / 2f) 0 else 1) + (if (cy < containerSize.height / 2f) 0 else 2)
-                        scope.launch { x.animateTo(targetX(), TalkoraMotion.standardSpring()) }
-                        scope.launch { y.animateTo(targetY(), TalkoraMotion.standardSpring()) }
-                    },
+                    onDragStart = { dragging = true },
+                    onDragEnd = { settleToNearestCorner() },
+                    onDragCancel = { settleToNearestCorner() },
                 ) { change, drag ->
                     change.consume()
                     scope.launch {
-                        x.snapTo((x.value + drag.x).coerceIn(0f, containerSize.width - wPx))
-                        y.snapTo((y.value + drag.y).coerceIn(0f, containerSize.height - hPx))
+                        x.snapTo((x.value + drag.x).coerceIn(0f, (containerSize.width - wPx).coerceAtLeast(0f)))
+                        y.snapTo((y.value + drag.y).coerceIn(0f, (containerSize.height - hPx).coerceAtLeast(0f)))
                     }
                 }
             },

@@ -73,10 +73,6 @@ internal object DataModule {
         looks: DeviceAppearance, sounds: SoundRepository, locks: PrivacyLocks,
     ) = SettingsSync(context, client, vault, listOf(looks, sounds, locks).filterIsInstance<ReloadsSettings>(), scope)
 
-    /** Signing out stops saving settings until the next sign-in has fetched them again. */
-    @Provides @IntoSet
-    fun forgetSettings(settings: SettingsSync) = BeforeSignOut { settings.forget() }
-
     /** Keeps the multi-account switcher in sync with the signed-in account's latest profile. */
     @Provides @IntoSet
     fun vaultSync(account: Account, client: SupabaseClient, vault: AccountVault) = AppStartup {
@@ -98,25 +94,50 @@ internal object DataModule {
 
     @Provides @Singleton
     fun auth(
+        @ApplicationContext context: Context,
         client: SupabaseClient, account: Account, store: SecureStore, config: BackendConfig, engine: SyncEngine,
         files: StoredFiles, preparer: MediaPreparer, looks: DeviceAppearance, stickers: DeviceStickers, drafts: DeviceDrafts,
         profileCache: ProfileCache,
+        settings: SettingsSync,
+        e2e: com.talkora.core.data.e2e.E2e,
+        backupService: com.talkora.core.data.backup.ChatBackupService,
+        sounds: DeviceSounds,
+        locks: DeviceLocks,
+        previews: DeviceLinkPreviews,
+        safetyNumbers: com.talkora.core.data.e2e.SafetyNumberService,
         vault: AccountVault,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
         remote: ChatRemote,
     ): AuthRepository =
-        SupabaseAuthRepository(client, account, store, { createThrowawayClient(config) }, {
-            engine.wipe()
-            files.clear()
-            preparer.discardAll()
-            looks.clear()
-            drafts.clear()
-            stickers.clear()
-            profileCache.clear()
-        }, scope, afterSignOut = { vault.onActiveSignedOut() }) {
-            attempt { kotlinx.coroutines.withTimeoutOrNull(4_000) { remote.goOffline() } }
-            before.forEach { it.run() }
-        }
+        SupabaseAuthRepository(
+            client, account, store, { createThrowawayClient(config) },
+            wipe = {
+                // Stop settings sync before clearing preferences so empty local prefs are never uploaded.
+                settings.forget()
+                backupService.forgetHere()
+                e2e.wipeLocal()
+                PresenceHeartbeatWorker.cancel(context)
+                engine.wipe()
+                files.clear()
+                preparer.discardAll()
+                looks.clear()
+                sounds.clear()
+                locks.clear()
+                context.getSharedPreferences(vault.scopedName("privacy_flags"), Context.MODE_PRIVATE).edit().clear().apply()
+                previews.clear()
+                safetyNumbers.clear()
+                drafts.clear()
+                stickers.clear()
+                profileCache.clear()
+            },
+            scope = scope,
+            afterSignOut = { vault.onActiveSignedOut() },
+            before = {
+                attempt { kotlinx.coroutines.withTimeoutOrNull(4_000) { remote.goOffline() } }
+                before.forEach { it.run() }
+            },
+            onGlobalSignOutFailed = { engine.recheckKeys() },
+        )
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context, vault: AccountVault): LocalDatabase =
@@ -141,9 +162,9 @@ internal object DataModule {
     fun e2e(database: LocalDatabase, client: SupabaseClient, r2: R2Files) =
         com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client, r2))
 
-    /** This phone's keys leave the server while it can still be told. */
+    /** This phone's keys leave the server while it can still be told; local keys are wiped only after sign-out succeeds. */
     @Provides @IntoSet
-    fun forgetKeys(e2e: com.talkora.core.data.e2e.E2e) = BeforeSignOut { e2e.forget() }
+    fun forgetKeys(e2e: com.talkora.core.data.e2e.E2e) = BeforeSignOut { e2e.forgetRemote() }
 
     @Provides @Singleton
     fun engine(
@@ -153,7 +174,24 @@ internal object DataModule {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
             .map { it.isAtLeast(Lifecycle.State.STARTED) }
         val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-        PresenceHeartbeatWorker.schedule(context)
+        scope.launch {
+            account.state
+                .map {
+                    when (it) {
+                        is AccountState.SignedIn -> true
+                        AccountState.SignedOut -> false
+                        AccountState.Loading -> null
+                    }
+                }
+                .distinctUntilChanged()
+                .collect { signedIn ->
+                    when (signedIn) {
+                        true -> PresenceHeartbeatWorker.schedule(context)
+                        false -> PresenceHeartbeatWorker.cancel(context)
+                        null -> Unit
+                    }
+                }
+        }
         return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e) {
             connectivity?.let { !it.isActiveNetworkMetered } ?: false
         }
@@ -307,15 +345,21 @@ internal object DataModule {
         )
 
     @Provides @Singleton
-    fun previews(@ApplicationContext context: Context, vault: AccountVault): com.talkora.core.contracts.LinkPreviews =
+    fun devicePreviews(@ApplicationContext context: Context, vault: AccountVault) =
         DeviceLinkPreviews(context, File(vault.scopedDir(context.cacheDir), "previews"))
+
+    @Provides
+    fun previews(previews: DeviceLinkPreviews): com.talkora.core.contracts.LinkPreviews = previews
 
     @Provides @Singleton
     fun places(@ApplicationContext context: Context): com.talkora.core.contracts.DeviceLocation = DevicePlaces(context)
 
     @Provides @Singleton
-    fun locks(@ApplicationContext context: Context, vault: AccountVault): PrivacyLocks =
+    fun deviceLocks(@ApplicationContext context: Context, vault: AccountVault) =
         DeviceLocks(context, vault.scopedName("locks"))
+
+    @Provides
+    fun locks(locks: DeviceLocks): PrivacyLocks = locks
 
     /** Photos and videos keep sending when the app is left. */
     @Provides @IntoSet
@@ -331,8 +375,11 @@ internal object DataModule {
     }
 
     @Provides @Singleton
-    fun sounds(@ApplicationContext context: Context, vault: AccountVault): SoundRepository =
+    fun deviceSounds(@ApplicationContext context: Context, vault: AccountVault) =
         DeviceSounds(context, vault.scopedName("sounds"), vault.scopedName("chat_sounds"))
+
+    @Provides
+    fun sounds(sounds: DeviceSounds): SoundRepository = sounds
 
     @Provides
     fun stickerRepository(stickers: DeviceStickers): StickerRepository = stickers
@@ -350,8 +397,11 @@ internal object DataModule {
     fun callKeys(e2e: com.talkora.core.data.e2e.E2e) = CallKeys(e2e)
 
     @Provides @Singleton
-    fun safetyNumbers(@ApplicationContext context: Context, e2e: com.talkora.core.data.e2e.E2e, account: Account, vault: AccountVault): com.talkora.core.contracts.SafetyNumbers =
+    fun safetyNumberService(@ApplicationContext context: Context, e2e: com.talkora.core.data.e2e.E2e, account: Account, vault: AccountVault) =
         com.talkora.core.data.e2e.SafetyNumberService(context, keys = e2e::safetyKeys, signedIn = { account.userId }, prefsName = vault.scopedName("safety_numbers"))
+
+    @Provides
+    fun safetyNumbers(service: com.talkora.core.data.e2e.SafetyNumberService): com.talkora.core.contracts.SafetyNumbers = service
 
     @Provides @Singleton
     fun backupService(
@@ -369,10 +419,6 @@ internal object DataModule {
 
     @Provides
     fun backups(service: com.talkora.core.data.backup.ChatBackupService): com.talkora.core.contracts.ChatBackups = service
-
-    /** Backups stop on this phone when signing out; the backup itself stays in the account. */
-    @Provides @IntoSet
-    fun stopBackups(service: com.talkora.core.data.backup.ChatBackupService) = BeforeSignOut { service.forgetHere() }
 
     @Provides @IntoSet
     fun backupStartup(service: com.talkora.core.data.backup.ChatBackupService, account: Account) = AppStartup {
@@ -411,8 +457,13 @@ internal object DataModule {
         StoredMediaRepository(context, files, dao)
 
     @Provides @Singleton
-    fun recorder(@ApplicationContext context: Context, vault: AccountVault): VoiceRecorder =
-        DeviceVoiceRecorder(context, scope, File(vault.scopedDir(context.cacheDir), "voice"))
+    fun recorder(@ApplicationContext context: Context, vault: AccountVault, drafts: DeviceDrafts): VoiceRecorder =
+        DeviceVoiceRecorder(
+            context = context,
+            scope = scope,
+            folder = File(vault.scopedDir(context.cacheDir), "voice"),
+            protectedFiles = { drafts.all.value.values.mapNotNull { it.voice?.uri?.path }.toSet() },
+        )
 
     @Provides @Singleton
     fun deviceDrafts(@ApplicationContext context: Context, vault: AccountVault) =

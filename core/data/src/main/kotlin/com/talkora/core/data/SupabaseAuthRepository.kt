@@ -46,6 +46,7 @@ internal class SupabaseAuthRepository(
     scope: CoroutineScope,
     private val afterSignOut: () -> Unit = {},
     private val before: suspend () -> Unit = {},
+    private val onGlobalSignOutFailed: () -> Unit = {},
 ) : AuthRepository {
     private val unverified = MutableStateFlow<String?>(null)
 
@@ -291,7 +292,11 @@ internal class SupabaseAuthRepository(
         if (client.auth.currentSessionOrNull() == null) return fail(AppError.Offline)
         attempt { before() }
         val result = attempt { client.auth.signOut(SignOutScope.GLOBAL) }
-        if (result is AppResult.Success) withContext(NonCancellable) { forget() }
+        if (result is AppResult.Success) {
+            withContext(NonCancellable) { forget() }
+        } else {
+            onGlobalSignOutFailed()
+        }
         return result
     }
 

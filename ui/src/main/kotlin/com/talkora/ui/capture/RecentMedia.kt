@@ -104,8 +104,23 @@ class RecentMediaViewModel @Inject constructor(@param:ApplicationContext private
     private val _album = MutableStateFlow<MediaAlbum?>(null)
     /** Null means every recent one. */
     val album: StateFlow<MediaAlbum?> = _album
+    private val _strip = MutableStateFlow(emptyList<RecentMedia>())
+    /** Separate recent items for CameraScreen so it never clobbers AttachDock's items or selected album. */
+    val strip: StateFlow<List<RecentMedia>> = _strip
 
     private var loadJob: kotlinx.coroutines.Job? = null
+    private var stripJob: kotlinx.coroutines.Job? = null
+
+    fun loadStrip(limit: Int) {
+        if (!MediaAccess.any(context)) return
+        stripJob?.cancel()
+        stripJob = viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching { query(bucket = null, maxItems = limit) }.getOrDefault(emptyList<RecentMedia>() to emptyList())
+            }
+            _strip.value = found.first
+        }
+    }
 
     fun load(limit: Int? = null) {
         if (!MediaAccess.any(context)) return

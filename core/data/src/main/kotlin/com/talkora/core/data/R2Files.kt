@@ -24,7 +24,6 @@ import okio.BufferedSink
 import okio.source
 import java.io.File
 import java.io.IOException
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -86,7 +85,7 @@ internal class R2Files(
             when {
                 it.isSuccessful -> true
                 // The database's no: the other way would only hear the same.
-                it.code in 400..499 -> throw IOException("upload refused: ${it.code} ${it.body.string().take(80)}")
+                it.code in 400..499 -> throw IOException("upload refused: ${it.code} ${withContext(Dispatchers.IO) { it.body.string() }.take(80)}")
                 else -> false
             }
         }
@@ -223,7 +222,7 @@ internal class R2Files(
             .post(body.toString().toRequestBody(JSON))
             .build()
         return call(request).use { response ->
-            val text = response.body.string()
+            val text = withContext(Dispatchers.IO) { response.body.string() }
             response.code to (runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: JsonObject(emptyMap()))
         }
     }
@@ -232,8 +231,16 @@ internal class R2Files(
         val call = http.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
-            override fun onResponse(call: Call, response: Response) = continuation.resume(response)
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
+            override fun onResponse(call: Call, response: Response) {
+                if (continuation.isActive) {
+                    continuation.resume(response) { _, res, _ -> res.close() }
+                } else {
+                    response.close()
+                }
+            }
         })
     }
 

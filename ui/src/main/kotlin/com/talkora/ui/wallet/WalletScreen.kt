@@ -154,7 +154,7 @@ class WalletViewModel @Inject constructor(
     ) {
         if (_state.value.busy) return
         val paid = amount.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-            raw.toDoubleOrNull()?.takeIf { it > 0.0 }
+            raw.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
                 ?: return _state.update { it.copy(error = "Check the amount paid.") }
         }
         viewModelScope.launch {
@@ -335,7 +335,11 @@ fun WalletScreen(
         )
     }
     viewingBill?.let { bill ->
-        WithdrawalBillSheet(bill = bill, onDismiss = { viewingBill = null })
+        WithdrawalBillSheet(
+            bill = bill,
+            onDismiss = { viewingBill = null },
+            config = summary?.withdrawConfig,
+        )
     }
 
     com.talkora.ui.components.GroupedPage {
@@ -596,6 +600,10 @@ private fun WalletTransactionRow(
             else -> "eSewa withdrawal · Pending"
         }
         StarTxKind.WITHDRAW_REFUND -> "eSewa withdrawal refunded"
+        StarTxKind.REFERRAL_BONUS -> buildString {
+            append("Invite bonus")
+            if (!cpLabel.isNullOrBlank()) append(" · $cpLabel")
+        }
     }
     val subtitle = when {
         tx.bill != null -> buildString {
@@ -634,6 +642,7 @@ private fun WalletTransactionRow(
                             StarTxKind.GIFT_RECEIVED -> StarEmerald.copy(alpha = 0.15f)
                             StarTxKind.WITHDRAW -> Color(0xFF60BB46).copy(alpha = 0.16f)
                             StarTxKind.WITHDRAW_REFUND -> StarGold.copy(alpha = 0.16f)
+                            StarTxKind.REFERRAL_BONUS -> StarEmerald.copy(alpha = 0.16f)
                         },
                     ),
                 contentAlignment = Alignment.Center,
@@ -644,6 +653,7 @@ private fun WalletTransactionRow(
                     StarTxKind.TOPUP, StarTxKind.ADMIN_GRANT -> Icon(TalkoraIcons.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(20.dp))
                     StarTxKind.WITHDRAW -> Icon(TalkoraIcons.Document, contentDescription = null, tint = Color(0xFF60BB46), modifier = Modifier.size(20.dp))
                     StarTxKind.WITHDRAW_REFUND -> Icon(TalkoraIcons.Refresh, contentDescription = null, tint = StarGoldDeep, modifier = Modifier.size(20.dp))
+                    StarTxKind.REFERRAL_BONUS -> Icon(TalkoraIcons.PersonAdd, contentDescription = null, tint = StarEmerald, modifier = Modifier.size(20.dp))
                 }
             }
             Column(Modifier.weight(1f)) {

@@ -157,7 +157,10 @@ private fun HighlightViewer(highlight: Highlight, isMe: Boolean, vm: HighlightsV
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val items = highlight.items
         var index by remember(highlight.id) { mutableIntStateOf(0) }
-        if (items.isEmpty()) { onClose(); return@Dialog }
+        if (items.isEmpty()) {
+            LaunchedEffect(Unit) { onClose() }
+            return@Dialog
+        }
         val at = index.coerceIn(0, items.lastIndex)
         val item = items[at]
         var progress by remember(item.id) { mutableFloatStateOf(0f) }
@@ -179,7 +182,14 @@ private fun HighlightViewer(highlight: Highlight, isMe: Boolean, vm: HighlightsV
         Box(
             Modifier.fillMaxSize().background(Color.Black).pointerInput(item.id) {
                 detectTapGestures(
-                    onPress = { paused = true; tryAwaitRelease(); paused = false },
+                    onPress = {
+                        paused = true
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            paused = false
+                        }
+                    },
                     onTap = { o -> if (o.x < size.width / 3f) previous() else next() },
                 )
             },

@@ -286,7 +286,7 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
         val myOwnerId = myRing?.owner ?: meId
         val existingNote = myOwnerId?.let { notes[it] }
         if (existingNote == null) {
-            viewingOwnNote = false
+            LaunchedEffect(Unit) { viewingOwnNote = false }
         } else {
             OwnNoteSheet(
                 myName = myRing?.name ?: "You",
@@ -462,9 +462,10 @@ fun StoriesRow(vm: StoriesViewModel, mode: StripMode = StripMode.NOTES) {
 @Composable
 fun FriendStoryViewer(vm: StoriesViewModel, owner: UserId, onClose: () -> Unit) {
     val rings by vm.rings.collectAsStateWithLifecycle()
-    val theirs = remember(owner) { rings.filter { it.owner == owner && it.stories.isNotEmpty() } }
+    val theirs = remember(owner, rings) { rings.filter { it.owner == owner && it.stories.isNotEmpty() } }
+    if (rings.isEmpty()) return
     if (theirs.isEmpty()) {
-        LaunchedEffect(Unit) { onClose() }
+        LaunchedEffect(owner) { onClose() }
         return
     }
     StoryViewer(vm, theirs, 0, onClose = onClose, onAdd = onClose)

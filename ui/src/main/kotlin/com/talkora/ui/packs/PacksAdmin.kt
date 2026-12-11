@@ -140,7 +140,10 @@ class PacksAdminViewModel @Inject constructor(private val admin: RelayAdmin) : V
                 is AppResult.Failure -> _state.update { it.copy(failed = true) }
             }
             (admin.eventIcon() as? AppResult.Success)?.let { r -> _state.update { it.copy(eventIcon = r.value) } }
-            (admin.occasions() as? AppResult.Success)?.let { r -> _state.update { it.copy(occasions = r.value) } }
+            when (val occasions = admin.occasions()) {
+                is AppResult.Success -> _state.update { it.copy(occasions = occasions.value) }
+                is AppResult.Failure -> _state.update { it.copy(failed = true) }
+            }
         }
     }
 
@@ -236,7 +239,7 @@ class PacksAdminViewModel @Inject constructor(private val admin: RelayAdmin) : V
     fun addPictures(uris: List<Uri>) {
         val draft = _state.value.editing ?: return
         if (uris.isEmpty() || _state.value.busy != null) return
-        val room = 60 - draft.files.size
+        val room = (60 - draft.files.size).coerceAtLeast(0)
         viewModelScope.launch {
             var failed = 0
             uris.take(room).forEachIndexed { i, uri ->
@@ -322,8 +325,9 @@ class PacksAdminViewModel @Inject constructor(private val admin: RelayAdmin) : V
     }
 
     fun delete(pack: ContentPack) {
+        if (_state.value.busy != null) return
+        _state.update { it.copy(busy = "Deleting…") }
         viewModelScope.launch {
-            _state.update { it.copy(busy = "Deleting…") }
             when (admin.deletePack(pack.id)) {
                 is AppResult.Success -> {
                     _state.update { it.copy(notice = "Deleted. Phones that have it remove it at their next check.") }

@@ -210,6 +210,7 @@ fun SoftPillPasswordField(
     isError: Boolean = false,
     supportingText: String? = null,
     errorText: String? = null,
+    enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -222,6 +223,7 @@ fun SoftPillPasswordField(
         isError = isError,
         supportingText = supportingText,
         errorText = errorText,
+        enabled = enabled,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,

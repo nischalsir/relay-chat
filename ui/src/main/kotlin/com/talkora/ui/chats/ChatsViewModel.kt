@@ -65,7 +65,9 @@ class ChatsViewModel @Inject constructor(
         val archived: Boolean? = null,
         val mutedUntil: Instant? = null,
         val mutedSet: Boolean = false,
-    )
+    ) {
+        val isEmpty: Boolean get() = pinned == null && archived == null && !mutedSet
+    }
 
     private val selectedFilter = MutableStateFlow(ChatFilter.ALL)
     private val errorMessage = MutableStateFlow<String?>(null)
@@ -165,13 +167,23 @@ class ChatsViewModel @Inject constructor(
         errorMessage.value = null
     }
 
+    private fun clearOptimistic(id: ConversationId, transform: (OptimisticFlag) -> OptimisticFlag) {
+        optimistic.update { map ->
+            val current = map[id] ?: return@update map
+            val next = transform(current)
+            if (next.isEmpty) map - id else map + (id to next)
+        }
+    }
+
     fun togglePin(summary: ConversationSummary) {
         val next = !summary.pinned
         val now = if (next) System.currentTimeMillis() else null
         optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(pinned = next, pinnedAt = now)) }
         viewModelScope.launch {
             val res = conversationRepository.setPinned(summary.id, next)
-            optimistic.update { it - summary.id }
+            clearOptimistic(summary.id) { cur ->
+                if (cur.pinned == next && cur.pinnedAt == now) cur.copy(pinned = null, pinnedAt = null) else cur
+            }
             if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
         }
     }
@@ -189,7 +201,9 @@ class ChatsViewModel @Inject constructor(
         optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(archived = next)) }
         viewModelScope.launch {
             val res = conversationRepository.setArchived(summary.id, next)
-            optimistic.update { it - summary.id }
+            clearOptimistic(summary.id) { cur ->
+                if (cur.archived == next) cur.copy(archived = null) else cur
+            }
             if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
         }
     }
@@ -200,7 +214,9 @@ class ChatsViewModel @Inject constructor(
         optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(mutedUntil = until, mutedSet = true)) }
         viewModelScope.launch {
             val res = conversationRepository.mute(summary.id, until)
-            optimistic.update { it - summary.id }
+            clearOptimistic(summary.id) { cur ->
+                if (cur.mutedSet && cur.mutedUntil == until) cur.copy(mutedUntil = null, mutedSet = false) else cur
+            }
             if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
         }
     }

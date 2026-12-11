@@ -123,7 +123,11 @@ internal class StoredFiles(
                     plain.delete()
                     part.delete()
                 }
-            } else if (!part.renameTo(file)) throw IOException("rename")
+            } else {
+                // Never cache raw ciphertext as plaintext or confirm receipt when an encrypted file's key hasn't arrived yet.
+                if (isEncryptedChatPath(path)) throw IOException("missing file key")
+                if (!part.renameTo(file)) throw IOException("rename")
+            }
             _version.update { it + 1 }
             // Kept for good: the server may let its copy go once every phone has said so.
             if (confirmReceipt && chat && r2 != null) r2.received(objectPath, keys?.local()?.deviceId)
@@ -134,6 +138,12 @@ internal class StoredFiles(
         } finally {
             _transfers.update { it - path }
         }
+    }
+
+    private fun isEncryptedChatPath(path: String): Boolean {
+        if (!FileHome.isChat(path)) return false
+        val leaf = path.substringAfterLast('/')
+        return leaf == "f1" || leaf == "f2" || leaf == "p"
     }
 
     private suspend fun fetchFromSupabase(path: String, part: File) {

@@ -64,6 +64,10 @@ export async function signedAssertion(key: ServiceAccount, now = Math.floor(Date
 
 let cached: { token: string; until: number } | null = null
 
+export function clearAccessTokenCache() {
+  cached = null
+}
+
 export async function accessToken(key: ServiceAccount): Promise<string> {
   if (cached && cached.until > Date.now()) return cached.token
   const response = await fetch('https://oauth2.googleapis.com/token', {

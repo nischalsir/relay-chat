@@ -72,7 +72,7 @@ internal class ChunkedRangeDataSource(
 
         chunked = isYouTube && (dataSpec.length == C.LENGTH_UNSET.toLong() || dataSpec.length > chunkSize)
         if (!chunked) {
-            return openUpstream(dataSpec)
+            return openChunkRefreshingOnRejection(dataSpec)
         }
 
         openNextChunk()

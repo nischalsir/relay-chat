@@ -468,6 +468,7 @@ internal class SupabaseWalletRepository(
                 "admin_grant" -> StarTxKind.ADMIN_GRANT
                 "withdraw" -> StarTxKind.WITHDRAW
                 "withdraw_refund" -> StarTxKind.WITHDRAW_REFUND
+                "referral_bonus" -> StarTxKind.REFERRAL_BONUS
                 else -> return@mapNotNull null
             }
             val cp = tx.obj("counterparty")?.let { c ->

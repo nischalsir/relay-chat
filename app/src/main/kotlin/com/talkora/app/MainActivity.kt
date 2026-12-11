@@ -29,20 +29,40 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+private object AppLockProcess {
+    @Volatile var started = false
+}
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject lateinit var calls: CallManager
     @Inject lateinit var locks: PrivacyLocks
     private var leftAt = 0L
+    private var leftForLockPrompt = false
     private var pickedSomething = false
     private var target by mutableStateOf<StartTarget?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppWindow.pip.value = isInPictureInPictureMode
+        val coldProcess = !AppLockProcess.started
+        AppLockProcess.started = true
         if (savedInstanceState == null) {
             target = targetOf(intent)
             if (locks.app.value.enabled) AppLockState.locked.value = true
+        } else {
+            leftAt = savedInstanceState.getLong(STATE_LEFT_AT, 0L)
+            leftForLockPrompt = savedInstanceState.getBoolean(STATE_LEFT_FOR_PROMPT, false)
+            val lock = locks.app.value
+            if (lock.enabled) {
+                val away = if (leftAt == 0L) -1L else SystemClock.elapsedRealtime() - leftAt
+                val threshold = if (leftForLockPrompt) lock.afterMs.coerceAtLeast(3_000L) else lock.afterMs
+                if (coldProcess || (leftAt != 0L && (away < 0L || away >= threshold))) {
+                    AppLockState.chatsOpen.value = false
+                    AppLockState.locked.value = true
+                }
+            }
         }
         showOverLock(hasCall(calls.current.value?.phase))
         AppWindow.blockScreenshots.value = com.talkora.ui.profile.PrivacyFlags.blockScreenshots(this)
@@ -81,9 +101,23 @@ class MainActivity : FragmentActivity() {
         AppWindow.focused.value = hasFocus
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val savedLeftAt = when {
+            isChangingConfigurations -> 0L
+            leftAt != 0L -> leftAt
+            else -> SystemClock.elapsedRealtime()
+        }
+        outState.putLong(STATE_LEFT_AT, savedLeftAt)
+        outState.putBoolean(STATE_LEFT_FOR_PROMPT, if (isChangingConfigurations) false else (leftForLockPrompt || LockPrompt.showing))
+    }
+
     override fun onStop() {
         AppWindow.focused.value = false
-        if (!LockPrompt.showing) leftAt = SystemClock.elapsedRealtime()
+        if (!isChangingConfigurations) {
+            leftForLockPrompt = LockPrompt.showing
+            leftAt = SystemClock.elapsedRealtime()
+        }
         super.onStop()
     }
 
@@ -96,19 +130,25 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val promptWasShowing = leftForLockPrompt || LockPrompt.showing
         LockPrompt.showing = false
+        leftForLockPrompt = false
         // Coming back from a photo, file or contact picker is not leaving the app.
         val away = if (leftAt == 0L || pickedSomething) -1L else SystemClock.elapsedRealtime() - leftAt
         leftAt = 0L
         pickedSomething = false
         if (away < 0) return
-        AppLockState.chatsOpen.value = false
         val lock = locks.app.value
-        if (lock.enabled && away >= lock.afterMs) AppLockState.locked.value = true
+        val promptThreshold = lock.afterMs.coerceAtLeast(3_000L)
+        if (promptWasShowing && (!lock.enabled || away < 2_000L) && away < promptThreshold) return
+        AppLockState.chatsOpen.value = false
+        val threshold = if (promptWasShowing) promptThreshold else lock.afterMs
+        if (lock.enabled && away >= threshold) AppLockState.locked.value = true
     }
 
     override fun onDestroy() {
         LockPrompt.showing = false
+        AppWindow.pip.value = false
         super.onDestroy()
     }
 
@@ -147,22 +187,42 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun targetOf(intent: Intent?): StartTarget? {
-        intent?.getStringExtra(LaunchExtras.CALL_ID)?.let {
-            return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
+        if (intent == null) return null
+        val isInternal = intent.component?.className == INTERNAL_LAUNCHER
+        if (isInternal) {
+            intent.getStringExtra(LaunchExtras.CALL_ID)?.takeIf { it.isNotBlank() }?.let {
+                return StartTarget.Call(CallId(it), intent.getBooleanExtra(LaunchExtras.ANSWER, false))
+            }
+            if (intent.getBooleanExtra(LaunchExtras.UPDATES, false)) return StartTarget.Updates
+            if (intent.getBooleanExtra(LaunchExtras.FRIENDS, false)) {
+                return StartTarget.Friends(requests = intent.getBooleanExtra(LaunchExtras.FRIENDS_REQUESTS, false))
+            }
         }
-        if (intent?.getBooleanExtra(LaunchExtras.UPDATES, false) == true) return StartTarget.Updates
-        if (intent?.getBooleanExtra(LaunchExtras.FRIENDS, false) == true) {
-            return StartTarget.Friends(requests = intent.getBooleanExtra(LaunchExtras.FRIENDS_REQUESTS, false))
-        }
-        intent?.data?.let { uri ->
+        intent.data?.let { uri ->
             val username = when {
                 uri.scheme == "relay" && uri.host == "add" -> uri.lastPathSegment
                 uri.scheme == "https" && uri.host == "relay-chat-1fg.pages.dev" && uri.pathSegments.size >= 2 && uri.pathSegments[0] == "u" ->
                     uri.pathSegments[1]
                 else -> null
             }
-            if (!username.isNullOrBlank()) return StartTarget.AddUser(username)
+            val referrer = uri.getQueryParameter("ref")
+                ?.trim()
+                ?.removePrefix("@")
+                ?.lowercase()
+                ?.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
+            if (referrer != null) {
+                com.talkora.ui.profile.PendingInvitePrefs.save(this, referrer)
+            }
+            if (!username.isNullOrBlank()) return StartTarget.AddUser(username, referrer = referrer)
         }
-        return intent?.getStringExtra(LaunchExtras.CONVERSATION_ID)?.let { StartTarget.Conversation(ConversationId(it), null) }
+        return intent.getStringExtra(LaunchExtras.CONVERSATION_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { StartTarget.Conversation(ConversationId(it), null) }
+    }
+
+    private companion object {
+        const val STATE_LEFT_AT = "left_at"
+        const val STATE_LEFT_FOR_PROMPT = "left_for_lock_prompt"
+        const val INTERNAL_LAUNCHER = "com.talkora.app.InternalLauncher"
     }
 }

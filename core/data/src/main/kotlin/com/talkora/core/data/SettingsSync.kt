@@ -48,6 +48,7 @@ internal class SettingsSync(
     private val state: SharedPreferences = context.getSharedPreferences("settings_sync", Context.MODE_PRIVATE)
 
     @Volatile private var watching: String? = null
+    private val listenerLock = Any()
     private val listeners = mutableListOf<Pair<SharedPreferences, SharedPreferences.OnSharedPreferenceChangeListener>>()
     private var pending: Job? = null
     private var retry: Job? = null
@@ -63,12 +64,14 @@ internal class SettingsSync(
         }
         val done = if (fresh) withTimeoutOrNull(FRESH_WAIT_MS) { check(userId) } ?: false else false
         if (!done) {
-            retry?.cancel()
-            retry = scope.launch {
-                var wait = 5_000L
-                while (!check(userId)) {
-                    delay(wait)
-                    wait = (wait * 2).coerceAtMost(5 * 60_000L)
+            synchronized(listenerLock) {
+                retry?.cancel()
+                retry = scope.launch {
+                    var wait = 5_000L
+                    while (!check(userId)) {
+                        delay(wait)
+                        wait = (wait * 2).coerceAtMost(5 * 60_000L)
+                    }
                 }
             }
         } else {
@@ -78,9 +81,13 @@ internal class SettingsSync(
 
     /** Part of signing out: the next sign-in on this phone fetches the settings again. */
     fun forget() {
-        retry?.cancel()
-        pending?.cancel()
-        unwatch()
+        synchronized(listenerLock) {
+            retry?.cancel()
+            retry = null
+            pending?.cancel()
+            pending = null
+            unwatchLocked()
+        }
         val ids = state.all.keys.filter { it.startsWith(CHECKED) }
         state.edit().apply { ids.forEach(::remove) }.commit()
     }
@@ -107,9 +114,9 @@ internal class SettingsSync(
         return true
     }
 
-    private fun watch(userId: String) {
+    private fun watch(userId: String) = synchronized(listenerLock) {
         if (watching == userId) return
-        unwatch()
+        unwatchLocked()
         watching = userId
         specs(userId).forEach { spec ->
             val prefs = prefs(spec.file)
@@ -121,13 +128,13 @@ internal class SettingsSync(
         }
     }
 
-    private fun unwatch() {
+    private fun unwatchLocked() {
         listeners.forEach { (prefs, listener) -> prefs.unregisterOnSharedPreferenceChangeListener(listener) }
         listeners.clear()
         watching = null
     }
 
-    private fun schedule(userId: String) {
+    private fun schedule(userId: String) = synchronized(listenerLock) {
         pending?.cancel()
         pending = scope.launch {
             delay(UPLOAD_DELAY_MS)

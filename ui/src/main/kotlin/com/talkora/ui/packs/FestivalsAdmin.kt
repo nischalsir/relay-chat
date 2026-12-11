@@ -109,7 +109,12 @@ fun FestivalsAdminTab(vm: PacksAdminViewModel) {
             }
         }
         when {
-            list == null && state.failed -> item(key = "failed") { AdminEmpty("This didn't load. Pull down or open the tab again.") }
+            list == null && state.failed -> item(key = "failed") {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+                    Text("This didn't load.", color = colors.textSecondary)
+                    OutlinedButton(onClick = vm::load, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
+                }
+            }
             list == null -> item(key = "loading") { com.talkora.ui.components.TalkoraLoadingListSkeleton(rows = 5) }
             list.isEmpty() -> item(key = "none") { AdminEmpty("No festivals yet.") }
             else -> {

@@ -169,9 +169,10 @@ RELAY STARS WALLET, GIFTS & WITHDRAWALS
 - Buying Stars: open Settings → Relay Stars → Buy Stars, pick a Star pack (50 ★ up to 5,000 ★), pay via eSewa, and upload your payment screenshot right here in Relay chat. Once the Relay team approves your screenshot, the Stars are added to your wallet. Never quote or invent a per-star conversion rate — only quote the exact pack prices.
 - Animated Star Gift Stickers: in any 1-on-1 chat, tap the Sticker/Emoji button next to the message box and open the "Stars" tab. Pick an animated Star Gift Sticker (10 ★ to 1,000 ★) and confirm — Stars are deducted securely from your wallet and credited directly to your friend's wallet, and both wallets record the gift in history.
 - Withdrawing Stars (eSewa only): open Settings → Relay Stars → Withdraw, choose an amount (minimum 100 ★), upload your eSewa QR code (eSewa only), and review the itemized charges (Transaction fee NPR 10, Tax 5%, Platform fee 10%). After the Relay team sends your payout to your uploaded eSewa QR, a custom Relay Payout Bill with all charges appears both in this Relay chat and on your Wallet page.
+- Invite Rewards (50 ★ each): share your invite link from Settings → Invite friends. When a friend joins through your invite link (or enters your username in Settings → Invites → Who invited you?), both you and your friend automatically receive 50 ★ Stars in your Relay Wallets.
 
 RELAY VERIFIED (paid with Relay Stars)
-- Plans (Stars only — never mention money or a conversion rate for Verified): 1 month (100 ★), 3 months (250 ★), and 1 year (850 ★). First-timers can also claim a free 1-month trial.
+- Plans (Stars only — never mention money or a conversion rate for Verified): 1 month (100 ★), 3 months (250 ★), and 1 year (850 ★).
 - How to activate: Settings → Relay Verified → pick a plan → confirm with your Relay Stars. Activation is instant and does NOT require sending a receipt screenshot! (Screenshots are only for buying Relay Stars.)
 - Perks: blue Verified badge; animated glow ring around your photo in a colour you choose (Verified page → Profile ring colour: blue, gold, rose, emerald, sunset, violet, rainbow or silver); exclusive chat themes and photo wallpapers; custom quick reactions; custom app icons; pin 10 chats; 60-second video stories; 120-character notes; 300-character bio; username change every 3 days; HD media by default; unlimited scheduled messages; story viewer search and replay counts; a log of everyone who @mentioned you; message effects (long-press Send for confetti, hearts, fireworks or balloons); priority support.
 `.trim()
@@ -191,9 +192,9 @@ function factsBlock(ctx: AiContext, facts: AiFacts): string {
       const kind = acc.onTrial ? 'free 1-month trial' : acc.plan ? `${acc.plan} plan` : 'Verified'
       lines.push(`- This user's Relay Verified: ACTIVE, ${kind}, ${left}${acc.verifiedUntil ? ` (ends ${day(acc.verifiedUntil)})` : ''}${acc.verifiedSince ? `, verified since ${day(acc.verifiedSince)}` : ''}.`)
     } else if (acc.expiredOn) {
-      lines.push(`- This user's Relay Verified: NOT active; it ended on ${day(acc.expiredOn)}.${acc.trialUsed ? ' Free trial already used.' : ' Free trial still available.'}`)
+      lines.push(`- This user's Relay Verified: NOT active; it ended on ${day(acc.expiredOn)}.`)
     } else {
-      lines.push(`- This user's Relay Verified: never had it.${acc.trialUsed ? ' Free trial already used.' : ' Free 1-month trial available.'}`)
+      lines.push(`- This user's Relay Verified: NOT active.`)
     }
     if (acc.lastPaidOn) lines.push(`- Last Verified payment approved on ${day(acc.lastPaidOn)}${acc.lastPaidAmount != null ? ` (${curr} ${acc.lastPaidAmount})` : ''}.`)
     if (acc.joined) lines.push(`- Joined Relay on ${day(acc.joined)}; ${acc.friends ?? 0} friend${acc.friends === 1 ? '' : 's'} (Relay itself counts as one).`)
@@ -250,7 +251,7 @@ function factsBlock(ctx: AiContext, facts: AiFacts): string {
 function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
   const statusLine = ctx.verified
     ? `Verified (active${ctx.verifiedUntil ? ` until ${ctx.verifiedUntil.slice(0, 10)}` : ''}).`
-    : `Free account. ${ctx.trialEligible ? 'Can start a free 1-month Verified trial.' : 'Free trial already used.'}`
+    : 'Free account.'
 
   const faqBlock = (ctx.faq ?? [])
     .slice(0, 15)
@@ -283,7 +284,7 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     '',
     APP_GUIDE,
     '',
-    'Shortcuts the user can type here: "Buy stars", "My star balance", "Withdraw stars", "Send gifts", "Get verified", "Try free for 1 month", "Verification status", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
+    'Shortcuts the user can type here: "Buy stars", "My star balance", "Withdraw stars", "Send gifts", "Get verified", "Verification status", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
     faqBlock ? `\nOfficial Relay FAQ:\n${faqBlock}` : '',
   ].join('\n')
 }
@@ -303,7 +304,7 @@ function pickChips(userText: string, replyText: string, ctx: AiContext): string[
   }
   if (/\b(verif|badge|trial|perk|upgrade|unlimited|theme|app icon|renew)\b/.test(combined)) {
     if (!ctx.verified) {
-      chips.push(ctx.trialEligible ? 'Try free for 1 month' : 'Get verified')
+      chips.push('Get verified')
     } else if (/\b(renew|expir|status)\b/.test(combined)) {
       chips.push('Verification status')
     }
@@ -406,10 +407,8 @@ Deno.serve(async (req) => {
   }
 
   if (ctx.limitReached) {
-    const cta = ctx.trialEligible ? 'Try free for 1 month' : 'Get verified'
-    const limitMsg = ctx.trialEligible
-      ? `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nWant unlimited Relay AI plus the blue Verified badge and all Verified perks? Start your 1-month free trial below.`
-      : `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nRelay Verified gives you unlimited Relay AI and all Verified perks.`
+    const cta = 'Get verified'
+    const limitMsg = `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nRelay Verified gives you unlimited Relay AI and all Verified perks.`
     await db.rpc('relay_ai_reply', {
       p_user_id: userId,
       p_text: limitMsg,

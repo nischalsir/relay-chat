@@ -73,6 +73,15 @@ private fun Instant?.fmtBillTime(): String =
 
 private fun round2(v: Double): Double = round(v * 100.0) / 100.0
 
+private fun formatPercent(pct: Double): String {
+    val rounded = round2(pct)
+    return if (rounded.isFinite() && rounded % 1.0 == 0.0) {
+        "${rounded.toLong()}%"
+    } else {
+        "%.2f".format(Locale.US, rounded).trimEnd('0').trimEnd('.') + "%"
+    }
+}
+
 private fun moneyStr(currency: String, amount: Double): String =
     "$currency ${if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.2f".format(Locale.US, amount)}"
 
@@ -280,8 +289,8 @@ fun WithdrawStarsSheet(
                     )
                     BillLine("Gross payout", moneyStr(currency, gross), colors.textPrimary)
                     BillLine("Transaction fee", "-${moneyStr(currency, txFee)}", colors.textSecondary)
-                    BillLine("Tax (${config.taxPercent.toInt()}%)", "-${moneyStr(currency, tax)}", colors.textSecondary)
-                    BillLine("Platform fee (${config.platformPercent.toInt()}%)", "-${moneyStr(currency, platformFee)}", colors.textSecondary)
+                    BillLine("Tax (${formatPercent(config.taxPercent)})", "-${moneyStr(currency, tax)}", colors.textSecondary)
+                    BillLine("Platform fee (${formatPercent(config.platformPercent)})", "-${moneyStr(currency, platformFee)}", colors.textSecondary)
                     HorizontalDivider(color = colors.divider.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -414,8 +423,8 @@ fun WithdrawStarsSheet(
                                 Text("Back")
                             }
                             Button(
-                                onClick = { onSubmit(stars, qrUri!!, esewaNote) },
-                                enabled = !busy,
+                                onClick = { qrUri?.let { onSubmit(stars, it, esewaNote) } },
+                                enabled = canProceed,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = EsewaGreen, contentColor = Color.White),
                                 modifier = Modifier.weight(1.5f).height(46.dp),
@@ -459,6 +468,7 @@ fun WithdrawStarsSheet(
 fun WithdrawalBillSheet(
     bill: WithdrawalBill,
     onDismiss: () -> Unit,
+    config: WithdrawConfig? = null,
 ) {
     val colors = TalkoraTheme.colors
     val statusColor = when (bill.status) {
@@ -528,12 +538,26 @@ fun WithdrawalBillSheet(
 
                     HorizontalDivider(color = colors.divider.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 4.dp))
 
+                    val taxLabel = when {
+                        config != null && (bill.gross <= 0.0 || kotlin.math.abs(round2(bill.gross * config.taxPercent / 100.0) - bill.taxAmount) <= 0.01) ->
+                            "Tax (${formatPercent(config.taxPercent)})"
+                        bill.gross > 0.0 && bill.taxAmount > 0.0 ->
+                            "Tax (${formatPercent(bill.taxAmount * 100.0 / bill.gross)})"
+                        else -> "Tax"
+                    }
+                    val platformLabel = when {
+                        config != null && (bill.gross <= 0.0 || kotlin.math.abs(round2(bill.gross * config.platformPercent / 100.0) - bill.platformFee) <= 0.01) ->
+                            "Platform fee (${formatPercent(config.platformPercent)})"
+                        bill.gross > 0.0 && bill.platformFee > 0.0 ->
+                            "Platform fee (${formatPercent(bill.platformFee * 100.0 / bill.gross)})"
+                        else -> "Platform fee"
+                    }
                     BillLine("Payout method", bill.method, EsewaGreen, bold = true)
                     BillLine("Stars redeemed", "${bill.stars} ★", colors.textPrimary, bold = true)
                     BillLine("Gross amount", moneyStr(bill.currency, bill.gross), colors.textPrimary)
                     BillLine("Transaction fee", "-${moneyStr(bill.currency, bill.txFee)}", colors.textSecondary)
-                    BillLine("Tax (5%)", "-${moneyStr(bill.currency, bill.taxAmount)}", colors.textSecondary)
-                    BillLine("Platform fee (10%)", "-${moneyStr(bill.currency, bill.platformFee)}", colors.textSecondary)
+                    BillLine(taxLabel, "-${moneyStr(bill.currency, bill.taxAmount)}", colors.textSecondary)
+                    BillLine(platformLabel, "-${moneyStr(bill.currency, bill.platformFee)}", colors.textSecondary)
 
                     HorizontalDivider(color = colors.divider.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 4.dp))
 

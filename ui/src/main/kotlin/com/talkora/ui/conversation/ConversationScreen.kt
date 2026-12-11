@@ -579,7 +579,16 @@ fun ConversationScreen(
     var pendingTranslate by remember(chatKey) { mutableStateOf<Pair<Message, String?>?>(null) }
 
     fun translatableText(m: Message): String? = when (val c = m.content) {
-        is MessageContent.Text -> if (RelayPoll.parse(c.text) != null) null else StoryReplyCodec.displayBody(c.text).trim().takeIf { it.isNotEmpty() }
+        is MessageContent.Text -> {
+            val clean = MessageEffect.strip(c.text)
+            val gift = com.talkora.ui.wallet.RelayGiftMessage.parse(clean)
+            when {
+                RelayPoll.parse(clean) != null -> null
+                com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null -> null
+                gift != null -> gift.note?.takeIf { it.isNotBlank() }
+                else -> StoryReplyCodec.displayBody(clean).trim().takeIf { it.isNotEmpty() }
+            }
+        }
         is MessageContent.Image -> StoryReplyCodec.displayBody(c.caption).trim().takeIf { it.isNotEmpty() }
         is MessageContent.Video -> c.caption.trim().takeIf { it.isNotEmpty() }
         else -> null
@@ -696,7 +705,13 @@ fun ConversationScreen(
                     onTranslate = one?.takeIf { usable(it) && translatableText(it) != null }?.let { m -> { translateMessage(m); onClearSelection() } },
                     onEdit = one?.takeIf {
                         canCompose && it.canEdit &&
-                            (it.content as? MessageContent.Text)?.let { t -> StoryReplyCodec.parse(t.text) == null && RelayPoll.parse(t.text) == null } != false
+                            (it.content as? MessageContent.Text)?.let { t ->
+                                val clean = MessageEffect.strip(t.text)
+                                StoryReplyCodec.parse(clean) == null &&
+                                    RelayPoll.parse(clean) == null &&
+                                    com.talkora.ui.wallet.RelayGiftMessage.parse(clean) == null &&
+                                    com.talkora.ui.wallet.RelayStarSticker.parse(clean) == null
+                            } != false
                     }?.let { m -> { onClearSelection(); onStartEdit(m) } },
                     onStar = one?.takeIf(passable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
@@ -1379,7 +1394,15 @@ fun ConversationScreen(
         RemindMeDialog(
             onPick = { at, label ->
                 chatKey?.let { key ->
-                    MessageReminders.schedule(context, key.value, m.id.value, uiState.summary?.title ?: "Chat", reminderPreview(m), at)
+                    MessageReminders.schedule(
+                        context = context,
+                        conversation = key.value,
+                        message = m.id.value,
+                        title = uiState.summary?.title ?: "Chat",
+                        preview = reminderPreview(m),
+                        at = at,
+                        userId = uiState.myUserId?.value,
+                    )
                     android.widget.Toast.makeText(context, "I'll remind you: ${label.replaceFirstChar { it.lowercase() }}", android.widget.Toast.LENGTH_SHORT).show()
                 }
                 remindFor = null
@@ -1392,11 +1415,17 @@ fun ConversationScreen(
     }
     reactionsOf?.let { m ->
         val fresh = uiState.page.messages.firstOrNull { it.id == m.id } ?: m
-        val knownNames = remember(uiState.page.messages) {
-            uiState.page.messages.mapNotNull { msg ->
-                val name = msg.senderName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                msg.senderId to name
-            }.toMap()
+        val knownNames = remember(uiState.page.messages, uiState.groupMembers) {
+            buildMap {
+                uiState.page.messages.forEach { msg ->
+                    val name = msg.senderName?.takeIf { it.isNotBlank() } ?: return@forEach
+                    put(msg.senderId, name)
+                }
+                uiState.groupMembers.forEach { member ->
+                    val name = member.displayName.ifBlank { member.username }.takeIf { it.isNotBlank() }
+                    if (name != null) put(member.id, name)
+                }
+            }
         }
         ReactionsSheet(
             message = fresh,
@@ -1528,8 +1557,12 @@ fun ConversationScreen(
     uiState.openedOnce?.takeIf { !it.voice }?.let { OnceViewer(it, onCloseOnce) }
 
     LaunchedEffect(uiState.conversationId) { tools.refreshScheduled() }
+    val scheduling by tools.scheduling.collectAsStateWithLifecycle()
     if (showSchedule) {
-        ScheduleDialog(onDismiss = { showSchedule = false }) { at ->
+        ScheduleDialog(
+            onDismiss = { if (!scheduling) showSchedule = false },
+            busy = scheduling,
+        ) { at ->
             tools.schedule(uiState.draftText.trim(), at) {
                 showSchedule = false
                 onDraftChange("")
@@ -1711,7 +1744,18 @@ private sealed interface PendingPermission {
 }
 
 private fun MessageContent.copyableText(): String? = when (this) {
-    is MessageContent.Text -> StoryReplyCodec.displayBody(text).takeIf { it.isNotBlank() }
+    is MessageContent.Text -> {
+        val clean = MessageEffect.strip(text)
+        val gift = com.talkora.ui.wallet.RelayGiftMessage.parse(clean)
+        when {
+            gift != null -> listOfNotNull(
+                "${gift.emoji} ${gift.name} · ${gift.stars} ${if (gift.stars == 1L) "Star" else "Stars"}",
+                gift.note?.takeIf { it.isNotBlank() },
+            ).joinToString("\n")
+            com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null -> null
+            else -> StoryReplyCodec.displayBody(clean).takeIf { it.isNotBlank() }
+        }
+    }
     is MessageContent.Image -> StoryReplyCodec.displayBody(caption).takeIf { it.isNotBlank() }
     is MessageContent.Video -> caption.takeIf { it.isNotBlank() }
     is MessageContent.Official -> listOfNotNull(

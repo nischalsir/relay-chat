@@ -15,8 +15,13 @@ internal class FileKey(val key: ByteArray, val digest: ByteArray) {
     val digestText get() = E2e.b64(digest)
 
     companion object {
-        fun of(key: String?, digest: String?): FileKey? =
-            if (key == null || digest == null) null else runCatching { FileKey(E2e.unb64(key), E2e.unb64(digest)) }.getOrNull()
+        fun of(key: String?, digest: String?): FileKey? {
+            if (key == null || digest == null) return null
+            val rawKey = runCatching { E2e.unb64(key) }.getOrNull() ?: return null
+            val rawDigest = runCatching { E2e.unb64(digest) }.getOrNull() ?: return null
+            if (rawKey.size != 64 || rawDigest.size != 32) return null
+            return FileKey(rawKey, rawDigest)
+        }
     }
 }
 
@@ -65,6 +70,7 @@ internal object FileCrypt {
 
     /** Refuses a file that was changed on the way, or is not the one the message describes. */
     fun decrypt(source: File, target: File, key: FileKey) {
+        if (key.key.size != 64 || key.digest.size != 32) throw IOException("invalid key")
         val length = source.length()
         if (length < IV + MAC + 16) throw IOException("too short")
         val digest = MessageDigest.getInstance("SHA-256")

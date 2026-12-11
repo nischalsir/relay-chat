@@ -43,6 +43,16 @@ internal class DeviceSounds(
         _ringtone.value = id
     }
 
+    /** Part of signing out. */
+    @Synchronized
+    fun clear() {
+        store.edit().clear().apply()
+        chatStore.edit().clear().apply()
+        _message.value = AppSounds.message("").id
+        _ringtone.value = AppSounds.ringtone("").id
+        _chats.value = emptyMap()
+    }
+
     private companion object {
         const val MESSAGE = "message"
         const val RINGTONE = "ringtone"

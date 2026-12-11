@@ -30,6 +30,8 @@ data class SearchUiState(
     val searchingUsers: Boolean = false,
     val openingUserId: UserId? = null,
     val error: String? = null,
+    val lockedChatIds: Set<String> = emptySet(),
+    val lockedUserIds: Set<String> = emptySet(),
 )
 
 @OptIn(FlowPreview::class)
@@ -96,6 +98,7 @@ class SearchAndNewChatViewModel @Inject constructor(
         val err = values[6] as String?
 
         val inbox = rawInbox.filterNot { it.id.value in locked }
+        val lockedUsers = rawInbox.filter { it.id.value in locked }.mapNotNull { it.otherUser?.value }.toSet()
         val filteredChats = if (q.isBlank()) {
             inbox
         } else {
@@ -113,6 +116,8 @@ class SearchAndNewChatViewModel @Inject constructor(
             searchingUsers = searching,
             openingUserId = opening,
             error = err,
+            lockedChatIds = locked,
+            lockedUserIds = lockedUsers,
         )
     }.stateIn(
         scope = viewModelScope,

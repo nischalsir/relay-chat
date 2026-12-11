@@ -356,7 +356,7 @@ internal class SupabaseRelay(
     }
 
     override suspend fun claimTrial(): AppResult<Unit> = attempt {
-        val me = account.userId ?: throw IllegalStateException("not_signed_in")
+        val me = account.userId ?: throw ServerCodeException("not_signed_in")
         client.call("relay_claim_trial")
         refresh()
         badges.refresh(listOf(UserId(me)))

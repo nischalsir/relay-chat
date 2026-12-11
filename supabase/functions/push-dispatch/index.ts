@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { accessToken, buildMessage, type Push, sameSecret } from './fcm.ts'
+import { accessToken, buildMessage, clearAccessTokenCache, type Push, sameSecret } from './fcm.ts'
 
 // Called by the database after a push is queued, and by its sweep. Sends to Firebase Cloud Messaging.
 const BATCH = 50
@@ -35,8 +35,13 @@ Deno.serve(async (req) => {
       if (response?.ok) sent++
       else if (response?.status === 404) gone.push(fid)
       else {
-        // Wrong requests never succeed; everything else might next time.
-        if (response === null || response.status === 429 || response.status >= 500) retry = true
+        // 401 means the cached OAuth token was rejected; drop cache and retry so pushes are not lost.
+        if (response?.status === 401) {
+          clearAccessTokenCache()
+          retry = true
+        } else if (response === null || response.status === 429 || response.status >= 500) {
+          retry = true
+        }
         console.error('fcm', push.kind, response?.status ?? 'network')
       }
       await response?.body?.cancel().catch(() => {})

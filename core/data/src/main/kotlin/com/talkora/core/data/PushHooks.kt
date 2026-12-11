@@ -22,6 +22,12 @@ interface PushSync {
     /** Keeps last seen fresh while the app is closed, so friends still see this phone as online while it has internet. */
     suspend fun heartbeat() {}
 
+    /** Keeps last seen fresh while signed in; returns false when signed out so background pulses stop. */
+    suspend fun heartbeatIfSignedIn(): Boolean {
+        heartbeat()
+        return true
+    }
+
     /** [heartbeat] without waiting for it. */
     fun heartbeatSoon() {}
 }

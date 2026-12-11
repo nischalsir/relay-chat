@@ -168,7 +168,13 @@ object SocialLinkRules {
                 ?.takeUnless { it.equals("profile.php", ignoreCase = true) }
             SocialKind.OTHER -> {
                 val withScheme = if (text.contains("://")) text else "https://$text"
-                withScheme.takeIf { it.length <= 200 && webLink.matches(it) && it.substringAfter("://").contains('.') }
+                val authority = withScheme.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+                withScheme.takeIf {
+                    it.length <= 200 &&
+                        webLink.matches(it) &&
+                        !authority.contains('@') &&
+                        authority.contains('.')
+                }
             }
         }
     }
@@ -281,7 +287,9 @@ object SocialLinkRules {
     private fun hostOf(text: String): String? {
         val trimmed = text.trim()
         val rest = if (trimmed.contains("://")) trimmed.substringAfter("://") else trimmed
-        val host = rest.substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':').lowercase()
+        val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.contains('@')) return null
+        val host = authority.substringBefore(':').lowercase()
         return host.takeIf { it.contains('.') }
     }
 
