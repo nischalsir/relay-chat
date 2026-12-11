@@ -83,10 +83,13 @@ internal fun ConversationHeader(
     /** The chat with Relay: no calls, timer, reporting or deleting. */
     official: Boolean = false,
     peer: UserId? = null,
+    /** Set for a channel: "Channel", shown in place of presence. */
+    channelLabel: String? = null,
 ) {
     val colors = TalkoraTheme.colors
     val subtitle = when {
         official -> "Official account"
+        channelLabel != null -> channelLabel
         isTyping -> "Typing..."
         members != null -> "$members members"
         else -> presence.formatLabel()

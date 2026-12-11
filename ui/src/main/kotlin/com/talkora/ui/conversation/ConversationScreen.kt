@@ -327,8 +327,11 @@ fun ConversationScreen(
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
     val isOutgoingRequest = uiState.summary?.accepted == true && !uiState.summary.otherAccepted
-    val canCompose = !uiState.isBlocked && group?.left != true &&
-        (group != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
+    // A channel: its admins post; followers read, react and vote.
+    val channel = uiState.summary?.channel
+    val canCompose = !uiState.isBlocked && group?.left != true && channel?.admin != false &&
+        (group != null || channel != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
+    val canReact = canCompose || (channel != null && !uiState.isBlocked)
     val peerName = uiState.summary?.title?.ifBlank { null } ?: uiState.peerProfile?.displayName.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
@@ -754,10 +757,11 @@ fun ConversationScreen(
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
-                    canCall = relay == null && group == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canCall = relay == null && group == null && channel == null && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     canTakePhoto = canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     official = relay != null,
                     peer = uiState.summary?.otherUser,
+                    channelLabel = if (channel != null) "Channel" else null,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
@@ -958,7 +962,7 @@ fun ConversationScreen(
                                             if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) reactingTo = message.id
                                         }
                                     },
-                                    onDoubleClick = if (!selectionMode && canCompose && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
+                                    onDoubleClick = if (!selectionMode && canReact && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
                                         { onReact(message, "❤️") }
                                     } else null,
                                     onMediaClick = {
@@ -993,13 +997,13 @@ fun ConversationScreen(
                                     // Who reacted; one's own can be removed there.
                                     onReactionClick = { _ -> reactionsOf = message },
                                     onPollVote = { optionKey ->
-                                        if (canCompose && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
+                                        if (canReact && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
                                             onReact(message, optionKey)
                                         }
                                     },
                                     onRetryClick = { onRetry(message.id) },
                                     onCancelSendClick = { onCancelSend(message.id) },
-                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false) requestCall(video) },
+                                    onCallBackClick = { video -> if (canCompose && relay == null && group == null && channel == null && uiState.summary?.let { it.accepted && it.otherAccepted } != false) requestCall(video) },
                                     relay = relay,
                                     latest = index == 0,
                                     smart = run {
@@ -1145,6 +1149,19 @@ fun ConversationScreen(
                         ) {
                             Text(
                                 text = "You're no longer in this group. You can still read what was sent before.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                        }
+                    } else if (channel != null && !channel.admin) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceSubtle,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Only the channel's admins post here. You can react to posts.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

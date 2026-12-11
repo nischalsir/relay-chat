@@ -91,6 +91,10 @@ object PreviewModule {
     @Provides @Singleton
     fun groups(): com.talkora.core.contracts.GroupRepository = com.talkora.core.testing.InMemoryGroups()
 
+    @Provides
+    @Singleton
+    fun channels(): com.talkora.core.contracts.ChannelRepository = com.talkora.core.testing.InMemoryChannels()
+
     @Provides @Singleton
     fun stories(): com.talkora.core.contracts.StoryRepository = com.talkora.core.testing.InMemoryStories().apply {
         val now = java.time.Instant.now()

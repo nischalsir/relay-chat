@@ -21,6 +21,7 @@ import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
 import com.talkora.core.contracts.GroupSummary
+import com.talkora.core.contracts.ChannelSummary
 import com.talkora.core.contracts.LastMessage
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.Message
@@ -269,6 +270,7 @@ internal class SupabaseConversationRepository(
             pinnedMessage = row.pinnedMessageId?.let(::MessageId),
             disappearSeconds = row.disappearSeconds,
             group = if (row.group) GroupSummary(row.memberIds().map(::UserId), row.admin, row.hasLeft) else null,
+            channel = if (row.channel) ChannelSummary(admin = row.admin) else null,
         )
     }
 }

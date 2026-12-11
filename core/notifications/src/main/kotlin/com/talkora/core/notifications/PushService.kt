@@ -82,7 +82,8 @@ internal class PushHandler @Inject constructor(
                             data["senderId"] == com.talkora.core.contracts.RELAY_USER_ID -> RelayPicture.of(context)
                             else -> avatarOf(data["senderAvatar"])
                         },
-                        request,
+                        // A channel's followers can't answer its posts: no Reply or React buttons.
+                        request || data["channel"] == "true",
                         group = data["groupName"]?.takeIf { !hidden && it.isNotBlank() },
                         accountId = me.userId.value,
                         hidden = hidden,

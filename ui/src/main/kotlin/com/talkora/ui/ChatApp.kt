@@ -114,6 +114,7 @@ private object Routes {
     const val CONVERSATION_DETAILS = "conversation_details/{conversationId}"
     const val CONVERSATION_SAFETY = "conversation_safety/{conversationId}"
     const val NEW_GROUP = "new_group"
+    const val CHANNELS = "channels"
     const val GROUP_ADD = "group_add/{conversationId}"
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
@@ -686,6 +687,7 @@ private fun AuthenticatedAppShell(
                                     onOpenStory = { chatStoryFor = it },
                                     userScope = myUserId,
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
+                                    onChannelsClick = { navController.navigate(Routes.CHANNELS) },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
                                     onConversationClick = { cid ->
@@ -1290,6 +1292,19 @@ private fun AuthenticatedAppShell(
                     )
                     return@composable
                 }
+                if (state.summary?.channel != null) {
+                    val channelVm: com.talkora.ui.chats.ChannelInfoViewModel = hiltViewModel()
+                    LaunchedEffect(Unit) { channelVm.load(com.talkora.core.contracts.ConversationId(vm.conversationId.value)) }
+                    com.talkora.ui.chats.ChannelInfoScreen(
+                        vm = channelVm,
+                        summary = state.summary,
+                        onBack = { navController.popBackStack() },
+                        onToggleMute = vm::toggleMute,
+                        onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
+                        onUnfollowed = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                    )
+                    return@composable
+                }
                 if (state.summary?.otherUser?.isRelay == true) {
                     val relayState by relayVm.state.collectAsStateWithLifecycle()
                     LaunchedEffect(Unit) { relayVm.refresh() }
@@ -1370,6 +1385,14 @@ private fun AuthenticatedAppShell(
                     other = state.summary?.otherUser,
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.CHANNELS) {
+                com.talkora.ui.chats.ChannelsScreen(
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
+                    onOpenChannel = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
                 )
             }
 

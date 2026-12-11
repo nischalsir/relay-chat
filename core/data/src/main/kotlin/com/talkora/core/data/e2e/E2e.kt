@@ -208,6 +208,8 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         val chat = chats.conversation(conversation)
         // Stories use membership-gated authenticated media so they remain viewable after logout/login.
         if (chat?.story == true) return false
+        // A channel's posts are readable by the server, so later followers can read them too.
+        if (chat?.channel == true) return false
         // A group is always encrypted: everyone in it has an app that can.
         if (chat?.group == true) return true
         val local = io { dao.local() } ?: throw IOException("e2e keys not ready")

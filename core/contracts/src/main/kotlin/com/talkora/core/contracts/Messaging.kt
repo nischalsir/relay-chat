@@ -30,6 +30,13 @@ data class ConversationSummary(
     val disappearSeconds: Int? = null,
     /** Set for a group chat. */
     val group: GroupSummary? = null,
+    /** Set for a channel: its admins post, followers read and react. */
+    val channel: ChannelSummary? = null,
+)
+
+data class ChannelSummary(
+    /** I can post. */
+    val admin: Boolean,
 )
 
 data class GroupSummary(

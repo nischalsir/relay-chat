@@ -102,6 +102,8 @@ private fun serverCode(code: String): AppError = when (code) {
     "bonus_stars_not_withdrawable", "invite_window_expired",
     // Profile extras & settings.
     "too_many_links", "invalid_link", "invalid_links", "limit_reached", "not_verified", "settings_too_large",
+    // Channels.
+    "already_applied", "channel_full", "last_admin",
     -> AppError.InvalidInput(code.split('_').mapIndexed { i, w -> if (i == 0) w else w.replaceFirstChar { it.uppercase() } }.joinToString(""))
     else -> AppError.Unknown
 }
