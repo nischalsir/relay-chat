@@ -159,7 +159,7 @@ private val emojiStickers = (
         "🐶 🐱 🐼 🦁 🐯 🐸 🐵 🦄 🐝 🦋 🌸 🌹 🌈 ☀️ 🌙 ⭐ ⛰️ 🏖️ 🚗 ✈️ 🚀 💀 👻 🤖 💩 👀 🧠 💤 💬 ✅ ❌"
     ).split(' ')
 
-/** Large emoji, animated Star Gift stickers, and stickers made from one's own photos. */
+/** Large emoji, gifts (still and animated, paid in Stars), and stickers made from one's own photos. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun StickerPanel(
@@ -179,7 +179,7 @@ internal fun StickerPanel(
     val openPacks = com.talkora.ui.packs.LocalOpenPacks.current
     val hasStarGifts = onPickStarGift != null
     val baseTabs = if (hasStarGifts) {
-        listOf("Stars ✨", "Emoji", "GIFs", "Stickers", "Memes", "Mine")
+        listOf("Gifts 🎁", "Emoji", "GIFs", "Stickers", "Memes", "Mine")
     } else {
         listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine")
     }
@@ -231,7 +231,7 @@ internal fun StickerPanel(
         Crossfade(tab, label = "stickerTab") { current ->
             if (hasStarGifts && current == 0) {
                 val giftCatalog = remember(starGifts) {
-                    starGifts.ifEmpty { com.talkora.ui.wallet.RelayStarSticker.defaultGiftCatalog() }
+                    starGifts.ifEmpty { com.talkora.ui.wallet.RelayGifts.catalog() }
                 }
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
@@ -242,7 +242,7 @@ internal fun StickerPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Tap a Star sticker to send as a gift",
+                            text = "Tap a gift to send it. Moving gifts are marked ✦",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary,
                             modifier = Modifier.weight(1f),
@@ -280,7 +280,6 @@ internal fun StickerPanel(
                     ) {
                         items(giftCatalog, key = { it.id }) { gift ->
                             val interaction = remember { MutableInteractionSource() }
-                            val spec = remember(gift.id) { com.talkora.ui.wallet.RelayStarSticker.byId(gift.id) }
                             // The sticker stands on its own: no tile behind it.
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
@@ -296,10 +295,11 @@ internal fun StickerPanel(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
                                 ) {
-                                    if (spec != null) {
-                                        com.talkora.ui.wallet.AnimatedStarSticker(spec = spec, size = 54.dp)
-                                    } else {
-                                        com.talkora.ui.wallet.AnimatedGiftArt(emoji = gift.emoji, accent = Color(0xFFF59E0B), size = 54.dp)
+                                    Box(contentAlignment = Alignment.TopEnd) {
+                                        com.talkora.ui.wallet.GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 54.dp)
+                                        if (com.talkora.ui.wallet.RelayGifts.byId(gift.id)?.animated == true) {
+                                            Text("✦", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF59E0B))
+                                        }
                                     }
                                     Spacer(Modifier.height(2.dp))
                                     Text(
@@ -311,12 +311,7 @@ internal fun StickerPanel(
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     )
                                     Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = "${gift.stars} ${if (gift.stars == 1L) "Star" else "Stars"}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFF59E0B),
-                                    )
+                                    com.talkora.ui.wallet.GiftPriceTag(stars = gift.stars, color = Color(0xFFD97706))
                                 }
                             }
                         }

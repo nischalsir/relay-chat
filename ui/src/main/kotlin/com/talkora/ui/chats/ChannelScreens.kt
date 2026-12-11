@@ -330,7 +330,7 @@ fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (Co
                         )
                     }
                     r?.status == ChannelRequestStatus.APPROVED && r.channel != null -> SettingsSectionCard(title = "Your channel") {
-                        SettingsRow(TalkoraIcons.ChatBubble, r.name, subtitle = "Open your channel", onClick = { onOpenChannel(r.channel) })
+                        SettingsRow(TalkoraIcons.ChatBubble, r.name, subtitle = "Open your channel", onClick = { r.channel?.let(onOpenChannel) })
                     }
                     else -> SettingsSectionCard(
                         title = "Start a channel",

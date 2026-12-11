@@ -744,7 +744,7 @@ private fun AuthenticatedAppShell(
                                     userScope = myUserId,
                                     onNewGroupClick = { navController.navigate(Routes.NEW_GROUP) },
                                     onChannelsClick = { navController.navigate(Routes.CHANNELS) },
-                                    onSavedClick = { savedVm.open(appContext) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
+                                    onSavedClick = { savedVm.open(context) { cid -> navController.navigate(Routes.conversation(cid.value)) } },
                                     uiState = chatsState,
                                     onSelectFilter = chatsVm::selectFilter,
                                     onConversationClick = { cid ->

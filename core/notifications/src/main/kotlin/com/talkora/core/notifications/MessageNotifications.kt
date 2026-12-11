@@ -47,7 +47,7 @@ internal class MessageNotifications(private val context: Context, private val so
                 NotificationChannelCompat.Builder(NotificationChannels.SOCIAL, NotificationManagerCompat.IMPORTANCE_HIGH)
                     .setName("Friends, notes & groups").setDescription("Friend requests, note likes, story reactions and group invites").setVibrationEnabled(true).build(),
                 NotificationChannelCompat.Builder(NotificationChannels.WALLET, NotificationManagerCompat.IMPORTANCE_HIGH)
-                    .setName("Stars & rewards").setDescription("Invite rewards (+50 ★), Star gifts, top-ups and eSewa payouts").setVibrationEnabled(true).build(),
+                    .setName("Stars & rewards").setDescription("Invite rewards (+50 ★), gifts, top-ups and eSewa payouts").setVibrationEnabled(true).build(),
                 NotificationChannelCompat.Builder(NotificationChannels.SECURITY, NotificationManagerCompat.IMPORTANCE_HIGH)
                     .setName("Security alerts").setDescription("New device sign-ins and account security alerts").setVibrationEnabled(true).build(),
             ),

@@ -182,7 +182,7 @@ fun AppError.toUserMessage(): String = when (this) {
         "username" -> "Username must be 3–20 lowercase letters, numbers, or underscores."
         "alreadyClaimed" -> "You've already linked who invited you."
         "inviteWindowExpired" -> "Invite rewards can only be claimed within 7 days of joining Relay."
-        "bonusStarsNotWithdrawable" -> "Invite bonus Stars can be used for Star Gifts and Relay Verified, but can't be withdrawn to eSewa."
+        "bonusStarsNotWithdrawable" -> "Invite bonus Stars can be used for gifts and Relay Verified, but can't be withdrawn to eSewa."
         "insufficientStars" -> "Not enough Stars. Buy more Stars to continue."
         "slowDown" -> "Please wait a moment and try again."
         "tooShort" -> "Recording is too short. Hold a little longer to send."

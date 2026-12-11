@@ -47,7 +47,7 @@ data class StarStickerSpec(
     val secondary: Color,
 )
 
-/** Curated collection of 60fps animated Star Gift stickers sendable in chat via the Stickers → Stars tab. */
+/** The old animated Star stickers. Gifts (RelayGifts.kt) replaced them in 2.5.0; these stay so older chats still show them. */
 object RelayStarSticker {
     private const val PREFIX = "[[RELAY_STAR_STICKER:"
     private const val SUFFIX = "]]"

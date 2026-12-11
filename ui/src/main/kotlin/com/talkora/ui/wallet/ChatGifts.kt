@@ -109,14 +109,14 @@ object RelayGiftMessage {
 
     fun previewSummary(raw: String): String? {
         val g = parse(raw) ?: return null
-        return "${g.emoji} ${g.name} · ${g.stars} ${if (g.stars == 1L) "Star" else "Stars"}"
+        return "${g.emoji} ${g.name} · ${giftStars(g.stars)}"
     }
 }
 
 private fun parseAccentColor(hex: String, fallback: Color): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
-/** A Star gift in chat: the sticker itself, free of any card, with a small caption under it. */
+/** A gift in chat: the gift itself, free of any card, with a small caption under it. */
 @Composable
 fun GiftMessageBubble(
     gift: GiftMessagePayload,
@@ -124,18 +124,21 @@ fun GiftMessageBubble(
     onOpenWallet: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
-    val accent = remember(gift.accentHex) { parseAccentColor(gift.accentHex, StarGold) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.then(if (onOpenWallet != null) Modifier.clickable(onClick = onOpenWallet) else Modifier),
     ) {
-        val stickerSpec = remember(gift.giftId) { RelayStarSticker.byId(gift.giftId) }
-        if (stickerSpec != null) {
-            AnimatedStarSticker(spec = stickerSpec, size = 150.dp)
-        } else {
-            AnimatedGiftArt(emoji = gift.emoji, accent = accent, size = 110.dp)
-        }
-        // No card or pill: the sticker, its name and how many Stars, on a clear background.
+        // The big gifts play a burst of confetti once, the first time this message shows.
+        val premium = remember(gift.giftId) { RelayGifts.byId(gift.giftId)?.premium == true }
+        GiftVisual(
+            id = gift.giftId,
+            emoji = gift.emoji,
+            accentHex = gift.accentHex,
+            size = 150.dp,
+            celebrate = premium,
+            celebrationKey = gift.txId,
+        )
+        // No card or pill: the gift, its name and its price, on a clear background.
         Text(
             text = gift.name,
             style = MaterialTheme.typography.labelLarge,
@@ -143,12 +146,7 @@ fun GiftMessageBubble(
             color = colors.textPrimary,
             textAlign = TextAlign.Center,
         )
-        Text(
-            text = "${gift.stars} ${if (gift.stars == 1L) "Star" else "Stars"}",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = StarGold,
-        )
+        GiftPriceTag(stars = gift.stars, fontSize = 12.sp, color = StarGold, modifier = Modifier.padding(top = 1.dp))
         gift.note?.let { note ->
             Text(
                 text = "“$note”",
@@ -163,7 +161,7 @@ fun GiftMessageBubble(
     }
 }
 
-/** Bottom sheet opened when picking an animated Star Gift Sticker in a 1-on-1 chat. */
+/** Bottom sheet opened when picking a gift in a 1-on-1 chat. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GiftPickerSheet(
@@ -180,7 +178,7 @@ fun GiftPickerSheet(
 ) {
     val colors = TalkoraTheme.colors
     val catalog = remember(gifts) {
-        gifts.ifEmpty { RelayStarSticker.defaultGiftCatalog() }
+        gifts.ifEmpty { RelayGifts.catalog() }
     }
     val initialSelected = remember(catalog, initialGiftId) {
         initialGiftId?.takeIf { id -> catalog.any { it.id == id } }
@@ -212,13 +210,13 @@ fun GiftPickerSheet(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Send Star Gift",
+                        text = "Send a gift",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Stars transfer straight to $recipientName's wallet",
+                        text = "Its price in Stars goes straight to $recipientName's wallet",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
@@ -281,19 +279,7 @@ fun GiftPickerSheet(
                                     modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    val stickerSpec = remember(gift.id) { RelayStarSticker.byId(gift.id) }
-                                    if (stickerSpec != null) {
-                                        AnimatedStarSticker(
-                                            spec = stickerSpec,
-                                            size = 50.dp,
-                                        )
-                                    } else {
-                                        AnimatedGiftArt(
-                                            emoji = gift.emoji,
-                                            accent = accent,
-                                            size = 48.dp,
-                                        )
-                                    }
+                                    GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 50.dp)
                                     Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = gift.name,
@@ -303,12 +289,7 @@ fun GiftPickerSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        text = "${gift.stars} ★",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = StarGoldDeep,
-                                    )
+                                    GiftPriceTag(stars = gift.stars)
                                 }
                             }
                         }
@@ -334,7 +315,7 @@ fun GiftPickerSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "You need $deficit more ★ Stars to send ${selected.emoji} ${selected.name}.",
+                        text = "You need ${giftStars(deficit)} more to send ${selected.emoji} ${selected.name}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center,
@@ -362,14 +343,14 @@ fun GiftPickerSheet(
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(
-                            text = "Confirm gift transfer",
+                            text = "Confirm your gift",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "${selected.stars} ★ will move securely from your wallet to $recipientName's wallet.",
+                            text = "${giftStars(selected.stars)} will move securely from your wallet to $recipientName's wallet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )
@@ -395,7 +376,7 @@ fun GiftPickerSheet(
                                     Spacer(Modifier.width(8.dp))
                                     Text(securingText ?: "Sending…", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                                 } else {
-                                    Text("Confirm · -${selected.stars} ★", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    Text("Send · -${giftPrice(selected.stars)} ★", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -412,7 +393,7 @@ fun GiftPickerSheet(
                         .height(50.dp),
                 ) {
                     Text(
-                        text = "Send ${selected.emoji} ${selected.name} · ${selected.stars} ★",
+                        text = "Send ${selected.emoji} ${selected.name} · ${giftPrice(selected.stars)} ★",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )

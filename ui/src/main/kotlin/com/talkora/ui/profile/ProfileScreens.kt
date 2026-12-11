@@ -1006,7 +1006,7 @@ fun NotificationSettingsScreen(
                 SettingsToggleRow(
                     icon = TalkoraIcons.Wallet,
                     title = "Stars & rewards",
-                    subtitle = "Invite bonuses (+50 ★), Star gifts, top-ups & payouts",
+                    subtitle = "Invite bonuses (+50 ★), gifts, top-ups & payouts",
                     checked = uiState.settings.walletNotifications,
                     onCheckedChange = { checked ->
                         onUpdateSettings { it.copy(walletNotifications = checked) }
