@@ -7,6 +7,7 @@ import com.talkora.core.data.LocalDatabase
 import com.talkora.core.data.MessageRow
 import com.talkora.core.data.ServerCodeException
 import io.github.jan.supabase.exceptions.RestException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -69,6 +70,9 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     }
 
     @Volatile private var levelSent: Int? = null
+
+    /** Asks to resend stop until then after the server says too many were made. */
+    @Volatile private var asksPausedUntil = 0L
 
     private fun storeFor(local: E2eLocalRow): SignalStore? {
         store?.let { return it }
@@ -449,9 +453,24 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
                 chats.quoteOpened(row.id, type, (textOf(content) ?: media?.get("file_name")?.jsonPrimitive?.contentOrNull)?.take(200))
                 opened += row.id
             } else {
-                if (row.e2eTries < MAX_TRIES && !(row.senderId == me && e == null && row.e2eTries > 0)) {
-                    chats.triedToOpen(row.id)
-                    runCatching { remote.askAgain(local.deviceId, row.id) }
+                if (row.e2eTries < MAX_TRIES && !(row.senderId == me && e == null && row.e2eTries > 0) &&
+                    System.currentTimeMillis() >= asksPausedUntil
+                ) {
+                    // An ask that never reached the server, or that the server refused for its hourly cap,
+                    // isn't a real try, so it doesn't count. After a refusal, stop asking for a while rather
+                    // than firing the rest of the batch into the same cap.
+                    val asked = try {
+                        remote.askAgain(local.deviceId, row.id); true
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (err: IOException) {
+                        false
+                    } catch (err: Exception) {
+                        val limited = "rate_limited" in err.message.orEmpty()
+                        if (limited) asksPausedUntil = System.currentTimeMillis() + ASK_PAUSE
+                        !limited
+                    }
+                    if (asked) chats.triedToOpen(row.id)
                 }
                 if (row.e2eTries in 1 until MessageRow.E2E_LOST) unopened += row.id
             }
@@ -671,6 +690,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         private const val LOW = 20
         private const val BATCH = 100
         private const val MAX_TRIES = 3
+        private const val ASK_PAUSE = 10L * 60_000
         private const val WEEK = 7L * 24 * 3_600_000
         private const val MONTH = 30L * 24 * 3_600_000
 
