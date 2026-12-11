@@ -19,6 +19,8 @@ object AppWindow {
     val focused = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** A call is ringing or under way: the live connection stays up. */
     val inCall = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** A group call is ringing or under way: a one-to-one call doesn't ring over it. */
+    val inGroupCall = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** The video call is in a small floating window. */
     val pip = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** When true, MainActivity sets FLAG_SECURE to block screenshots and screen recording. */

@@ -172,6 +172,7 @@ internal class CallController(
     override suspend fun start(userId: UserId, video: Boolean): AppResult<CallId> = withContext(thread) {
         val my = myId ?: return@withContext AppResult.Failure(AppError.NotSignedIn)
         if (active != null) return@withContext AppResult.Failure(AppError.PermissionDenied)
+        if (com.talkora.core.contracts.AppWindow.inGroupCall.value) return@withContext AppResult.Failure(AppError.InvalidInput("busy"))
         platform.missingPermission(video)?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
         val id = CallId(UUID.randomUUID().toString())
         val call = Active(id, true, video, scope.coroutineContext.job, peer = userId.value)
@@ -369,6 +370,8 @@ internal class CallController(
     private suspend fun look() {
         val my = myId ?: return
         val card = (attempt { server.live() } as? AppResult.Success)?.value ?: return
+        // A group call is under way here: this phone doesn't ring over it, and the caller sees a missed call.
+        if (com.talkora.core.contracts.AppWindow.inGroupCall.value) return
         if (active == null && myId == my && card.ringing && card.calleeId == my) incoming(card, my)
     }
 

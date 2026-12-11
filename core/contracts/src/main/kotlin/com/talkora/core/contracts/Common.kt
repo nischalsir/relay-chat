@@ -54,6 +54,8 @@ sealed interface StartTarget {
     data class Conversation(val id: ConversationId, val message: MessageId?) : StartTarget
     /** [answer]: "Answer" was pressed on the notification. */
     data class Call(val id: CallId, val answer: Boolean = false) : StartTarget
+    /** A group call's notification. [join]: "Join" was pressed. */
+    data class GroupCall(val id: CallId, val join: Boolean = false) : StartTarget
     /** From a shared Relay link. [referrer] is set when opened from an invite link (?ref=...). */
     data class AddUser(val username: String, val referrer: String? = null) : StartTarget
     /** A friend request or answer. [requests] opens the Requests sub-tab directly. */
@@ -72,6 +74,7 @@ sealed interface StartTarget {
 object LaunchExtras {
     const val CALL_ID = "talkora.call"
     const val ANSWER = "talkora.answer"
+    const val GROUP_CALL_ID = "talkora.group_call"
     const val CONVERSATION_ID = "talkora.conversation"
     const val FRIENDS = "talkora.friends"
     const val FRIENDS_REQUESTS = "talkora.friends_requests"

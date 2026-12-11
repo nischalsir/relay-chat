@@ -42,6 +42,7 @@ internal class PushHandler @Inject constructor(
     private val sync: PushSync,
     private val waker: CallWaker,
     private val calls: CallManager,
+    private val groupCalls: com.talkora.core.contracts.GroupCallManager,
     private val avatars: Avatars,
     private val locks: PrivacyLocks,
     private val settings: SettingsRepository,
@@ -142,11 +143,24 @@ internal class PushHandler @Inject constructor(
             "call" -> {
                 if (data["missed"] == "true") return missed(data)
                 if ((data["expiresAt"]?.toLongOrNull() ?: Long.MAX_VALUE) < System.currentTimeMillis()) return
+                if (data["group"] == "true") {
+                    groupCalls.look()
+                    withTimeoutOrNull(12_000) { groupCalls.current.first { it?.id?.value == data["callId"] } }
+                    delay(1_000)
+                    return
+                }
                 waker.look()
                 withTimeoutOrNull(12_000) { calls.current.first { it?.id?.value == data["callId"] } }
                 delay(1_000)
             }
             "call_over" -> {
+                if (data["group"] == "true") {
+                    groupCalls.look()
+                    // The server sends this only to people who never answered, whether or not this phone rang.
+                    if (data["outcome"] == "missed") missed(data)
+                    delay(2_000)
+                    return
+                }
                 val here = calls.current.value
                 waker.look()
                 val ringingHere = here?.id?.value == data["callId"] && here?.phase == CallPhase.INCOMING_RINGING

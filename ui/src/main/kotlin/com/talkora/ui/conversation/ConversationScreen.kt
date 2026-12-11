@@ -257,6 +257,9 @@ fun ConversationScreen(
     onCycleSpeed: () -> Unit,
     onStartCall: (video: Boolean) -> Unit,
     onToggleMute: () -> Unit,
+    /** A voice call going on in this group, which I'm not in. */
+    liveGroupCall: com.talkora.core.contracts.LiveGroupCall? = null,
+    onJoinGroupCall: () -> Unit = {},
     onTogglePin: () -> Unit,
     onReport: (MessageId?, String, com.talkora.core.contracts.UserId?) -> Unit,
     look: ChatLook?,
@@ -759,7 +762,9 @@ fun ConversationScreen(
                     onVideoCall = { requestCall(video = true) },
                     menuExpanded = headerMenuExpanded,
                     onMenuToggle = { headerMenuExpanded = it },
-                    canCall = relay == null && group == null && channel == null && saved != true && canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
+                    canCall = relay == null && channel == null && saved != true && canCompose &&
+                        (group != null || uiState.summary?.let { it.accepted && it.otherAccepted } != false),
+                    voiceOnly = group != null,
                     canTakePhoto = canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     official = relay != null,
                     peer = uiState.summary?.otherUser,
@@ -799,6 +804,29 @@ fun ConversationScreen(
             }
             }
 
+            if (liveGroupCall != null) {
+                Surface(
+                    onClick = {
+                        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (micOk) onJoinGroupCall() else permissionRationale = PendingPermission.Call(false)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.accentSoft,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(TalkoraIcons.Phone, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (liveGroupCall.people == 1) "1 person is in a voice call" else "${liveGroupCall.people} people are in a voice call",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("Join", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                    }
+                }
+            }
             if (uiState.error != null) {
                 TalkoraErrorBanner(
                     message = uiState.error,

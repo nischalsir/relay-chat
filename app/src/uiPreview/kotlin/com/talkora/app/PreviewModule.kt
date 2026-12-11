@@ -154,6 +154,9 @@ object PreviewModule {
     @Provides @Singleton
     fun calls(b: InMemoryBackend): CallManager = InMemoryCallManager(b)
 
+    @Provides
+    fun groupCalls(): com.talkora.core.contracts.GroupCallManager = com.talkora.core.contracts.GroupCallManager.None
+
     @Provides @Singleton
     fun video(): CallVideoSurfaces = InMemoryCallVideoSurfaces()
 

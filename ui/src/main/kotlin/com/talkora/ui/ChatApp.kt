@@ -407,6 +407,18 @@ private fun AuthenticatedAppShell(
     val withCallPermission = rememberCallPermission()
     val addByCode: com.talkora.ui.profile.AddByCodeViewModel = hiltViewModel()
     fun accept(call: CallState) = withCallPermission(call.video) { callViewModel.accept(call.id) }
+    // Group voice calls.
+    val groupVm: com.talkora.ui.calls.GroupCallViewModel = hiltViewModel()
+    val groupCall by groupVm.current.collectAsStateWithLifecycle()
+    var groupMinimized by remember { mutableStateOf(false) }
+    LaunchedEffect(groupCall?.id) { groupMinimized = false }
+    val groupError by groupVm.error.collectAsStateWithLifecycle()
+    LaunchedEffect(groupError) {
+        groupError?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            groupVm.clearError()
+        }
+    }
     AskForNotificationsOnce()
 
     val callError by callViewModel.error.collectAsStateWithLifecycle()
@@ -445,6 +457,16 @@ private fun AuthenticatedAppShell(
                     snapshotFlow { activeCall }.first { it?.id == startTarget.id }
                 }
                 if (startTarget.answer && call?.phase == CallPhase.INCOMING_RINGING) accept(call)
+                onTargetConsumed()
+            }
+            is StartTarget.GroupCall -> {
+                groupMinimized = false
+                val call = withTimeoutOrNull(8_000) {
+                    snapshotFlow { groupCall }.first { it?.id == startTarget.id }
+                }
+                if (startTarget.join && call?.phase == com.talkora.core.contracts.GroupCallPhase.RINGING) {
+                    withCallPermission(false) { groupVm.join(call.id) }
+                }
                 onTargetConsumed()
             }
             is StartTarget.AddUser -> {
@@ -488,6 +510,8 @@ private fun AuthenticatedAppShell(
     } == true
     // A call going on behind the app: a bar across the top that pushes everything down.
     val barCall = activeCall?.takeIf { callMinimized && it.phase != CallPhase.INCOMING_RINGING && it.phase != CallPhase.ENDED }
+    val groupBar = groupCall?.takeIf { groupMinimized && it.phase != com.talkora.core.contracts.GroupCallPhase.RINGING && it.phase != com.talkora.core.contracts.GroupCallPhase.ENDED }
+    val groupShown = groupCall != null && !groupMinimized
     // Relay's mark and verified ticks, wherever a name is shown.
     val relayVm: com.talkora.ui.relay.RelayViewModel = hiltViewModel()
     val badgeMap by relayVm.badgeMap.collectAsStateWithLifecycle()
@@ -579,7 +603,7 @@ private fun AuthenticatedAppShell(
           com.talkora.ui.relay.LocalVerified provides verifiedContext,
       ) {
       androidx.compose.foundation.layout.Column(
-          Modifier.fillMaxSize().then(if (behindCall || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
+          Modifier.fillMaxSize().then(if (behindCall || groupShown || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
       ) {
         androidx.compose.animation.AnimatedVisibility(barCall != null) {
             (barCall ?: activeCall)?.let { call ->
@@ -591,10 +615,15 @@ private fun AuthenticatedAppShell(
                 )
             }
         }
+        androidx.compose.animation.AnimatedVisibility(groupBar != null && barCall == null) {
+            (groupBar ?: groupCall)?.let { call ->
+                com.talkora.ui.calls.GroupCallBar(call = call, onOpen = { groupMinimized = false })
+            }
+        }
         CompositionLocalProvider(com.talkora.ui.packs.LocalOpenPacks provides { navController.navigate(Routes.PACKS) }) {
         NavHost(
             modifier = Modifier.weight(1f)
-                .then(if (barCall != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
+                .then(if (barCall != null || groupBar != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
             navController = navController,
             startDestination = Routes.HOME,
             enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
@@ -1265,6 +1294,8 @@ private fun AuthenticatedAppShell(
                     onSeekVoice = vm::seekVoice,
                     onCycleSpeed = vm::cyclePlaybackSpeed,
                     onStartCall = vm::startCall,
+                    liveGroupCall = vm.liveGroupCall.collectAsStateWithLifecycle().value,
+                    onJoinGroupCall = vm::joinGroupCall,
                     onToggleMute = vm::toggleMute,
                     onTogglePin = vm::togglePin,
                     onReport = vm::reportUser,
@@ -1720,7 +1751,7 @@ private fun AuthenticatedAppShell(
       }
       }
 
-        AppLockGate(appLocked, overDialogs = activeCall == null) {
+        AppLockGate(appLocked, overDialogs = activeCall == null && groupCall == null) {
             // Same fingerprint or PIN, so locked chats are open too.
             AppLockState.locked.value = false
             AppLockState.chatsOpen.value = true
@@ -1751,6 +1782,28 @@ private fun AuthenticatedAppShell(
                     onStartScreenShare = callViewModel::startScreenShare,
                     onStopScreenShare = callViewModel::stopScreenShare,
                     onToggleNoiseCancelling = callViewModel::toggleNoiseCancelling,
+                )
+            }
+        }
+
+        // A group voice call, over everything while it is open.
+        AnimatedVisibility(
+            visible = groupShown,
+            enter = TalkoraMotion.modalEnter(reducedMotion),
+            exit = TalkoraMotion.modalExit(reducedMotion),
+        ) {
+            groupCall?.let { call ->
+                com.talkora.ui.calls.GroupCallOverlay(
+                    call = call,
+                    myName = "You",
+                    myPhoto = null,
+                    onMinimize = { context.afterUnlock { groupMinimized = true } },
+                    onJoin = { withCallPermission(false) { groupVm.join(call.id) } },
+                    onDecline = { groupVm.decline(call.id) },
+                    onLeave = groupVm::leave,
+                    onToggleMic = groupVm::toggleMic,
+                    onCycleAudioRoute = groupVm::cycleAudioRoute,
+                    onToggleNoise = groupVm::toggleNoiseCancelling,
                 )
             }
         }
