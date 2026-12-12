@@ -1271,10 +1271,9 @@ private fun AuthenticatedAppShell(
                         },
                         onConfirmSend = { gift, quantity, recipient ->
                             walletVm.sendGift(recipient.id, gift.id, vm.conversationId, null, quantity) { result ->
-                                // Cheaper gifts keep the panel open so they can be sent again as a combo; bigger ones
-                                // close it so their full-screen scene plays over the chat.
-                                val tier = com.talkora.ui.wallet.GiftTier.of(result.tier, result.unitStars)
-                                if (tier >= com.talkora.ui.wallet.GiftTier.SPECIAL) pendingGiftId = null
+                                // Sent: the panel closes and the full-screen scene plays over this same chat.
+                                // On failure this never runs, so the panel stays open with its error for a retry.
+                                pendingGiftId = null
                                 val toId = if (inGroup) recipient.id.value else null
                                 val toName = if (inGroup) recipient.name else null
                                 val message = com.talkora.ui.wallet.RelayGiftMessage.encode(result, null, toId, toName)
@@ -1381,15 +1380,10 @@ private fun AuthenticatedAppShell(
                         relay = relayHooks,
                         onTranslateMessage = vm::translateMessage,
                         onDismissTranslation = vm::dismissTranslation,
-                        starGifts = walletSummary?.gifts.orEmpty(),
-                        starBalance = walletSummary?.balance ?: relayInfo?.stars ?: 0L,
-                        onBuyStars = if (canGift) ({
+                        // The Gift button opens the gift panel right here on the chat screen, with nothing in between.
+                        onOpenGifts = if (canGift) ({
                             walletVm.dismissFeedback()
-                            showBuyStarsSheet = true
-                        }) else null,
-                        onPickStarGift = if (canGift) ({ gift ->
-                            walletVm.dismissFeedback()
-                            pendingGiftId = gift.id
+                            pendingGiftId = ""
                         }) else null,
                     ),
                 ) }

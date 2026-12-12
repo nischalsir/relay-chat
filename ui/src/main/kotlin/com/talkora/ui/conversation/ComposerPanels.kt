@@ -159,16 +159,12 @@ private val emojiStickers = (
         "🐶 🐱 🐼 🦁 🐯 🐸 🐵 🦄 🐝 🦋 🌸 🌹 🌈 ☀️ 🌙 ⭐ ⛰️ 🏖️ 🚗 ✈️ 🚀 💀 👻 🤖 💩 👀 🧠 💤 💬 ✅ ❌"
     ).split(' ')
 
-/** Large emoji, gifts (still and animated, paid in Stars), and stickers made from one's own photos. */
+/** Large emoji, GIFs, and stickers made from one's own photos. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun StickerPanel(
     mine: List<Uri>, onSticker: (Uri) -> Unit, onEmoji: (String) -> Unit, onCreate: (Uri) -> Unit, onRemove: (Uri) -> Unit,
     onGif: (com.talkora.core.contracts.Gif) -> Unit = {},
-    starGifts: List<com.talkora.core.contracts.GiftItem> = emptyList(),
-    starBalance: Long = 0L,
-    onBuyStars: (() -> Unit)? = null,
-    onPickStarGift: ((com.talkora.core.contracts.GiftItem) -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val gifVm: GifViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
@@ -177,15 +173,10 @@ internal fun StickerPanel(
     val stickerPacks = installed.filter { it.pack.kind == com.talkora.core.contracts.PackKind.STICKERS }
     val verified = com.talkora.ui.relay.LocalVerified.current
     val openPacks = com.talkora.ui.packs.LocalOpenPacks.current
-    val hasStarGifts = onPickStarGift != null
-    val baseTabs = if (hasStarGifts) {
-        listOf("Gifts 🎁", "Emoji", "GIFs", "Stickers", "Memes", "Mine")
-    } else {
-        listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine")
-    }
-    val offset = if (hasStarGifts) 1 else 0
-    var tab by rememberSaveable(hasStarGifts) {
-        androidx.compose.runtime.mutableIntStateOf(if (mine.isNotEmpty()) 4 + offset else 0)
+    // Gifts have their own button beside the composer, which opens the gift panel straight away.
+    val baseTabs = listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine")
+    var tab by rememberSaveable {
+        androidx.compose.runtime.mutableIntStateOf(if (mine.isNotEmpty()) 4 else 0)
     }
     if (tab >= baseTabs.size + stickerPacks.size) tab = 0
     var removing by remember { mutableStateOf<Uri?>(null) }
@@ -198,23 +189,14 @@ internal fun StickerPanel(
             (baseTabs + stickerPacks.map { it.pack.name }).forEachIndexed { index, label ->
                 val chosen = tab == index
                 val interaction = remember { MutableInteractionSource() }
-                val isStarTab = hasStarGifts && index == 0
                 Surface(
                     onClick = { tab = index }, interactionSource = interaction, shape = CircleShape,
-                    color = when {
-                        chosen && isStarTab -> Color(0xFFF59E0B).copy(alpha = 0.22f)
-                        chosen -> colors.accentSoft
-                        else -> Color.Transparent
-                    },
+                    color = if (chosen) colors.accentSoft else Color.Transparent,
                     modifier = Modifier.pressScale(interaction, 0.93f),
                 ) {
                     Text(
                         label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = when {
-                            chosen && isStarTab -> Color(0xFFD97706)
-                            chosen -> colors.accent
-                            else -> colors.textSecondary
-                        },
+                        color = if (chosen) colors.accent else colors.textSecondary,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
@@ -229,97 +211,7 @@ internal fun StickerPanel(
             }
         }
         Crossfade(tab, label = "stickerTab") { current ->
-            if (hasStarGifts && current == 0) {
-                val giftCatalog = remember(starGifts) {
-                    starGifts.ifEmpty { com.talkora.ui.wallet.RelayGifts.catalog() }
-                }
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Tap a gift to send it. Moving gifts are marked ✦",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Surface(
-                            onClick = { onBuyStars?.invoke() },
-                            shape = CircleShape,
-                            color = Color(0xFFF59E0B).copy(alpha = 0.16f),
-                            border = BorderStroke(0.75.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(TalkoraIcons.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(12.dp))
-                                Text(
-                                    text = "$starBalance ★",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary,
-                                )
-                                if (onBuyStars != null) {
-                                    Icon(TalkoraIcons.Plus, contentDescription = "Buy Stars", tint = Color(0xFFD97706), modifier = Modifier.size(11.dp))
-                                }
-                            }
-                        }
-                    }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(giftCatalog, key = { it.id }) { gift ->
-                            val interaction = remember { MutableInteractionSource() }
-                            // The sticker stands on its own: no tile behind it.
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier
-                                    .pressScale(interaction, 0.88f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable(interactionSource = interaction, indication = null) {
-                                        onPickStarGift?.invoke(gift)
-                                    },
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.TopEnd) {
-                                        com.talkora.ui.wallet.GiftVisual(id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 54.dp, thumbnail = true)
-                                        if (com.talkora.ui.wallet.RelayGifts.byId(gift.id)?.animated == true) {
-                                            Text("✦", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF59E0B))
-                                        }
-                                    }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = gift.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    com.talkora.ui.wallet.GiftPriceTag(stars = gift.stars, color = Color(0xFFD97706))
-                                }
-                            }
-                        }
-                    }
-                }
-                return@Crossfade
-            }
-            val shifted = current - offset
+            val shifted = current
             if (shifted in 1..3) {
                 val kind = listOf(com.talkora.core.contracts.GifKind.GIF, com.talkora.core.contracts.GifKind.STICKER, com.talkora.core.contracts.GifKind.MEME)[shifted - 1]
                 GifShelfView(kind, gifVm, onGif)

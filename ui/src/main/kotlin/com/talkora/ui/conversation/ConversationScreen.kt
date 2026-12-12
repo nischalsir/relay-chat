@@ -191,10 +191,8 @@ data class ConversationExtras(
     val relay: com.talkora.ui.relay.RelayChatHooks? = null,
     val onTranslateMessage: (MessageId, String, String) -> Unit = { _, _, _ -> },
     val onDismissTranslation: (MessageId) -> Unit = {},
-    val starGifts: List<com.talkora.core.contracts.GiftItem> = emptyList(),
-    val starBalance: Long = 0L,
-    val onBuyStars: (() -> Unit)? = null,
-    val onPickStarGift: ((com.talkora.core.contracts.GiftItem) -> Unit)? = null,
+    /** Opens the gift panel on this chat screen. Null where gifts can't be sent here. */
+    val onOpenGifts: (() -> Unit)? = null,
 )
 
 private val IDLE_PLAYBACK = com.talkora.core.contracts.PlaybackState(null, false, false, 0L, 0L, 1f, null)
@@ -1339,6 +1337,7 @@ fun ConversationScreen(
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
                                         onFocus = { composerFocused = it },
+                                        onGift = if (relay == null && canAttach) extras.onOpenGifts else null,
                                         onMic = if (relay == null && features.voice && canAttach) ({ requestVoiceRecord() }) else null,
                                         onSchedule = if (relay == null && canAttach) ({
                                             if (!verifiedCtx.isVerified && scheduledItems.size >= 2) {
@@ -1369,10 +1368,6 @@ fun ConversationScreen(
                                     onCreate = { android.widget.Toast.makeText(context, "Cutting out your sticker...", android.widget.Toast.LENGTH_SHORT).show(); stickersVm.add(it) { android.widget.Toast.makeText(context, "That picture could not be used.", android.widget.Toast.LENGTH_SHORT).show() } },
                                     onRemove = stickersVm::remove,
                                     onGif = onSendGif,
-                                    starGifts = extras.starGifts,
-                                    starBalance = extras.starBalance,
-                                    onBuyStars = extras.onBuyStars?.let { buy -> { panel = ComposerPanel.NONE; buy() } },
-                                    onPickStarGift = extras.onPickStarGift?.let { pick -> { gift -> panel = ComposerPanel.NONE; pick(gift) } },
                                 )
                             }
                         }
