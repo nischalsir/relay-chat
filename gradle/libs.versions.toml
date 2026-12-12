@@ -11,6 +11,7 @@ hiltNavigation = "1.4.0"
 coreKtx = "1.19.1"
 coroutines = "1.11.0"
 coil = "3.6.3"
+lottie = "6.7.1"
 libsignal = "0.86.5"
 desugar = "2.1.5"
 junit = "4.13.2"
@@ -57,6 +58,7 @@ libsignal-android = { module = "org.signal:libsignal-android", version.ref = "li
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
+lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

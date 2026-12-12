@@ -1233,11 +1233,30 @@ private fun AuthenticatedAppShell(
                         },
                     )
                 }
-                if (pendingGiftId != null && peer != null && !peer.isRelay) {
-                    val friendName = state.summary?.title ?: state.peerProfile?.displayName ?: "your friend"
+                // Who can get a gift here: the other person in a one-to-one chat, or anyone else in a group.
+                // Not in channels, the Relay chat, or a chat with someone blocked.
+                val giftRecipients = remember(peer, state.summary?.group, state.groupMembers, state.summary?.title, state.peerProfile) {
+                    when {
+                        state.summary?.channel != null -> emptyList()
+                        state.summary?.group != null -> state.groupMembers
+                            .filter { !it.id.isRelay }
+                            .map { com.talkora.ui.wallet.GiftRecipient(it.id, it.displayName.ifBlank { "@" + it.username }) }
+                        peer != null && !peer.isRelay -> listOf(
+                            com.talkora.ui.wallet.GiftRecipient(
+                                peer,
+                                state.summary?.title?.ifBlank { null } ?: state.peerProfile?.displayName ?: "your friend",
+                            ),
+                        )
+                        else -> emptyList()
+                    }
+                }
+                val canGift = giftRecipients.isNotEmpty() && !state.isBlocked
+                LaunchedEffect(state.myUserId) { com.talkora.ui.wallet.GiftChecks.me = state.myUserId?.value }
+                if (pendingGiftId != null && canGift) {
+                    val inGroup = state.summary?.group != null
                     LaunchedEffect(pendingGiftId) { walletVm.refresh() }
                     com.talkora.ui.wallet.GiftPickerSheet(
-                        recipientName = friendName,
+                        recipients = giftRecipients,
                         balance = walletSummary?.balance ?: relayInfo?.stars ?: 0L,
                         gifts = walletSummary?.gifts.orEmpty(),
                         initialGiftId = pendingGiftId,
@@ -1250,11 +1269,17 @@ private fun AuthenticatedAppShell(
                             walletVm.dismissFeedback()
                             showBuyStarsSheet = true
                         },
-                        onConfirmSend = { gift, note ->
-                            walletVm.sendGift(peer, gift.id, vm.conversationId, note) { result ->
+                        onConfirmSend = { gift, quantity, recipient, note ->
+                            walletVm.sendGift(recipient.id, gift.id, vm.conversationId, note, quantity) { result ->
                                 pendingGiftId = null
-                                vm.sendQuick(com.talkora.ui.wallet.RelayGiftMessage.encode(result, note))
-                                Toast.makeText(context, "${result.giftEmoji} Sent ${result.giftName} (-${result.stars} ★)", Toast.LENGTH_SHORT).show()
+                                val toId = if (inGroup) recipient.id.value else null
+                                val toName = if (inGroup) recipient.name else null
+                                val message = com.talkora.ui.wallet.RelayGiftMessage.encode(result, note, toId, toName)
+                                vm.sendQuick(message)
+                                // The sender sees it full screen in this chat straight away.
+                                com.talkora.ui.wallet.RelayGiftMessage.parse(message)?.let { sent ->
+                                    com.talkora.ui.wallet.GiftReplay.sent(sent, toName)
+                                }
                             }
                         },
                     )
@@ -1355,11 +1380,11 @@ private fun AuthenticatedAppShell(
                         onDismissTranslation = vm::dismissTranslation,
                         starGifts = walletSummary?.gifts.orEmpty(),
                         starBalance = walletSummary?.balance ?: relayInfo?.stars ?: 0L,
-                        onBuyStars = if (peer != null && !peer.isRelay && !state.isBlocked && state.summary?.group == null) ({
+                        onBuyStars = if (canGift) ({
                             walletVm.dismissFeedback()
                             showBuyStarsSheet = true
                         }) else null,
-                        onPickStarGift = if (peer != null && !peer.isRelay && !state.isBlocked && state.summary?.group == null) ({ gift ->
+                        onPickStarGift = if (canGift) ({ gift ->
                             walletVm.dismissFeedback()
                             pendingGiftId = gift.id
                         }) else null,

@@ -17,8 +17,19 @@ data class GiftItem(
     val id: String,
     val name: String,
     val emoji: String,
+    /** Price of one gift. The server charges from its own catalogue, never from this number. */
     val stars: Long,
     val accentHex: String,
+    /** basic, standard, special, premium, legendary or ultra; worked out by the server from the price. */
+    val tier: String? = null,
+    /** love, nature, animals, celebration, luxury, fantasy or special. */
+    val category: String? = null,
+    /** How it moves, for example "bloom" or "launch". */
+    val animation: String? = null,
+    /** Optional sound file name, played only if the app has it. */
+    val sound: String? = null,
+    /** Optional finished art file name (Lottie), used only if the app has it. */
+    val artKey: String? = null,
 )
 
 data class StarTopupSummary(
@@ -86,6 +97,8 @@ data class StarTransaction(
     val giftId: String? = null,
     val giftName: String? = null,
     val giftEmoji: String? = null,
+    /** How many of the gift were sent together; 1 for everything else. */
+    val quantity: Int = 1,
     val note: String? = null,
     val bill: WithdrawalBill? = null,
     val createdAt: Instant,
@@ -111,9 +124,24 @@ data class SentGiftResult(
     val giftId: String,
     val giftName: String,
     val giftEmoji: String,
+    /** The total charged, for all of them. */
     val stars: Long,
     val accentHex: String,
     val balance: Long,
+    val quantity: Int = 1,
+    /** Price of one. */
+    val unitStars: Long = stars,
+    val tier: String? = null,
+)
+
+/** A gift transaction the server confirms. Only the sender and the recipient can see it. */
+data class VerifiedGift(
+    val txId: String,
+    val senderId: UserId,
+    val recipientId: UserId,
+    val giftId: String,
+    val quantity: Int,
+    val stars: Long,
 )
 
 data class AdminStarTopup(
@@ -172,7 +200,20 @@ interface WalletRepository {
         conversationId: ConversationId,
         note: String?,
         clientTxId: String,
+        quantity: Int = 1,
     ): AppResult<SentGiftResult>
+
+    /**
+     * Of [txIds] (gift transaction ids seen in a chat), the ones that are real gifts I sent or received. Ids left out
+     * of the answer are not gifts of mine, so a gift message carrying one was not made by a real send.
+     */
+    suspend fun verifyGifts(txIds: List<String>): AppResult<List<VerifiedGift>> = AppResult.Failure(AppError.Unknown)
+
+    /** Of [txIds], the gifts whose full-screen animation I already watched, on any of my devices. */
+    suspend fun giftViewsSeen(txIds: List<String>): AppResult<Set<String>> = AppResult.Failure(AppError.Unknown)
+
+    /** Records that I watched or skipped a gift's full-screen animation. Recording it twice changes nothing. */
+    suspend fun markGiftViewed(txId: String, messageId: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** Uploads the user's eSewa QR privately, deducts stars, and posts a withdrawal request to Relay chat. */
     suspend fun requestWithdrawal(
         stars: Long,

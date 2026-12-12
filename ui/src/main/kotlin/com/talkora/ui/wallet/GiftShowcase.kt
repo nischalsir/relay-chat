@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,7 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +30,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,35 +44,63 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * The full-screen moment when a gift is sent or arrives, over the chat and without taking touches.
+ * The full-screen moment when a gift is sent or arrives, over the chat.
  *
  * Every gift flies up from the bottom, lands with a bounce and a burst of sparks, shows off, then floats away, with a
- * banner naming who sent it. Bigger gifts get more: from 50 Stars a dimmed screen and turning light rays, from 999
- * Stars a shock ring and a longer show, and from 2,999 Stars a second burst, a flash and a rain of glitter.
+ * banner naming who sent it (and, in a group, who it was for). Effects grow with the tier: Special and Premium add a
+ * dimmed screen and turning light rays, Legendary a shock ring and a longer show, Ultra a second burst, a flash and a
+ * rain of glitter. The gift's sound plays at the start when the phone's ringer is on. A tap anywhere skips to the end.
+ * With animations turned off on the phone it shows the gift with a short fade instead.
+ *
+ * [onDone] runs once, when it finishes or is tapped away.
  */
 @Composable
-fun GiftShowcase(gift: GiftMessagePayload, senderLabel: String, key: String, onDone: () -> Unit) {
+fun GiftShowcase(
+    gift: GiftMessagePayload,
+    senderLabel: String,
+    key: String,
+    toLabel: String? = null,
+    onDone: () -> Unit,
+) {
     val known = remember(gift.giftId) { RelayGifts.byId(gift.giftId) }
-    val tier = giftTier(gift.stars)
-    val duration = when (tier) {
-        0 -> 2_400
-        1 -> 3_200
-        2 -> 4_200
+    val reduced = rememberReducedMotion()
+    val tier = if (reduced) 0 else gift.giftTier.effectLevel
+    val duration = when {
+        reduced -> 1_600
+        tier == 0 -> 2_400
+        tier == 1 -> 3_200
+        tier == 2 -> 4_200
         else -> 5_400
     }
     val accent = remember(gift.accentHex) {
         known?.accent ?: runCatching { Color(android.graphics.Color.parseColor(gift.accentHex)) }.getOrDefault(StarGold)
     }
+    val finished = remember(key) { mutableStateOf(false) }
+    val finish = {
+        if (!finished.value) {
+            finished.value = true
+            onDone()
+        }
+    }
+    val context = LocalContext.current
+    // The sound plays once per gift, not again when the screen rotates.
+    val soundPlayed = rememberSaveable(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if (!soundPlayed.value) {
+            soundPlayed.value = true
+            GiftAssets.playSound(context, gift.giftId)
+        }
+    }
     val progress = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         progress.animateTo(1f, tween(duration, easing = LinearEasing))
-        onDone()
+        finish()
     }
-    val sparks = remember(key) { makeSparks(key, tier, accent) }
-    val glitter = remember(key) { if (tier >= 3) makeGlitter(key) else emptyList() }
+    val sparks = remember(key, tier) { if (reduced) emptyList() else makeSparks(key, tier, accent) }
+    val glitter = remember(key, tier) { if (tier >= 3) makeGlitter(key) else emptyList() }
     val density = LocalDensity.current
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().pointerInput(key) { detectTapGestures(onTap = { finish() }) }) {
         val heightPx = with(density) { maxHeight.toPx() }
         val giftSize = if (tier >= 2) 230.dp else 190.dp
 
@@ -110,6 +143,11 @@ fun GiftShowcase(gift: GiftMessagePayload, senderLabel: String, key: String, onD
                 .padding(bottom = maxHeight * 0.12f)
                 .graphicsLayer {
                     val p = progress.value
+                    if (reduced) {
+                        // Animations off: no movement, just a fade in and out.
+                        alpha = fadeInOut(p, 0f, 0.75f, 1f)
+                        return@graphicsLayer
+                    }
                     val enter = (p / 0.16f).coerceIn(0f, 1f)
                     val exit = ((p - 0.84f) / 0.16f).coerceIn(0f, 1f)
                     val rise = 1f - (1f - enter).pow(3)
@@ -123,6 +161,18 @@ fun GiftShowcase(gift: GiftMessagePayload, senderLabel: String, key: String, onD
                 },
         ) {
             GiftVisual(id = gift.giftId, emoji = gift.emoji, accentHex = gift.accentHex, size = giftSize)
+            if (gift.quantity > 1) {
+                Text(
+                    text = "×${gift.quantity}",
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .background(Brush.horizontalGradient(listOf(accent, StarGoldDeep)), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                )
+            }
         }
 
         // Who sent it.
@@ -132,6 +182,10 @@ fun GiftShowcase(gift: GiftMessagePayload, senderLabel: String, key: String, onD
                 .padding(top = 110.dp, start = 24.dp, end = 24.dp)
                 .graphicsLayer {
                     val p = progress.value
+                    if (reduced) {
+                        alpha = fadeInOut(p, 0f, 0.75f, 1f)
+                        return@graphicsLayer
+                    }
                     val enter = ((p - 0.05f) / 0.12f).coerceIn(0f, 1f)
                     val exit = ((p - 0.86f) / 0.10f).coerceIn(0f, 1f)
                     translationX = -(1f - backOut(enter)) * size.width * 1.2f
@@ -161,7 +215,10 @@ fun GiftShowcase(gift: GiftMessagePayload, senderLabel: String, key: String, onD
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "sent ${gift.name} · ${giftStars(gift.stars)}",
+                    text = buildString {
+                        append("sent ${gift.title} · ${giftStars(gift.stars)}")
+                        if (toLabel != null) append(" to $toLabel")
+                    },
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -170,14 +227,6 @@ fun GiftShowcase(gift: GiftMessagePayload, senderLabel: String, key: String, onD
             }
         }
     }
-}
-
-/** 0 under 50 Stars, 1 under 999, 2 under 2,999, 3 from 2,999 up. */
-internal fun giftTier(stars: Long): Int = when {
-    stars < 50 -> 0
-    stars < 999 -> 1
-    stars < 2_999 -> 2
-    else -> 3
 }
 
 private class Spark(val angle: Float, val speed: Float, val radius: Float, val color: Color, val star: Boolean)

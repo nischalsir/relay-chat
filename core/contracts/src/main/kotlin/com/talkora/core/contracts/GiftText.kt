@@ -22,8 +22,14 @@ object GiftText {
         val emoji = field(json, "emoji")?.trim()?.ifEmpty { null } ?: "🎁"
         val stars = Regex("\"stars\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLongOrNull()
         val note = field(json, "note")?.trim()?.take(120)?.ifEmpty { null }
+        val qty = Regex("\"qty\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 99) ?: 1
+        // In a group, gifts from 2.6 say who they were for.
+        val toName = field(json, "toName")?.trim()?.take(60)?.ifEmpty { null }
         return buildString {
-            append("Sent you ").append(name).append(' ').append(emoji)
+            append(if (toName != null) "Sent " else "Sent you ").append(name)
+            if (qty > 1) append(" ×").append(qty)
+            append(' ').append(emoji)
+            if (toName != null) append(" to ").append(toName)
             if (stars != null && stars > 0) append(" · ").append(stars(stars))
             if (note != null) append(": ").append(note)
         }

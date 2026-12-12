@@ -124,6 +124,8 @@ fun MessageItemRow(
     latest: Boolean = false,
     /** Optional 1-tap translation state for this message. */
     smart: MessageSmartState? = null,
+    /** The chat is a group: gifts say who they were for, and are checked the group way. */
+    inGroup: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
 
@@ -293,6 +295,8 @@ fun MessageItemRow(
                                     com.talkora.ui.wallet.GiftMessageBubble(
                                         gift = parsedGift,
                                         fromMe = isMe,
+                                        senderLabel = if (isMe) "You" else message.senderName?.ifBlank { null } ?: senderName.ifBlank { "A friend" },
+                                        inGroup = inGroup,
                                     )
                                 } else if (parsedStarSticker != null) {
                                     com.talkora.ui.wallet.AnimatedStarSticker(

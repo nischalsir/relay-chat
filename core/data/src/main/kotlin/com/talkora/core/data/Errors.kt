@@ -98,7 +98,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "already_verified", "trial_already_used", "trial_unavailable", "invalid_key", "invalid_model", "invalid_url",
     "invalid_card", "verified_required", "invalid_input", "invalid_plan",
     // Stars Wallet, Gifts & Referrals.
-    "insufficient_stars", "slow_down", "invalid_pack", "invalid_gift", "withdrawal_pending", "already_claimed",
+    "insufficient_stars", "slow_down", "invalid_pack", "invalid_gift", "invalid_quantity", "withdrawal_pending", "already_claimed",
     "bonus_stars_not_withdrawable", "invite_window_expired",
     // Profile extras & settings.
     "too_many_links", "invalid_link", "invalid_links", "limit_reached", "not_verified", "settings_too_large",

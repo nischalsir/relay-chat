@@ -115,6 +115,30 @@ class WalletViewModel @Inject constructor(
     private val _state = MutableStateFlow(WalletUiState())
     val state: StateFlow<WalletUiState> = _state.asStateFlow()
 
+    init {
+        // Gift bubbles ask whether their gift really happened; answer them in batches, a moment after they ask.
+        viewModelScope.launch {
+            while (true) {
+                val first = GiftChecks.queue.receive()
+                delay(400)
+                val batch = mutableListOf(first)
+                while (batch.size < 100) batch += GiftChecks.queue.tryReceive().getOrNull() ?: break
+                val ids = batch.distinct()
+                when (val res = wallet.verifyGifts(ids)) {
+                    is AppResult.Success -> GiftChecks.record(ids, res.value.map { it.txId }.toSet())
+                    is AppResult.Failure -> GiftChecks.retryLater(ids)
+                }
+            }
+        }
+    }
+
+    /**
+     * The id of the gift send being tried now. A retry of the same send (same person, gift, quantity, chat and note)
+     * reuses it, so the server charges once however many times the button is pressed or the network drops; any change
+     * starts a new one. Cleared once a send goes through.
+     */
+    private var pendingGift: Pair<String, String>? = null
+
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
@@ -204,24 +228,33 @@ class WalletViewModel @Inject constructor(
         }
     }
 
-    /** Securely transfers stars from sender to recipient with idempotency + deliberate confirmation delay. */
+    /**
+     * Sends [quantity] of a gift. The server takes the price from its own catalogue and checks the balance; the app
+     * only says which gift and how many. Waits a moment on purpose so it reads as a deliberate transfer.
+     */
     fun sendGift(
         recipient: UserId,
         giftId: String,
         conversationId: ConversationId,
         note: String?,
+        quantity: Int = 1,
         onSent: (SentGiftResult) -> Unit,
     ) {
         if (_state.value.busy) return
+        val qty = quantity.coerceIn(1, 99)
+        val selection = listOf(recipient.value, giftId, qty, conversationId.value, note.orEmpty().trim()).joinToString("|")
+        val txId = pendingGift?.takeIf { it.first == selection }?.second
+            ?: UUID.randomUUID().toString().also { pendingGift = selection to it }
         viewModelScope.launch {
-            val txId = UUID.randomUUID().toString()
             val started = System.currentTimeMillis()
             _state.update { it.copy(busy = true, securingText = "Securing transfer…", error = null) }
-            val res = wallet.sendGift(recipient, giftId, conversationId, note, txId)
+            val res = wallet.sendGift(recipient, giftId, conversationId, note, txId, qty)
             val remaining = SECURE_DEDUCT_MIN_MS - (System.currentTimeMillis() - started)
             if (remaining > 0) delay(remaining)
             when (res) {
                 is AppResult.Success -> {
+                    if (pendingGift?.second == txId) pendingGift = null
+                    GiftChecks.confirmed(res.value.txId)
                     _state.update { it.copy(busy = false, securingText = null) }
                     onSent(res.value)
                 }
@@ -271,6 +304,7 @@ fun AppError.walletMessage(): String = when (this) {
     is AppError.InvalidInput if field == "noReceipt" -> "A payment receipt must be uploaded before approving."
     is AppError.InvalidInput if field == "invalidPack" -> "That Star pack is no longer available."
     is AppError.InvalidInput if field == "invalidGift" -> "That gift is no longer available."
+    is AppError.InvalidInput if field == "invalidQuantity" -> "You can send 1 to 99 of a gift at a time."
     is AppError.InvalidInput if field == "withdrawalPending" -> "You already have a pending eSewa withdrawal. Wait for it to finish before requesting another."
     is AppError.InvalidInput if field == "notAdmin" -> "Only the Relay team can do that."
     is AppError.UnsupportedType, is AppError.TooLarge -> "Send a clear screenshot (JPG, PNG or WebP) or PDF up to 5 MB."

@@ -89,24 +89,80 @@ class WalletAndGiftCodecTest {
     }
 
     @Test
-    fun `gift catalogue runs from 1 to 5000 Stars with still and moving gifts at each price`() {
-        val gifts = RelayGifts.all
-        assertTrue(gifts.size >= 50)
-        assertEquals(gifts.size, gifts.map { it.id }.toSet().size)
-        assertEquals(1L, gifts.minOf { it.stars })
-        assertEquals(5000L, gifts.maxOf { it.stars })
-        gifts.groupBy { it.stars }.forEach { (price, atPrice) ->
-            if (price < 999) {
-                assertTrue("$price has a still gift", atPrice.any { !it.animated })
-                assertTrue("$price has a moving gift", atPrice.any { it.animated })
-            } else {
-                assertTrue("every gift at $price moves", atPrice.all { it.animated })
-            }
-        }
-        // None of the new ids clash with the old Star stickers, which older chats still show.
-        assertTrue(gifts.none { g -> RelayStarSticker.all.any { it.id == g.id } })
+    fun `catalogue has exactly 50 animated gifts from 1 to 5000 Stars across every tier and category`() {
+        val live = RelayGifts.catalog()
+        assertEquals(50, live.size)
+        assertEquals(live.size, live.map { it.id }.toSet().size)
+        assertEquals(1L, live.minOf { it.stars })
+        assertEquals(5000L, live.maxOf { it.stars })
+        // No gift is a still emoji: every one has its own motion.
+        assertTrue(RelayGifts.all.filterNot { it.retired }.all { it.animated })
+        assertEquals(GiftTier.entries.toSet(), live.map { it.tierOf() }.toSet())
+        assertEquals(GiftCategory.entries.toSet(), live.mapNotNull { it.categoryOrNull() }.toSet())
+        assertTrue(live.none { it.id == "high_five" || it.id == "thumbs_up" })
+        // Retired gifts still draw in old chats.
+        assertNotNull(RelayGifts.byId("high_five"))
+        // None of the ids clash with the old Star stickers, which older chats still show.
+        assertTrue(RelayGifts.all.none { g -> RelayStarSticker.all.any { it.id == g.id } })
         assertEquals("5,000 Stars", giftStars(5000L))
         assertEquals("1 Star", giftStars(1L))
-        assertEquals("#F43F5E", RelayGifts.catalog().first { it.id == "little_heart" }.accentHex)
+    }
+
+    @Test
+    fun `tiers follow the price bands`() {
+        assertEquals(GiftTier.BASIC, GiftTier.of(50))
+        assertEquals(GiftTier.STANDARD, GiftTier.of(51))
+        assertEquals(GiftTier.SPECIAL, GiftTier.of(750))
+        assertEquals(GiftTier.PREMIUM, GiftTier.of(751))
+        assertEquals(GiftTier.LEGENDARY, GiftTier.of(3000))
+        assertEquals(GiftTier.ULTRA, GiftTier.of(3001))
+        assertEquals(GiftTier.ULTRA, GiftTier.of("ultra", 10))
+    }
+
+    @Test
+    fun `several of a gift round-trip with who it was for, and old messages still read as one`() {
+        val sent = SentGiftResult(
+            txId = "tx-9", giftId = "blooming_rose", giftName = "Blooming Rose", giftEmoji = "🌹",
+            stars = 150L, accentHex = "#E11D48", balance = 10L, quantity = 3, unitStars = 50L, tier = "basic",
+        )
+        val parsed = RelayGiftMessage.parse(RelayGiftMessage.encode(sent, null, "u-asha", "Asha"))!!
+        assertEquals(3, parsed.quantity)
+        assertEquals(50L, parsed.unitStars)
+        assertEquals(150L, parsed.stars)
+        assertEquals("u-asha", parsed.toId)
+        assertEquals("Asha", parsed.toName)
+        assertEquals("3 × Blooming Rose", parsed.title)
+        assertEquals(GiftTier.BASIC, parsed.giftTier)
+
+        val old = RelayGiftMessage.parse("[[RELAY_GIFT]]{\"id\":\"fireworks\",\"name\":\"Fireworks\",\"emoji\":\"🎆\",\"stars\":999,\"tx\":\"t\"}")!!
+        assertEquals(1, old.quantity)
+        assertEquals(999L, old.unitStars)
+        assertNull(old.toId)
+    }
+
+    @Test
+    fun `quantity charges the total once, and a retry with the same id charges nothing more`() = runBlocking {
+        val wallet = InMemoryWallet(initialBalance = 200L)
+        val first = wallet.sendGift(UserId("u2"), "lucky_star", ConversationId("c1"), null, "tx-q", quantity = 3)
+        assertEquals(125L, (first as AppResult.Success).value.balance)
+        assertEquals(75L, first.value.stars)
+        val again = wallet.sendGift(UserId("u2"), "lucky_star", ConversationId("c1"), null, "tx-q", quantity = 3)
+        assertEquals(first.value, (again as AppResult.Success).value)
+        assertEquals(125L, wallet.summary.value!!.balance)
+        assertEquals(1, wallet.summary.value!!.history.size)
+        assertTrue(wallet.sendGift(UserId("u2"), "lucky_star", ConversationId("c1"), null, "tx-z", quantity = 100) is AppResult.Failure)
+        assertTrue(wallet.sendGift(UserId("u2"), "supernova", ConversationId("c1"), null, "tx-big", quantity = 1) is AppResult.Failure)
+    }
+
+    @Test
+    fun `gift views are recorded once and only real gifts verify`() = runBlocking {
+        val wallet = InMemoryWallet(initialBalance = 100L)
+        val sent = (wallet.sendGift(UserId("u2"), "golden_star", ConversationId("c1"), null, "tx-v") as AppResult.Success).value
+        val checked = (wallet.verifyGifts(listOf(sent.txId, "made-up")) as AppResult.Success).value
+        assertEquals(listOf(sent.txId), checked.map { it.txId })
+        assertEquals(emptySet<String>(), (wallet.giftViewsSeen(listOf(sent.txId)) as AppResult.Success).value)
+        wallet.markGiftViewed(sent.txId, "m1")
+        wallet.markGiftViewed(sent.txId, "m1")
+        assertEquals(setOf(sent.txId), (wallet.giftViewsSeen(listOf(sent.txId)) as AppResult.Success).value)
     }
 }
