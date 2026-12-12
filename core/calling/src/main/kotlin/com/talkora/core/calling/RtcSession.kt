@@ -95,6 +95,9 @@ internal class RtcSession(
     /** Made when the camera is first wanted: an audio call does not open it. */
     private var capturer: VideoCapturer? = null
     private var screenCapturer: org.webrtc.ScreenCapturerAndroid? = null
+    /** The screen gets its own texture helper: sharing the camera's left it waiting on the camera's last frame. */
+    private var screenHelper: SurfaceTextureHelper? = null
+    @Volatile private var screenFrames = 0
     val events = Channel<RtcEvent>(Channel.UNLIMITED)
 
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
@@ -364,6 +367,24 @@ internal class RtcSession(
                 runCatching { it.dispose() }
             }
             screenCapturer = null
+            screenHelper?.dispose()
+            val screenTextures = checkNotNull(SurfaceTextureHelper.create("screen", rtc.egl.eglBaseContext)) { "no screen texture" }
+            screenHelper = screenTextures
+            screenFrames = 0
+            val source = videoSource.capturerObserver
+            val counting = object : org.webrtc.CapturerObserver {
+                override fun onCapturerStarted(success: Boolean) {
+                    android.util.Log.w("RelayShare", "screen capturer started=$success")
+                    source.onCapturerStarted(success)
+                }
+
+                override fun onCapturerStopped() = source.onCapturerStopped()
+
+                override fun onFrameCaptured(frame: org.webrtc.VideoFrame) {
+                    if (screenFrames++ == 0) android.util.Log.w("RelayShare", "first screen frame ${frame.rotatedWidth}x${frame.rotatedHeight}")
+                    source.onFrameCaptured(frame)
+                }
+            }
             val created = org.webrtc.ScreenCapturerAndroid(
                 permissionData,
                 object : android.media.projection.MediaProjection.Callback() {
@@ -373,7 +394,7 @@ internal class RtcSession(
                 },
             )
             sc = created
-            created.initialize(helper, context, videoSource.capturerObserver)
+            created.initialize(screenTextures, context, counting)
             // The screen's own shape, with its long side at most 1280, so nothing is stretched or cut.
             val metrics = context.resources.displayMetrics
             val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
@@ -401,6 +422,8 @@ internal class RtcSession(
                 runCatching { it.dispose() }
             }
             screenCapturer = null
+            screenHelper?.let { runCatching { it.dispose() } }
+            screenHelper = null
             if (!closed && cameraOn) {
                 capturer?.let {
                     runCatching {
@@ -421,7 +444,9 @@ internal class RtcSession(
         screenCapturer = null
         runCatching { sc.stopCapture() }
         runCatching { sc.dispose() }
-        android.util.Log.w("RelayShare", "screen capture stopped", Throwable("stopped from"))
+        screenHelper?.let { runCatching { it.dispose() } }
+        screenHelper = null
+        android.util.Log.w("RelayShare", "screen capture stopped after $screenFrames frames", Throwable("stopped from"))
         runCatching {
             videoSender.parameters = videoSender.parameters.apply {
                 degradationPreference = RtpParameters.DegradationPreference.BALANCED
@@ -508,6 +533,7 @@ internal class RtcSession(
         synchronized(this) {
             if (closed) return
             runCatching {
+                if (screenCapturer != null) android.util.Log.w("RelayShare", "screen frames captured so far=$screenFrames")
                 connection.getStats { report ->
                     report.statsMap.values.filter { it.members["kind"] == "video" && (it.type == "outbound-rtp" || it.type == "inbound-rtp") }
                         .forEach {
