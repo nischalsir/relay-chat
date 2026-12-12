@@ -213,21 +213,83 @@ internal class GithubUpdates(
         return AppUpdateRules.shown(latest, config.version, store.getString(LATER, null), store.getLong(LATER_UNTIL, 0), now())
     }
 
+    /**
+     * GitHub's API first. Without an account it answers each internet connection only 60 times an hour, which
+     * phones and an emulator on one home network use up quickly; then the release page itself, which has no
+     * such limit, so the check still works.
+     */
     private suspend fun fetch(): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = URL("https://api.github.com/repos/${config.repo}/releases/latest").openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = TIMEOUT
-                connection.readTimeout = TIMEOUT
-                connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "Relay-Android")
-                if (connection.responseCode != 200) return@runCatching null
-                connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrNull()
+        fetchFromApi() ?: fetchFromPage()
     }
+
+    private fun fetchFromApi(): String? = runCatching {
+        val connection = URL("https://api.github.com/repos/${config.repo}/releases/latest").openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = TIMEOUT
+            connection.readTimeout = TIMEOUT
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty("User-Agent", "Relay-Android")
+            val code = connection.responseCode
+            if (code != 200) {
+                android.util.Log.w(TAG, "GitHub API answered $code, left=${connection.getHeaderField("X-RateLimit-Remaining")}")
+                return@runCatching null
+            }
+            connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } finally {
+            connection.disconnect()
+        }
+    }.onFailure { android.util.Log.w(TAG, "GitHub API not reached", it) }.getOrNull()
+
+    /** The newest release read from where github.com/…/releases/latest points, shaped like the API's answer. */
+    private fun fetchFromPage(): String? = runCatching {
+        val page = URL("https://github.com/${config.repo}/releases/latest").openConnection() as HttpURLConnection
+        val tag = try {
+            page.instanceFollowRedirects = false
+            page.connectTimeout = TIMEOUT
+            page.readTimeout = TIMEOUT
+            page.setRequestProperty("User-Agent", "Relay-Android")
+            val code = page.responseCode
+            if (code !in 300..399) {
+                android.util.Log.w(TAG, "GitHub release page answered $code")
+                return@runCatching null
+            }
+            page.getHeaderField("Location").orEmpty().substringAfter("/releases/tag/", "").substringBefore('?')
+        } finally {
+            page.disconnect()
+        }
+        if (!TAG_SHAPE.matches(tag)) return@runCatching null
+        val version = tag.removePrefix("v")
+        val notes = runCatching {
+            val raw = URL("https://raw.githubusercontent.com/${config.repo}/$tag/release-notes/$version.md").openConnection() as HttpURLConnection
+            try {
+                raw.connectTimeout = TIMEOUT
+                raw.readTimeout = TIMEOUT
+                raw.setRequestProperty("User-Agent", "Relay-Android")
+                if (raw.responseCode == 200) raw.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } else ""
+            } finally {
+                raw.disconnect()
+            }
+        }.getOrDefault("")
+        val base = "https://github.com/${config.repo}/releases/download/$tag/"
+        kotlinx.serialization.json.buildJsonObject {
+            put("tag_name", kotlinx.serialization.json.JsonPrimitive(tag))
+            put("html_url", kotlinx.serialization.json.JsonPrimitive("https://github.com/${config.repo}/releases/tag/$tag"))
+            put("body", kotlinx.serialization.json.JsonPrimitive(notes))
+            put(
+                "assets",
+                kotlinx.serialization.json.JsonArray(
+                    PAGE_ASSETS.map { name ->
+                        kotlinx.serialization.json.JsonObject(
+                            mapOf(
+                                "name" to kotlinx.serialization.json.JsonPrimitive(name),
+                                "browser_download_url" to kotlinx.serialization.json.JsonPrimitive(base + name),
+                            ),
+                        )
+                    },
+                ),
+            )
+        }.toString()
+    }.onFailure { android.util.Log.w(TAG, "GitHub release page not reached", it) }.getOrNull()
 
     private companion object {
         const val CHECKED = "checked"
@@ -239,5 +301,9 @@ internal class GithubUpdates(
         const val EVERY = 6 * 60 * 60 * 1000L
         const val DAY = 24 * 60 * 60 * 1000L
         const val TIMEOUT = 10_000
+        const val TAG = "RelayUpdate"
+        val TAG_SHAPE = Regex("v?\\d+(\\.\\d+){1,3}")
+        /** The names this project's release builds publish under. */
+        val PAGE_ASSETS = listOf("app-arm64-v8a-release.apk", "app-armeabi-v7a-release.apk")
     }
 }
