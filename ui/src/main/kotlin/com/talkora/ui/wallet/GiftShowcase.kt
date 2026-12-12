@@ -130,6 +130,8 @@ fun GiftShowcase(
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(key) { detectTapGestures(onTap = { finish() }) }) {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
+        // Read here: the nested boxes below cannot reach this scope's maxHeight.
+        val screenH = maxHeight
         val giftSize = GiftSizes[level].dp
 
         // Everything but the banner moves with the camera: a zoom for the big tiers and a shake on impacts.
@@ -183,7 +185,7 @@ fun GiftShowcase(
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = maxHeight * GIFT_Y - giftSize / 2)
+                    .offset(y = screenH * GIFT_Y - giftSize / 2)
                     .size(giftSize)
                     .graphicsLayer {
                         val p = progress.value
@@ -225,7 +227,7 @@ fun GiftShowcase(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .offset(y = maxHeight * GIFT_Y + giftSize / 2 + 8.dp)
+                        .offset(y = screenH * GIFT_Y + giftSize / 2 + 8.dp)
                         .graphicsLayer {
                             val p = progress.value
                             alpha = fadeInOut(p, 0.22f, 0.80f, 0.92f)
@@ -254,7 +256,7 @@ fun GiftShowcase(
             progress = { progress.value },
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(y = maxHeight * 0.58f)
+                .offset(y = screenH * 0.58f)
                 .padding(start = 10.dp),
         )
     }
