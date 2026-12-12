@@ -978,6 +978,8 @@ fun ConversationScreen(
                                     },
                                     showDetails = message.id == touchedId,
                                     showStatus = message.id == newestMineId,
+                                    // Only while my message is still the newest: their reply takes "Seen" away.
+                                    showSeen = index == 0 && message.fromMe,
                                     selected = message.id in uiState.selectedMessageIds,
                                     selectionMode = selectionMode,
                                     playbackState = if (uiState.playbackState.messageId == message.id) uiState.playbackState else IDLE_PLAYBACK,

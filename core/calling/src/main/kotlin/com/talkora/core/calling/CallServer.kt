@@ -105,14 +105,21 @@ internal class CallServer(private val client: SupabaseClient) {
         put("after_id", after)
     }.decodeList()
 
+    /** Relay access from an earlier call, still good for a while: the next call skips that trip to the server. */
+    @Volatile private var kept: Pair<Long, List<IceServerInfo>>? = null
+
     /** Without a relay most calls still connect, so a failure here never stops a call. */
-    suspend fun iceServers(): List<IceServerInfo> = try {
-        callJson.decodeFromString(IceAnswer.serializer(), client.functions.invoke("ice-servers").bodyAsText())
-            .iceServers.ifEmpty { STUN }
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        STUN
+    suspend fun iceServers(): List<IceServerInfo> {
+        kept?.let { (at, servers) -> if (System.currentTimeMillis() - at in 0 until KEEP_ICE_MS) return servers }
+        return try {
+            val answer = callJson.decodeFromString(IceAnswer.serializer(), client.functions.invoke("ice-servers").bodyAsText())
+            if (answer.relay && answer.iceServers.isNotEmpty()) kept = System.currentTimeMillis() to answer.iceServers
+            answer.iceServers.ifEmpty { STUN }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            STUN
+        }
     }
 
     private suspend fun rpc(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
@@ -122,5 +129,7 @@ internal class CallServer(private val client: SupabaseClient) {
 
     private companion object {
         val STUN = listOf(IceServerInfo(listOf("stun:stun.cloudflare.com:3478")))
+        /** The relay's access lasts an hour; it is used for 40 minutes so a call never starts on access about to end. */
+        const val KEEP_ICE_MS = 40L * 60_000
     }
 }

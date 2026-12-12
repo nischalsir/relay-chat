@@ -139,11 +139,10 @@ fun GroupCallOverlay(
                         AudioRoute.SPEAKER -> TalkoraIcons.Speaker to "Speaker"
                         AudioRoute.BLUETOOTH -> TalkoraIcons.Bluetooth to "Bluetooth"
                         AudioRoute.WIRED -> TalkoraIcons.Headphones to "Headset"
-                        AudioRoute.EARPIECE -> TalkoraIcons.Ear to "Phone"
+                        AudioRoute.EARPIECE -> TalkoraIcons.Speaker to "Speaker"
                     }
                     ToggleKey(icon, label, on = call.audioRoute == AudioRoute.SPEAKER, onClick = onCycleAudioRoute)
                     ToggleKey(if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic, if (call.micMuted) "Unmute" else "Mute", on = call.micMuted, onClick = onToggleMic)
-                    ToggleKey(TalkoraIcons.Waveform, "Quiet", on = call.noiseCancelling, onClick = onToggleNoise)
                     RoundKey(TalkoraIcons.PhoneHangup, "Leave", GHangup, big = false, onClick = onLeave)
                 }
             }

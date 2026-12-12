@@ -57,6 +57,20 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
      */
     @Volatile var sending = true
 
+    /**
+     * Who has which phones, kept for a short while so each message costs one trip to the server instead of three.
+     * The server still checks every send against the real list and answers devices_changed when it moved on; the
+     * list is then read again and the message goes once more.
+     */
+    private val deviceCache = java.util.concurrent.ConcurrentHashMap<List<String>, Pair<Long, List<DeviceCard>>>()
+
+    private suspend fun devicesFor(people: List<String>): List<DeviceCard> {
+        val key = people.distinct().sorted()
+        val now = System.currentTimeMillis()
+        deviceCache[key]?.takeIf { now - it.first in 0 until DEVICES_FOR_MS }?.let { return it.second }
+        return remote.devicesOf(people).also { deviceCache[key] = now to it }
+    }
+
     /** This phone's number on the server, once it has keys there. */
     suspend fun device(): Int? = io { dao.local()?.deviceId }
 
@@ -216,7 +230,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
         val people = peopleOf(conversation, local.userId) ?: return false
         // Only when every phone in the chat can open what is sent; otherwise it goes the old way until they update.
         // Do not swallow RPC/network errors: transient failures must retry rather than downgrading to plaintext.
-        val devices = remote.devicesOf(people)
+        val devices = devicesFor(people)
         return devices.any { it.userId != local.userId } && devices.all { it.level >= MESSAGE_LEVEL || (it.userId == local.userId && it.deviceId == local.deviceId) }
     }
 
@@ -271,8 +285,11 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             } catch (e: RestException) {
                 val m = e.message.orEmpty()
                 when {
-                    "no_keys" in m -> if (group) throw ServerCodeException("encrypted_only") else return@withLock null
-                    "devices_changed" in m && attempt == 0 -> Unit
+                    "no_keys" in m -> {
+                        deviceCache.clear()
+                        if (group) throw ServerCodeException("encrypted_only") else return@withLock null
+                    }
+                    "devices_changed" in m && attempt == 0 -> deviceCache.clear()
                     else -> throw e
                 }
             }
@@ -285,7 +302,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
      * goes only to phones that can show stories, and may go to none yet.
      */
     private suspend fun encryptFor(store: SignalStore, local: E2eLocalRow, members: List<String>, plain: ByteArray, story: Boolean = false): List<Envelope>? {
-        val devices = remote.devicesOf(members).filterNot { it.userId == local.userId && it.deviceId == local.deviceId }
+        val devices = devicesFor(members).filterNot { it.userId == local.userId && it.deviceId == local.deviceId }
             .filter { !story || it.level >= STORY_LEVEL }
         if (!story && devices.none { it.userId != local.userId }) return null
         devices.groupBy { it.userId }.forEach { (user, list) ->
@@ -683,6 +700,8 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
     companion object {
         /** What this phone understands: 2 encrypted media and edits, 3 sealed call setup, 4 group chats, 5 stories. */
         const val LEVEL = 5
+        /** How long a chat's list of phones is trusted before it is read again. */
+        private const val DEVICES_FOR_MS = 120_000L
         /** What a phone needs to be shown stories. */
         const val STORY_LEVEL = 5
         /** What a phone needs to be sent encrypted messages. */

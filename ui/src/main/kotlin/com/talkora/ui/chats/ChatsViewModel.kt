@@ -196,6 +196,14 @@ class ChatsViewModel @Inject constructor(
         }
     }
 
+    /** Every message goes for this person; the chat stays in the list. */
+    fun clearChat(summary: ConversationSummary) {
+        viewModelScope.launch {
+            val res = conversationRepository.clear(summary.id, remove = false)
+            if (res is AppResult.Failure) errorMessage.value = res.error.toUserMessage()
+        }
+    }
+
     fun toggleArchive(summary: ConversationSummary) {
         val next = !summary.archived
         optimistic.update { it + (summary.id to (it[summary.id] ?: OptimisticFlag()).copy(archived = next)) }

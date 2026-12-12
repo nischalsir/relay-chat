@@ -107,6 +107,12 @@ private fun permissions(): List<AppPermission> = buildList {
     add(AppPermission(TalkoraIcons.Mic, "Microphone", "Record voice messages and make calls", arrayOf(Manifest.permission.RECORD_AUDIO), holds(Manifest.permission.RECORD_AUDIO)))
     add(
         AppPermission(
+            TalkoraIcons.Friends, "Contacts", "Find friends from your phone contacts and invite the rest",
+            arrayOf(Manifest.permission.READ_CONTACTS), holds(Manifest.permission.READ_CONTACTS),
+        ),
+    )
+    add(
+        AppPermission(
             TalkoraIcons.PinOutline, "Location", "Share your location in chats when you tap Send location",
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
             { holds(Manifest.permission.ACCESS_FINE_LOCATION)(it) || holds(Manifest.permission.ACCESS_COARSE_LOCATION)(it) },

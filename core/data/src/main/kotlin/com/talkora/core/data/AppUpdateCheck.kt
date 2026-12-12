@@ -57,13 +57,18 @@ internal object AppUpdateRules {
         if (release["prerelease"]?.jsonPrimitive?.booleanOrNull == true) return null
         val version = release.text("tag_name")?.removePrefix("v")?.takeIf { parts(it) != null } ?: return null
         val page = release.text("html_url")?.takeIf { it.startsWith(GITHUB) } ?: return null
-        val ending = if ("arm64-v8a" in abis) "-arm64.apk" else if ("armeabi-v7a" in abis) "-arm32.apk" else null
-        val apk = ending?.let { end ->
-            release["assets"]?.jsonArray?.map { it.jsonObject }
-                ?.firstOrNull { it.text("name")?.endsWith(end) == true }
-                ?.text("browser_download_url")?.takeIf { it.startsWith(GITHUB) }
+        // Both namings count: "Relay-2.5.1-arm64.apk" and Gradle's own "app-arm64-v8a-release.apk".
+        val endings = buildList {
+            if ("arm64-v8a" in abis) { add("-arm64.apk"); add("arm64-v8a-release.apk"); add("arm64-v8a.apk") }
+            if ("armeabi-v7a" in abis) { add("-arm32.apk"); add("armeabi-v7a-release.apk"); add("armeabi-v7a.apk") }
         }
-        AppUpdate(version, release.text("body").orEmpty().replace("\r", "").trim(), apk ?: page)
+        val assets = release["assets"]?.jsonArray?.map { it.jsonObject }.orEmpty()
+            .filter { it.text("browser_download_url")?.startsWith(GITHUB) == true }
+        val apk = endings.firstNotNullOfOrNull { end -> assets.firstOrNull { it.text("name")?.endsWith(end) == true } }
+            // One APK for every phone ("app-release.apk", "app-universal-release.apk") also installs in place.
+            ?: assets.firstOrNull { a -> a.text("name")?.let { it.endsWith(".apk") && "arm" !in it && "x86" !in it } == true }
+        val apkUrl = apk?.text("browser_download_url")
+        AppUpdate(version, release.text("body").orEmpty().replace("\r", "").trim(), apkUrl ?: page)
     }.getOrNull()
 
     fun shown(latest: AppUpdate?, current: String, laterVersion: String?, laterUntil: Long, now: Long): AppUpdate? =
@@ -144,9 +149,15 @@ internal class GithubUpdates(
     }
 
     override fun get(update: AppUpdate): Boolean {
-        if (!update.downloadUrl.endsWith(".apk")) return false
         if (job?.isActive == true) return true
         job = scope.launch {
+            // A link saved before the APK was found: ask GitHub again rather than open the browser.
+            val url = update.downloadUrl.takeIf { it.endsWith(".apk") }
+                ?: fetch()?.let { AppUpdateRules.parse(it, abis) }?.takeIf { it.version == update.version }?.downloadUrl?.takeIf { it.endsWith(".apk") }
+            if (url == null) {
+                getting.value = UpdateProgress.Failed("This update isn't ready to download yet. Try again in a few minutes.")
+                return@launch
+            }
             ready?.takeIf { it.first == update.version && it.second.exists() }?.let { (_, apk) ->
                 // Already downloaded & verified: if the person tapped Install again, open the system APK installer directly.
                 launchInstall(apk, preferViewFallback = getting.value == UpdateProgress.Installing)
@@ -154,7 +165,7 @@ internal class GithubUpdates(
             }
             getting.value = UpdateProgress.Downloading(null)
             try {
-                val apk = installer.download(update.downloadUrl, File(context.cacheDir, "updates")) { getting.value = UpdateProgress.Downloading(it) }
+                val apk = installer.download(url, File(context.cacheDir, "updates")) { getting.value = UpdateProgress.Downloading(it) }
                 val problem = installer.problem(apk)
                 if (problem != null) {
                     apk.delete()

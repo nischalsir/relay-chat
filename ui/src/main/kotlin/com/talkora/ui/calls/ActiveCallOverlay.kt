@@ -311,8 +311,9 @@ fun ActiveCallOverlay(
             when {
                 call.phase == CallPhase.INCOMING_RINGING -> AnswerRow(call, onAccept = onAccept, onDecline = onDecline)
                 call.phase == CallPhase.ENDED -> Spacer(Modifier.height(1.dp))
+                // The video keys, End Call among them, stay on screen: only the top row steps aside over a picture.
                 videoLayout -> AnimatedVisibility(
-                    visible = chromeShown,
+                    visible = true,
                     enter = fadeIn(tween(TalkoraMotion.STANDARD_MS)) + slideInVertically { it / 3 },
                     exit = fadeOut(tween(TalkoraMotion.STANDARD_MS)) + slideOutVertically { it / 3 },
                 ) {
@@ -643,10 +644,6 @@ private fun VoiceDeck(
             on = call.micMuted,
             onClick = onToggleMic,
         )
-        // Noise cancelling: lit while traffic, fans and other background noise are filtered out.
-        if (!call.video) {
-            DeckKey(TalkoraIcons.Waveform, "Quiet", on = call.noiseCancelling, onClick = onToggleNoise)
-        }
         if (call.video) {
             DeckKey(
                 if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,
@@ -664,7 +661,8 @@ private fun routeLook(route: AudioRoute): Pair<ImageVector, String> = when (rout
     AudioRoute.SPEAKER -> TalkoraIcons.Speaker to "Speaker"
     AudioRoute.BLUETOOTH -> TalkoraIcons.Bluetooth to "Bluetooth"
     AudioRoute.WIRED -> TalkoraIcons.Headphones to "Headset"
-    AudioRoute.EARPIECE -> TalkoraIcons.Ear to "Phone"
+    // The phone's own earpiece shows the same speaker icon, plain grey; it turns white once the speaker is on.
+    AudioRoute.EARPIECE -> TalkoraIcons.Speaker to "Speaker"
 }
 
 @Composable

@@ -370,6 +370,18 @@ fun LoginScreen(
                 ),
             )
             Spacer(Modifier.height(14.dp))
+            com.talkora.ui.phone.PhoneNumberField(
+                draft = phone,
+                onChange = {
+                    phone = it
+                    if (phoneError != null) phoneError = null
+                },
+                supportingText = "Friends who have your number can find you. It isn't shown on your profile.",
+                errorText = phoneError,
+                enabled = !uiState.loading,
+                imeAction = ImeAction.Next,
+            )
+            Spacer(Modifier.height(14.dp))
             SoftPillPasswordField(
                 value = password,
                 onValueChange = {
@@ -427,7 +439,7 @@ fun LoginScreen(
 fun RegisterScreen(
     uiState: AuthUiState,
     onBack: () -> Unit,
-    onRegister: (String, String, String) -> Unit,
+    onRegister: (email: String, password: String, confirm: String, phone: com.talkora.ui.phone.PhoneDraft) -> Unit,
     onSignInClick: () -> Unit,
     onDismissError: () -> Unit,
 ) {
@@ -439,6 +451,8 @@ fun RegisterScreen(
     var passwordError by remember { mutableStateOf<String?>(null) }
     var confirmTouched by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
+    var phone by com.talkora.ui.phone.rememberPhoneDraft()
+    var phoneError by remember { mutableStateOf<String?>(null) }
 
     val personal = remember(email) { PasswordRules.personalWords(email) }
     val passwordWeak = password.isNotEmpty() && !PasswordRules.isStrong(password, personal)
@@ -452,10 +466,16 @@ fun RegisterScreen(
         val eErr = emailProblem(email)
         val pErr = PasswordRules.problem(password, personal)
         val cErr = if (confirmPassword != password) "Passwords do not match" else null
+        val phErr = when {
+            phone.e164 != null -> null
+            phone.number.isBlank() -> "Please enter your phone number."
+            else -> "Enter your full number with its country code."
+        }
         emailError = eErr
         passwordError = pErr
-        if (eErr != null || pErr != null || cErr != null) return
-        onRegister(email, password, confirmPassword)
+        phoneError = phErr
+        if (eErr != null || pErr != null || cErr != null || phErr != null) return
+        onRegister(email, password, confirmPassword, phone)
     }
 
     com.talkora.ui.components.GroupedPage {
@@ -866,6 +886,10 @@ fun ProfileSetupScreen(
     var username by rememberSaveable { mutableStateOf("") }
     var bio by rememberSaveable { mutableStateOf("") }
     var phone by com.talkora.ui.phone.rememberPhoneDraft()
+    // The number typed on Create account: used here, and the field only shows if it needs fixing.
+    androidx.compose.runtime.LaunchedEffect(uiState.signupPhone) { uiState.signupPhone?.let { phone = it } }
+    val askPhone = uiState.phoneNeeded &&
+        (uiState.signupPhone == null || uiState.setupFieldErrors.containsKey(SetupField.PHONE))
 
     val pickAvatar = rememberPositionedPhotoPicker(PhotoFrame.Avatar, onReady = onAvatarPicked)
 
@@ -1041,7 +1065,7 @@ fun ProfileSetupScreen(
                 }
             }
             Spacer(Modifier.height(if (uiState.usernameSuggestions.isNotEmpty()) 10.dp else 14.dp))
-            if (uiState.phoneNeeded) {
+            if (askPhone) {
                 com.talkora.ui.phone.PhoneNumberField(
                     draft = phone,
                     onChange = {
