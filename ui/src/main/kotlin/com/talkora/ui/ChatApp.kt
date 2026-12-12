@@ -1269,12 +1269,15 @@ private fun AuthenticatedAppShell(
                             walletVm.dismissFeedback()
                             showBuyStarsSheet = true
                         },
-                        onConfirmSend = { gift, quantity, recipient, note ->
-                            walletVm.sendGift(recipient.id, gift.id, vm.conversationId, note, quantity) { result ->
-                                pendingGiftId = null
+                        onConfirmSend = { gift, quantity, recipient ->
+                            walletVm.sendGift(recipient.id, gift.id, vm.conversationId, null, quantity) { result ->
+                                // Cheaper gifts keep the panel open so they can be sent again as a combo; bigger ones
+                                // close it so their full-screen scene plays over the chat.
+                                val tier = com.talkora.ui.wallet.GiftTier.of(result.tier, result.unitStars)
+                                if (tier >= com.talkora.ui.wallet.GiftTier.SPECIAL) pendingGiftId = null
                                 val toId = if (inGroup) recipient.id.value else null
                                 val toName = if (inGroup) recipient.name else null
-                                val message = com.talkora.ui.wallet.RelayGiftMessage.encode(result, note, toId, toName)
+                                val message = com.talkora.ui.wallet.RelayGiftMessage.encode(result, null, toId, toName)
                                 vm.sendQuick(message)
                                 // The sender sees it full screen in this chat straight away.
                                 com.talkora.ui.wallet.RelayGiftMessage.parse(message)?.let { sent ->
