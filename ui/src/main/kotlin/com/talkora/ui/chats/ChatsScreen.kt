@@ -55,6 +55,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,13 +141,22 @@ fun ChatsScreen(
     var editingFolder by remember(userScope) { mutableStateOf<ChatFolder?>(null) }
     var creatingFolder by remember(userScope) { mutableStateOf(false) }
     var hideLocked by remember(userScope) { mutableStateOf(com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)) }
+    var favorites by remember(userScope) { mutableStateOf(ChatFavoritesStore.load(context, userScope)) }
     LifecycleResumeEffect(userScope) {
         hideLocked = com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)
+        favorites = ChatFavoritesStore.load(context, userScope)
         onPauseOrDispose { }
     }
+    LaunchedEffect(userScope, uiState.allActiveConversations.isNotEmpty()) {
+        if (uiState.allActiveConversations.isNotEmpty()) {
+            val pinnedIds = uiState.allActiveConversations.filter { it.pinned }.map { it.id.value }.toSet()
+            ChatFavoritesStore.seedOnce(context, userScope, pinnedIds)?.let { favorites = it }
+        }
+    }
     val activeFolder = folders.firstOrNull { it.id == activeFolderId }
-    val visibleConversations = remember(uiState.conversations, uiState.allActiveConversations, activeFolder) {
+    val visibleConversations = remember(uiState.conversations, uiState.allActiveConversations, activeFolder, favorites, uiState.filter) {
         if (activeFolder != null) uiState.allActiveConversations.filter { it.id.value in activeFolder.chatIds }
+        else if (uiState.filter == ChatFilter.FAVORITES) uiState.allActiveConversations.filter { it.id.value in favorites }
         else uiState.conversations
     }
 
@@ -307,7 +317,7 @@ fun ChatsScreen(
                         )
                         ChatFilter.FAVORITES -> Triple(
                             "No favorite chats",
-                            "Long-press any conversation and pin it to keep it in Favorites.",
+                            "Long-press any chat and tap Add to Favorites to keep it here.",
                             null,
                         )
                         ChatFilter.UNREAD -> Triple(
@@ -407,7 +417,7 @@ fun ChatsScreen(
                 val pinLimit = if (verifiedCtx.isVerified) 10 else 3
                 SettingsRow(
                     icon = if (target.pinned) TalkoraIcons.PinOutline else TalkoraIcons.PinFilled,
-                    title = if (target.pinned) "Unpin from Favorites" else "Pin to Favorites",
+                    title = if (target.pinned) "Unpin chat" else "Pin chat",
                     showChevron = false,
                     onClick = {
                         if (!target.pinned && pinnedCount >= pinLimit) {
@@ -425,6 +435,16 @@ fun ChatsScreen(
                             onTogglePin(target)
                             actionTarget = null
                         }
+                    },
+                )
+                val isFavorite = target.id.value in favorites
+                SettingsRow(
+                    icon = if (isFavorite) TalkoraIcons.HeartFilled else TalkoraIcons.Heart,
+                    title = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                    showChevron = false,
+                    onClick = {
+                        favorites = ChatFavoritesStore.toggle(context, userScope, target.id.value)
+                        actionTarget = null
                     },
                 )
                 SettingsRow(

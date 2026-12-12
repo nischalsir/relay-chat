@@ -144,6 +144,9 @@ internal object DataModule {
                 engine.recheckKeys()
                 afterGlobalSignOutFailed.forEach { it.run() }
             },
+            // One per install, outside any account's own storage, so signing out doesn't make this a new phone.
+            deviceStore = KeystoreSecureStore(context, "device_trust"),
+            deviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
         )
 
     @Provides @Singleton

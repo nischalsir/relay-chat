@@ -195,6 +195,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                 when (it) {
                     is SessionState.Ready -> "Ready:${it.userId.value}"
                     is SessionState.NeedsEmailVerification -> "Verify:${it.email}"
+                    is SessionState.NeedsDeviceCode -> "DeviceCode:${it.email}"
                     is SessionState.NeedsProfile -> "Profile:${it.userId.value}"
                     else -> it::class.simpleName
                 }
@@ -225,6 +226,21 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                         onResend = { onDone -> authViewModel.resendVerification(state.email, onDone) },
                         onSignOut = authViewModel::signOut,
                         onDismissError = authViewModel::clearMessages,
+                    )
+                }
+
+                is SessionState.NeedsDeviceCode -> {
+                    VerifyEmailScreen(
+                        email = state.email,
+                        uiState = authUiState,
+                        onVerify = { code -> authViewModel.verifyDeviceCode(state.email, code) },
+                        onResend = { onDone -> authViewModel.resendDeviceCode(state.email, onDone) },
+                        onSignOut = authViewModel::cancelDeviceCode,
+                        onDismissError = authViewModel::clearMessages,
+                        title = "New phone",
+                        message = "To keep your account safe, enter the 6-digit sign-in code we sent to ${state.email}. Don't see it? Check your spam or junk folder.",
+                        verifyLabel = "Sign in",
+                        leaveLabel = "Back",
                     )
                 }
 

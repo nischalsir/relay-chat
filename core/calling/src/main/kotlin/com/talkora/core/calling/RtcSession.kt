@@ -187,8 +187,14 @@ internal class RtcSession(
                 val bytes = ByteArray(buffer.data.remaining().coerceAtMost(100)).also { buffer.data.get(it) }
                 val msg = String(bytes)
                 when {
-                    msg == "camera:on" -> events.trySend(RtcEvent.RemoteCamera(true))
-                    msg == "camera:off" -> events.trySend(RtcEvent.RemoteCamera(false))
+                    msg == "camera:on" -> {
+                        android.util.Log.w("RelayShare", "other phone says camera:on")
+                        events.trySend(RtcEvent.RemoteCamera(true))
+                    }
+                    msg == "camera:off" -> {
+                        android.util.Log.w("RelayShare", "other phone says camera:off")
+                        events.trySend(RtcEvent.RemoteCamera(false))
+                    }
                     msg == "bye" -> events.trySend(RtcEvent.Hangup)
                     msg.startsWith("react:") -> {
                         val emoji = msg.removePrefix("react:").trim().take(16)
@@ -372,14 +378,24 @@ internal class RtcSession(
             val metrics = context.resources.displayMetrics
             val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
             val scale = minOf(1f, 1280f / longSide)
-            val w = ((metrics.widthPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
-            val h = ((metrics.heightPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
+            // Many phone video encoders (MediaTek and Exynos among them) only take sizes in steps of 16; an odd
+            // width such as 590 gives the other phone a black or frozen picture.
+            val w = ((metrics.widthPixels * scale).toInt() / 16 * 16).coerceAtLeast(16)
+            val h = ((metrics.heightPixels * scale).toInt() / 16 * 16).coerceAtLeast(16)
             created.startCapture(w, h, 15)
             screenCapturer = created
+            // Text on a shared screen must stay readable: keep the size and let the frame rate give way instead.
+            runCatching {
+                videoSender.parameters = videoSender.parameters.apply {
+                    degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                }
+            }
             localVideo.setEnabled(true)
             announceCamera()
+            android.util.Log.w("RelayShare", "screen capture started ${w}x$h, track on=${localVideo.enabled()}")
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("RelayShare", "screen capture failed to start", e)
             sc?.let {
                 runCatching { it.stopCapture() }
                 runCatching { it.dispose() }
@@ -405,6 +421,12 @@ internal class RtcSession(
         screenCapturer = null
         runCatching { sc.stopCapture() }
         runCatching { sc.dispose() }
+        android.util.Log.w("RelayShare", "screen capture stopped", Throwable("stopped from"))
+        runCatching {
+            videoSender.parameters = videoSender.parameters.apply {
+                degradationPreference = RtpParameters.DegradationPreference.BALANCED
+            }
+        }
         if (!closed && cameraOn) {
             (capturer ?: openCamera())?.let {
                 runCatching { it.startCapture(1280, 720, 30); capturing = true }
@@ -477,6 +499,34 @@ internal class RtcSession(
                 }
             } catch (_: RuntimeException) {
                 if (waiting.isActive) waiting.resume(null)
+            }
+        }
+    }
+
+    /** Writes what the picture channel is doing to the log, both ways: frames sent and frames shown. */
+    fun logPicture() {
+        synchronized(this) {
+            if (closed) return
+            runCatching {
+                connection.getStats { report ->
+                    report.statsMap.values.filter { it.members["kind"] == "video" && (it.type == "outbound-rtp" || it.type == "inbound-rtp") }
+                        .forEach {
+                            val m = it.members
+                            if (it.type == "outbound-rtp") {
+                                android.util.Log.w(
+                                    "RelayShare",
+                                    "sending picture: encoded=${m["framesEncoded"]} sent=${m["framesSent"]} size=${m["frameWidth"]}x${m["frameHeight"]} " +
+                                        "encoder=${m["encoderImplementation"]} limit=${m["qualityLimitationReason"]} bytes=${m["bytesSent"]}",
+                                )
+                            } else {
+                                android.util.Log.w(
+                                    "RelayShare",
+                                    "receiving picture: received=${m["framesReceived"]} decoded=${m["framesDecoded"]} size=${m["frameWidth"]}x${m["frameHeight"]} " +
+                                        "decoder=${m["decoderImplementation"]} bytes=${m["bytesReceived"]}",
+                                )
+                            }
+                        }
+                }
             }
         }
     }
@@ -582,7 +632,10 @@ internal class RtcSession(
         }
 
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
-            (receiver.track() as? VideoTrack)?.let { _remoteVideo.value = it }
+            (receiver.track() as? VideoTrack)?.let {
+                android.util.Log.w("RelayShare", "picture track from the other phone arrived")
+                _remoteVideo.value = it
+            }
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit

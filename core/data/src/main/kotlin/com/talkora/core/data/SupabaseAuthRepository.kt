@@ -14,6 +14,7 @@ import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -47,14 +49,28 @@ internal class SupabaseAuthRepository(
     private val afterSignOut: () -> Unit = {},
     private val before: suspend () -> Unit = {},
     private val onGlobalSignOutFailed: () -> Unit = {},
+    /** Kept for the life of the install, across sign-outs: it is how the server recognises this phone. */
+    private val deviceStore: SecureStore = store,
+    private val deviceName: String = "",
 ) : AuthRepository {
     private val unverified = MutableStateFlow<String?>(null)
+    /** The email a new-phone sign-in code was sent to, while that code screen shows. */
+    private val deviceCode = MutableStateFlow<String?>(null)
+    private val secretLock = kotlinx.coroutines.sync.Mutex()
 
     init {
         // Restore any pending signup verification email if the app was closed before entering the OTP.
         scope.launch {
             val saved = store.get(PENDING_EMAIL)?.takeIf { it.isNotBlank() }
             if (saved != null && unverified.value == null) unverified.value = saved
+        }
+        // Whenever an account is signed in here, tell the server about this phone. It is trusted when the sign-in
+        // used an emailed code or a passkey, or when the session is older than the new-phone check.
+        scope.launch {
+            account.state
+                .map { (it as? AccountState.SignedIn)?.userId }
+                .distinctUntilChanged()
+                .collect { userId -> if (userId != null) deviceCheck(client) }
         }
     }
 
@@ -63,12 +79,14 @@ internal class SupabaseAuthRepository(
         store.put(PENDING_EMAIL, email.orEmpty())
     }
 
-    override val session: StateFlow<SessionState> = combine(account.state, unverified) { state, email ->
+    override val session: StateFlow<SessionState> = combine(account.state, unverified, deviceCode) { state, email, code ->
+        val waiting: SessionState? = code?.let { SessionState.NeedsDeviceCode(it) }
+            ?: email?.let { SessionState.NeedsEmailVerification(it) }
         when (state) {
-            AccountState.Loading -> email?.let { SessionState.NeedsEmailVerification(it) } ?: SessionState.Loading
-            AccountState.SignedOut -> email?.let { SessionState.NeedsEmailVerification(it) } ?: SessionState.SignedOut
+            AccountState.Loading -> waiting ?: SessionState.Loading
+            AccountState.SignedOut -> waiting ?: SessionState.SignedOut
             is AccountState.SignedIn -> when {
-                state.profile == null -> email?.let { SessionState.NeedsEmailVerification(it) } ?: SessionState.Loading
+                state.profile == null -> waiting ?: SessionState.Loading
                 state.profile.username == null -> SessionState.NeedsProfile(UserId(state.userId))
                 else -> SessionState.Ready(UserId(state.userId))
             }
@@ -108,6 +126,19 @@ internal class SupabaseAuthRepository(
 
     override suspend fun signIn(email: String, password: String): AppResult<Unit> {
         val address = email.trim()
+        // A phone this account hasn't trusted yet: the password is checked on a separate client, so this phone is
+        // never signed in until the code emailed to the account is entered.
+        when (val gate = attempt { passwordOpensOnThisPhone(address, password) }) {
+            is AppResult.Failure -> {
+                if (gate.error == AppError.EmailNotVerified) setUnverified(address)
+                return fail(gate.error)
+            }
+            is AppResult.Success -> if (!gate.value) {
+                val sent = attempt { sendDeviceCode(address) }
+                if (sent is AppResult.Success) deviceCode.value = address
+                return sent
+            }
+        }
         val result = attempt {
             signInWith(address, password)
             withTimeoutOrNull(10_000) {
@@ -120,6 +151,78 @@ internal class SupabaseAuthRepository(
             result is AppResult.Failure && result.error == AppError.EmailNotVerified -> setUnverified(address)
         }
         return result
+    }
+
+    override suspend fun verifyDeviceCode(email: String, code: String): AppResult<Unit> {
+        val clean = code.trim()
+        if (clean.length < 6) return fail(AppError.InvalidCode)
+        return attempt {
+            client.auth.verifyEmailOtp(OtpType.Email.EMAIL, email.trim(), clean)
+            deviceCheck(client)
+            // Hold the code screen until the profile loads, as after verifying a new account's email.
+            withTimeoutOrNull(10_000) {
+                account.state.first { it is AccountState.SignedIn && it.profile != null }
+            }
+            deviceCode.value = null
+            setUnverified(null)
+        }
+    }
+
+    override suspend fun resendDeviceCode(email: String): AppResult<Unit> = attempt { sendDeviceCode(email.trim()) }
+
+    override fun cancelDeviceCode() {
+        deviceCode.value = null
+    }
+
+    /** Signs in on a throwaway client: true when this phone may sign in with the password alone. */
+    private suspend fun passwordOpensOnThisPhone(address: String, password: String): Boolean {
+        val temporary = throwaway()
+        try {
+            temporary.auth.signInWith(Email) {
+                email = address
+                this.password = password
+            }
+            // No answer (the check isn't set up on the server yet, or it failed) lets the password through, as before.
+            return deviceCheck(temporary) != DEVICE_NEEDS_CODE
+        } finally {
+            withContext(NonCancellable) {
+                attempt { temporary.auth.signOut(SignOutScope.LOCAL) }
+                temporary.close()
+            }
+        }
+    }
+
+    /** Emails the account a 6-digit sign-in code. Never creates an account. */
+    private suspend fun sendDeviceCode(address: String) {
+        client.auth.signInWith(OTP) {
+            email = address
+            createUser = false
+        }
+    }
+
+    /** "trusted" or "needs_code", or null when the server could not say. */
+    private suspend fun deviceCheck(supabase: SupabaseClient): String? = try {
+        val secret = deviceSecret()
+        supabase.postgrest.rpc(
+            "device_check",
+            kotlinx.serialization.json.buildJsonObject {
+                put("device_secret", kotlinx.serialization.json.JsonPrimitive(secret))
+                put("device_name", kotlinx.serialization.json.JsonPrimitive(deviceName.take(80)))
+            },
+        ).decodeAs<String>()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** A random secret made once per install; the server keeps only its hash. */
+    private suspend fun deviceSecret(): String = secretLock.withLock {
+        deviceStore.get(DEVICE_SECRET)?.takeIf { it.length >= 32 }?.let { return@withLock it }
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val fresh = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        deviceStore.put(DEVICE_SECRET, fresh)
+        fresh
     }
 
     override suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge> = attempt {
@@ -320,6 +423,7 @@ internal class SupabaseAuthRepository(
         client.auth.clearSession()
         store.clear()
         unverified.value = null
+        deviceCode.value = null
         wipe()
         afterSignOut()
     }
@@ -327,6 +431,8 @@ internal class SupabaseAuthRepository(
     private companion object {
         const val MIN_PASSWORD = com.talkora.core.contracts.PasswordRules.MIN_LENGTH
         const val PENDING_EMAIL = "pending_verification_email"
+        const val DEVICE_SECRET = "device_secret"
+        const val DEVICE_NEEDS_CODE = "needs_code"
     }
 }
 

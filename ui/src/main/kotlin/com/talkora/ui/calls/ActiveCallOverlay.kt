@@ -300,6 +300,7 @@ fun ActiveCallOverlay(
             contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
         ) { res ->
             val data = res.data
+            android.util.Log.w("RelayShare", "screen share permission result=${res.resultCode} data=${data != null}")
             if (res.resultCode == Activity.RESULT_OK && data != null) onStartScreenShare(data)
         }
         val shareScreen = {
@@ -308,7 +309,10 @@ fun ActiveCallOverlay(
                 onStopScreenShare()
             } else {
                 val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as? android.media.projection.MediaProjectionManager
-                manager?.let { runCatching { screenShareLauncher.launch(it.createScreenCaptureIntent()) } }
+                manager?.let {
+                    runCatching { screenShareLauncher.launch(it.createScreenCaptureIntent()) }
+                        .onFailure { e -> android.util.Log.w("RelayShare", "screen share prompt failed", e) }
+                }
             }
             Unit
         }

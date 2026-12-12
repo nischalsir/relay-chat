@@ -308,12 +308,16 @@ internal class CallController(
 
     override fun startScreenShare(permissionData: android.content.Intent) = onCall { call ->
         val session = call.session ?: return@onCall
-        if (!session.canSendVideo) return@onCall
+        if (!session.canSendVideo) {
+            android.util.Log.w("RelayShare", "screen share: this call has no picture channel")
+            return@onCall
+        }
         // Android 10+ (and strictly 14+) wants the call service to hold the screen-capture type BEFORE the capture
         // starts, and to keep it for as long as it runs; [Active.sharing] keeps it on every later update.
         call.sharing = true
         showPlatform(call)
         val ready = platform.awaitScreenShareReady()
+        if (!ready) android.util.Log.w("RelayShare", "screen share: call service not ready for capture")
         if (call.over || call.session !== session) return@onCall
         val started = ready && withContext(Dispatchers.IO) {
             session.startScreenShare(permissionData) { stopScreenShare() }
@@ -322,6 +326,12 @@ internal class CallController(
         if (started) {
             call.video = true
             change(call) { it.copy(video = true, screenSharing = true) }
+            call.scope.launch {
+                while (!call.over && call.session === session && call.sharing) {
+                    delay(3_000)
+                    session.logPicture()
+                }
+            }
         } else {
             call.sharing = false
             showPlatform(call)
@@ -644,6 +654,14 @@ internal class CallController(
                     toSpeakerForVideo(call)
                 }
                 call.remoteCamera = event.on
+                if (event.on) call.scope.launch {
+                    // Twenty seconds of what arrives, so a missing picture shows up in the log.
+                    repeat(7) {
+                        delay(3_000)
+                        if (call.over || call.session !== session || !call.remoteCamera) return@launch
+                        session.logPicture()
+                    }
+                }
                 change(call) { it.copy(remoteVideoOn = event.on, video = call.video, cameraOn = call.cameraOn && session.cameraWorks) }
                 if (!event.on) backToVoiceIfNoPicture(call)
             }
@@ -729,6 +747,7 @@ internal class CallController(
     private fun finish(call: Active, outcome: CallOutcome?, tell: Boolean) {
         if (call.over) return
         call.over = true
+        if (call.sharing) android.util.Log.w("RelayShare", "call ended while sharing: outcome=$outcome tell=$tell", Throwable("ended from"))
         val wasIncoming = _current.value?.phase == CallPhase.INCOMING_RINGING
         audio.quiet()
         audio.stop()
