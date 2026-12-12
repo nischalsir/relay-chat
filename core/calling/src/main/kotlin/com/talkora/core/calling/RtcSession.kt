@@ -379,7 +379,8 @@ internal class RtcSession(
             localVideo.setEnabled(true)
             announceCamera()
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("RelayShare", "screen capture failed to start", e)
             sc?.let {
                 runCatching { it.stopCapture() }
                 runCatching { it.dispose() }

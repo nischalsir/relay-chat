@@ -308,12 +308,16 @@ internal class CallController(
 
     override fun startScreenShare(permissionData: android.content.Intent) = onCall { call ->
         val session = call.session ?: return@onCall
-        if (!session.canSendVideo) return@onCall
+        if (!session.canSendVideo) {
+            android.util.Log.w("RelayShare", "screen share: this call has no picture channel")
+            return@onCall
+        }
         // Android 10+ (and strictly 14+) wants the call service to hold the screen-capture type BEFORE the capture
         // starts, and to keep it for as long as it runs; [Active.sharing] keeps it on every later update.
         call.sharing = true
         showPlatform(call)
         val ready = platform.awaitScreenShareReady()
+        if (!ready) android.util.Log.w("RelayShare", "screen share: call service not ready for capture")
         if (call.over || call.session !== session) return@onCall
         val started = ready && withContext(Dispatchers.IO) {
             session.startScreenShare(permissionData) { stopScreenShare() }

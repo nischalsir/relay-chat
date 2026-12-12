@@ -269,38 +269,42 @@ internal class CallService : Service() {
                     if (screenSharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                 }
             }
-            var foregroundOk = false
-            var fullTypesOk = false
-            try {
-                ServiceCompat.startForeground(this, ID, shown, types)
-                started = true
-                foregroundOk = true
-                fullTypesOk = true
-            } catch (_: RuntimeException) {
-                // On Android 14+, restricted FGS types (camera/mic/mediaProjection) can throw from background.
-                // Always satisfy startForeground() with a minimal safe type before stopping so the system
-                // never throws ForegroundServiceDidNotStartInTimeException.
-                foregroundOk = runCatching {
-                    if (types != minimal) {
-                        ServiceCompat.startForeground(this, ID, shown, minimal)
-                    } else {
-                        ServiceCompat.startForeground(this, ID, shown, 0)
-                    }
-                    true
-                }.getOrElse {
-                    if (types != minimal && minimal != 0) {
-                        runCatching {
-                            ServiceCompat.startForeground(this, ID, shown, 0)
-                            true
-                        }.getOrDefault(false)
-                    } else {
-                        false
-                    }
+            // Try the full set first. If Android refuses one type (often the camera or microphone from the background),
+            // still try to keep the screen-capture type, then fall back to the bare call type so the service never
+            // misses its startForeground deadline.
+            val share = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
+            val ladder = buildList {
+                add(types)
+                if (screenSharing && share != 0) {
+                    val mic = types and (if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                    add(minimal or mic or share)
+                    add(minimal or share)
                 }
-                started = foregroundOk
-                if (!foregroundOk) stopSelf()
+                add(minimal)
+                add(0)
+            }.distinct()
+            var used: Int? = null
+            for (attempt in ladder) {
+                val ok = try {
+                    ServiceCompat.startForeground(this, ID, shown, attempt)
+                    true
+                } catch (e: RuntimeException) {
+                    android.util.Log.w(TAG, "startForeground refused types=$attempt", e)
+                    false
+                }
+                if (ok) {
+                    used = attempt
+                    break
+                }
             }
-            if (screenSharing) screenShareReady.complete(fullTypesOk)
+            val foregroundOk = used != null
+            val fullTypesOk = used != null && share != 0 && (used and share) == share
+            started = foregroundOk
+            if (!foregroundOk) stopSelf()
+            if (screenSharing) {
+                if (!fullTypesOk) android.util.Log.w(TAG, "screen share: service could not take the capture type")
+                screenShareReady.complete(fullTypesOk)
+            }
             if (next == null && foregroundOk) end()
         }
         return START_NOT_STICKY
@@ -319,6 +323,7 @@ internal class CallService : Service() {
 
     companion object {
         private const val ID = 4102
+        private const val TAG = "RelayShare"
         private val lock = Any()
         private var notification: Notification? = null
         private var video = false
