@@ -317,6 +317,7 @@ internal class CallService : Service() {
 
     override fun onDestroy() {
         synchronized(lock) {
+            if (screenSharing) android.util.Log.w(TAG, "call service stopped while sharing")
             started = false
         }
     }
@@ -361,6 +362,7 @@ internal class CallService : Service() {
         }
 
         fun hide(context: Context) = synchronized(lock) {
+            if (screenSharing) android.util.Log.w(TAG, "call service asked to stop while sharing", Throwable("stop asked from"))
             notification = null
             // If it has not shown itself yet, it ends itself as soon as it has.
             if (started) context.stopService(Intent(context, CallService::class.java))
