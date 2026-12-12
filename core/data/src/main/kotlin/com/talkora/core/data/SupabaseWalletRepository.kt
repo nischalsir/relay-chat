@@ -22,6 +22,7 @@ import com.talkora.core.contracts.StarTopupSummary
 import com.talkora.core.contracts.StarTransaction
 import com.talkora.core.contracts.StarTxKind
 import com.talkora.core.contracts.UserId
+import com.talkora.core.contracts.VerifiedGift
 import com.talkora.core.contracts.WalletRepository
 import com.talkora.core.contracts.WalletSummary
 import com.talkora.core.contracts.WithdrawConfig
@@ -191,26 +192,82 @@ internal class SupabaseWalletRepository(
         conversationId: ConversationId,
         note: String?,
         clientTxId: String,
+        quantity: Int,
     ): AppResult<SentGiftResult> = attempt {
-        val o = rpc("send_star_gift") {
-            put("p_recipient", recipient.value)
-            put("p_gift_id", giftId)
-            put("p_conversation", conversationId.value)
-            putOrNull("p_note", note?.trim()?.ifEmpty { null })
-            put("p_tx_id", clientTxId)
-        }.obj()
+        val cleanNote = note?.trim()?.ifEmpty { null }
+        // The server works out the price and the total from its own catalogue. The app sends only which gift and how many.
+        val o = try {
+            rpc("send_star_gift_v2") {
+                put("p_recipient", recipient.value)
+                put("p_gift_id", giftId)
+                put("p_quantity", quantity)
+                put("p_conversation", conversationId.value)
+                putOrNull("p_note", cleanNote)
+                put("p_tx_id", clientTxId)
+            }.obj()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A server without migration v73 only knows one gift at a time.
+            if (!missingFunction(e, "send_star_gift_v2") || quantity != 1) throw e
+            rpc("send_star_gift") {
+                put("p_recipient", recipient.value)
+                put("p_gift_id", giftId)
+                put("p_conversation", conversationId.value)
+                putOrNull("p_note", cleanNote)
+                put("p_tx_id", clientTxId)
+            }.obj()
+        }
+        val total = o.long("stars")
+        val qty = o.long("quantity").toInt().takeIf { it > 0 } ?: 1
         val result = SentGiftResult(
             txId = o.str("txId").orEmpty(),
             giftId = o.str("giftId") ?: giftId,
             giftName = o.str("giftName").orEmpty(),
             giftEmoji = o.str("giftEmoji") ?: "🎁",
-            stars = o.long("stars"),
+            stars = total,
             accentHex = o.str("accentHex") ?: "#F59E0B",
             balance = o.long("balance"),
+            quantity = qty,
+            unitStars = o.long("unitStars").takeIf { it > 0 } ?: (total / qty),
+            tier = o.str("tier"),
         )
         runCatching { refresh() }
         runCatching { relay.refresh() }
         result
+    }
+
+    override suspend fun giftViewsSeen(txIds: List<String>): AppResult<Set<String>> = attempt {
+        val ids = txIds.filter { UUID_SHAPE.matches(it) }.distinct().take(200)
+        if (ids.isEmpty()) return@attempt emptySet()
+        val res = rpc("gift_views_seen") { put("p_tx_ids", JsonArray(ids.map { JsonPrimitive(it) })) }
+        (res.json() as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+    }
+
+    override suspend fun markGiftViewed(txId: String, messageId: String?): AppResult<Unit> = attempt {
+        if (!UUID_SHAPE.matches(txId)) return@attempt
+        rpc("mark_gift_viewed") {
+            put("p_tx_id", txId)
+            putOrNull("p_message_id", messageId)
+        }
+        Unit
+    }
+
+    override suspend fun verifyGifts(txIds: List<String>): AppResult<List<VerifiedGift>> = attempt {
+        val ids = txIds.filter { UUID_SHAPE.matches(it) }.distinct().take(100)
+        if (ids.isEmpty()) return@attempt emptyList()
+        rpc("verify_star_gifts") {
+            put("p_tx_ids", JsonArray(ids.map { JsonPrimitive(it) }))
+        }.objects().map { g ->
+            VerifiedGift(
+                txId = g.str("txId").orEmpty(),
+                senderId = UserId(g.str("senderId").orEmpty()),
+                recipientId = UserId(g.str("recipientId").orEmpty()),
+                giftId = g.str("giftId").orEmpty(),
+                quantity = g.long("quantity").toInt().coerceAtLeast(1),
+                stars = g.long("stars"),
+            )
+        }
     }
 
     override suspend fun requestWithdrawal(
@@ -457,6 +514,11 @@ internal class SupabaseWalletRepository(
                 emoji = g.str("emoji") ?: "🎁",
                 stars = g.long("stars"),
                 accentHex = g.str("accentHex") ?: "#F59E0B",
+                tier = g.str("tier"),
+                category = g.str("category"),
+                animation = g.str("animation"),
+                sound = g.str("sound")?.takeIf { it.isNotBlank() },
+                artKey = g.str("artKey")?.takeIf { it.isNotBlank() },
             )
         }
         val history = o.list("history").mapNotNull { it as? JsonObject }.mapNotNull { tx ->
@@ -487,6 +549,7 @@ internal class SupabaseWalletRepository(
                 giftId = tx.str("giftId"),
                 giftName = tx.str("giftName"),
                 giftEmoji = tx.str("giftEmoji"),
+                quantity = tx.long("quantity").toInt().takeIf { it > 0 } ?: 1,
                 note = tx.str("note")?.takeIf { it.isNotBlank() },
                 bill = tx.obj("bill")?.let(::parseBill),
                 createdAt = tx.time("createdAt") ?: Instant.now(),
@@ -569,5 +632,6 @@ internal class SupabaseWalletRepository(
         const val RECEIPT_READ_MAX = 25L * 1024 * 1024
         val RECEIPT_TYPES = setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
         val QR_IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp")
+        val UUID_SHAPE = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
 }

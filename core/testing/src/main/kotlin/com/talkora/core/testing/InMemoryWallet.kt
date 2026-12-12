@@ -12,6 +12,7 @@ import com.talkora.core.contracts.StarPack
 import com.talkora.core.contracts.StarTransaction
 import com.talkora.core.contracts.StarTxKind
 import com.talkora.core.contracts.UserId
+import com.talkora.core.contracts.VerifiedGift
 import com.talkora.core.contracts.WalletRepository
 import com.talkora.core.contracts.WalletSummary
 import com.talkora.core.contracts.WithdrawalBill
@@ -90,35 +91,67 @@ class InMemoryWallet(initialBalance: Long = 500L) : WalletRepository {
         return AppResult.Success(next)
     }
 
+    private val sentGifts = LinkedHashMap<String, Pair<SentGiftResult, UserId>>()
+
     override suspend fun sendGift(
         recipient: UserId,
         giftId: String,
         conversationId: ConversationId,
         note: String?,
         clientTxId: String,
+        quantity: Int,
     ): AppResult<SentGiftResult> {
+        // Same transaction id again: the first result, charged once, like the server.
+        sentGifts[clientTxId]?.let { return AppResult.Success(it.first) }
+        if (quantity !in 1..99) return AppResult.Failure(AppError.InvalidInput("invalidQuantity"))
         val current = _summary.value!!
         val gift = current.gifts.firstOrNull { it.id == giftId } ?: return AppResult.Failure(AppError.InvalidInput("invalidGift"))
-        if (current.balance < gift.stars) return AppResult.Failure(AppError.InvalidInput("insufficientStars"))
-        val next = current.balance - gift.stars
+        val total = gift.stars * quantity
+        if (current.balance < total) return AppResult.Failure(AppError.InvalidInput("insufficientStars"))
+        val next = current.balance - total
         val txId = UUID.randomUUID().toString()
         val tx = StarTransaction(
             id = txId,
             kind = StarTxKind.GIFT_SENT,
-            delta = -gift.stars,
+            delta = -total,
             balanceAfter = next,
             giftId = gift.id,
             giftName = gift.name,
             giftEmoji = gift.emoji,
+            quantity = quantity,
             note = note,
             createdAt = Instant.now(),
         )
         _summary.value = current.copy(
             balance = next,
-            totalSpent = current.totalSpent + gift.stars,
+            totalSpent = current.totalSpent + total,
             history = listOf(tx) + current.history,
         )
-        return AppResult.Success(SentGiftResult(txId, gift.id, gift.name, gift.emoji, gift.stars, gift.accentHex, next))
+        val result = SentGiftResult(
+            txId = txId, giftId = gift.id, giftName = gift.name, giftEmoji = gift.emoji, stars = total,
+            accentHex = gift.accentHex, balance = next, quantity = quantity, unitStars = gift.stars, tier = gift.tier,
+        )
+        sentGifts[clientTxId] = result to recipient
+        return AppResult.Success(result)
+    }
+
+    private val viewed = HashSet<String>()
+
+    override suspend fun giftViewsSeen(txIds: List<String>): AppResult<Set<String>> =
+        AppResult.Success(txIds.filter { it in viewed }.toSet())
+
+    override suspend fun markGiftViewed(txId: String, messageId: String?): AppResult<Unit> {
+        viewed.add(txId)
+        return AppResult.Success(Unit)
+    }
+
+    override suspend fun verifyGifts(txIds: List<String>): AppResult<List<VerifiedGift>> {
+        val wanted = txIds.toSet()
+        return AppResult.Success(
+            sentGifts.values.filter { it.first.txId in wanted }.map { (r, to) ->
+                VerifiedGift(r.txId, UserId("me"), to, r.giftId, r.quantity, r.stars)
+            },
+        )
     }
 
     override suspend fun requestWithdrawal(

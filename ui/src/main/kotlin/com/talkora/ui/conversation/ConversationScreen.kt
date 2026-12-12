@@ -383,6 +383,8 @@ fun ConversationScreen(
         }
     }
     val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    // Full-screen gift moments for this chat; kept across rotation.
+    val giftsVm: GiftPlaybackViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val tools: ChatToolsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val search by tools.search.collectAsStateWithLifecycle()
     BackHandler(enabled = selectionMode) { onClearSelection() }
@@ -967,6 +969,7 @@ fun ConversationScreen(
                                 ) {
                                 MessageItemRow(
                                     message = message,
+                                    inGroup = group != null,
                                     onceVoiceId = uiState.onceVoiceId,
                                     myUserId = uiState.myUserId,
                                     senderName = if (message.fromMe) myName else message.senderName ?: peerName,
@@ -1386,9 +1389,13 @@ fun ConversationScreen(
             }
         }
         MessageEffectPlayer(uiState.page.messages.firstOrNull())
-        GiftEffectPlayer(uiState.page.messages.firstOrNull()) { m ->
-            if (m.fromMe) "You" else m.senderName?.ifBlank { null } ?: peerName.ifBlank { "A friend" }
-        }
+        GiftEffectPlayer(
+            vm = giftsVm,
+            messages = uiState.page.messages,
+            peerName = peerName,
+            inGroup = group != null,
+            me = uiState.myUserId?.value,
+        )
     }
     if (dockShown || attachOpen) {
         com.talkora.ui.capture.AttachDock(

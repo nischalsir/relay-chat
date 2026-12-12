@@ -37,4 +37,12 @@ class MessageNotificationsDescribeTest {
         assertEquals("✨ Sent you a sticker", MessageNotifications.describe("text", "[[RELAY_STAR_STICKER:golden_star]]"))
         assertEquals("5,000 Stars", com.talkora.core.contracts.GiftText.stars(5000))
     }
+
+    @Test
+    fun describe_showsQuantityAndGroupRecipient() {
+        val many = "[[RELAY_GIFT]]{\"id\":\"blooming_rose\",\"name\":\"Blooming Rose\",\"emoji\":\"🌹\",\"stars\":150,\"qty\":3,\"unit\":50,\"tx\":\"x\"}"
+        assertEquals("Sent you Blooming Rose ×3 🌹 · 150 Stars", MessageNotifications.describe("text", many))
+        val group = "[[RELAY_GIFT]]{\"id\":\"momo\",\"name\":\"Momo\",\"emoji\":\"🥟\",\"stars\":20,\"to\":\"u1\",\"toName\":\"Asha\",\"tx\":\"x\"}"
+        assertEquals("Sent Momo 🥟 to Asha · 20 Stars", MessageNotifications.describe("text", group))
+    }
 }

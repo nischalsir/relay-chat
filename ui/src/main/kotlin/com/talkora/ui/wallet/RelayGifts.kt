@@ -53,8 +53,17 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** How a gift moves. NONE is a still picture, like the cheapest gifts in a live-stream gift tray. */
-enum class GiftMotion { NONE, WIGGLE, BLOOM, FLOAT, FLICKER, BEAT, SHINE, DRIVE, LAUNCH, GLOW, SUNRISE }
+/**
+ * How a gift moves. Every gift in the catalogue has a motion of its own; NONE is kept only so an unknown value from
+ * the server still draws.
+ */
+enum class GiftMotion { NONE, WIGGLE, BLOOM, FLOAT, FLICKER, BEAT, SHINE, DRIVE, LAUNCH, GLOW, SUNRISE, SPIN, STEAM, FLASH, BURST, STOMP;
+
+    companion object {
+        /** The server's animation name ("bloom", "launch") to a motion. */
+        fun fromKey(key: String?): GiftMotion? = entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
+    }
+}
 
 data class RelayGift(
     val id: String,
@@ -63,79 +72,87 @@ data class RelayGift(
     val stars: Long,
     val accent: Color,
     val motion: GiftMotion,
+    val category: GiftCategory,
+    /** No longer sold. Still drawn, so older gift messages look right. */
+    val retired: Boolean = false,
 ) {
     val animated: Boolean get() = motion != GiftMotion.NONE
 
-    /** Gifts this size get light rays behind them and a burst when they arrive in chat. */
-    val premium: Boolean get() = stars >= 999
+    val tier: GiftTier get() = GiftTier.of(stars)
+
+    /** Premium gifts and up get light rays behind them and a burst when they arrive in chat. */
+    val premium: Boolean get() = tier >= GiftTier.PREMIUM
 }
 
 /**
- * Relay's 52 gifts, sent from the Gifts tab of the chat sticker panel. Prices go from 1 Star to 5,000 Stars. Up to
- * 499 Stars each price has still gifts and moving ones side by side; from 999 Stars up every gift moves. The
- * server's gift_catalog (migration v71) holds the same ids and prices and is what actually charges the sender.
+ * Relay's gifts: 50 on sale from 1 Star to 5,000 Stars, in seven categories and six tiers, plus two retired ones
+ * that older chats still show. Every gift moves. The server's gift_catalog (migrations v71 and v73) holds the same
+ * ids and prices and is what actually charges the sender; this list only says how each gift looks.
  */
 object RelayGifts {
     val all: List<RelayGift> = listOf(
-        RelayGift("little_heart", "Little Heart", "❤️", 1L, Color(0xFFF43F5E), GiftMotion.NONE),
-        RelayGift("high_five", "High Five", "🙌", 1L, Color(0xFFF59E0B), GiftMotion.NONE),
-        RelayGift("thumbs_up", "Thumbs Up", "👍", 1L, Color(0xFF3B82F6), GiftMotion.NONE),
-        RelayGift("heartbeat", "Heartbeat", "💓", 1L, Color(0xFFEC4899), GiftMotion.BEAT),
-        RelayGift("chiya", "Chiya", "🍵", 5L, Color(0xFFB45309), GiftMotion.NONE),
-        RelayGift("momo", "Momo", "🥟", 5L, Color(0xFFD97706), GiftMotion.NONE),
-        RelayGift("candy", "Candy", "🍬", 5L, Color(0xFFF472B6), GiftMotion.NONE),
-        RelayGift("hello_wave", "Hello Wave", "👋", 5L, Color(0xFFFBBF24), GiftMotion.WIGGLE),
-        RelayGift("lollipop", "Lollipop", "🍭", 10L, Color(0xFFEC4899), GiftMotion.NONE),
-        RelayGift("ice_cream", "Ice Cream", "🍦", 10L, Color(0xFFF9A8D4), GiftMotion.NONE),
-        RelayGift("cookie", "Cookie", "🍪", 10L, Color(0xFFA16207), GiftMotion.NONE),
-        RelayGift("butterfly", "Butterfly", "🦋", 10L, Color(0xFF3B82F6), GiftMotion.FLOAT),
-        RelayGift("sunflower", "Sunflower", "🌻", 20L, Color(0xFFEAB308), GiftMotion.NONE),
-        RelayGift("donut", "Donut", "🍩", 20L, Color(0xFFDB2777), GiftMotion.NONE),
-        RelayGift("kitty", "Kitty", "🐱", 20L, Color(0xFFF59E0B), GiftMotion.NONE),
-        RelayGift("blown_kiss", "Blown Kiss", "😘", 20L, Color(0xFFF43F5E), GiftMotion.WIGGLE),
-        RelayGift("teddy", "Teddy", "🧸", 30L, Color(0xFFC2410C), GiftMotion.NONE),
-        RelayGift("puppy", "Puppy", "🐶", 30L, Color(0xFFA16207), GiftMotion.NONE),
-        RelayGift("rainbow", "Rainbow", "🌈", 30L, Color(0xFF8B5CF6), GiftMotion.GLOW),
-        RelayGift("bouquet", "Bouquet", "💐", 50L, Color(0xFFEC4899), GiftMotion.NONE),
-        RelayGift("gift_box", "Gift Box", "🎁", 50L, Color(0xFFEF4444), GiftMotion.NONE),
-        RelayGift("blooming_rose", "Blooming Rose", "🌹", 50L, Color(0xFFE11D48), GiftMotion.BLOOM),
-        RelayGift("sky_lantern", "Sky Lantern", "🏮", 50L, Color(0xFFF97316), GiftMotion.FLOAT),
-        RelayGift("headphones", "Headphones", "🎧", 99L, Color(0xFF6366F1), GiftMotion.NONE),
-        RelayGift("trophy", "Trophy", "🏆", 99L, Color(0xFFEAB308), GiftMotion.NONE),
-        RelayGift("balloons", "Balloons", "🎈", 99L, Color(0xFFEF4444), GiftMotion.FLOAT),
-        RelayGift("dancing_star", "Dancing Star", "🌟", 99L, Color(0xFFF59E0B), GiftMotion.SHINE),
-        RelayGift("guitar", "Guitar", "🎸", 199L, Color(0xFFDC2626), GiftMotion.NONE),
-        RelayGift("camera", "Camera", "📸", 199L, Color(0xFF64748B), GiftMotion.NONE),
-        RelayGift("party_cake", "Party Cake", "🎂", 199L, Color(0xFFA855F7), GiftMotion.FLICKER),
-        RelayGift("party_popper", "Party Popper", "🎉", 199L, Color(0xFFF59E0B), GiftMotion.SHINE),
-        RelayGift("rhino", "Rhino", "🦏", 299L, Color(0xFF78716C), GiftMotion.NONE),
-        RelayGift("madal", "Madal", "🥁", 299L, Color(0xFFD97706), GiftMotion.BEAT),
-        RelayGift("peacock", "Peacock", "🦚", 299L, Color(0xFF0D9488), GiftMotion.BLOOM),
-        RelayGift("treasure", "Treasure", "💰", 499L, Color(0xFFCA8A04), GiftMotion.NONE),
-        RelayGift("royal_crown", "Royal Crown", "👑", 499L, Color(0xFFEAB308), GiftMotion.SHINE),
-        RelayGift("unicorn", "Unicorn", "🦄", 499L, Color(0xFFD946EF), GiftMotion.FLOAT),
-        RelayGift("diamond_ring", "Diamond Ring", "💍", 999L, Color(0xFF0EA5E9), GiftMotion.SHINE),
-        RelayGift("love_letter", "Love Letter", "💌", 999L, Color(0xFFF43F5E), GiftMotion.FLOAT),
-        RelayGift("fireworks", "Fireworks", "🎆", 999L, Color(0xFF6366F1), GiftMotion.GLOW),
-        RelayGift("sports_car", "Sports Car", "🏎️", 1499L, Color(0xFFDC2626), GiftMotion.DRIVE),
-        RelayGift("motorbike", "Motorbike", "🏍️", 1499L, Color(0xFFF97316), GiftMotion.DRIVE),
-        RelayGift("yacht", "Yacht", "🛥️", 1499L, Color(0xFF0284C7), GiftMotion.DRIVE),
-        RelayGift("moon_rocket", "Moon Rocket", "🚀", 1999L, Color(0xFF6366F1), GiftMotion.LAUNCH),
-        RelayGift("helicopter", "Helicopter", "🚁", 1999L, Color(0xFF16A34A), GiftMotion.FLOAT),
-        RelayGift("private_jet", "Private Jet", "✈️", 1999L, Color(0xFF0EA5E9), GiftMotion.DRIVE),
-        RelayGift("dream_castle", "Dream Castle", "🏰", 2999L, Color(0xFF8B5CF6), GiftMotion.GLOW),
-        RelayGift("flying_dragon", "Flying Dragon", "🐉", 2999L, Color(0xFF16A34A), GiftMotion.FLOAT),
-        RelayGift("royal_elephant", "Royal Elephant", "🐘", 2999L, Color(0xFFCA8A04), GiftMotion.SHINE),
-        RelayGift("himalaya_sunrise", "Himalaya Sunrise", "🏔️", 5000L, Color(0xFFF97316), GiftMotion.SUNRISE),
-        RelayGift("milky_way", "Milky Way", "🌌", 5000L, Color(0xFF7C3AED), GiftMotion.GLOW),
-        RelayGift("crown_jewels", "Crown Jewels", "💎", 5000L, Color(0xFF06B6D4), GiftMotion.SHINE),
+        RelayGift("little_heart", "Little Heart", "❤️", 1L, Color(0xFFF43F5E), GiftMotion.BEAT, GiftCategory.LOVE),
+        RelayGift("high_five", "High Five", "🙌", 1L, Color(0xFFF59E0B), GiftMotion.WIGGLE, GiftCategory.SPECIAL, retired = true),
+        RelayGift("thumbs_up", "Thumbs Up", "👍", 1L, Color(0xFF3B82F6), GiftMotion.WIGGLE, GiftCategory.SPECIAL, retired = true),
+        RelayGift("heartbeat", "Heartbeat", "💓", 1L, Color(0xFFEC4899), GiftMotion.BEAT, GiftCategory.LOVE),
+        RelayGift("chiya", "Chiya", "🍵", 5L, Color(0xFFB45309), GiftMotion.STEAM, GiftCategory.SPECIAL),
+        RelayGift("momo", "Momo", "🥟", 5L, Color(0xFFD97706), GiftMotion.STEAM, GiftCategory.SPECIAL),
+        RelayGift("candy", "Candy", "🍬", 5L, Color(0xFFF472B6), GiftMotion.WIGGLE, GiftCategory.CELEBRATION),
+        RelayGift("hello_wave", "Hello Wave", "👋", 5L, Color(0xFFFBBF24), GiftMotion.WIGGLE, GiftCategory.SPECIAL),
+        RelayGift("lollipop", "Lollipop", "🍭", 10L, Color(0xFFEC4899), GiftMotion.SPIN, GiftCategory.CELEBRATION),
+        RelayGift("ice_cream", "Ice Cream", "🍦", 10L, Color(0xFFF9A8D4), GiftMotion.WIGGLE, GiftCategory.CELEBRATION),
+        RelayGift("cookie", "Cookie", "🍪", 10L, Color(0xFFA16207), GiftMotion.SPIN, GiftCategory.CELEBRATION),
+        RelayGift("butterfly", "Butterfly", "🦋", 10L, Color(0xFF3B82F6), GiftMotion.FLOAT, GiftCategory.NATURE),
+        RelayGift("sunflower", "Sunflower", "🌻", 20L, Color(0xFFEAB308), GiftMotion.BLOOM, GiftCategory.NATURE),
+        RelayGift("donut", "Donut", "🍩", 20L, Color(0xFFDB2777), GiftMotion.SPIN, GiftCategory.CELEBRATION),
+        RelayGift("kitty", "Kitty", "🐱", 20L, Color(0xFFF59E0B), GiftMotion.WIGGLE, GiftCategory.ANIMALS),
+        RelayGift("blown_kiss", "Blown Kiss", "😘", 20L, Color(0xFFF43F5E), GiftMotion.FLOAT, GiftCategory.LOVE),
+        RelayGift("teddy", "Teddy", "🧸", 30L, Color(0xFFC2410C), GiftMotion.BEAT, GiftCategory.LOVE),
+        RelayGift("puppy", "Puppy", "🐶", 30L, Color(0xFFA16207), GiftMotion.WIGGLE, GiftCategory.ANIMALS),
+        RelayGift("rainbow", "Rainbow", "🌈", 30L, Color(0xFF8B5CF6), GiftMotion.GLOW, GiftCategory.NATURE),
+        RelayGift("bouquet", "Bouquet", "💐", 50L, Color(0xFFEC4899), GiftMotion.BLOOM, GiftCategory.LOVE),
+        RelayGift("gift_box", "Gift Box", "🎁", 50L, Color(0xFFEF4444), GiftMotion.WIGGLE, GiftCategory.CELEBRATION),
+        RelayGift("blooming_rose", "Blooming Rose", "🌹", 50L, Color(0xFFE11D48), GiftMotion.BLOOM, GiftCategory.LOVE),
+        RelayGift("sky_lantern", "Sky Lantern", "🏮", 50L, Color(0xFFF97316), GiftMotion.FLOAT, GiftCategory.SPECIAL),
+        RelayGift("headphones", "Headphones", "🎧", 99L, Color(0xFF6366F1), GiftMotion.BEAT, GiftCategory.LUXURY),
+        RelayGift("trophy", "Trophy", "🏆", 99L, Color(0xFFEAB308), GiftMotion.SHINE, GiftCategory.CELEBRATION),
+        RelayGift("balloons", "Balloons", "🎈", 99L, Color(0xFFEF4444), GiftMotion.FLOAT, GiftCategory.CELEBRATION),
+        RelayGift("dancing_star", "Dancing Star", "🌟", 99L, Color(0xFFF59E0B), GiftMotion.SHINE, GiftCategory.FANTASY),
+        RelayGift("guitar", "Guitar", "🎸", 199L, Color(0xFFDC2626), GiftMotion.BEAT, GiftCategory.SPECIAL),
+        RelayGift("camera", "Camera", "📸", 199L, Color(0xFF64748B), GiftMotion.FLASH, GiftCategory.LUXURY),
+        RelayGift("party_cake", "Party Cake", "🎂", 199L, Color(0xFFA855F7), GiftMotion.FLICKER, GiftCategory.CELEBRATION),
+        RelayGift("party_popper", "Party Popper", "🎉", 199L, Color(0xFFF59E0B), GiftMotion.BURST, GiftCategory.CELEBRATION),
+        RelayGift("rhino", "Rhino", "🦏", 299L, Color(0xFF78716C), GiftMotion.STOMP, GiftCategory.ANIMALS),
+        RelayGift("madal", "Madal", "🥁", 299L, Color(0xFFD97706), GiftMotion.BEAT, GiftCategory.SPECIAL),
+        RelayGift("peacock", "Peacock", "🦚", 299L, Color(0xFF0D9488), GiftMotion.BLOOM, GiftCategory.ANIMALS),
+        RelayGift("treasure", "Treasure", "💰", 499L, Color(0xFFCA8A04), GiftMotion.SHINE, GiftCategory.LUXURY),
+        RelayGift("royal_crown", "Royal Crown", "👑", 499L, Color(0xFFEAB308), GiftMotion.SHINE, GiftCategory.LUXURY),
+        RelayGift("unicorn", "Unicorn", "🦄", 499L, Color(0xFFD946EF), GiftMotion.FLOAT, GiftCategory.FANTASY),
+        RelayGift("diamond_ring", "Diamond Ring", "💍", 999L, Color(0xFF0EA5E9), GiftMotion.SHINE, GiftCategory.LOVE),
+        RelayGift("love_letter", "Love Letter", "💌", 999L, Color(0xFFF43F5E), GiftMotion.FLOAT, GiftCategory.LOVE),
+        RelayGift("fireworks", "Fireworks", "🎆", 999L, Color(0xFF6366F1), GiftMotion.BURST, GiftCategory.CELEBRATION),
+        RelayGift("sports_car", "Sports Car", "🏎️", 1499L, Color(0xFFDC2626), GiftMotion.DRIVE, GiftCategory.LUXURY),
+        RelayGift("motorbike", "Motorbike", "🏍️", 1499L, Color(0xFFF97316), GiftMotion.DRIVE, GiftCategory.LUXURY),
+        RelayGift("yacht", "Yacht", "🛥️", 1499L, Color(0xFF0284C7), GiftMotion.DRIVE, GiftCategory.LUXURY),
+        RelayGift("moon_rocket", "Moon Rocket", "🚀", 1999L, Color(0xFF6366F1), GiftMotion.LAUNCH, GiftCategory.FANTASY),
+        RelayGift("helicopter", "Helicopter", "🚁", 1999L, Color(0xFF16A34A), GiftMotion.FLOAT, GiftCategory.LUXURY),
+        RelayGift("private_jet", "Private Jet", "✈️", 1999L, Color(0xFF0EA5E9), GiftMotion.DRIVE, GiftCategory.LUXURY),
+        RelayGift("dream_castle", "Dream Castle", "🏰", 2999L, Color(0xFF8B5CF6), GiftMotion.GLOW, GiftCategory.FANTASY),
+        RelayGift("flying_dragon", "Flying Dragon", "🐉", 2999L, Color(0xFF16A34A), GiftMotion.FLOAT, GiftCategory.FANTASY),
+        RelayGift("royal_elephant", "Royal Elephant", "🐘", 2999L, Color(0xFFCA8A04), GiftMotion.STOMP, GiftCategory.ANIMALS),
+        RelayGift("himalaya_sunrise", "Himalaya Sunrise", "🏔️", 5000L, Color(0xFFF97316), GiftMotion.SUNRISE, GiftCategory.NATURE),
+        RelayGift("milky_way", "Milky Way", "🌌", 5000L, Color(0xFF7C3AED), GiftMotion.GLOW, GiftCategory.FANTASY),
+        RelayGift("crown_jewels", "Crown Jewels", "💎", 5000L, Color(0xFF06B6D4), GiftMotion.SHINE, GiftCategory.LUXURY),
     )
 
     fun byId(id: String): RelayGift? = all.firstOrNull { it.id == id }
 
-    /** What the app shows before the server's list has loaded. */
-    fun catalog(): List<GiftItem> = all.map {
-        GiftItem(id = it.id, name = it.name, emoji = it.emoji, stars = it.stars, accentHex = hex(it.accent))
+    /** What the app shows before the server's list has loaded: the gifts on sale. */
+    fun catalog(): List<GiftItem> = all.filterNot { it.retired }.map {
+        GiftItem(
+            id = it.id, name = it.name, emoji = it.emoji, stars = it.stars, accentHex = hex(it.accent),
+            tier = it.tier.key, category = it.category.key, animation = it.motion.name.lowercase(),
+        )
     }
 
     private fun hex(c: Color): String = String.format(Locale.US, "#%06X", c.toArgb() and 0xFFFFFF)
@@ -161,7 +178,14 @@ fun GiftVisual(
     celebrate: Boolean = false,
     celebrationKey: String? = null,
     thumbnail: Boolean = false,
+    artKey: String? = null,
 ) {
+    // Finished Lottie art wins wherever the app has it (see GiftAssets). Thumbnails show its first frame.
+    val lottie = rememberGiftLottie(id, artKey)
+    if (lottie != null) {
+        LottieGift(path = lottie, size = size, modifier = modifier, still = thumbnail || rememberReducedMotion())
+        return
+    }
     val gift = remember(id) { RelayGifts.byId(id) }
     val oldSticker = remember(id) { if (gift == null) RelayStarSticker.byId(id) else null }
     when {
@@ -221,7 +245,8 @@ fun GiftArt(
     celebrate: Boolean = false,
     celebrationKey: String? = null,
 ) {
-    if (!gift.animated) {
+    // With Android's animations turned off, gifts hold still.
+    if (!gift.animated || rememberReducedMotion()) {
         StillGift(gift, size, modifier)
         return
     }
@@ -387,6 +412,10 @@ private fun periodOf(motion: GiftMotion): Int = when (motion) {
     GiftMotion.DRIVE -> 2200
     GiftMotion.LAUNCH -> 2400
     GiftMotion.SUNRISE -> 4200
+    GiftMotion.SPIN -> 3200
+    GiftMotion.STOMP -> 1400
+    GiftMotion.FLASH -> 2200
+    GiftMotion.BURST -> 1800
     else -> 2600
 }
 
@@ -419,6 +448,23 @@ private fun poseOf(motion: GiftMotion, t: Float): Pose {
         }
         GiftMotion.GLOW -> Pose(0f, -0.02f * w, 1f + 0.03f * w, 0f)
         GiftMotion.SUNRISE -> Pose(0f, 0.04f, 1.05f, 0f)
+        GiftMotion.SPIN -> Pose(0f, -0.015f * w, 1f, 360f * t)
+        GiftMotion.STEAM -> Pose(0f, 0.01f * w, 1f + 0.015f * w, 3f * w)
+        GiftMotion.FLASH -> {
+            // A quick press of the shutter, then rest.
+            val press = if (t < 0.12f) sin(t / 0.12f * PI).toFloat() else 0f
+            Pose(0f, 0f, 1f - 0.08f * press, -4f * w)
+        }
+        GiftMotion.BURST -> {
+            val pop = if (t < 0.2f) sin(t / 0.2f * PI).toFloat() else 0f
+            Pose(0f, -0.02f * pop, 1f + 0.18f * pop, 8f * pop)
+        }
+        GiftMotion.STOMP -> {
+            // Lifts, then lands heavily with a squash.
+            val lift = if (t < 0.5f) sin(t / 0.5f * PI).toFloat() else 0f
+            val land = if (t in 0.5f..0.65f) sin((t - 0.5f) / 0.15f * PI).toFloat() else 0f
+            Pose(0f, -0.06f * lift, 1f - 0.06f * land, 0f)
+        }
     }
 }
 
@@ -444,6 +490,33 @@ private fun DrawScope.backdrop(gift: RelayGift, c: Offset, s: Float, t: Float) {
                 for (i in 0 until 3) {
                     val y = c.y - s * 0.06f + i * s * 0.07f
                     drawLine(gift.accent.copy(alpha = alpha), Offset(c.x - s * 0.45f, y), Offset(c.x - s * 0.20f, y), strokeWidth = s * 0.02f, cap = StrokeCap.Round)
+                }
+            }
+        }
+        GiftMotion.BURST -> {
+            // Streamers and sparks shooting out from the middle.
+            val p = (t / 0.7f).coerceAtMost(1f)
+            val colours = listOf(gift.accent, Color(0xFFFDE047), Color(0xFF34D399), Color(0xFF60A5FA))
+            for (i in 0 until 10) {
+                val a = i * PI / 5 + 0.2
+                val r = s * (0.12f + 0.32f * p)
+                drawCircle(
+                    colours[i % colours.size].copy(alpha = (1f - p).coerceIn(0f, 1f)),
+                    s * 0.018f,
+                    Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat()),
+                )
+            }
+        }
+        GiftMotion.STOMP -> {
+            // Dust puffs when it lands.
+            val d = ((t - 0.55f) / 0.4f)
+            if (d in 0f..1f) {
+                for (side in listOf(-1f, 1f)) {
+                    drawCircle(
+                        Color(0xFFD6D3D1).copy(alpha = 0.7f * (1f - d)),
+                        s * (0.04f + 0.05f * d),
+                        Offset(c.x + side * s * (0.18f + 0.16f * d), c.y + s * 0.34f),
+                    )
                 }
             }
         }
@@ -484,6 +557,23 @@ private fun DrawScope.foreground(gift: RelayGift, c: Offset, s: Float, t: Float,
                 drawCircle(Color(0xFFFFE08A).copy(alpha = 0.4f + 0.6f * flick), s * (0.018f + 0.012f * flick), at)
             }
         }
+        GiftMotion.STEAM -> {
+            // Steam rising from the cup or the plate.
+            for (i in 0 until 3) {
+                val p = ((t + i / 3f) % 1f)
+                val x = c.x + (i - 1) * s * 0.08f + s * 0.03f * sin(p * 9f)
+                val y = c.y - s * 0.20f - s * 0.25f * p
+                drawCircle(Color.White.copy(alpha = (0.55f * (1f - p)).coerceIn(0f, 1f)), s * (0.025f + 0.03f * p), Offset(x, y))
+            }
+        }
+        GiftMotion.FLASH -> {
+            // The flash going off.
+            if (t < 0.18f) {
+                val f = 1f - t / 0.18f
+                drawCircle(Color.White.copy(alpha = 0.8f * f), s * (0.12f + 0.3f * (1f - f)), Offset(c.x + s * 0.12f, c.y - s * 0.12f))
+            }
+        }
+        GiftMotion.BURST -> sparkles(c, s, t, Color(0xFFFFE08A), compact)
         GiftMotion.SHINE, GiftMotion.GLOW, GiftMotion.SUNRISE -> sparkles(c, s, t, if (gift.motion == GiftMotion.SHINE) Color.White else Color(0xFFFFE08A), compact)
         GiftMotion.LAUNCH -> {
             // Smoke puffs on the pad.
