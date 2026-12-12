@@ -456,21 +456,23 @@ fun ChatsScreen(
                         },
                     )
                 }
-                // Relay is part of the app: its chat always stays, so it can't be deleted, blocked or unfriended. Its
-                // messages can still be cleared, here or one by one inside the chat.
+                // Relay is part of the app, so it can't be blocked or unfriended. Its chat can be cleared or deleted
+                // like any other, and a new message from Relay brings it back.
                 if (target.otherUser?.isRelay == true) SettingsRow(
                     icon = TalkoraIcons.Trash,
                     title = "Clear messages",
                     showChevron = false,
+                    destructive = true,
                     onClick = {
                         confirmClearRelay = target
                         actionTarget = null
                     },
                 )
-                if (target.otherUser?.isRelay != true) SettingsRow(
+                SettingsRow(
                     icon = TalkoraIcons.Trash,
                     title = "Delete chat",
                     showChevron = false,
+                    destructive = true,
                     onClick = {
                         confirmDelete = target
                         actionTarget = null
@@ -488,7 +490,9 @@ fun ChatsScreen(
             title = { Text("Delete this chat?", color = colors.textPrimary) },
             text = {
                 Text(
-                    if (target.group != null) {
+                    if (target.otherUser?.isRelay == true) {
+                        "Its messages and the chat leave your list, on all your phones. A new message from Relay brings the chat back."
+                    } else if (target.group != null) {
                         "Its messages and the chat leave your list, on all your phones. Other members keep their copy. A new message brings the chat back."
                     } else {
                         "Its messages and the chat leave your list, on all your phones. ${target.title} keeps their copy and stays in your contacts. A new message brings the chat back."

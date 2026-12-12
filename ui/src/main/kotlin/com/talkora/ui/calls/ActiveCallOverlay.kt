@@ -261,8 +261,16 @@ fun ActiveCallOverlay(
             ReconnectingChip(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 70.dp))
         }
 
-        // Sharing one's screen: said plainly, with a way to stop.
-        if (call.screenSharing && live) {
+        // Sharing one's screen: said plainly for two seconds, then out of the way. The Stop key stays in the deck.
+        var sharingNotice by remember { mutableStateOf(false) }
+        LaunchedEffect(call.screenSharing) {
+            sharingNotice = call.screenSharing
+            if (call.screenSharing) {
+                kotlinx.coroutines.delay(2_000)
+                sharingNotice = false
+            }
+        }
+        if (call.screenSharing && live && sharingNotice) {
             SharingCard(
                 onStop = onStopScreenShare,
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (chromeShown) 76.dp else 18.dp, start = 20.dp, end = 20.dp),
@@ -644,15 +652,14 @@ private fun VoiceDeck(
             on = call.micMuted,
             onClick = onToggleMic,
         )
-        if (call.video) {
-            DeckKey(
-                if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,
-                if (call.screenSharing) "Stop" else "Share",
-                on = call.screenSharing,
-                enabled = call.phase == CallPhase.ACTIVE,
-                onClick = onShareScreen,
-            )
-        }
+        // Screen sharing works from a voice call too: the call turns into video while it runs.
+        DeckKey(
+            if (call.screenSharing) TalkoraIcons.ScreenShareOff else TalkoraIcons.ScreenShare,
+            if (call.screenSharing) "Stop" else "Share",
+            on = call.screenSharing,
+            enabled = call.phase == CallPhase.ACTIVE,
+            onClick = onShareScreen,
+        )
         EndKey(onEnd)
     }
 }

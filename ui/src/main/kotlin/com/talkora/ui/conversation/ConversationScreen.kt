@@ -1624,15 +1624,17 @@ fun ConversationScreen(
     if (showScheduled) ScheduledSheet(scheduledItems, onCancel = tools::cancelScheduled, onDismiss = { showScheduled = false })
     shownInfo?.let { MessageInfoDialog(it) { shownInfo = null } }
     confirmClear?.let { remove ->
-        val keepCopy = if (group != null) "Other members keep their copy." else "$peerName keeps their copy."
+        val isRelayChat = relay != null || uiState.summary?.otherUser?.isRelay == true
+        val keepCopy = if (isRelayChat) "" else if (group != null) "Other members keep their copy." else "$peerName keeps their copy."
         AlertDialog(
             onDismissRequest = { confirmClear = null },
             containerColor = colors.surfaceElevated,
             title = { Text(if (remove) "Delete this chat?" else "Clear this chat?", color = colors.textPrimary) },
             text = {
                 Text(
-                    if (remove) "Its messages and the chat leave your list, on all your phones. $keepCopy A new message brings the chat back."
-                    else "All messages here are removed for you, on all your phones. $keepCopy",
+                    if (remove && isRelayChat) "Its messages and the chat leave your list, on all your phones. A new message from Relay brings the chat back."
+                    else if (remove) "Its messages and the chat leave your list, on all your phones. $keepCopy A new message brings the chat back."
+                    else "All messages here are removed for you, on all your phones. $keepCopy".trim(),
                     color = colors.textSecondary,
                 )
             },
