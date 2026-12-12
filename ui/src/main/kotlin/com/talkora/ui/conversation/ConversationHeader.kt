@@ -194,7 +194,7 @@ internal fun ConversationHeader(
                         leadingIcon = { Icon(TalkoraIcons.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onClear() },
                     )
-                    if (!official) DropdownMenuItem(
+                    DropdownMenuItem(
                         text = { Text("Delete chat", color = colors.destructive) },
                         leadingIcon = { Icon(TalkoraIcons.Trash, null, tint = colors.destructive, modifier = Modifier.size(18.dp)) },
                         onClick = { onMenuToggle(false); onDelete() },

@@ -102,7 +102,10 @@ internal class AndroidCallPlatform(
             }
             .build()
         notifications.cancel(INCOMING)
-        CallService.show(context, notification, call.video, ringing = false, withScreenShare = call.screenSharing)
+        // Sharing the screen in a voice call doesn't use the camera; asking for the camera type then could make
+        // Android refuse the whole service, screen capture included.
+        val usesCamera = call.video && (call.cameraOn || !call.screenSharing)
+        CallService.show(context, notification, usesCamera, ringing = false, withScreenShare = call.screenSharing)
     }
 
     private fun postIncomingLocked(call: CallState) {
@@ -144,9 +147,7 @@ internal class AndroidCallPlatform(
         if (needPicture) loadPicture(call.id, call.peer.photo?.path)
     }
 
-    override suspend fun awaitScreenShareReady() {
-        CallService.awaitScreenShareReady()
-    }
+    override suspend fun awaitScreenShareReady(): Boolean = CallService.awaitScreenShareReady()
 
     override fun showMissed(call: CallState) {
         val pic = synchronized(stateLock) {
@@ -326,7 +327,7 @@ internal class CallService : Service() {
         private var started = false
         @Volatile private var screenShareReady = kotlinx.coroutines.CompletableDeferred(false)
 
-        suspend fun awaitScreenShareReady(timeoutMs: Long = 1_500L): Boolean =
+        suspend fun awaitScreenShareReady(timeoutMs: Long = 4_000L): Boolean =
             kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { screenShareReady.await() } ?: false
 
         /** False if Android does not allow it now. */

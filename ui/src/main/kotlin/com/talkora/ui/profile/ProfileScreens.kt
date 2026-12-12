@@ -221,33 +221,42 @@ fun ProfileScreen(
                     )
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                StyledName(
-                    text = me?.displayName ?: "Loading...",
-                    style = me?.nameStyle,
-                    textStyle = MaterialTheme.typography.headlineSmall,
-                    color = colors.textPrimary,
-                    modifier = Modifier.widthIn(max = 250.dp),
+                // The name sits in the exact middle; the badge and the arrow hang off its right side without moving it.
+                CenteredWithTrailing(
+                    name = {
+                        StyledName(
+                            text = me?.displayName ?: "Loading...",
+                            style = me?.nameStyle,
+                            textStyle = MaterialTheme.typography.headlineSmall,
+                            color = colors.textPrimary,
+                            modifier = Modifier.widthIn(max = 250.dp),
+                        )
+                    },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NameBadge(
+                                user = me?.id,
+                                size = 20.dp,
+                                modifier = Modifier.padding(start = 6.dp),
+                                name = me?.displayName.orEmpty(),
+                                username = me?.username,
+                                photo = me?.photo,
+                                isMe = true,
+                            )
+                            if (onSwitchAccountClick != null) {
+                                Icon(
+                                    imageVector = TalkoraIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier
+                                        .padding(start = 4.dp)
+                                        .size(18.dp)
+                                        .graphicsLayer { rotationZ = 90f },
+                                )
+                            }
+                        }
+                    },
                 )
-                NameBadge(
-                    user = me?.id,
-                    size = 20.dp,
-                    modifier = Modifier.padding(start = 6.dp),
-                    name = me?.displayName.orEmpty(),
-                    username = me?.username,
-                    photo = me?.photo,
-                    isMe = true,
-                )
-                if (onSwitchAccountClick != null) {
-                    Icon(
-                        imageVector = TalkoraIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .size(18.dp)
-                            .graphicsLayer { rotationZ = 90f },
-                    )
-                }
             }
             if (savedAccountCount > 1 && onSwitchAccountClick != null) {
                 Text(
@@ -1580,6 +1589,28 @@ fun SubScreenTopBar(
         )
         if (trailing != null) {
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) { trailing() }
+        }
+    }
+}
+
+
+/**
+ * Lays out [name] so it is centred in the space this takes, with [trailing] right after it. An equal empty space on
+ * the left balances the trailing part, so a badge never pushes the name off centre.
+ */
+@Composable
+private fun CenteredWithTrailing(name: @Composable () -> Unit, trailing: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(name, trailing)) { (nameParts, trailingParts), constraints ->
+        val loose = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
+        val tail = trailingParts.map { it.measure(loose) }
+        val tailWidth = tail.maxOfOrNull { it.width } ?: 0
+        val nameRoom = if (constraints.hasBoundedWidth) (constraints.maxWidth - 2 * tailWidth).coerceAtLeast(0) else constraints.maxWidth
+        val names = nameParts.map { it.measure(loose.copy(maxWidth = nameRoom)) }
+        val nameWidth = names.maxOfOrNull { it.width } ?: 0
+        val height = maxOf(names.maxOfOrNull { it.height } ?: 0, tail.maxOfOrNull { it.height } ?: 0)
+        layout(nameWidth + 2 * tailWidth, height) {
+            names.forEach { it.place(tailWidth, (height - it.height) / 2) }
+            tail.forEach { it.place(tailWidth + nameWidth, (height - it.height) / 2) }
         }
     }
 }

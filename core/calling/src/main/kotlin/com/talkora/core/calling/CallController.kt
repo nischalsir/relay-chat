@@ -67,7 +67,8 @@ internal interface CallPlatform {
     fun showIncoming(call: CallState)
     fun showMissed(call: CallState)
     fun clear()
-    suspend fun awaitScreenShareReady() { delay(120) }
+    /** True once the phone lets this app capture the screen (its call service has taken the screen-capture type). */
+    suspend fun awaitScreenShareReady(): Boolean { delay(120); return true }
 }
 
 /**
@@ -133,6 +134,11 @@ internal class CallController(
         var remoteCamera = false
         /** Whether the sound moved to the speaker only because the call turned into video; it moves back with voice. */
         var speakerForVideo = false
+        /**
+         * Screen sharing is wanted or under way. Every update of the call's notification keeps the screen-capture
+         * type while this is on: Android stops a screen capture the moment that type is dropped.
+         */
+        var sharing = false
     }
 
     init {
@@ -302,11 +308,14 @@ internal class CallController(
 
     override fun startScreenShare(permissionData: android.content.Intent) = onCall { call ->
         val session = call.session ?: return@onCall
-        // Android 14+ requires the foreground service to declare mediaProjection BEFORE getMediaProjection().
-        showPlatform(call) { it.copy(video = true, screenSharing = true) }
-        platform.awaitScreenShareReady()
+        if (!session.canSendVideo) return@onCall
+        // Android 10+ (and strictly 14+) wants the call service to hold the screen-capture type BEFORE the capture
+        // starts, and to keep it for as long as it runs; [Active.sharing] keeps it on every later update.
+        call.sharing = true
+        showPlatform(call)
+        val ready = platform.awaitScreenShareReady()
         if (call.over || call.session !== session) return@onCall
-        val started = withContext(Dispatchers.IO) {
+        val started = ready && withContext(Dispatchers.IO) {
             session.startScreenShare(permissionData) { stopScreenShare() }
         }
         if (call.over) return@onCall
@@ -314,16 +323,20 @@ internal class CallController(
             call.video = true
             change(call) { it.copy(video = true, screenSharing = true) }
         } else {
+            call.sharing = false
             showPlatform(call)
         }
     }
 
     override fun stopScreenShare() = onCall { call ->
         val session = call.session ?: return@onCall
+        if (!call.sharing && _current.value?.screenSharing != true) return@onCall
+        call.sharing = false
         withContext(Dispatchers.IO) { session.stopScreenShare() }
         if (call.over) return@onCall
         change(call) { it.copy(screenSharing = false) }
         showPlatform(call)
+        backToVoiceIfNoPicture(call)
     }
 
     /** An audio call becomes a video call: the camera comes on, and the sound moves to the speaker. */
@@ -384,7 +397,8 @@ internal class CallController(
     private fun showPlatform(call: Active, transform: (CallState) -> CallState = { it }) {
         if (call.over) return
         _current.value?.takeIf { it.id == call.id && it.phase != CallPhase.ENDED }?.let {
-            platform.show(transform(it))
+            val next = transform(it)
+            platform.show(if (call.sharing) next.copy(video = true, screenSharing = true) else next)
         }
     }
 

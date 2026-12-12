@@ -583,39 +583,28 @@ private fun WalletTransactionRow(
     val cpLabel = tx.counterparty?.let { cp ->
         if (cp.username.isNotBlank()) "@${cp.username}" else cp.name
     }
+    // Kept short: what happened, with whom, and when. The amount is on the right; the rest is one tap away.
     val title = when (tx.kind) {
         StarTxKind.TOPUP -> "Stars added"
-        StarTxKind.ADMIN_GRANT -> "Stars added by Relay"
-        StarTxKind.VERIFIED -> "Relay Verified"
+        StarTxKind.ADMIN_GRANT -> "From Relay"
+        StarTxKind.VERIFIED -> "Verified"
         StarTxKind.GIFT_SENT -> buildString {
-            append("Sent ${tx.giftName ?: "gift"}")
+            append(tx.giftName ?: "Gift")
             if (!cpLabel.isNullOrBlank()) append(" to $cpLabel")
         }
         StarTxKind.GIFT_RECEIVED -> buildString {
-            append("Received ${tx.giftName ?: "gift"}")
+            append(tx.giftName ?: "Gift")
             if (!cpLabel.isNullOrBlank()) append(" from $cpLabel")
         }
         StarTxKind.WITHDRAW -> when (tx.bill?.status) {
-            "completed" -> "eSewa payout · Paid"
-            "rejected" -> "eSewa withdrawal · Rejected"
-            else -> "eSewa withdrawal · Pending"
+            "completed" -> "Withdrawal paid"
+            "rejected" -> "Withdrawal rejected"
+            else -> "Withdrawal pending"
         }
-        StarTxKind.WITHDRAW_REFUND -> "eSewa withdrawal refunded"
-        StarTxKind.REFERRAL_BONUS -> buildString {
-            append("Invite bonus")
-            if (!cpLabel.isNullOrBlank()) append(" · $cpLabel")
-        }
+        StarTxKind.WITHDRAW_REFUND -> "Withdrawal refunded"
+        StarTxKind.REFERRAL_BONUS -> "Invite bonus"
     }
-    val subtitle = when {
-        tx.bill != null -> buildString {
-            append("Net ${formatMoney(tx.bill!!.currency, tx.bill!!.netAmount)}")
-            tx.bill!!.billNo?.let { append(" · #$it") }
-        }
-        !tx.note.isNullOrBlank() -> tx.note!!
-        tx.kind == StarTxKind.GIFT_SENT -> "Gift sent in chat"
-        tx.kind == StarTxKind.GIFT_RECEIVED -> "Added directly to your wallet"
-        else -> "Relay Wallet"
-    }
+    val subtitle = tx.createdAt.formatChatListTime()
 
     // One row of the kit's list: a round mark, the words, the amount on the right, a hairline from the words.
     Box(
@@ -667,40 +656,21 @@ private fun WalletTransactionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "$subtitle · ${tx.createdAt.formatChatListTime()}",
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (onOpenBill != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF60BB46).copy(alpha = 0.16f),
-                    ) {
-                        Text(
-                            text = "View payout bill",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF60BB46),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${if (positive) "+" else ""}${tx.delta} ★",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (positive) StarEmerald else colors.destructive,
-                )
-                Text(
-                    text = "Bal ${tx.balanceAfter} ★",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textMuted,
-                )
+            Text(
+                text = "${if (positive) "+" else ""}${tx.delta} ★",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (positive) StarEmerald else colors.destructive,
+            )
+            if (onOpenBill != null) {
+                Icon(TalkoraIcons.ChevronRight, contentDescription = "View payout bill", tint = colors.textMuted, modifier = Modifier.size(16.dp))
             }
         }
     }

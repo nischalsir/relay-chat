@@ -368,7 +368,13 @@ internal class RtcSession(
             )
             sc = created
             created.initialize(helper, context, videoSource.capturerObserver)
-            created.startCapture(720, 1280, 15)
+            // The screen's own shape, with its long side at most 1280, so nothing is stretched or cut.
+            val metrics = context.resources.displayMetrics
+            val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+            val scale = minOf(1f, 1280f / longSide)
+            val w = ((metrics.widthPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
+            val h = ((metrics.heightPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
+            created.startCapture(w, h, 15)
             screenCapturer = created
             localVideo.setEnabled(true)
             announceCamera()
