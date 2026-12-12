@@ -54,6 +54,16 @@ class AppUpdateRulesTest {
         assertTrue(update.downloadUrl.endsWith("Relay-0.16.0-arm32.apk"))
     }
 
+    private val gradleNames = release
+        .replace("Relay-0.16.0-arm32.apk", "app-armeabi-v7a-release.apk")
+        .replace("Relay-0.16.0-arm64.apk", "app-arm64-v8a-release.apk")
+
+    @Test
+    fun `Gradle's own APK names download inside the app too`() {
+        assertTrue(AppUpdateRules.parse(gradleNames, listOf("arm64-v8a", "armeabi-v7a"))!!.downloadUrl.endsWith("app-arm64-v8a-release.apk"))
+        assertTrue(AppUpdateRules.parse(gradleNames, listOf("armeabi-v7a"))!!.downloadUrl.endsWith("app-armeabi-v7a-release.apk"))
+    }
+
     @Test
     fun `without a matching download it opens the release page`() {
         val update = AppUpdateRules.parse(release, listOf("x86_64"))!!

@@ -577,8 +577,9 @@ internal class SyncEngine(
                 }
                 is AppResult.Failure -> when (result.error) {
                     AppError.Offline, AppError.NotSignedIn, is AppError.RateLimited -> {
+                        // On a weak network a message tries again soon: a long wait felt like the app had stopped.
                         delay(wait)
-                        wait = (wait * 2).coerceAtMost(30_000)
+                        wait = (wait * 2).coerceAtMost(SEND_RETRY_MAX_MS)
                     }
                     // Possibly a passing server fault.
                     AppError.Unknown -> if (++refusals < 3) delay(2_000) else {
@@ -627,5 +628,7 @@ internal class SyncEngine(
         const val SAFETY_SYNC_MS = 30_000L
         /** A quick look at another app keeps the connection. */
         const val LIVE_GRACE_MS = 60_000L
+        /** The longest a waiting message rests between tries while the network is down or weak. */
+        const val SEND_RETRY_MAX_MS = 6_000L
     }
 }

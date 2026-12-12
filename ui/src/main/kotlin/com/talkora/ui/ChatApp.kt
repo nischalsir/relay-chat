@@ -345,7 +345,8 @@ private fun SignedOutNavGraph(
             RegisterScreen(
                 uiState = authUiState,
                 onBack = { authViewModel.clearMessages(); navController.popBackStack() },
-                onRegister = { email, password, confirm ->
+                onRegister = { email, password, confirm, phone ->
+                    authViewModel.setSignupPhone(phone)
                     if (!humanCheck) authViewModel.register(email, password, confirm)
                     else if (authViewModel.canRegister(email, password, confirm)) checking = Triple(email, password, confirm)
                 },
@@ -801,6 +802,11 @@ private fun AuthenticatedAppShell(
                                         }
                                         chatsVm.deleteChat(summary)
                                     },
+                                    onClearChat = { summary ->
+                                        context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
+                                            .edit().putBoolean("relayIntroSeen", false).apply()
+                                        chatsVm.clearChat(summary)
+                                    },
                                     drafts = chatDrafts,
                                 )
                             }
@@ -876,8 +882,6 @@ private fun AuthenticatedAppShell(
                                 var showSwitcher by remember { mutableStateOf(false) }
                                 com.talkora.ui.components.GroupedPage { ProfileScreen(
                                     uiState = profileState,
-                                    phoneNumber = phoneState.mine?.let { com.talkora.core.contracts.Phones.pretty(it.e164) },
-                                    onPhoneClick = ({ phoneSheet = true }).takeIf { phoneState.available },
                                     onEditProfile = { navController.navigate(Routes.EDIT_PROFILE) },
                                     onRemoveSong = { profileVm.setProfileSong(null) },
                                     onAppearanceClick = { navController.navigate(Routes.APPEARANCE) },
@@ -1522,7 +1526,23 @@ private fun AuthenticatedAppShell(
             composable(Routes.EDIT_PROFILE) {
                 val vm: ProfileViewModel = hiltViewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
+                // The phone number lives here now, not in Settings.
+                val phoneVm: com.talkora.ui.phone.PhoneViewModel = hiltViewModel()
+                val phoneState by phoneVm.state.collectAsStateWithLifecycle()
+                var phoneSheet by remember { mutableStateOf(false) }
+                if (phoneSheet) {
+                    com.talkora.ui.phone.AddPhoneSheet(
+                        state = phoneState,
+                        onSave = { draft, done -> phoneVm.save(draft, done) },
+                        onDismiss = { phoneSheet = false; phoneVm.clearError() },
+                        onTyping = phoneVm::clearError,
+                        onDiscoverable = phoneVm::setDiscoverable,
+                        onRemove = phoneVm::remove,
+                    )
+                }
                 EditProfileScreen(
+                    phoneNumber = phoneState.mine?.let { com.talkora.core.contracts.Phones.pretty(it.e164) },
+                    onPhoneClick = ({ phoneSheet = true }).takeIf { phoneState.available },
                     uiState = state,
                     onBack = { navController.popBackStack() },
                     onPickPhoto = vm::setPhoto,
@@ -1747,6 +1767,23 @@ private fun AuthenticatedAppShell(
           com.talkora.ui.relay.OfficialAccountSheet(
               onDismiss = { officialSheetOpen = false },
               onOpenRelayChat = { openRelayChat() },
+          )
+      }
+      // Shared from another app (Files, Gallery and others): pick a chat, and it opens with the share ready to send.
+      val incomingShare by com.talkora.ui.share.IncomingShares.pending.collectAsStateWithLifecycle()
+      incomingShare?.takeIf { !appLocked }?.let { share ->
+          val shareVm: com.talkora.ui.share.ShareTargetsViewModel = hiltViewModel()
+          val shareTargets by shareVm.targets.collectAsStateWithLifecycle()
+          com.talkora.ui.share.ShareToRelaySheet(
+              share = share,
+              chats = shareTargets,
+              onPick = { id ->
+                  com.talkora.ui.share.IncomingShares.pick(id)
+                  callMinimized = true
+                  groupMinimized = true
+                  navController.navigate(Routes.conversation(id.value)) { launchSingleTop = true }
+              },
+              onDismiss = { com.talkora.ui.share.IncomingShares.cancel() },
           )
       }
       }

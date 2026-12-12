@@ -101,6 +101,8 @@ fun MessageItemRow(
     showDetails: Boolean,
     /** My newest message: shows how far it has got. */
     showStatus: Boolean,
+    /** My message is the newest in the chat and they've seen it: a small "Seen" under it, gone once they reply. */
+    showSeen: Boolean = false,
     selected: Boolean,
     selectionMode: Boolean,
     playbackState: PlaybackState,
@@ -533,6 +535,15 @@ fun MessageItemRow(
                             )
                         }
                     }
+                }
+
+                if (isMe && showSeen && message.status == MessageStatus.READ) {
+                    Text(
+                        text = "Seen",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(top = 3.dp, end = 4.dp),
+                    )
                 }
 
                 // Failed send retry / cancel strip

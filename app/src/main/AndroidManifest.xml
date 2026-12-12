@@ -67,6 +67,17 @@
                     android:host="relay-chat-1fg.pages.dev"
                     android:pathPrefix="/u/" />
             </intent-filter>
+            <!-- Relay in Android's share menu: photos, videos, files and text from Files, Gallery and other apps. -->
+            <intent-filter android:label="Relay">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter android:label="Relay">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
         <activity-alias
             android:name=".InternalLauncher"

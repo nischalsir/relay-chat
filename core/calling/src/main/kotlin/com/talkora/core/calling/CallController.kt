@@ -129,6 +129,10 @@ internal class CallController(
         val offerSent = CompletableDeferred<Unit>()
         val pendingSealed = mutableListOf<Signal>()
         var over = false
+        /** Whether the other person's camera is on. */
+        var remoteCamera = false
+        /** Whether the sound moved to the speaker only because the call turned into video; it moves back with voice. */
+        var speakerForVideo = false
     }
 
     init {
@@ -266,6 +270,25 @@ internal class CallController(
         call.cameraOn = on
         withContext(Dispatchers.IO) { call.session?.setCamera(on) }
         change(call) { it.copy(cameraOn = call.session?.let { s -> on && s.cameraWorks } ?: on) }
+        if (!on) backToVoiceIfNoPicture(call)
+    }
+
+    private fun toSpeakerForVideo(call: Active) {
+        if (audio.routes.value.current == AudioRoute.EARPIECE) {
+            audio.select(AudioRoute.SPEAKER)
+            call.speakerForVideo = true
+        }
+    }
+
+    /** Neither camera on and no screen shared: the call goes back to a voice call, and the sound back to the earpiece if it moved. */
+    private fun backToVoiceIfNoPicture(call: Active) {
+        if (call.over || !call.video || call.cameraOn || call.remoteCamera) return
+        if (_current.value?.screenSharing == true) return
+        call.video = false
+        if (call.speakerForVideo && audio.routes.value.current == AudioRoute.SPEAKER) audio.select(AudioRoute.EARPIECE)
+        call.speakerForVideo = false
+        change(call) { it.copy(video = false, cameraOn = false, remoteVideoOn = false) }
+        showPlatform(call)
     }
 
     override fun turnIntoVideo() = onCall(::startVideo)
@@ -311,7 +334,7 @@ internal class CallController(
         call.cameraOn = true
         withContext(Dispatchers.IO) { session.setCamera(true) }
         if (call.over) return
-        if (audio.routes.value.current == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
+        toSpeakerForVideo(call)
         change(call) { it.copy(video = true, cameraOn = session.cameraWorks) }
         showPlatform(call)
     }
@@ -389,6 +412,8 @@ internal class CallController(
         }
         startRingingTimeout(call)
         call.scope.launch { watch(call) }
+        // While it rings, fetch the relay access, so answering connects without waiting for it.
+        call.scope.launch { runCatching { server.iceServers() } }
     }
 
     // Keeping in step with the server ------------------------------------------------------------------
@@ -602,10 +627,13 @@ internal class CallController(
                 if (event.on && !call.video) {
                     call.video = true
                     call.cameraOn = false
-                    if (audio.routes.value.current == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
+                    toSpeakerForVideo(call)
                 }
+                call.remoteCamera = event.on
                 change(call) { it.copy(remoteVideoOn = event.on, video = call.video, cameraOn = call.cameraOn && session.cameraWorks) }
+                if (!event.on) backToVoiceIfNoPicture(call)
             }
+            is RtcEvent.Hangup -> finish(call, CallOutcome.COMPLETED, tell = false)
             is RtcEvent.Reaction -> {
                 change(call) { it.copy(lastReaction = com.talkora.core.contracts.CallReaction(event.emoji, fromMe = false)) }
             }
@@ -622,10 +650,15 @@ internal class CallController(
                     call.quality = call.scope.launch { monitorQuality(call, session) }
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                    // They may simply have hung up: look at the call on the server now, not at the next keep-alive.
+                    call.checkCard = true
+                    call.wake.trySend(Unit)
                     change(call) { it.copy(quality = com.talkora.core.contracts.CallQuality.POOR) }
                     recover(call, session, wait = 3_000)
                 }
                 PeerConnection.PeerConnectionState.FAILED -> {
+                    call.checkCard = true
+                    call.wake.trySend(Unit)
                     change(call) { it.copy(quality = com.talkora.core.contracts.CallQuality.POOR) }
                     recover(call, session, wait = 0)
                 }
@@ -687,6 +720,8 @@ internal class CallController(
         audio.stop()
         platform.clear()
         val session = call.session
+        // The other phone hears at once that the call is over, even before the server is told.
+        if (tell) runCatching { session?.sendBye() }
         call.session = null
         _session.value = null
         change(call, evenIfOver = true) {

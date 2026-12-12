@@ -49,6 +49,9 @@ internal sealed interface RtcEvent {
     data class Connection(val state: PeerConnection.PeerConnectionState) : RtcEvent
     data class RemoteCamera(val on: Boolean) : RtcEvent
     data class Reaction(val emoji: String) : RtcEvent
+
+    /** The other person hung up: said over the call itself, so this phone ends at once instead of waiting for the server. */
+    data object Hangup : RtcEvent
 }
 
 /** The WebRTC engine, once per process. */
@@ -186,6 +189,7 @@ internal class RtcSession(
                 when {
                     msg == "camera:on" -> events.trySend(RtcEvent.RemoteCamera(true))
                     msg == "camera:off" -> events.trySend(RtcEvent.RemoteCamera(false))
+                    msg == "bye" -> events.trySend(RtcEvent.Hangup)
                     msg.startsWith("react:") -> {
                         val emoji = msg.removePrefix("react:").trim().take(16)
                         if (emoji.isNotEmpty()) events.trySend(RtcEvent.Reaction(emoji))
@@ -324,6 +328,13 @@ internal class RtcSession(
         if (closed || state.state() != DataChannel.State.OPEN) return
         val on = (cameraOn && capturer != null) || screenCapturer != null
         state.send(DataChannel.Buffer(ByteBuffer.wrap((if (on) "camera:on" else "camera:off").toByteArray()), false))
+    }
+
+    /** Tells the other phone straight away that this side hung up. */
+    @Synchronized
+    fun sendBye() {
+        if (closed || state.state() != DataChannel.State.OPEN) return
+        runCatching { state.send(DataChannel.Buffer(ByteBuffer.wrap("bye".toByteArray()), false)) }
     }
 
     @Synchronized

@@ -112,6 +112,8 @@ fun ChatsScreen(
     onToggleArchive: (ConversationSummary) -> Unit,
     onDismissError: () -> Unit,
     onDeleteChat: (ConversationSummary) -> Unit = {},
+    /** Removes every message for this person but keeps the chat: the Relay chat always stays. */
+    onClearChat: (ConversationSummary) -> Unit = {},
     drafts: Map<ConversationId, com.talkora.core.contracts.Draft> = emptyMap(),
     update: com.talkora.core.contracts.AppUpdate? = null,
     onUpdate: (com.talkora.core.contracts.AppUpdate) -> Unit = {},
@@ -132,6 +134,7 @@ fun ChatsScreen(
     var menuExpanded by remember(userScope) { mutableStateOf(false) }
     var actionTarget by remember(userScope) { mutableStateOf<ConversationSummary?>(null) }
     var confirmDelete by remember(userScope) { mutableStateOf<ConversationSummary?>(null) }
+    var confirmClearRelay by remember(userScope) { mutableStateOf<ConversationSummary?>(null) }
     var folders by remember(userScope) { mutableStateOf(ChatFoldersStore.load(context, userScope)) }
     var activeFolderId by remember(userScope) { mutableStateOf<String?>(null) }
     var editingFolder by remember(userScope) { mutableStateOf<ChatFolder?>(null) }
@@ -453,7 +456,17 @@ fun ChatsScreen(
                         },
                     )
                 }
-                // Relay is part of the app: its chat always stays, so it can't be deleted.
+                // Relay is part of the app: its chat always stays, so it can't be deleted, blocked or unfriended. Its
+                // messages can still be cleared, here or one by one inside the chat.
+                if (target.otherUser?.isRelay == true) SettingsRow(
+                    icon = TalkoraIcons.Trash,
+                    title = "Clear messages",
+                    showChevron = false,
+                    onClick = {
+                        confirmClearRelay = target
+                        actionTarget = null
+                    },
+                )
                 if (target.otherUser?.isRelay != true) SettingsRow(
                     icon = TalkoraIcons.Trash,
                     title = "Delete chat",
@@ -489,6 +502,21 @@ fun ChatsScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
+
+    confirmClearRelay?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmClearRelay = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Clear messages from Relay?", color = colors.textPrimary) },
+            text = { Text("Every message in this chat is removed for you, on all your phones. The Relay chat itself stays.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { confirmClearRelay = null; onClearChat(target) }) {
+                    Text("Clear messages", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearRelay = null }) { Text("Cancel", color = colors.textSecondary) } },
         )
     }
 }

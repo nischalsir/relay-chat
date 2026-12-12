@@ -580,6 +580,10 @@ fun EditProfileScreen(
     onDismissFeedback: () -> Unit,
     onSetSong: (com.talkora.core.contracts.NoteSong?) -> Unit = {},
     onSetNameStyle: (String?) -> Unit = {},
+    /** My phone number, written out; null when none is saved. */
+    phoneNumber: String? = null,
+    /** Opens the number sheet; null hides the row (the server can't keep numbers). */
+    onPhoneClick: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val verified = LocalVerified.current
@@ -732,6 +736,18 @@ fun EditProfileScreen(
                     text = "Unlock 300-character bio with Verified",
                     onClick = { verified.onRequirePerk(VerifiedPerk.LONGER_BIO) },
                 )
+            }
+
+            if (onPhoneClick != null) {
+                Spacer(Modifier.height(24.dp))
+                SettingsSectionCard(title = "Phone number") {
+                    SettingsRow(
+                        icon = TalkoraIcons.Smartphone,
+                        title = phoneNumber ?: "Add your phone number",
+                        subtitle = "Friends who have your number can find you. It isn't shown on your profile.",
+                        onClick = onPhoneClick,
+                    )
+                }
             }
 
             Spacer(Modifier.height(24.dp))

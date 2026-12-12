@@ -45,6 +45,8 @@ data class AuthUiState(
     val usernameSuggestions: List<String> = emptyList(),
     /** The server keeps phone numbers, so setup asks for one and won't finish without it. */
     val phoneNeeded: Boolean = false,
+    /** The number typed on Create account, saved once the account exists (at the end of profile setup). */
+    val signupPhone: PhoneDraft? = null,
 )
 
 internal object UsernameSuggestions {
@@ -204,6 +206,11 @@ class AuthViewModel @Inject constructor(
     }
 
     /** The sign-up check did not pass (or its page did not load). */
+    /** Keeps the number from Create account until the account is ready to save it. */
+    fun setSignupPhone(draft: PhoneDraft?) {
+        _uiState.update { it.copy(signupPhone = draft?.takeIf { d -> d.e164 != null }) }
+    }
+
     fun humanCheckFailed() {
         _uiState.update { it.copy(loading = false, error = AppError.InvalidInput("humanCheck").toUserMessage()) }
     }
