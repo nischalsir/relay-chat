@@ -1,0 +1,19 @@
+{
+ "id": "sports_car",
+ "name": "Sports Car",
+ "description": "A 3D red sports car with its wheels spinning.",
+ "price": 1499,
+ "category": "luxury",
+ "tier": "premium",
+ "rarity": "Epic",
+ "type": "glb",
+ "art": "gifts/sports_car/model.glb",
+ "preview": "gifts/sports_car/preview.webp",
+ "sound": "gifts/sports_car/sound.ogg",
+ "loop_ms": 8000,
+ "duration_ms": 4800,
+ "sound_ms": 2600,
+ "version": 1,
+ "hash": "c5d608df3c357bda",
+ "license": "Original artwork and sound made for Relay"
+}

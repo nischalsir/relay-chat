@@ -1,0 +1,19 @@
+{
+ "id": "moon_rocket",
+ "name": "Moon Rocket",
+ "description": "A 3D rocket that blasts off for the moon.",
+ "price": 1999,
+ "category": "fantasy",
+ "tier": "legendary",
+ "rarity": "Legendary",
+ "type": "glb",
+ "art": "gifts/moon_rocket/model.glb",
+ "preview": "gifts/moon_rocket/preview.webp",
+ "sound": "gifts/moon_rocket/sound.ogg",
+ "loop_ms": 6000,
+ "duration_ms": 6500,
+ "sound_ms": 5000,
+ "version": 1,
+ "hash": "726ff2d04a13a8c4",
+ "license": "Original artwork and sound made for Relay"
+}

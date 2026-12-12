@@ -1,0 +1,19 @@
+{
+ "id": "party_cake",
+ "name": "Party Cake",
+ "description": "A two-tier cake with flickering candles.",
+ "price": 199,
+ "category": "celebration",
+ "tier": "standard",
+ "rarity": "Uncommon",
+ "type": "lottie",
+ "art": "gifts/party_cake/animation.json",
+ "preview": "gifts/party_cake/preview.webp",
+ "sound": "gifts/party_cake/sound.ogg",
+ "loop_ms": 2000,
+ "duration_ms": 3200,
+ "sound_ms": 2400,
+ "version": 1,
+ "hash": "34128508a2becf5e",
+ "license": "Original artwork and sound made for Relay"
+}

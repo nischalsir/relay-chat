@@ -1,0 +1,19 @@
+{
+ "id": "milky_way",
+ "name": "Milky Way",
+ "description": "A whole galaxy, slowly turning.",
+ "price": 5000,
+ "category": "fantasy",
+ "tier": "ultra",
+ "rarity": "Mythic",
+ "type": "lottie",
+ "art": "gifts/milky_way/animation.json",
+ "preview": "gifts/milky_way/preview.webp",
+ "sound": "gifts/milky_way/sound.ogg",
+ "loop_ms": 5000,
+ "duration_ms": 6500,
+ "sound_ms": 4000,
+ "version": 1,
+ "hash": "f40e7df5359d1696",
+ "license": "Original artwork and sound made for Relay"
+}

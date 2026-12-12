@@ -1,0 +1,19 @@
+{
+ "id": "little_heart",
+ "name": "Little Heart",
+ "description": "A heart that beats twice, just for them.",
+ "price": 1,
+ "category": "love",
+ "tier": "basic",
+ "rarity": "Common",
+ "type": "lottie",
+ "art": "gifts/little_heart/animation.json",
+ "preview": "gifts/little_heart/preview.webp",
+ "sound": "gifts/little_heart/sound.ogg",
+ "loop_ms": 3000,
+ "duration_ms": 2600,
+ "sound_ms": 1800,
+ "version": 1,
+ "hash": "1c6a5ae0de1baf2c",
+ "license": "Original artwork and sound made for Relay"
+}
