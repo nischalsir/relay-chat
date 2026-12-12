@@ -9,6 +9,8 @@ sealed interface SessionState {
     data object Loading : SessionState
     data object SignedOut : SessionState
     data class NeedsEmailVerification(val email: String) : SessionState
+    /** The password was right, but this phone is new to the account: the code emailed to [email] finishes signing in. */
+    data class NeedsDeviceCode(val email: String) : SessionState
     /** Signed in, but no username claimed yet. */
     data class NeedsProfile(val userId: UserId) : SessionState
     data class Ready(val userId: UserId) : SessionState
@@ -56,6 +58,11 @@ interface AuthRepository {
     suspend fun verifyEmail(email: String, code: String): AppResult<Unit>
     suspend fun resendVerification(email: String): AppResult<Unit>
     suspend fun signIn(email: String, password: String): AppResult<Unit>
+    /** Finishes signing in on a new phone with the code emailed after [signIn]. */
+    suspend fun verifyDeviceCode(email: String, code: String): AppResult<Unit> = AppResult.Success(Unit)
+    suspend fun resendDeviceCode(email: String): AppResult<Unit> = AppResult.Success(Unit)
+    /** Leaves the new-phone code screen and goes back to Sign in. */
+    fun cancelDeviceCode() {}
     /** Passkey (WebAuthn) sign-in when logged out. */
     suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge>
     suspend fun finishPasskeySignIn(challengeId: String, credentialJson: String): AppResult<Unit>

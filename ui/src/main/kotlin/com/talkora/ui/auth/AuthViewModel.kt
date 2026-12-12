@@ -273,6 +273,48 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    fun verifyDeviceCode(email: String, code: String) {
+        val clean = code.trim()
+        if (clean.length < 6) {
+            _uiState.update { it.copy(error = "Enter the 6-digit sign-in code.") }
+            return
+        }
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
+            _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
+            when (val res = authRepository.verifyDeviceCode(email, clean)) {
+                is AppResult.Success -> _uiState.update { it.copy(loading = false) }
+                is AppResult.Failure -> _uiState.update { it.copy(loading = false, error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun resendDeviceCode(email: String, onDone: (sent: Boolean) -> Unit = {}) {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
+            _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
+            var sent = false
+            try {
+                when (val res = authRepository.resendDeviceCode(email)) {
+                    is AppResult.Success -> {
+                        sent = true
+                        _uiState.update { it.copy(loading = false, infoMessage = "We sent a new code to $email.") }
+                    }
+                    is AppResult.Failure -> _uiState.update { it.copy(loading = false, error = res.error.toUserMessage()) }
+                }
+            } finally {
+                onDone(sent)
+            }
+        }
+    }
+
+    /** Back to Sign in from the new-phone code screen. */
+    fun cancelDeviceCode() {
+        actionJob?.cancel()
+        _uiState.update { it.copy(loading = false, error = null, infoMessage = null) }
+        authRepository.cancelDeviceCode()
+    }
+
     fun resendVerification(email: String, onDone: (sent: Boolean) -> Unit = {}) {
         actionJob?.cancel()
         actionJob = viewModelScope.launch {

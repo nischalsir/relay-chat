@@ -587,6 +587,10 @@ fun VerifyEmailScreen(
     onResend: (onDone: (sent: Boolean) -> Unit) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
+    title: String = "Verify your email",
+    message: String = "Enter the 6-digit code we sent to $email. Don't see it? Check your spam or junk folder.",
+    verifyLabel: String = "Verify email",
+    leaveLabel: String = "Sign out",
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -627,7 +631,7 @@ fun VerifyEmailScreen(
                     onClick = onSignOut,
                 ) {
                     Text(
-                        text = "Sign out",
+                        text = leaveLabel,
                         color = colors.textSecondary,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -635,13 +639,13 @@ fun VerifyEmailScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Verify your email",
+                text = title,
                 style = MaterialTheme.typography.headlineLarge,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Enter the 6-digit code we sent to $email. Don't see it? Check your spam or junk folder.",
+                text = message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
             )
@@ -668,7 +672,7 @@ fun VerifyEmailScreen(
 
             Spacer(Modifier.height(24.dp))
             PrimaryPillButton(
-                text = "Verify email",
+                text = verifyLabel,
                 loading = uiState.loading && !resending,
                 enabled = complete && !resending,
                 onClick = { onVerify(code) },
