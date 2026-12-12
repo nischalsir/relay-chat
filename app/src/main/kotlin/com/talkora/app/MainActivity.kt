@@ -49,6 +49,7 @@ class MainActivity : FragmentActivity() {
         val coldProcess = !AppLockProcess.started
         AppLockProcess.started = true
         if (savedInstanceState == null) {
+            readShare(intent)
             target = targetOf(intent)
             if (locks.app.value.enabled) AppLockState.locked.value = true
         } else {
@@ -94,7 +95,19 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        readShare(intent)
         targetOf(intent)?.let { target = it }
+    }
+
+    /** Photos, videos, files or text shared from another app: Relay asks which chat they go to. */
+    private fun readShare(intent: Intent?) {
+        if (intent == null || !com.talkora.ui.share.IncomingShares.isShare(intent)) return
+        val shared = Intent(intent)
+        lifecycleScope.launch {
+            com.talkora.ui.share.IncomingShares.read(applicationContext, shared)?.let {
+                com.talkora.ui.share.IncomingShares.pending.value = it
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

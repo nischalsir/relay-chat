@@ -370,18 +370,6 @@ fun LoginScreen(
                 ),
             )
             Spacer(Modifier.height(14.dp))
-            com.talkora.ui.phone.PhoneNumberField(
-                draft = phone,
-                onChange = {
-                    phone = it
-                    if (phoneError != null) phoneError = null
-                },
-                supportingText = "Friends who have your number can find you. It isn't shown on your profile.",
-                errorText = phoneError,
-                enabled = !uiState.loading,
-                imeAction = ImeAction.Next,
-            )
-            Spacer(Modifier.height(14.dp))
             SoftPillPasswordField(
                 value = password,
                 onValueChange = {
@@ -526,6 +514,18 @@ fun RegisterScreen(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next,
                 ),
+            )
+            Spacer(Modifier.height(14.dp))
+            com.talkora.ui.phone.PhoneNumberField(
+                draft = phone,
+                onChange = {
+                    phone = it
+                    if (phoneError != null) phoneError = null
+                },
+                supportingText = "Friends who have your number can find you. It isn't shown on your profile.",
+                errorText = phoneError,
+                enabled = !uiState.loading,
+                imeAction = ImeAction.Next,
             )
             Spacer(Modifier.height(14.dp))
             SoftPillPasswordField(

@@ -252,6 +252,14 @@ class ConversationViewModel @Inject constructor(
                 }
             }
         }
+        // Something shared into Relay from another app (Files, Gallery and others), picked for this chat.
+        viewModelScope.launch {
+            com.talkora.ui.share.IncomingShares.picked.collect {
+                val share = com.talkora.ui.share.IncomingShares.take(conversationId) ?: return@collect
+                if (share.media.isNotEmpty()) stageAll(share.media)
+                share.text?.let { text -> localState.update { it.copy(draftText = text) } }
+            }
+        }
         viewModelScope.launch {
             localState.map { it.draftText }.distinctUntilChanged().collect { drafts.setText(conversationId, it) }
         }

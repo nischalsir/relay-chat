@@ -1769,6 +1769,23 @@ private fun AuthenticatedAppShell(
               onOpenRelayChat = { openRelayChat() },
           )
       }
+      // Shared from another app (Files, Gallery and others): pick a chat, and it opens with the share ready to send.
+      val incomingShare by com.talkora.ui.share.IncomingShares.pending.collectAsStateWithLifecycle()
+      incomingShare?.takeIf { !appLocked }?.let { share ->
+          val shareVm: com.talkora.ui.share.ShareTargetsViewModel = hiltViewModel()
+          val shareTargets by shareVm.targets.collectAsStateWithLifecycle()
+          com.talkora.ui.share.ShareToRelaySheet(
+              share = share,
+              chats = shareTargets,
+              onPick = { id ->
+                  com.talkora.ui.share.IncomingShares.pick(id)
+                  callMinimized = true
+                  groupMinimized = true
+                  navController.navigate(Routes.conversation(id.value)) { launchSingleTop = true }
+              },
+              onDismiss = { com.talkora.ui.share.IncomingShares.cancel() },
+          )
+      }
       }
 
         AppLockGate(appLocked, overDialogs = activeCall == null && groupCall == null) {
