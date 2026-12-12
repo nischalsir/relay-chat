@@ -159,10 +159,10 @@ fun GiftShowcase(
                 val shown = fadeInOut(p, 0f, 0.84f, 0.99f)
                 drawRect(Color.Black.copy(alpha = SceneDims[level] * shown))
                 val parts = scene ?: return@Canvas
-                val pose = poseOf(motion, gift.giftId, p, t, size.width, size.height)
+                val pose = scenePoseOf(motion, gift.giftId, p, t, size.width, size.height)
                 val c = Offset(size.width / 2f + pose.x, size.height * GIFT_Y + pose.y)
                 val home = Offset(size.width / 2f, size.height * GIFT_Y)
-                backdrop(motion, gift.giftId, p, t, shown, accent, parts, level)
+                sceneBackdrop(motion, gift.giftId, p, t, shown, accent, parts, level)
                 if (level >= 2) {
                     showcaseRays(home, size.minDimension * 0.8f, p * 200f, accent, shown * (0.25f + 0.08f * level))
                 }
@@ -193,7 +193,7 @@ fun GiftShowcase(
                             alpha = fadeInOut(p, 0f, 0.75f, 1f)
                             return@graphicsLayer
                         }
-                        val pose = poseOf(motion, gift.giftId, p, p * seconds, wPx, hPx)
+                        val pose = scenePoseOf(motion, gift.giftId, p, p * seconds, wPx, hPx)
                         translationX = pose.x
                         translationY = pose.y
                         scaleX = pose.sx
@@ -211,7 +211,7 @@ fun GiftShowcase(
                 val parts = scene ?: return@Canvas
                 val p = progress.value
                 val t = p * seconds
-                val pose = poseOf(motion, gift.giftId, p, t, size.width, size.height)
+                val pose = scenePoseOf(motion, gift.giftId, p, t, size.width, size.height)
                 val c = Offset(size.width / 2f + pose.x, size.height * GIFT_Y + pose.y)
                 front(motion, p, t, c, giftSize.toPx(), accent, parts, level)
                 glyphParticles(motion, p, c, glyphLayouts, parts.glyphMotes, level)
@@ -450,13 +450,13 @@ private fun shakeAmount(motion: GiftMotion, p: Float, level: Int): Float {
 // ---------------------------------------------------------------------------------------------------------------
 // Where the gift is at each moment
 
-private class Pose(val x: Float, val y: Float, val sx: Float, val sy: Float, val rot: Float, val alpha: Float)
+private class ScenePose(val x: Float, val y: Float, val sx: Float, val sy: Float, val rot: Float, val alpha: Float)
 
 /**
  * The gift's position (from its resting place), scale, turn and alpha at [p] (0 to 1, [t] in seconds), for a screen
  * [w] by [h]. Enter is the first 18%, exit the last 18%.
  */
-private fun poseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Float, h: Float): Pose {
+private fun scenePoseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Float, h: Float): ScenePose {
     val enter = seg(p, 0f, 0.18f)
     val exit = seg(p, 0.82f, 1f)
     val fade = (enter * 3f).coerceAtMost(1f) * (1f - exit)
@@ -468,7 +468,7 @@ private fun poseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Fl
                 val inY = (1f - easeOut(enter)) * h * 0.35f
                 val outX = easeIn(exit) * w * 1.1f
                 val outY = -easeIn(exit) * h * 0.5f
-                Pose(inX + outX, inY + outY + sin(t * 3f) * h * 0.008f, 1f, 1f, -4f * exit, fade)
+                ScenePose(inX + outX, inY + outY + sin(t * 3f) * h * 0.008f, 1f, 1f, -4f * exit, fade)
             } else {
                 // Races in from the right, idles with a little bounce, and speeds off to the left.
                 val inX = (1f - easeOut(enter)) * w * 0.95f
@@ -476,7 +476,7 @@ private fun poseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Fl
                 val speed = (1f - enter) * if (enter > 0f) 1f else 0f
                 val stretch = 1f + 0.25f * maxOf(speed, exit)
                 val bob = if (enter >= 1f && exit <= 0f) abs(sin(t * 9f)) * h * -0.006f else 0f
-                Pose(inX + outX, bob, stretch, 1f / stretch.pow(0.5f), 3f * exit - 3f * speed, fade)
+                ScenePose(inX + outX, bob, stretch, 1f / stretch.pow(0.5f), 3f * exit - 3f * speed, fade)
             }
         }
         GiftMotion.LAUNCH -> {
@@ -484,21 +484,21 @@ private fun poseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Fl
             val rumble = if (p in 0.42f..0.70f) sin(t * 70f) * w * 0.008f else 0f
             val blast = seg(p, 0.70f, 1f)
             val up = -easeIn(blast) * h * 1.3f
-            Pose(rumble, rise + up, 1f - 0.08f * blast, 1f + 0.25f * blast, 0f, (enter * 3f).coerceAtMost(1f))
+            ScenePose(rumble, rise + up, 1f - 0.08f * blast, 1f + 0.25f * blast, 0f, (enter * 3f).coerceAtMost(1f))
         }
         GiftMotion.SUNRISE -> {
             val climb = easeOut(seg(p, 0f, 0.42f))
             val s = 0.75f + 0.25f * climb + 0.12f * exit
-            Pose(0f, (1f - climb) * h * 0.35f, s, s, 0f, seg(p, 0f, 0.15f) * (1f - exit))
+            ScenePose(0f, (1f - climb) * h * 0.35f, s, s, 0f, seg(p, 0f, 0.15f) * (1f - exit))
         }
         GiftMotion.BLOOM -> {
             val s = backOut(enter) * (1f + 0.03f * sin(t * 4f)) * (1f + 0.3f * exit)
-            Pose(0f, 0f, s, s, -90f * (1f - easeOut(enter)), fade)
+            ScenePose(0f, 0f, s, s, -90f * (1f - easeOut(enter)), fade)
         }
         GiftMotion.BURST, GiftMotion.FLASH, GiftMotion.FLICKER, GiftMotion.NONE -> {
             val pop = elasticOut(enter)
             val s = pop * (1f - easeIn(exit))
-            Pose(0f, 0f, s, s, 0f, (enter * 4f).coerceAtMost(1f) * (1f - exit * 0.5f))
+            ScenePose(0f, 0f, s, s, 0f, (enter * 4f).coerceAtMost(1f) * (1f - exit * 0.5f))
         }
         GiftMotion.FLOAT -> {
             val inX = -(1f - easeOut(enter)) * w * 0.4f
@@ -506,7 +506,7 @@ private fun poseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Fl
             val driftX = sin(t * 2.2f) * w * 0.07f
             val driftY = cos(t * 1.7f) * h * 0.025f
             val away = -easeIn(exit) * h * 0.6f
-            Pose(inX + driftX, inY + driftY + away, 1f, 1f, sin(t * 2.2f) * 6f, fade)
+            ScenePose(inX + driftX, inY + driftY + away, 1f, 1f, sin(t * 2.2f) * 6f, fade)
         }
         GiftMotion.STOMP -> {
             val land = seg(p, 0.04f, 0.34f)
@@ -514,36 +514,36 @@ private fun poseOf(motion: GiftMotion, giftId: String, p: Float, t: Float, w: Fl
             var squash = 0f
             StompHits.forEach { hit -> squash += 0.22f * exp(-((land - hit) / 0.035f).pow(2)) }
             val leave = easeIn(exit)
-            Pose(0f, drop + leave * h * 0.7f, 1f + squash, 1f - squash, 0f, if (p < 0.04f) 0f else 1f - exit * 0.3f)
+            ScenePose(0f, drop + leave * h * 0.7f, 1f + squash, 1f - squash, 0f, if (p < 0.04f) 0f else 1f - exit * 0.3f)
         }
         GiftMotion.SHINE -> {
             // Spins in like a tossed coin and lands face up.
             val flip = cos(easeOut(enter) * 4f * PIf)
             val s = 0.6f + 0.4f * easeOut(enter)
             val sx = s * maxOf(abs(flip), 0.06f)
-            Pose(0f, (1f - easeOut(enter)) * h * -0.2f, sx * (1f + 0.25f * exit), s * (1f + 0.25f * exit), 0f, fade)
+            ScenePose(0f, (1f - easeOut(enter)) * h * -0.2f, sx * (1f + 0.25f * exit), s * (1f + 0.25f * exit), 0f, fade)
         }
         GiftMotion.GLOW -> {
             val s = (0.85f + 0.15f * easeOut(enter)) * (1f + 0.04f * sin(t * 2.5f)) * (1f + 0.15f * exit)
-            Pose(0f, 0f, s, s, 0f, seg(p, 0f, 0.22f) * (1f - exit))
+            ScenePose(0f, 0f, s, s, 0f, seg(p, 0f, 0.22f) * (1f - exit))
         }
         GiftMotion.BEAT -> {
             val beat = heartbeat(t)
             val s = backOut(enter) * (1f + 0.14f * beat) * (1f - 0.4f * exit)
-            Pose(0f, -easeIn(exit) * h * 0.2f, s, s, 0f, fade)
+            ScenePose(0f, -easeIn(exit) * h * 0.2f, s, s, 0f, fade)
         }
         GiftMotion.STEAM -> {
             val s = backOut(enter) * (1f - 0.3f * exit)
-            Pose(0f, (1f - easeOut(enter)) * h * 0.15f, s, s, sin(t * 5f) * 7f, fade)
+            ScenePose(0f, (1f - easeOut(enter)) * h * 0.15f, s, s, sin(t * 5f) * 7f, fade)
         }
         GiftMotion.WIGGLE -> {
             val jelly = sin(t * 18f) * exp(-((p - 0.18f).coerceAtLeast(0f)) * 6f) * 0.14f
             val s = backOut(enter) * (1f - 0.4f * exit)
-            Pose(0f, 0f, s * (1f + jelly), s * (1f - jelly), sin(t * 6f) * 5f, fade)
+            ScenePose(0f, 0f, s * (1f + jelly), s * (1f - jelly), sin(t * 6f) * 5f, fade)
         }
         GiftMotion.SPIN -> {
             val s = easeOut(enter) * (1f - 0.5f * exit)
-            Pose(0f, 0f, s, s, 720f * (1f - easeOut(enter)) - 360f * easeIn(exit), fade)
+            ScenePose(0f, 0f, s, s, 720f * (1f - easeOut(enter)) - 360f * easeIn(exit), fade)
         }
     }
 }
@@ -655,7 +655,7 @@ private fun glyphsFor(giftId: String, category: GiftCategory?): List<String> = w
 // ---------------------------------------------------------------------------------------------------------------
 // Backdrops, drawn behind everything else in the scene
 
-private fun DrawScope.backdrop(
+private fun DrawScope.sceneBackdrop(
     motion: GiftMotion,
     giftId: String,
     p: Float,
@@ -1063,7 +1063,7 @@ private fun DrawScope.front(
                 if (f > 0f) drawRect(Color.White.copy(alpha = 0.55f * f))
             }
         }
-        GiftMotion.WIGGLE, GiftMotion.FLICKER -> confetti(parts.motes, p, t, accent)
+        GiftMotion.WIGGLE, GiftMotion.FLICKER -> sceneConfetti(parts.motes, p, t, accent)
         GiftMotion.GLOW -> twinkles(parts.motes, t, c, giftPx, level)
         else -> Unit
     }
@@ -1081,7 +1081,7 @@ private fun DrawScope.twinkles(motes: List<Mote>, t: Float, c: Offset, giftPx: F
     }
 }
 
-private fun DrawScope.confetti(motes: List<Mote>, p: Float, t: Float, accent: Color) {
+private fun DrawScope.sceneConfetti(motes: List<Mote>, p: Float, t: Float, accent: Color) {
     val fall = seg(p, 0.10f, 0.95f)
     if (fall <= 0f) return
     motes.forEach { m ->
