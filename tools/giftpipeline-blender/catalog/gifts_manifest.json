@@ -119,6 +119,37 @@
           "loop": false
         }
       }
+    },
+    "heartbeat": {
+      "id": "heartbeat",
+      "display_name": "Heartbeat",
+      "tier": "common",
+      "status": "draft",
+      "module": "gifts.heartbeat",
+      "class": "HeartbeatGiftGenerator",
+      "animations": {
+        "entry": {
+          "frames": [
+            1,
+            37
+          ],
+          "loop": false
+        },
+        "main": {
+          "frames": [
+            1,
+            91
+          ],
+          "loop": true
+        },
+        "exit": {
+          "frames": [
+            1,
+            31
+          ],
+          "loop": false
+        }
+      }
     }
   }
 }
