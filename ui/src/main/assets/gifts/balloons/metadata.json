@@ -9,11 +9,9 @@
  "type": "lottie",
  "art": "gifts/balloons/animation.json",
  "preview": "gifts/balloons/preview.webp",
- "sound": "gifts/balloons/sound.ogg",
  "loop_ms": 3000,
  "duration_ms": 3200,
- "sound_ms": 1800,
  "version": 1,
  "hash": "7c5bef53a8d4456f",
- "license": "Original artwork and sound made for Relay"
+ "license": "Original artwork made for Relay"
 }

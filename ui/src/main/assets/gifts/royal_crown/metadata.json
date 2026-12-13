@@ -9,11 +9,9 @@
  "type": "lottie",
  "art": "gifts/royal_crown/animation.json",
  "preview": "gifts/royal_crown/preview.webp",
- "sound": "gifts/royal_crown/sound.ogg",
  "loop_ms": 3000,
  "duration_ms": 3800,
- "sound_ms": 2600,
  "version": 1,
  "hash": "3c13da93eaa1b0d7",
- "license": "Original artwork and sound made for Relay"
+ "license": "Original artwork made for Relay"
 }

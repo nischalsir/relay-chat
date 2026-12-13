@@ -33,7 +33,7 @@ class GiftManifestTest {
             assertTrue(art.path, art.isFile)
             assertEquals(art.path, g.getString("hash"), sha16(art))
             assertTrue(File(assets, g.getString("preview")).isFile)
-            assertTrue(File(assets, g.getString("sound")).isFile)
+            assertFalse("gifts are silent", g.has("sound"))
             assertTrue(g.getString("type") in setOf("lottie", "glb"))
             assertFalse(g.getString("license").isBlank())
         }

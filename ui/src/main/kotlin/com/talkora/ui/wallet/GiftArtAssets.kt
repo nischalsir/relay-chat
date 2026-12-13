@@ -2,9 +2,6 @@ package com.talkora.ui.wallet
 
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.MediaPlayer
 import android.provider.Settings
 import android.util.Log
 import android.util.LruCache
@@ -33,7 +30,8 @@ import org.json.JSONObject
 enum class GiftArtType { LOTTIE, MODEL }
 
 /**
- * One finished gift from assets/gifts/manifest.json: its art, still picture, sound and how long its show runs.
+ * One finished gift from assets/gifts/manifest.json: its art, still picture and how long its show runs.
+ * Gifts play without sound.
  * The manifest is written by tools/giftart/build.py, which leaves out any gift whose files are missing or fail its
  * checks, and the app checks again that every file is really there before it trusts an entry.
  */
@@ -48,7 +46,6 @@ data class GiftArt(
     val type: GiftArtType,
     val art: String,
     val preview: String,
-    val sound: String?,
     val loopMs: Int,
     val durationMs: Int,
     val version: Int,
@@ -90,14 +87,13 @@ object GiftAssets {
                 type = if (g.optString("type") == "glb") GiftArtType.MODEL else GiftArtType.LOTTIE,
                 art = g.getString("art"),
                 preview = g.getString("preview"),
-                sound = g.optString("sound").takeIf { it.isNotBlank() },
                 loopMs = g.optInt("loop_ms", 3_000),
                 durationMs = g.optInt("duration_ms", 3_000),
                 version = g.optInt("version", 1),
             )
             // Trust an entry only when its art and picture are really in the app.
             if (exists(context, art.art) && exists(context, art.preview)) {
-                out[art.id] = art.copy(sound = art.sound?.takeIf { exists(context, it) })
+                out[art.id] = art
             } else {
                 Log.w(TAG, "gift ${art.id} is in the manifest but its files are missing, so it stays hidden")
             }
@@ -128,30 +124,6 @@ object GiftAssets {
     fun preview(context: Context, art: GiftArt): ImageBitmap? = previews.get(art.preview) ?: runCatching {
         context.assets.open(art.preview).use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
     }.getOrNull()?.also { previews.put(art.preview, it) }
-
-    /** Plays [id]'s sound once if it has one and the phone's ringer is on (not silent or vibrate). */
-    fun playSound(context: Context, id: String) {
-        val path = art(context, id)?.sound ?: return
-        val audio = context.getSystemService(AudioManager::class.java)
-        if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-        runCatching {
-            context.assets.openFd(path).use { fd ->
-                MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build(),
-                    )
-                    setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
-                    setOnCompletionListener { it.release() }
-                    setOnErrorListener { mp, _, _ -> mp.release(); true }
-                    prepare()
-                    start()
-                }
-            }
-        }.onFailure { Log.w(TAG, "gift sound $path didn't play", it) }
-    }
 }
 
 /** True when the person turned animations off in Android's settings (Remove animations / animator scale off). */

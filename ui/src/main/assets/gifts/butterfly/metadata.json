@@ -9,11 +9,9 @@
  "type": "lottie",
  "art": "gifts/butterfly/animation.json",
  "preview": "gifts/butterfly/preview.webp",
- "sound": "gifts/butterfly/sound.ogg",
  "loop_ms": 2000,
  "duration_ms": 2600,
- "sound_ms": 1800,
  "version": 1,
  "hash": "d84132b19108229e",
- "license": "Original artwork and sound made for Relay"
+ "license": "Original artwork made for Relay"
 }

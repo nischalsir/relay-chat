@@ -5,13 +5,13 @@ Builds Relay's finished gifts into the app's assets and checks them.
     python3 tools/giftart/build.py --check    # only checks what is there
 
 For each gift it writes ui/src/main/assets/gifts/<id>/:
-  animation.json (Lottie, 2D gifts) or model.glb (3D gifts), preview.webp, sound.ogg, metadata.json
+  animation.json (Lottie, 2D gifts) or model.glb (3D gifts), preview.webp, metadata.json
 and one gifts/manifest.json listing only gifts whose files all exist and pass the checks. A gift that fails
 is left out of the manifest, so the app never shows it as finished.
 
 Kinds: "lottie" and "glb" are drawn by the scripts here. "blender" takes a model made by the Blender pipeline in
 tools/giftpipeline-blender (its output/<source>/<source>.glb with entry, main and exit clips) and cuts its studio
-preview onto transparency. All art and sound is original, made for Relay, so there is nothing to license.
+preview onto transparency. All art is original, made for Relay, so there is nothing to license.
 """
 import hashlib
 import json
@@ -27,6 +27,8 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 OUT = os.path.join(ROOT, "ui", "src", "main", "assets", "gifts")
 
 VERSION = 1
+# Gifts play silently (your call, Dec 13 2026). Set True to bundle the sounds from sounds.py again.
+SOUND = False
 TIERS = [("basic", 1, 50, "Common"), ("standard", 51, 250, "Uncommon"), ("special", 251, 750, "Rare"),
          ("premium", 751, 1500, "Epic"), ("legendary", 1501, 3000, "Legendary"), ("ultra", 3001, 5000, "Mythic")]
 # How long the full-screen show runs, by tier.
@@ -163,7 +165,8 @@ def build():
             sc.write(os.path.join(d, "model.glb"))
             render(sc, "loop", 0.0, size=256, pitch=18 if gid == "diamond_ring" else 12, bg=None) \
                 .save(os.path.join(d, "preview.webp"), quality=90)
-        sounds.write_ogg(getattr(sounds, gid)(), os.path.join(d, "sound.ogg"))
+        if SOUND:
+            sounds.write_ogg(getattr(sounds, gid)(), os.path.join(d, "sound.ogg"))
     return check(write=True)
 
 
@@ -173,7 +176,9 @@ def check(write=False):
         d = os.path.join(OUT, gid)
         art = os.path.join(d, "animation.json" if kind == "lottie" else "model.glb")
         clips = None
-        files = {"art": art, "preview": os.path.join(d, "preview.webp"), "sound": os.path.join(d, "sound.ogg")}
+        files = {"art": art, "preview": os.path.join(d, "preview.webp")}
+        if SOUND:
+            files["sound"] = os.path.join(d, "sound.ogg")
         try:
             for label, p in files.items():
                 assert os.path.isfile(p) and os.path.getsize(p) > 0, f"{label} file is missing"
@@ -181,7 +186,7 @@ def check(write=False):
                 loop_s = check_lottie(art)
             else:
                 loop_s, clips = check_glb(art, kind)
-            sound_s = check_sound(files["sound"])
+            sound_s = check_sound(files["sound"]) if SOUND else 0
         except AssertionError as e:
             problems.append(f"{gid}: {e}")
             continue
@@ -194,10 +199,13 @@ def check(write=False):
             "id": gid, "name": name, "description": desc, "price": price, "category": category, "tier": tier,
             "rarity": rarity, "type": "lottie" if kind == "lottie" else "glb",
             "art": f"gifts/{gid}/{os.path.basename(art)}",
-            "preview": f"gifts/{gid}/preview.webp", "sound": f"gifts/{gid}/sound.ogg",
-            "loop_ms": int(loop_s * 1000), "duration_ms": show_ms, "sound_ms": int(sound_s * 1000),
-            "version": VERSION, "hash": sha(art), "license": "Original artwork and sound made for Relay",
+            "preview": f"gifts/{gid}/preview.webp",
+            "loop_ms": int(loop_s * 1000), "duration_ms": show_ms,
+            "version": VERSION, "hash": sha(art), "license": "Original artwork made for Relay",
         }
+        if SOUND:
+            meta["sound"] = f"gifts/{gid}/sound.ogg"
+            meta["sound_ms"] = int(sound_s * 1000)
         if clips:
             meta["clips_ms"] = {c: int(clips[c] * 1000) for c in CLIPS}
             meta["source"] = f"tools/giftpipeline-blender (Blender, {BLENDER_SOURCE[gid]})"

@@ -254,14 +254,12 @@ fun GiftMessageBubble(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.clickable {
-            // A tap plays it again: the bubble's own burst, and the full-screen moment (which brings its sound).
+            // A tap plays it again: the bubble's own burst, and the full-screen moment. Gifts are silent.
             // A gift the server says isn't real only bursts in place.
             replays++
             if (!unconfirmed) {
                 val toLabel = if (inGroup && gift.toId != null && gift.toId != GiftChecks.me) gift.toName else null
                 GiftReplay.play(gift, senderLabel, toLabel)
-            } else {
-                GiftAssets.playSound(context, gift.giftId)
             }
         },
     ) {

@@ -73,7 +73,7 @@ import kotlin.random.Random
  * adds glitter and a longer show; Ultra adds a second act with a flash and a screen shake.
  *
  * A banner on the left names who sent it (and, in a group, who it was for), with the gift and a "×N" that counts up.
- * The gift's sound plays once at the start when the ringer is on. A tap anywhere skips to the end. With animations
+ * Gifts are silent. A tap anywhere skips to the end. With animations
  * turned off on the phone it shows the gift and the banner with a short fade instead.
  *
  * All motion is read while drawing, never while composing, so the scene redraws every frame without rebuilding.
@@ -104,15 +104,6 @@ fun GiftShowcase(
         if (!finished.value) {
             finished.value = true
             onDone()
-        }
-    }
-    val context = LocalContext.current
-    // The sound plays once per gift, not again when the screen rotates.
-    val soundPlayed = rememberSaveable(key) { mutableStateOf(false) }
-    LaunchedEffect(key) {
-        if (!soundPlayed.value) {
-            soundPlayed.value = true
-            GiftAssets.playSound(context, gift.giftId)
         }
     }
     val progress = remember(key) { Animatable(0f) }
