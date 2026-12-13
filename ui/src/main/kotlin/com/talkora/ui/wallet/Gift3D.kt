@@ -69,6 +69,29 @@ fun Gift3DView(
     }
 }
 
+/**
+ * Each live 3D gift runs its own renderer, so the chat lets only a few play at once. A gift bubble asks for a slot;
+ * one that gets none shows its picture and starts playing as soon as a slot frees up.
+ */
+internal object Live3DSlots {
+    private const val MAX = 3
+    private val holders = androidx.compose.runtime.mutableStateListOf<Any>()
+
+    /** How many slots are taken; read it to hear when one frees up. */
+    val taken: Int get() = holders.size
+
+    fun take(key: Any): Boolean {
+        if (key in holders) return true
+        if (holders.size >= MAX) return false
+        holders += key
+        return true
+    }
+
+    fun give(key: Any) {
+        holders.remove(key)
+    }
+}
+
 /** Loads Filament's native code once. False when this phone can't run it. */
 internal object Filament3D {
     @Volatile private var state = 0 // 0 not tried, 1 ready, -1 failed

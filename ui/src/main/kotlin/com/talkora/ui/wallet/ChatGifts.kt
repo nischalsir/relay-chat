@@ -263,16 +263,31 @@ fun GiftMessageBubble(
             }
         },
     ) {
+        // 3D gifts play live in the bubble too, a few at a time (see Live3DSlots); vector gifts always play.
+        val slotKey = remember(gift.txId) { Any() }
+        var live3d by remember(gift.txId) { mutableStateOf(false) }
+        androidx.compose.runtime.DisposableEffect(slotKey) {
+            onDispose { Live3DSlots.give(slotKey) }
+        }
+        LaunchedEffect(slotKey) {
+            androidx.compose.runtime.snapshotFlow { Live3DSlots.taken }.collect {
+                if (!live3d) live3d = Live3DSlots.take(slotKey)
+            }
+        }
         Box(contentAlignment = Alignment.TopEnd) {
             // Standard gifts and up burst once when they first show; a tap plays it again.
-            GiftVisual(
-                id = gift.giftId,
-                emoji = gift.emoji,
-                accentHex = gift.accentHex,
-                size = 150.dp,
-                celebrate = tier >= GiftTier.STANDARD || replays > 0,
-                celebrationKey = "${gift.txId}:$replays",
-            )
+            // The key restarts the 3D gift from its entry when it's tapped.
+            androidx.compose.runtime.key(replays) {
+                GiftVisual(
+                    id = gift.giftId,
+                    emoji = gift.emoji,
+                    accentHex = gift.accentHex,
+                    size = 150.dp,
+                    celebrate = tier >= GiftTier.STANDARD || replays > 0,
+                    celebrationKey = "${gift.txId}:$replays",
+                    live3d = live3d,
+                )
+            }
             if (gift.quantity > 1) {
                 Text(
                     text = "×${gift.quantity}",
