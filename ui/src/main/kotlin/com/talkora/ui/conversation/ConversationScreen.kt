@@ -239,6 +239,7 @@ fun ConversationScreen(
     onSendGif: (com.talkora.core.contracts.Gif) -> Unit = {},
     onReplaceDraft: (PendingMediaDraft, Uri) -> Unit = { _, _ -> },
     onSendContact: (String, String) -> Unit,
+    onSendProfile: (displayName: String, username: String) -> Unit = { _, _ -> },
     onOpenOnce: (Message) -> Unit,
     onCloseOnce: () -> Unit,
     onOpenMediaViewer: (Message) -> Unit,
@@ -446,6 +447,7 @@ fun ConversationScreen(
 
     var camera by remember { mutableStateOf<Boolean?>(null) } // true: starts with video
     var showCreatePoll by remember { mutableStateOf(false) }
+    var showShareProfile by remember { mutableStateOf(false) }
 
     // One number the person picks; needs no access to the rest of the contacts.
     val contactPicker = rememberLauncherForActivityResult(PickPhoneNumber) { uri ->
@@ -592,6 +594,7 @@ fun ConversationScreen(
             val gift = com.talkora.ui.wallet.RelayGiftMessage.parse(clean)
             when {
                 RelayPoll.parse(clean) != null -> null
+                RelayProfileCard.parse(clean) != null -> null
                 com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null -> null
                 gift != null -> gift.note?.takeIf { it.isNotBlank() }
                 else -> StoryReplyCodec.displayBody(clean).trim().takeIf { it.isNotEmpty() }
@@ -718,7 +721,8 @@ fun ConversationScreen(
                                 StoryReplyCodec.parse(clean) == null &&
                                     RelayPoll.parse(clean) == null &&
                                     com.talkora.ui.wallet.RelayGiftMessage.parse(clean) == null &&
-                                    com.talkora.ui.wallet.RelayStarSticker.parse(clean) == null
+                                    com.talkora.ui.wallet.RelayStarSticker.parse(clean) == null &&
+                                    RelayProfileCard.parse(clean) == null
                             } != false
                     }?.let { m -> { onClearSelection(); onStartEdit(m) } },
                     onStar = one?.takeIf(passable)?.let { m -> { tools.star(m); onClearSelection() } },
@@ -1408,7 +1412,7 @@ fun ConversationScreen(
                                     onVideo = { panel = ComposerPanel.NONE; camera = true },
                                     onDocument = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("*/*")) },
                                     onAudio = { panel = ComposerPanel.NONE; filePicker.launch(arrayOf("audio/*")) },
-                                    onContact = { panel = ComposerPanel.NONE; runCatching { contactPicker.launch(null) } },
+                                    onContact = { panel = ComposerPanel.NONE; showShareProfile = true },
                                     onLocation = {
                                         panel = ComposerPanel.NONE
                                         val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -1512,6 +1516,19 @@ fun ConversationScreen(
         )
     }
 
+    if (showShareProfile) {
+        ShareProfileSheet(
+            onDismiss = { showShareProfile = false },
+            onPick = { person ->
+                showShareProfile = false
+                onSendProfile(person.displayName, person.username)
+            },
+            onPhoneContact = {
+                showShareProfile = false
+                runCatching { contactPicker.launch(null) }
+            },
+        )
+    }
     if (showCreatePoll) {
         CreatePollSheet(
             onDismiss = { showCreatePoll = false },

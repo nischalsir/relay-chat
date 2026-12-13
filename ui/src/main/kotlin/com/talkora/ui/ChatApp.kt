@@ -1326,6 +1326,7 @@ private fun AuthenticatedAppShell(
                     onSendGif = vm::sendGif,
                     onReplaceDraft = vm::replaceDraft,
                     onSendContact = vm::sendContact,
+                    onSendProfile = vm::sendProfile,
                     onOpenOnce = vm::openOnce,
                     onCloseOnce = vm::closeOnce,
                     onOpenMediaViewer = vm::openMediaViewer,

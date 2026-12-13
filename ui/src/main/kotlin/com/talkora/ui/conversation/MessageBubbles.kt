@@ -222,6 +222,9 @@ fun MessageItemRow(
                 val parsedStarSticker = remember((message.content as? MessageContent.Text)?.text) {
                     (message.content as? MessageContent.Text)?.let { com.talkora.ui.wallet.RelayStarSticker.parse(it.text) }
                 }
+                val parsedProfile = remember((message.content as? MessageContent.Text)?.text) {
+                    (message.content as? MessageContent.Text)?.let { RelayProfileCard.parse(MessageEffect.strip(it.text)) }
+                }
                 val isSpecialVisual = parsedGift != null || parsedStarSticker != null
                 if (groupSender != null) {
                     Surface(
@@ -303,6 +306,13 @@ fun MessageItemRow(
                                         spec = parsedStarSticker,
                                         size = 140.dp,
                                     )
+                                } else if (parsedProfile != null) {
+                                    ProfileCardBubble(
+                                        card = parsedProfile,
+                                        textColor = textColor,
+                                        metaColor = metaColor,
+                                        accent = if (darkBubble) textColor else colors.accent,
+                                    ) { BubbleMeta(message, metaColor, darkBubble) }
                                 } else if (parsedPoll != null) {
                                     PollBubbleCard(
                                         poll = parsedPoll,

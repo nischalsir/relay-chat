@@ -717,7 +717,8 @@ class ConversationViewModel @Inject constructor(
             StoryReplyCodec.parse(clean) != null ||
             RelayPoll.parse(clean) != null ||
             com.talkora.ui.wallet.RelayGiftMessage.parse(clean) != null ||
-            com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null
+            com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null ||
+            RelayProfileCard.parse(clean) != null
         ) return
         localState.update {
             it.copy(
@@ -923,6 +924,17 @@ class ConversationViewModel @Inject constructor(
     fun sendContact(name: String, number: String) {
         act {
             when (val sent = messageRepository.sendText(conversationId, "\uD83D\uDC64 $name\n$number", null)) {
+                is AppResult.Success -> AppResult.Success(Unit)
+                is AppResult.Failure -> sent
+            }
+        }
+    }
+
+    /** Someone's Relay profile as a card in this chat. */
+    fun sendProfile(displayName: String, username: String) {
+        val card = RelayProfileCard.of(displayName, username) ?: return
+        act {
+            when (val sent = messageRepository.sendText(conversationId, card.encode(), null)) {
                 is AppResult.Success -> AppResult.Success(Unit)
                 is AppResult.Failure -> sent
             }
