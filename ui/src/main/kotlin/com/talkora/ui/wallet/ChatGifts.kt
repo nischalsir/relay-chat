@@ -377,7 +377,11 @@ fun GiftPickerSheet(
     val context = LocalContext.current
     val finished = remember { GiftAssets.finishedIds(context) }
     val catalog = remember(gifts, finished) {
-        gifts.ifEmpty { RelayGifts.catalog() }.filter { it.id in finished }.sortedBy { it.stars }
+        // Every gift with finished art in this build. The server's list sets the price and name; a finished gift
+        // the server list leaves out still comes from the app's own catalogue, so a stale list can't empty the panel.
+        val server = gifts.filter { it.id in finished }
+        val local = RelayGifts.catalog().filter { it.id in finished && server.none { s -> s.id == it.id } }
+        (server + local).sortedBy { it.stars }
     }
     val initialSelected = remember(catalog, initialGiftId) {
         initialGiftId?.takeIf { id -> catalog.any { it.id == id } } ?: catalog.firstOrNull()?.id
@@ -452,7 +456,15 @@ fun GiftPickerSheet(
                     color = PanelMuted,
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 8.dp),
+                )
+                val problem = remember { GiftAssets.problem(context) }
+                Text(
+                    text = problem ?: "${finished.size} gifts in this build, ${gifts.size} from the server.",
+                    color = PanelMuted.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 40.dp),
                 )
                 return@Column
             }

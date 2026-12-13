@@ -62,18 +62,20 @@ object GiftAssets {
     private const val MANIFEST = "gifts/manifest.json"
     private const val DEFAULT_IBL = "gifts/studio.ibl"
 
-    private class Catalogue(val gifts: Map<String, GiftArt>, val ibl: String)
+    private class Catalogue(val gifts: Map<String, GiftArt>, val ibl: String, val problem: String? = null)
 
     @Volatile private var catalogue: Catalogue? = null
 
     private fun catalogue(context: Context): Catalogue = catalogue ?: synchronized(this) {
-        catalogue ?: load(context.applicationContext).also { catalogue = it }
+        // A failed load isn't kept, so the next look tries again.
+        catalogue ?: load(context.applicationContext).also { if (it.gifts.isNotEmpty()) catalogue = it }
     }
 
     private fun load(context: Context): Catalogue = runCatching {
         val json = JSONObject(context.assets.open(MANIFEST).bufferedReader().use { it.readText() })
         val list = json.getJSONArray("gifts")
         val out = LinkedHashMap<String, GiftArt>()
+        val missing = ArrayList<String>()
         for (i in 0 until list.length()) {
             val g = list.getJSONObject(i)
             val art = GiftArt(
@@ -96,12 +98,19 @@ object GiftAssets {
                 out[art.id] = art
             } else {
                 Log.w(TAG, "gift ${art.id} is in the manifest but its files are missing, so it stays hidden")
+                missing += art.id
             }
         }
-        Catalogue(out, json.optString("ibl", DEFAULT_IBL))
+        Log.i(TAG, "gift manifest: ${out.size} of ${list.length()} gifts ready")
+        val problem = when {
+            list.length() == 0 -> "The gift list in this build is empty."
+            out.isEmpty() -> "This build lists ${list.length()} gifts but none of their files are in the app."
+            else -> null
+        }
+        Catalogue(out, json.optString("ibl", DEFAULT_IBL), problem)
     }.getOrElse {
         Log.w(TAG, "gift manifest didn't load", it)
-        Catalogue(emptyMap(), DEFAULT_IBL)
+        Catalogue(emptyMap(), DEFAULT_IBL, "This build has no gift list (${it.javaClass.simpleName}).")
     }
 
     private fun exists(context: Context, path: String): Boolean {
@@ -115,6 +124,9 @@ object GiftAssets {
 
     /** Ids of every gift with finished art. */
     fun finishedIds(context: Context): Set<String> = catalogue(context).gifts.keys
+
+    /** Why no gift art loaded, in plain words, or null when it did. Shown in the empty gift panel. */
+    fun problem(context: Context): String? = catalogue(context).problem
 
     fun iblPath(context: Context): String = catalogue(context).ibl
 
