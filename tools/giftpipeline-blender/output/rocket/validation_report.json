@@ -1,0 +1,160 @@
+{
+  "gift_id": "rocket",
+  "tier": "legendary",
+  "glb_path": "C:\\relay-gift-pipeline\\output\\rocket\\rocket.glb",
+  "status": "PASS",
+  "metrics": {
+    "file_size_bytes": 412044,
+    "file_size_kb": 402.4,
+    "triangles": 9470,
+    "meshes": 28,
+    "nodes": 31,
+    "materials": 9,
+    "embedded_textures": 4,
+    "extensions_used": [
+      "KHR_materials_clearcoat",
+      "KHR_materials_emissive_strength"
+    ],
+    "extensions_required": []
+  },
+  "animations": {
+    "entry": {
+      "channels": 44,
+      "samplers": 44,
+      "duration_sec": 2.0
+    },
+    "main": {
+      "channels": 32,
+      "samplers": 32,
+      "duration_sec": 3.0
+    },
+    "exit": {
+      "channels": 44,
+      "samplers": 44,
+      "duration_sec": 1.5
+    }
+  },
+  "materials": [
+    {
+      "name": "Mat_LaunchVapor",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_RocketGold",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_RocketCrimson",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_StarlightGold",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_EngineTitanium",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_PlasmaCore",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_PlasmaOuter",
+      "doubleSided": false,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_RocketHull",
+      "doubleSided": false,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": true,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_CockpitGlass",
+      "doubleSided": false,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    }
+  ],
+  "textures": [
+    {
+      "name": "rocket_flame_albedo",
+      "mimeType": "image/png",
+      "bytes": 14516,
+      "width": 256,
+      "height": 256,
+      "non_blank": true,
+      "unique_sample_bytes": 253,
+      "rgb_range": [
+        3,
+        255
+      ]
+    },
+    {
+      "name": "rocket_hull_albedo",
+      "mimeType": "image/png",
+      "bytes": 4033,
+      "width": 512,
+      "height": 512,
+      "non_blank": true,
+      "unique_sample_bytes": 80,
+      "rgb_range": [
+        17,
+        244
+      ]
+    },
+    {
+      "name": "rocket_hull_roughness",
+      "mimeType": "image/png",
+      "bytes": 21458,
+      "width": 256,
+      "height": 256,
+      "non_blank": true,
+      "unique_sample_bytes": 54,
+      "rgb_range": [
+        28,
+        255
+      ]
+    },
+    {
+      "name": "rocket_glass_albedo",
+      "mimeType": "image/png",
+      "bytes": 41394,
+      "width": 256,
+      "height": 256,
+      "non_blank": true,
+      "unique_sample_bytes": 246,
+      "rgb_range": [
+        10,
+        255
+      ]
+    }
+  ],
+  "warnings": [
+    "24 mesh primitive(s) have no TEXCOORD_0 (OK for untextured parts)."
+  ],
+  "errors": []
+}

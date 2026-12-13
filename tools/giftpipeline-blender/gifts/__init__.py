@@ -1,0 +1,1 @@
+"""Relay 3D virtual gift asset definitions."""

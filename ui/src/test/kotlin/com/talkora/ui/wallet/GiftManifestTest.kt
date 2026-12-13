@@ -19,8 +19,8 @@ class GiftManifestTest {
         MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }.take(16)
 
     @Test
-    fun `ten finished gifts cover every tier`() {
-        assertEquals(10, gifts.size)
+    fun `eleven finished gifts cover every tier`() {
+        assertEquals(11, gifts.size)
         assertEquals(GiftTier.entries.map { it.key }.toSet(), gifts.map { it.getString("tier") }.toSet())
         assertEquals(gifts.size, gifts.map { it.getString("id") }.toSet().size)
     }
@@ -49,6 +49,27 @@ class GiftManifestTest {
             assertEquals(id, known.stars, g.getLong("price"))
             assertEquals(id, GiftTier.of(g.getLong("price")).key, g.getString("tier"))
             assertEquals(id, known.category.key, g.getString("category"))
+        }
+    }
+
+    /** The JSON chunk of a binary glTF file. */
+    private fun glbJson(f: File): JSONObject {
+        val b = java.nio.ByteBuffer.wrap(f.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0x46546C67, b.getInt(0)) // "glTF"
+        val length = b.getInt(12)
+        return JSONObject(String(f.readBytes(), 20, length, Charsets.UTF_8))
+    }
+
+    @Test
+    fun `blender models have entry, main and exit clips`() {
+        val withClips = gifts.filter { it.has("clips_ms") }
+        assertEquals(setOf("blooming_rose", "moon_rocket", "crown_jewels"), withClips.map { it.getString("id") }.toSet())
+        withClips.forEach { g ->
+            val anims = glbJson(File(assets, g.getString("art"))).getJSONArray("animations")
+            val names = (0 until anims.length()).map { anims.getJSONObject(it).optString("name") }.toSet()
+            assertTrue(g.getString("id"), names.containsAll(listOf("entry", "main", "exit")))
+            val clips = g.getJSONObject("clips_ms")
+            assertTrue(g.getLong("duration_ms") >= clips.getLong("entry") + clips.getLong("main") + clips.getLong("exit"))
         }
     }
 

@@ -1,19 +1,25 @@
 {
  "id": "blooming_rose",
  "name": "Blooming Rose",
- "description": "A red rose that sways and lets a petal fall.",
+ "description": "A 3D velvet rose that grows in, sways and sparkles.",
  "price": 50,
  "category": "love",
  "tier": "basic",
  "rarity": "Common",
- "type": "lottie",
- "art": "gifts/blooming_rose/animation.json",
+ "type": "glb",
+ "art": "gifts/blooming_rose/model.glb",
  "preview": "gifts/blooming_rose/preview.webp",
  "sound": "gifts/blooming_rose/sound.ogg",
- "loop_ms": 3000,
- "duration_ms": 2600,
+ "loop_ms": 3033,
+ "duration_ms": 5300,
  "sound_ms": 2600,
  "version": 1,
- "hash": "ac4cd15a27452e8c",
- "license": "Original artwork and sound made for Relay"
+ "hash": "8eaad9d458f00f04",
+ "license": "Original artwork and sound made for Relay",
+ "clips_ms": {
+  "entry": 1233,
+  "main": 3033,
+  "exit": 1033
+ },
+ "source": "tools/giftpipeline-blender (Blender, rose)"
 }

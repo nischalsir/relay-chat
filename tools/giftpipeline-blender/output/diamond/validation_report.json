@@ -1,0 +1,112 @@
+{
+  "gift_id": "diamond",
+  "tier": "premium",
+  "glb_path": "C:\\relay-gift-pipeline\\output\\diamond\\diamond.glb",
+  "status": "PASS",
+  "metrics": {
+    "file_size_bytes": 469256,
+    "file_size_kb": 458.3,
+    "triangles": 1184,
+    "meshes": 17,
+    "nodes": 19,
+    "materials": 4,
+    "embedded_textures": 3,
+    "extensions_used": [
+      "KHR_materials_clearcoat",
+      "KHR_materials_emissive_strength"
+    ],
+    "extensions_required": []
+  },
+  "animations": {
+    "entry": {
+      "channels": 26,
+      "samplers": 26,
+      "duration_sec": 1.5
+    },
+    "main": {
+      "channels": 40,
+      "samplers": 40,
+      "duration_sec": 3.0
+    },
+    "exit": {
+      "channels": 34,
+      "samplers": 34,
+      "duration_sec": 1.2
+    }
+  },
+  "materials": [
+    {
+      "name": "Mat_PrismShard",
+      "doubleSided": true,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_PlatinumHalo",
+      "doubleSided": false,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_BrilliantDiamond",
+      "doubleSided": true,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": true,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_IceSparkle",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    }
+  ],
+  "textures": [
+    {
+      "name": "diamond_prism_albedo",
+      "mimeType": "image/png",
+      "bytes": 256781,
+      "width": 512,
+      "height": 512,
+      "non_blank": true,
+      "unique_sample_bytes": 232,
+      "rgb_range": [
+        23,
+        255
+      ]
+    },
+    {
+      "name": "platinum_ring_albedo",
+      "mimeType": "image/png",
+      "bytes": 17617,
+      "width": 256,
+      "height": 256,
+      "non_blank": true,
+      "unique_sample_bytes": 47,
+      "rgb_range": [
+        209,
+        255
+      ]
+    },
+    {
+      "name": "diamond_roughness",
+      "mimeType": "image/png",
+      "bytes": 19784,
+      "width": 256,
+      "height": 256,
+      "non_blank": true,
+      "unique_sample_bytes": 28,
+      "rgb_range": [
+        10,
+        255
+      ]
+    }
+  ],
+  "warnings": [
+    "8 mesh primitive(s) have no TEXCOORD_0 (OK for untextured parts)."
+  ],
+  "errors": []
+}

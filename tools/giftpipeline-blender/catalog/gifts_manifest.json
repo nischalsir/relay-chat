@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0.0",
+  "fps": 30,
+  "required_animations": [
+    "entry",
+    "main",
+    "exit"
+  ],
+  "tier_budgets": {
+    "common": {
+      "max_triangles": 8000,
+      "max_file_size_bytes": 1572864,
+      "max_texture_size": 512,
+      "max_materials": 6
+    },
+    "premium": {
+      "max_triangles": 15000,
+      "max_file_size_bytes": 2621440,
+      "max_texture_size": 1024,
+      "max_materials": 8
+    },
+    "legendary": {
+      "max_triangles": 25000,
+      "max_file_size_bytes": 4194304,
+      "max_texture_size": 1024,
+      "max_materials": 12
+    }
+  },
+  "gifts": {
+    "rose": {
+      "id": "rose",
+      "display_name": "Velvet Rose",
+      "tier": "common",
+      "status": "verified",
+      "module": "gifts.rose",
+      "class": "RoseGiftGenerator",
+      "animations": {
+        "entry": {
+          "frames": [
+            1,
+            37
+          ],
+          "loop": false
+        },
+        "main": {
+          "frames": [
+            1,
+            91
+          ],
+          "loop": true
+        },
+        "exit": {
+          "frames": [
+            1,
+            31
+          ],
+          "loop": false
+        }
+      }
+    },
+    "diamond": {
+      "id": "diamond",
+      "display_name": "Radiant Diamond",
+      "tier": "premium",
+      "status": "verified",
+      "module": "gifts.diamond",
+      "class": "DiamondGiftGenerator",
+      "animations": {
+        "entry": {
+          "frames": [
+            1,
+            46
+          ],
+          "loop": false
+        },
+        "main": {
+          "frames": [
+            1,
+            91
+          ],
+          "loop": true
+        },
+        "exit": {
+          "frames": [
+            1,
+            37
+          ],
+          "loop": false
+        }
+      }
+    },
+    "rocket": {
+      "id": "rocket",
+      "display_name": "Starlight Rocket",
+      "tier": "legendary",
+      "status": "verified",
+      "module": "gifts.rocket",
+      "class": "RocketGiftGenerator",
+      "animations": {
+        "entry": {
+          "frames": [
+            1,
+            61
+          ],
+          "loop": false
+        },
+        "main": {
+          "frames": [
+            1,
+            91
+          ],
+          "loop": true
+        },
+        "exit": {
+          "frames": [
+            1,
+            46
+          ],
+          "loop": false
+        }
+      }
+    }
+  }
+}

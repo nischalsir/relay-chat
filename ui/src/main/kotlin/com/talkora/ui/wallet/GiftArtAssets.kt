@@ -201,7 +201,14 @@ fun GiftPreviewImage(art: GiftArt, size: Dp, modifier: Modifier = Modifier) {
  * With [still] (thumbnails, or animations turned off on the phone) both show their first frame.
  */
 @Composable
-fun FinishedGift(art: GiftArt, size: Dp, modifier: Modifier = Modifier, still: Boolean = false, live3d: Boolean = false) {
+fun FinishedGift(
+    art: GiftArt,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    still: Boolean = false,
+    live3d: Boolean = false,
+    endAfterMs: Long = 0L,
+) {
     when (art.type) {
         GiftArtType.LOTTIE -> LottieGift(path = art.art, size = size, modifier = modifier, still = still)
         GiftArtType.MODEL -> {
@@ -212,6 +219,7 @@ fun FinishedGift(art: GiftArt, size: Dp, modifier: Modifier = Modifier, still: B
                         modelPath = art.art,
                         modifier = Modifier.size(size),
                         playing = !still,
+                        endAfterMs = endAfterMs,
                         onFailed = { failed = true },
                     )
                 }

@@ -36,8 +36,9 @@ import java.nio.ByteOrder
  * (Apache 2.0) renderer, over a see-through background so the chat or the gift scene shows behind it.
  *
  * Each view has its own small renderer that starts when the view appears and is torn down when it leaves, so only
- * the 3D gifts on screen use the GPU. The model plays its own built-in animation on a loop; with [playing] false it
- * holds its first pose. If the phone can't start the renderer, [onFailed] runs once so the caller can show the
+ * the 3D gifts on screen use the GPU. A model with clips named entry, main and exit plays entry once, then loops
+ * main, and plays exit so it ends [endAfterMs] after it started (0 = never ends). A model with other clips loops its
+ * first one. With [playing] false it holds a resting pose. If the phone can't start the renderer, [onFailed] runs once so the caller can show the
  * gift's still picture instead.
  */
 @Composable
@@ -45,6 +46,7 @@ fun Gift3DView(
     modelPath: String,
     modifier: Modifier = Modifier,
     playing: Boolean = true,
+    endAfterMs: Long = 0L,
     onFailed: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -54,7 +56,7 @@ fun Gift3DView(
         factory = { ctx ->
             TextureView(ctx).also { tv ->
                 tv.isOpaque = false
-                holder[0] = GiftModelRenderer.start(ctx, modelPath, tv, onFailed)
+                holder[0] = GiftModelRenderer.start(ctx, modelPath, tv, endAfterMs, onFailed)
             }
         },
         update = { holder[0]?.playing = playing },
@@ -120,6 +122,7 @@ internal class GiftModelRenderer private constructor(
     private val context: Context,
     private val modelPath: String,
     textureView: TextureView,
+    private val endAfterMs: Long,
 ) : Choreographer.FrameCallback {
     private val engine: Engine = Engine.create()
     private val renderer: Renderer = engine.createRenderer()
@@ -138,6 +141,10 @@ internal class GiftModelRenderer private constructor(
     private var indirect: IndirectLight? = null
     private var startNanos = 0L
     private var released = false
+    private var clips: Clips? = null
+
+    /** Which built-in animation plays when; -1 where the model has none. */
+    private class Clips(val entry: Int, val main: Int, val exit: Int, val entryS: Float, val mainS: Float, val exitS: Float)
 
     @Volatile var playing = true
 
@@ -247,9 +254,10 @@ internal class GiftModelRenderer private constructor(
         if (!uiHelper.isReadyToRender) return
         asset?.instance?.animator?.let { animator ->
             if (animator.animationCount > 0) {
-                val length = animator.getAnimationDuration(0).coerceAtLeast(0.001f)
-                val seconds = if (playing) ((frameTimeNanos - startNanos) / 1_000_000_000.0).toFloat() % length else 0f
-                animator.applyAnimation(0, seconds)
+                val c = clips ?: clipsOf(animator).also { clips = it }
+                val t = if (playing) ((frameTimeNanos - startNanos) / 1_000_000_000.0).toFloat() else -1f
+                val (index, at) = pick(c, t)
+                animator.applyAnimation(index, at)
                 animator.updateBoneMatrices()
             }
         }
@@ -258,6 +266,26 @@ internal class GiftModelRenderer private constructor(
             renderer.render(view)
             renderer.endFrame()
         }
+    }
+
+    private fun clipsOf(animator: com.google.android.filament.gltfio.Animator): Clips {
+        val names = (0 until animator.animationCount).map { animator.getAnimationName(it)?.lowercase().orEmpty() }
+        fun find(name: String) = names.indexOf(name)
+        val main = find("main").takeIf { it >= 0 } ?: 0
+        val entry = find("entry")
+        val exit = find("exit")
+        fun length(i: Int) = if (i < 0) 0f else animator.getAnimationDuration(i).coerceAtLeast(0.001f)
+        return Clips(entry, main, exit, length(entry), length(main), length(exit))
+    }
+
+    /** The clip and time to show [t] seconds in; a negative [t] means paused, which shows main's first pose. */
+    private fun pick(c: Clips, t: Float): Pair<Int, Float> {
+        if (t < 0f) return c.main to 0f
+        val end = endAfterMs / 1000f
+        if (c.exit >= 0 && end > 0f && t >= end - c.exitS) return c.exit to (t - (end - c.exitS)).coerceIn(0f, c.exitS)
+        if (c.entry >= 0 && t < c.entryS) return c.entry to t
+        val sinceMain = t - (if (c.entry >= 0) c.entryS else 0f)
+        return c.main to sinceMain % c.mainS
     }
 
     fun release() {
@@ -290,12 +318,18 @@ internal class GiftModelRenderer private constructor(
 
     companion object {
         /** Starts a renderer on [view], or returns null (and calls [onFailed]) when 3D can't run here. */
-        fun start(context: Context, modelPath: String, view: TextureView, onFailed: () -> Unit): GiftModelRenderer? {
+        fun start(
+            context: Context,
+            modelPath: String,
+            view: TextureView,
+            endAfterMs: Long,
+            onFailed: () -> Unit,
+        ): GiftModelRenderer? {
             if (!Filament3D.ready()) {
                 onFailed()
                 return null
             }
-            return runCatching { GiftModelRenderer(context.applicationContext, modelPath, view) }
+            return runCatching { GiftModelRenderer(context.applicationContext, modelPath, view, endAfterMs) }
                 .onFailure { Log.w("RelayGifts", "3D gift $modelPath didn't start", it); onFailed() }
                 .getOrNull()
         }

@@ -153,6 +153,18 @@ def diamond_ring():
     return tr
 
 
+def crown_jewels():
+    """A low royal chord, then a cascade of glassy chimes as the diamond turns in its ring of light."""
+    sec = 4.4; t = t_axis(sec); tr = np.zeros(len(t))
+    chord = sum(np.sin(2 * np.pi * note(n) * t) for n in (43, 50, 55, 59, 62))
+    tr += 0.08 * chord * env_adsr(len(t), 0.4, 0.6, 0.7, 1.6)
+    glass = ((1, 1), (2.32, 0.5), (4.25, 0.3), (6.63, 0.15))
+    for k, n in enumerate([84, 88, 91, 96, 100, 103, 108]):
+        place(tr, 0.2 * bell(note(n), 1.8, 3.0, glass), 0.35 + k * 0.13)
+    sparkle_run(tr, 1.6, [103, 107, 110, 115, 110, 107, 103], step=0.08, level=0.08, decay=7)
+    return tr
+
+
 def sports_car():
     sec = 2.6; t = t_axis(sec)
     rpm = np.interp(t, [0, 0.3, 0.9, 1.2, 2.0, 2.6], [45, 40, 150, 110, 180, 60])

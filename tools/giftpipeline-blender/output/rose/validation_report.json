@@ -1,0 +1,119 @@
+{
+  "gift_id": "rose",
+  "tier": "common",
+  "glb_path": "C:\\relay-gift-pipeline\\output\\rose\\rose.glb",
+  "status": "PASS",
+  "metrics": {
+    "file_size_bytes": 545124,
+    "file_size_kb": 532.3,
+    "triangles": 5828,
+    "meshes": 41,
+    "nodes": 43,
+    "materials": 5,
+    "embedded_textures": 3,
+    "extensions_used": [
+      "KHR_materials_clearcoat",
+      "KHR_materials_emissive_strength"
+    ],
+    "extensions_required": []
+  },
+  "animations": {
+    "entry": {
+      "channels": 41,
+      "samplers": 41,
+      "duration_sec": 1.2
+    },
+    "main": {
+      "channels": 46,
+      "samplers": 46,
+      "duration_sec": 3.0
+    },
+    "exit": {
+      "channels": 41,
+      "samplers": 41,
+      "duration_sec": 1.0
+    }
+  },
+  "materials": [
+    {
+      "name": "Mat_RosePetal",
+      "doubleSided": true,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": true,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_Dewdrop",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_RoseFoliage",
+      "doubleSided": true,
+      "hasBaseColorTexture": true,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    },
+    {
+      "name": "Mat_GoldSparkle",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": true
+    },
+    {
+      "name": "Mat_RoseStem",
+      "doubleSided": false,
+      "hasBaseColorTexture": false,
+      "hasMetallicRoughnessTexture": false,
+      "hasEmissive": false
+    }
+  ],
+  "textures": [
+    {
+      "name": "rose_petal_albedo",
+      "mimeType": "image/png",
+      "bytes": 114988,
+      "width": 512,
+      "height": 512,
+      "non_blank": true,
+      "unique_sample_bytes": 252,
+      "rgb_range": [
+        4,
+        255
+      ]
+    },
+    {
+      "name": "rose_petal_roughness",
+      "mimeType": "image/png",
+      "bytes": 26326,
+      "width": 256,
+      "height": 256,
+      "non_blank": true,
+      "unique_sample_bytes": 53,
+      "rgb_range": [
+        153,
+        255
+      ]
+    },
+    {
+      "name": "rose_foliage_albedo",
+      "mimeType": "image/png",
+      "bytes": 113129,
+      "width": 512,
+      "height": 512,
+      "non_blank": true,
+      "unique_sample_bytes": 103,
+      "rgb_range": [
+        23,
+        126
+      ]
+    }
+  ],
+  "warnings": [
+    "11 mesh primitive(s) have no TEXCOORD_0 (OK for untextured parts)."
+  ],
+  "errors": []
+}

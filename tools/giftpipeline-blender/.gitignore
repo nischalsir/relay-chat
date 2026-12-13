@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.blend1
+dist/
+.env
+local.properties
+*.keystore
+*.jks

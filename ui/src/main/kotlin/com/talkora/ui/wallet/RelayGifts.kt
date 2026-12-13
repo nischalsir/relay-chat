@@ -183,10 +183,14 @@ fun GiftVisual(
     thumbnail: Boolean = false,
     artKey: String? = null,
     live3d: Boolean = false,
+    endAfterMs: Long = 0L,
 ) {
     val art = rememberGiftArt(id)
     if (art != null) {
-        FinishedGift(art = art, size = size, modifier = modifier, still = thumbnail || rememberReducedMotion(), live3d = live3d && !thumbnail)
+        FinishedGift(
+            art = art, size = size, modifier = modifier, still = thumbnail || rememberReducedMotion(),
+            live3d = live3d && !thumbnail, endAfterMs = endAfterMs,
+        )
         return
     }
     val accent = remember(id, accentHex) {

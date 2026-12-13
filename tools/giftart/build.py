@@ -7,8 +7,11 @@ Builds Relay's finished gifts into the app's assets and checks them.
 For each gift it writes ui/src/main/assets/gifts/<id>/:
   animation.json (Lottie, 2D gifts) or model.glb (3D gifts), preview.webp, sound.ogg, metadata.json
 and one gifts/manifest.json listing only gifts whose files all exist and pass the checks. A gift that fails
-is left out of the manifest, so the app never shows it as finished. All art and sound here is original,
-made by these scripts, so there is nothing to license.
+is left out of the manifest, so the app never shows it as finished.
+
+Kinds: "lottie" and "glb" are drawn by the scripts here. "blender" takes a model made by the Blender pipeline in
+tools/giftpipeline-blender (its output/<source>/<source>.glb with entry, main and exit clips) and cuts its studio
+preview onto transparency. All art and sound is original, made for Relay, so there is nothing to license.
 """
 import hashlib
 import json
@@ -29,18 +32,24 @@ TIERS = [("basic", 1, 50, "Common"), ("standard", 51, 250, "Uncommon"), ("specia
 # How long the full-screen show runs, by tier.
 SHOW_MS = {"basic": 2600, "standard": 3200, "special": 3800, "premium": 4800, "legendary": 6500, "ultra": 6500}
 
+# Models from the Blender pipeline, by gift id.
+BLENDER = os.path.join(ROOT, "tools", "giftpipeline-blender", "output")
+BLENDER_SOURCE = {"blooming_rose": "rose", "moon_rocket": "rocket", "crown_jewels": "diamond"}
+CLIPS = ("entry", "main", "exit")
+
 # id, name, price, category, kind, description
 GIFTS = [
     ("little_heart", "Little Heart", 1, "love", "lottie", "A heart that beats twice, just for them."),
     ("butterfly", "Butterfly", 10, "nature", "lottie", "A butterfly that flutters across the chat."),
-    ("blooming_rose", "Blooming Rose", 50, "love", "lottie", "A red rose that sways and lets a petal fall."),
+    ("blooming_rose", "Blooming Rose", 50, "love", "blender", "A 3D velvet rose that grows in, sways and sparkles."),
     ("balloons", "Balloons", 99, "celebration", "lottie", "Three glossy balloons bobbing on their strings."),
     ("party_cake", "Party Cake", 199, "celebration", "lottie", "A two-tier cake with flickering candles."),
     ("royal_crown", "Royal Crown", 499, "luxury", "lottie", "A jewelled gold crown with a sweep of light."),
     ("diamond_ring", "Diamond Ring", 999, "love", "glb", "A 3D gold ring with a brilliant-cut diamond."),
     ("sports_car", "Sports Car", 1499, "luxury", "glb", "A 3D red sports car with its wheels spinning."),
-    ("moon_rocket", "Moon Rocket", 1999, "fantasy", "glb", "A 3D rocket that blasts off for the moon."),
+    ("moon_rocket", "Moon Rocket", 1999, "fantasy", "blender", "A 3D rocket in a gold ring that lifts off in smoke."),
     ("milky_way", "Milky Way", 5000, "fantasy", "lottie", "A whole galaxy, slowly turning."),
+    ("crown_jewels", "Crown Jewels", 5000, "luxury", "blender", "A 3D brilliant diamond circled by a ring of light."),
 ]
 
 
@@ -88,7 +97,8 @@ def check_lottie(path):
     return (total - 1) / a.lottie_animation_get_framerate()
 
 
-def check_glb(path):
+def glb_clips(path):
+    """Each animation's length in seconds, by name."""
     import pygltflib
     g = pygltflib.GLTF2().load_binary(path)
     assert g.meshes, "no meshes"
@@ -96,9 +106,21 @@ def check_glb(path):
     blob = g.binary_blob()
     for acc in g.accessors:
         bv = g.bufferViews[acc.bufferView]
-        assert bv.byteOffset + bv.byteLength <= len(blob), "buffer view runs past the data"
-    times = [max(g.accessors[s.input].max) for s in g.animations[0].samplers]
-    return max(times)
+        assert (bv.byteOffset or 0) + bv.byteLength <= len(blob), "buffer view runs past the data"
+    for img in g.images:
+        assert img.bufferView is not None, "an image isn't packed inside the file"
+    assert not g.extensionsRequired, f"needs extensions {g.extensionsRequired}"
+    return {(a.name or f"clip{i}").lower(): max(max(g.accessors[s.input].max) for s in a.samplers)
+            for i, a in enumerate(g.animations)}
+
+
+def check_glb(path, kind="glb"):
+    clips = glb_clips(path)
+    if kind == "blender":
+        missing = [c for c in CLIPS if c not in clips]
+        assert not missing, f"missing clips {missing}"
+        return clips["main"], clips
+    return max(clips[next(iter(clips))], 0), None
 
 
 def check_sound(path):
@@ -132,6 +154,11 @@ def build():
                 json.dump(_round(comp.json()), f, separators=(",", ":"))
             a = LottieAnimation.from_file(path)
             a.render_pillow_frame(frame_num=0, width=256, height=256).save(os.path.join(d, "preview.webp"), quality=90)
+        elif kind == "blender":
+            from keyout import key_out
+            src = os.path.join(BLENDER, BLENDER_SOURCE[gid])
+            shutil.copyfile(os.path.join(src, f"{BLENDER_SOURCE[gid]}.glb"), os.path.join(d, "model.glb"))
+            key_out(os.path.join(src, "preview_main.png")).save(os.path.join(d, "preview.webp"), quality=90)
         else:
             sc = getattr(models, gid)()
             sc.write(os.path.join(d, "model.glb"))
@@ -146,23 +173,35 @@ def check(write=False):
     for gid, name, price, category, kind, desc in GIFTS:
         d = os.path.join(OUT, gid)
         art = os.path.join(d, "animation.json" if kind == "lottie" else "model.glb")
+        clips = None
         files = {"art": art, "preview": os.path.join(d, "preview.webp"), "sound": os.path.join(d, "sound.ogg")}
         try:
             for label, p in files.items():
                 assert os.path.isfile(p) and os.path.getsize(p) > 0, f"{label} file is missing"
-            loop_s = check_lottie(art) if kind == "lottie" else check_glb(art)
+            if kind == "lottie":
+                loop_s = check_lottie(art)
+            else:
+                loop_s, clips = check_glb(art, kind)
             sound_s = check_sound(files["sound"])
         except AssertionError as e:
             problems.append(f"{gid}: {e}")
             continue
         tier, rarity = tier_of(price)
+        show_ms = SHOW_MS[tier]
+        if clips:
+            # Long enough for the model to come in, loop once and leave.
+            show_ms = max(show_ms, int(sum(clips[c] for c in CLIPS) * 1000))
         meta = {
             "id": gid, "name": name, "description": desc, "price": price, "category": category, "tier": tier,
-            "rarity": rarity, "type": kind, "art": f"gifts/{gid}/{os.path.basename(art)}",
+            "rarity": rarity, "type": "lottie" if kind == "lottie" else "glb",
+            "art": f"gifts/{gid}/{os.path.basename(art)}",
             "preview": f"gifts/{gid}/preview.webp", "sound": f"gifts/{gid}/sound.ogg",
-            "loop_ms": int(loop_s * 1000), "duration_ms": SHOW_MS[tier], "sound_ms": int(sound_s * 1000),
+            "loop_ms": int(loop_s * 1000), "duration_ms": show_ms, "sound_ms": int(sound_s * 1000),
             "version": VERSION, "hash": sha(art), "license": "Original artwork and sound made for Relay",
         }
+        if clips:
+            meta["clips_ms"] = {c: int(clips[c] * 1000) for c in CLIPS}
+            meta["source"] = f"tools/giftpipeline-blender (Blender, {BLENDER_SOURCE[gid]})"
         if write:
             with open(os.path.join(d, "metadata.json"), "w") as f:
                 json.dump(meta, f, indent=1)
