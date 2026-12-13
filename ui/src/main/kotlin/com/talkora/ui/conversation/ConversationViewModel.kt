@@ -102,6 +102,10 @@ data class ConversationUiState(
     val page: MessagePage = MessagePage(emptyList(), hasMore = false, loadingMore = false, error = null),
     val allConversations: List<ConversationSummary> = emptyList(),
     val gallery: List<Message> = emptyList(),
+    /** Text messages with a web address, newest first, for the details page. */
+    val sharedLinks: List<Message> = emptyList(),
+    /** Documents shared in the chat, newest first. */
+    val sharedFiles: List<Message> = emptyList(),
     val isBlocked: Boolean = false,
     val recorderState: RecorderState = RecorderState.Idle,
     val playbackState: PlaybackState = PlaybackState(null, false, false, 0, 0, 1f, null),
@@ -336,10 +340,14 @@ class ConversationViewModel @Inject constructor(
         messageRepository.observe(conversationId),
         presenceRepository.observeTyping(conversationId),
         forwardInboxFlow,
-        messageRepository.observeGallery(conversationId),
+        combine(
+            messageRepository.observeGallery(conversationId),
+            messageRepository.observeSharedLinks(conversationId),
+            messageRepository.observeSharedFiles(conversationId),
+        ) { gallery, links, files -> SharedBundle(gallery, links, files) },
         profileRepository.observeBlocked(),
-    ) { page, typing, inbox, gallery, blocked ->
-        ThreadBundle(page, typing, inbox, gallery, blocked.map { it.id }.toSet())
+    ) { page, typing, inbox, shared, blocked ->
+        ThreadBundle(page, typing, inbox, shared.gallery, shared.links, shared.files, blocked.map { it.id }.toSet())
     }
 
     val uiState: StateFlow<ConversationUiState> = combine(
@@ -385,6 +393,8 @@ class ConversationViewModel @Inject constructor(
             page = mergedPage,
             allConversations = thread.inbox,
             gallery = thread.gallery,
+            sharedLinks = thread.sharedLinks,
+            sharedFiles = thread.sharedFiles,
             isBlocked = peerId != null && peerId in thread.blockedIds,
             recorderState = recorder,
             playbackState = playback,
@@ -428,7 +438,15 @@ class ConversationViewModel @Inject constructor(
         val typing: List<UserId>,
         val inbox: List<ConversationSummary>,
         val gallery: List<Message>,
+        val sharedLinks: List<Message>,
+        val sharedFiles: List<Message>,
         val blockedIds: Set<UserId>,
+    )
+
+    private data class SharedBundle(
+        val gallery: List<Message>,
+        val links: List<Message>,
+        val files: List<Message>,
     )
 
     fun onDraftChange(text: String) {

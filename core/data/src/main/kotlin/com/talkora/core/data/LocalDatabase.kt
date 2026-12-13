@@ -301,6 +301,14 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversation AND type IN ('image', 'video') AND state = 0 AND unsent = 0 AND hidden = 0 AND media NOT LIKE '%\"once\":true%' AND media NOT LIKE '%\"sticker\":true%' ORDER BY seq DESC LIMIT 300")
     fun gallery(conversation: String): Flow<List<MessageRow>>
 
+    /** Documents shared in this chat, newest first, for the chat's details page. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND type = 'file' AND state = 0 AND unsent = 0 AND hidden = 0 AND media NOT LIKE '%\"once\":true%' ORDER BY seq DESC LIMIT 300")
+    fun sharedFiles(conversation: String): Flow<List<MessageRow>>
+
+    /** Text messages with a web address in them, newest first. Text is readable here because the phone keeps it decrypted. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND type = 'text' AND state = 0 AND unsent = 0 AND hidden = 0 AND (text LIKE '%http://%' OR text LIKE '%https://%' OR text LIKE '%www.%') ORDER BY seq DESC LIMIT 300")
+    fun sharedLinks(conversation: String): Flow<List<MessageRow>>
+
     @Query("SELECT * FROM messages WHERE state != 0 ORDER BY sentAt")
     fun waiting(): Flow<List<MessageRow>>
 

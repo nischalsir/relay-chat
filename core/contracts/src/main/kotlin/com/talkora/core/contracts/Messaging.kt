@@ -250,6 +250,10 @@ interface MessageRepository {
     /** At least two letters. Newest first, at most 50. */
     suspend fun search(id: ConversationId, words: String): AppResult<List<Message>>
     fun observeGallery(id: ConversationId): Flow<List<Message>>
+    /** Documents shared in the chat, newest first. */
+    fun observeSharedFiles(id: ConversationId): Flow<List<Message>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    /** Text messages that hold a web address, newest first. */
+    fun observeSharedLinks(id: ConversationId): Flow<List<Message>> = kotlinx.coroutines.flow.flowOf(emptyList())
 }
 
 sealed interface Presence {

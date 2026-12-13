@@ -745,6 +745,18 @@ internal class SupabaseMessageRepository(
             rows.map { toMessage(it, conversation, emptyMap(), names) }
         }.distinctUntilChanged()
 
+    override fun observeSharedFiles(id: ConversationId): Flow<List<Message>> =
+        combine(dao.sharedFiles(id.value), dao.observeConversation(id.value), dao.people()) { rows, conversation, people ->
+            val names = people.associate { it.id to it.name }
+            rows.map { toMessage(it, conversation, emptyMap(), names) }
+        }.distinctUntilChanged()
+
+    override fun observeSharedLinks(id: ConversationId): Flow<List<Message>> =
+        combine(dao.sharedLinks(id.value), dao.observeConversation(id.value), dao.people()) { rows, conversation, people ->
+            val names = people.associate { it.id to it.name }
+            rows.map { toMessage(it, conversation, emptyMap(), names) }
+        }.distinctUntilChanged()
+
     private suspend fun queue(id: ConversationId, text: String, replyTo: MessageId?, forwarded: Boolean, preview: LinkPreview? = null): AppResult<MessageId> {
         val me = account.userId ?: return fail(AppError.NotSignedIn)
         if (dao.conversation(id.value) == null) return fail(AppError.NotFound)

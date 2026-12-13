@@ -115,6 +115,30 @@ fun ConversationDetailsScreen(
     val isMuted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     var showReport by remember { mutableStateOf(false) }
     var showAllMedia by remember { mutableStateOf(false) }
+    var showAllLinks by remember { mutableStateOf(false) }
+    var showAllFiles by remember { mutableStateOf(false) }
+    val sharedLinks = remember(uiState.sharedLinks) { sharedLinksOf(uiState.sharedLinks) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun openLink(url: String) {
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(view) }
+    }
+    fun openFile(message: Message) {
+        val document = (message.content as? MessageContent.File)?.media ?: return
+        val ref = document.ref ?: return
+        onDownloadMedia(ref) { uri, _ ->
+            val target = uri ?: return@onDownloadMedia
+            val view = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(target, document.mimeType.ifBlank { "*/*" })
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                context.startActivity(view)
+            } catch (_: android.content.ActivityNotFoundException) {
+                onOpenMedia(message) // No app opens it, but it can still be saved.
+            }
+        }
+    }
     val scroll = rememberScrollState()
 
     com.talkora.ui.components.GroupedPage {
@@ -406,6 +430,30 @@ fun ConversationDetailsScreen(
                 }
             }
 
+            // Links and files shared in this chat
+            if (LocalFeatures.current.media) {
+                SharedListSection(
+                    title = "Links",
+                    count = sharedLinks.size,
+                    empty = "Links shared in this chat will appear here.",
+                    onSeeAll = { showAllLinks = true },
+                ) {
+                    sharedLinks.take(3).forEachIndexed { i, link ->
+                        SharedLinkRow(link, onClick = { openLink(link.url) }, showDivider = i < minOf(3, sharedLinks.size) - 1)
+                    }
+                }
+                SharedListSection(
+                    title = "Files",
+                    count = uiState.sharedFiles.size,
+                    empty = "Documents shared in this chat will appear here.",
+                    onSeeAll = { showAllFiles = true },
+                ) {
+                    uiState.sharedFiles.take(3).forEachIndexed { i, msg ->
+                        SharedFileRow(msg, onClick = { openFile(msg) }, showDivider = i < minOf(3, uiState.sharedFiles.size) - 1)
+                    }
+                }
+            }
+
             com.talkora.ui.components.SettingsSectionCard {
                 ChatSoundRow(uiState.conversationId)
                 com.talkora.ui.components.SettingsRow(
@@ -495,6 +543,24 @@ fun ConversationDetailsScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (showAllLinks) {
+        SharedListPage(title = "Links (${sharedLinks.size})", onBack = { showAllLinks = false }) {
+            items(sharedLinks.size, key = { "${sharedLinks[it].message.id.value}|${sharedLinks[it].url}" }) { i ->
+                val link = sharedLinks[i]
+                SharedLinkRow(link, onClick = { openLink(link.url) }, showDivider = i < sharedLinks.size - 1)
+            }
+        }
+    }
+
+    if (showAllFiles) {
+        val files = uiState.sharedFiles
+        SharedListPage(title = "Files (${files.size})", onBack = { showAllFiles = false }) {
+            items(files.size, key = { files[it].id.value }) { i ->
+                SharedFileRow(files[i], onClick = { openFile(files[i]) }, showDivider = i < files.size - 1)
             }
         }
     }
@@ -696,5 +762,220 @@ private fun GalleryTile(
                 Icon(TalkoraIcons.Play, null, tint = Color.White, modifier = Modifier.size(12.dp))
             }
         }
+    }
+}
+
+
+/** One web address found in a chat message. */
+private data class SharedLink(val url: String, val host: String, val title: String?, val message: Message)
+
+private val SharedLinkPattern = Regex("""(?i)\b(?:https?://|www\.)[^\s<>"']+""")
+
+/** Every distinct web address in [messages] (newest first), with the link preview's title when there is one. */
+private fun sharedLinksOf(messages: List<Message>): List<SharedLink> = messages.flatMap { m ->
+    val text = (m.content as? MessageContent.Text)?.text ?: return@flatMap emptyList()
+    SharedLinkPattern.findAll(text)
+        .map { it.value.trimEnd('.', ',', '!', '?', ')', ']', '}', ':', ';') }
+        .filter { it.length > 7 }
+        .distinct()
+        .map { raw ->
+            val url = if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
+            val host = runCatching { android.net.Uri.parse(url).host }.getOrNull().orEmpty().removePrefix("www.")
+            val title = m.preview?.takeIf { it.url == url || it.url == raw }?.title?.takeIf { it.isNotBlank() }
+            SharedLink(url, host.ifBlank { raw }, title, m)
+        }
+        .toList()
+}.distinctBy { it.url }
+
+private fun shortDate(at: Instant): String =
+    java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
+        .format(at.atZone(java.time.ZoneId.systemDefault()))
+
+private fun readableSize(bytes: Long): String = when {
+    bytes <= 0 -> ""
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${(bytes / 1024.0).let { "%.0f".format(it) }} KB"
+    bytes < 1024L * 1024 * 1024 -> "${"%.1f".format(bytes / (1024.0 * 1024))} MB"
+    else -> "${"%.1f".format(bytes / (1024.0 * 1024 * 1024))} GB"
+}
+
+@Composable
+private fun SharedListSection(
+    title: String,
+    count: Int,
+    empty: String,
+    onSeeAll: () -> Unit,
+    rows: @Composable () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            com.talkora.ui.components.SettingsHeading(title, Modifier.weight(1f))
+            if (count > 3) {
+                Text(
+                    text = "See all $count",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .padding(bottom = 7.dp, end = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSeeAll)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Surface(
+            shape = com.talkora.ui.components.GroupedCardShape,
+            color = colors.groupedCard,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (count == 0) {
+                Text(
+                    text = empty,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(16.dp),
+                )
+            } else {
+                Column { rows() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedListPage(
+    title: String,
+    onBack: () -> Unit,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            SubScreenTopBar(title = title, onBack = onBack)
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = com.talkora.ui.components.GroupedCardShape,
+                color = colors.groupedCard,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                androidx.compose.foundation.lazy.LazyColumn(content = content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedLinkRow(link: SharedLink, onClick: () -> Unit, showDivider: Boolean) {
+    val colors = TalkoraTheme.colors
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = link.host.firstOrNull()?.uppercaseChar()?.toString() ?: "#",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = link.title ?: link.host,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = link.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(link.message.senderName, shortDate(link.message.sentAt)).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (showDivider) HorizontalDivider(Modifier.padding(start = 66.dp), color = colors.divider)
+    }
+}
+
+@Composable
+private fun SharedFileRow(message: Message, onClick: () -> Unit, showDivider: Boolean) {
+    val colors = TalkoraTheme.colors
+    val media = (message.content as? MessageContent.File)?.media ?: return
+    val name = media.fileName.ifBlank { "Document" }
+    val ext = name.substringAfterLast('.', "").take(4).uppercase()
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = media.ref != null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (ext.isNotEmpty()) {
+                    Text(ext, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.accent)
+                } else {
+                    Icon(TalkoraIcons.Document, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(
+                        readableSize(media.sizeBytes).takeIf { it.isNotEmpty() },
+                        message.senderName,
+                        shortDate(message.sentAt),
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (showDivider) HorizontalDivider(Modifier.padding(start = 66.dp), color = colors.divider)
     }
 }
