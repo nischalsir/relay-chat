@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -165,8 +166,10 @@ fun giftPrice(stars: Long): String = NumberFormat.getIntegerInstance(Locale.US).
 fun giftStars(stars: Long): String = "${giftPrice(stars)} ${if (stars == 1L) "Star" else "Stars"}"
 
 /**
- * Draws any gift id: one of the current gifts, one of the old Star stickers (still in older chats), or, for an id
- * this version doesn't know, its emoji with a glow.
+ * Draws any gift id. A gift with finished art (see [GiftAssets]) plays it: Lottie art animates, a 3D gift runs live
+ * when [live3d] is on and shows its picture otherwise. Anything else (a gift whose art isn't in this version yet, or an
+ * old Star sticker from before 2.6) shows a plain drawn gift box in its colour, never an emoji, so old messages still
+ * read as a gift. [emoji], [celebrate], [celebrationKey] and [artKey] are kept for older callers and not used.
  */
 @Composable
 fun GiftVisual(
@@ -179,25 +182,44 @@ fun GiftVisual(
     celebrationKey: String? = null,
     thumbnail: Boolean = false,
     artKey: String? = null,
+    live3d: Boolean = false,
 ) {
-    // Finished Lottie art wins wherever the app has it (see GiftAssets). Thumbnails show its first frame.
-    val lottie = rememberGiftLottie(id, artKey)
-    if (lottie != null) {
-        LottieGift(path = lottie, size = size, modifier = modifier, still = thumbnail || rememberReducedMotion())
+    val art = rememberGiftArt(id)
+    if (art != null) {
+        FinishedGift(art = art, size = size, modifier = modifier, still = thumbnail || rememberReducedMotion(), live3d = live3d && !thumbnail)
         return
     }
-    val gift = remember(id) { RelayGifts.byId(id) }
-    val oldSticker = remember(id) { if (gift == null) RelayStarSticker.byId(id) else null }
-    when {
-        gift != null && thumbnail -> GiftThumb(gift = gift, size = size, modifier = modifier)
-        gift != null -> GiftArt(gift = gift, size = size, modifier = modifier, celebrate = celebrate, celebrationKey = celebrationKey)
-        oldSticker != null -> AnimatedStarSticker(spec = oldSticker, size = size, modifier = modifier)
-        else -> {
-            val accent = remember(accentHex) {
-                runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(StarGold)
-            }
-            AnimatedGiftArt(emoji = emoji, accent = accent, size = size, modifier = modifier)
-        }
+    val accent = remember(id, accentHex) {
+        RelayGifts.byId(id)?.accent
+            ?: runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(StarGold)
+    }
+    GiftPlaceholder(accent = accent, size = size, modifier = modifier)
+}
+
+/** A plain gift box in [accent], for a gift whose art this version doesn't have. Not an animation, not an emoji. */
+@Composable
+fun GiftPlaceholder(accent: Color, size: Dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val s = this.size.minDimension
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val w = s * 0.56f
+        val boxTop = c.y - s * 0.06f
+        val body = Size(w, s * 0.34f)
+        val lid = Size(w * 1.08f, s * 0.12f)
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent), center = c, radius = s * 0.48f), s * 0.48f, c)
+        drawRoundRect(
+            Brush.verticalGradient(listOf(lerpWhite(accent), accent), startY = boxTop, endY = boxTop + body.height),
+            topLeft = Offset(c.x - w / 2f, boxTop), size = body, cornerRadius = CornerRadius(s * 0.03f),
+        )
+        drawRoundRect(
+            Brush.verticalGradient(listOf(lerpWhite(accent), accent), startY = boxTop - lid.height, endY = boxTop),
+            topLeft = Offset(c.x - lid.width / 2f, boxTop - lid.height), size = lid, cornerRadius = CornerRadius(s * 0.03f),
+        )
+        val ribbon = Color(0xFFFFF4D6)
+        drawRect(ribbon, topLeft = Offset(c.x - s * 0.035f, boxTop - lid.height), size = Size(s * 0.07f, body.height + lid.height))
+        drawCircle(ribbon, s * 0.06f, Offset(c.x - s * 0.07f, boxTop - lid.height - s * 0.03f))
+        drawCircle(ribbon, s * 0.06f, Offset(c.x + s * 0.07f, boxTop - lid.height - s * 0.03f))
+        drawPath(starShape(Offset(c.x + w * 0.42f, boxTop - lid.height - s * 0.1f), s * 0.05f, s * 0.02f, 4), Color.White.copy(alpha = 0.8f))
     }
 }
 
@@ -226,420 +248,6 @@ fun StarCoin(size: Dp, modifier: Modifier = Modifier) {
         drawCircle(Brush.linearGradient(listOf(Color(0xFFFFE08A), Color(0xFFF59E0B), Color(0xFFB45309)), start = Offset.Zero, end = Offset(s, s)), s / 2f, c)
         drawCircle(Color(0xFFFFF3C4).copy(alpha = 0.7f), s * 0.38f, c, style = Stroke(width = s * 0.06f))
         drawPath(starShape(c, s * 0.28f, s * 0.12f), Color(0xFFFFFBEB))
-    }
-}
-
-/**
- * One gift. The cheaper ones are a still, die-cut sticker; from Blooming Rose up each has its own motion, and the
- * biggest ones stand in front of turning light rays. With [celebrate], a burst of confetti plays once when the gift
- * first appears (keyed by [celebrationKey], so scrolling back doesn't replay it).
- *
- * The motion is read only while drawing, never while composing, so a grid full of moving gifts redraws each frame
- * without rebuilding anything. Small tiles (under 80 dp, as in the gift tray) skip the light rays.
- */
-@Composable
-fun GiftArt(
-    gift: RelayGift,
-    size: Dp,
-    modifier: Modifier = Modifier,
-    celebrate: Boolean = false,
-    celebrationKey: String? = null,
-) {
-    // With Android's animations turned off, gifts hold still.
-    if (!gift.animated || rememberReducedMotion()) {
-        StillGift(gift, size, modifier)
-        return
-    }
-    val compact = size < 80.dp
-    val transition = rememberInfiniteTransition(label = "gift_${gift.id}")
-    val phase = transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(periodOf(gift.motion), easing = LinearEasing), RepeatMode.Restart),
-        label = "giftPhase",
-    )
-    val rays = transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
-        label = "giftRays",
-    )
-    val shine = transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
-        label = "giftShine",
-    )
-
-    var played by rememberSaveable(celebrationKey) { mutableStateOf(!celebrate) }
-    val burst = remember { Animatable(if (played) 1f else 0f) }
-    LaunchedEffect(celebrationKey, played) {
-        if (!played) {
-            burst.animateTo(1f, tween(1600, easing = FastOutSlowInEasing))
-            played = true
-        }
-    }
-    val boxPx = with(LocalDensity.current) { size.toPx() }
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .drawWithCache {
-                // Built once per size, not on every frame.
-                val s = this.size.minDimension
-                val c = Offset(this.size.width / 2f, this.size.height / 2f)
-                val halo = Brush.radialGradient(
-                    listOf(gift.accent.copy(alpha = 0.42f), gift.accent.copy(alpha = 0.12f), Color.Transparent),
-                    center = c, radius = s * 0.48f,
-                )
-                onDrawWithContent {
-                    val t = phase.value
-                    val wave = sin(t * 2 * PI).toFloat()
-                    if (gift.premium && !compact) lightRays(c, s, rays.value, gift.accent)
-                    drawCircle(halo, radius = s * (0.44f + 0.03f * wave), center = c)
-                    backdrop(gift, c, s, t)
-                    val b = burst.value
-                    if (b < 1f) confetti(c, s, b, gift.accent)
-                    drawContent()
-                    foreground(gift, c, s, t, compact)
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = gift.emoji,
-            fontSize = (size.value * 0.50f).sp,
-            modifier = Modifier
-                .graphicsLayer {
-                    val pose = poseOf(gift.motion, phase.value)
-                    translationX = pose.dx * boxPx
-                    translationY = pose.dy * boxPx
-                    // Pops a little larger while the arrival burst plays.
-                    val pop = pose.scale * (1f + 0.25f * (1f - burst.value).coerceIn(0f, 1f))
-                    scaleX = pop
-                    scaleY = pop
-                    rotationZ = pose.turn
-                    // Its own layer, so the shine below lands only on the gift, not around it.
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .drawWithContent {
-                    drawContent()
-                    if (!compact) {
-                        // A band of light sweeps across the gift, then rests.
-                        val sweep = shine.value
-                        if (sweep < 0.45f) {
-                            val w = this.size.width
-                            val x = -w + (sweep / 0.45f) * w * 2.2f
-                            drawRect(
-                                Brush.linearGradient(
-                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.65f), Color.Transparent),
-                                    start = Offset(x, 0f), end = Offset(x + w * 0.45f, this.size.height),
-                                ),
-                                blendMode = BlendMode.SrcAtop,
-                            )
-                        }
-                    }
-                },
-        )
-    }
-}
-
-/**
- * A gift as a still picture, for trays and grids. Moving gifts get a glowing gold ring and a small sparkle badge so
- * they stand out from the still ones; nothing here animates, so a whole grid scrolls smoothly.
- */
-@Composable
-fun GiftThumb(gift: RelayGift, size: Dp, modifier: Modifier = Modifier) {
-    if (!gift.animated) {
-        StillGift(gift, size, modifier)
-        return
-    }
-    Box(
-        modifier = modifier
-            .size(size)
-            .drawWithCache {
-                val s = this.size.minDimension
-                val c = Offset(this.size.width / 2f, this.size.height / 2f)
-                val halo = Brush.radialGradient(
-                    listOf(gift.accent.copy(alpha = 0.55f), gift.accent.copy(alpha = 0.15f), Color.Transparent),
-                    center = c, radius = s * 0.50f,
-                )
-                val ring = Brush.sweepGradient(
-                    listOf(Color(0xFFFFE08A), gift.accent, Color(0xFFFFF3C4), Color(0xFFF59E0B), Color(0xFFFFE08A)),
-                    center = c,
-                )
-                val badge = Offset(c.x + s * 0.32f, c.y - s * 0.32f)
-                val badgeStar = starShape(badge, s * 0.11f, s * 0.035f, points = 4)
-                onDrawWithContent {
-                    drawCircle(halo, s * 0.48f, c)
-                    drawCircle(ring, s * 0.42f, c, style = Stroke(width = s * 0.045f))
-                    drawContent()
-                    drawCircle(Color(0xFF1F1300).copy(alpha = 0.35f), s * 0.10f, badge)
-                    drawPath(badgeStar, Color(0xFFFFE08A))
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = gift.emoji, fontSize = (size.value * 0.46f).sp)
-    }
-}
-
-@Composable
-private fun StillGift(gift: RelayGift, size: Dp, modifier: Modifier) {
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val s = this.size.minDimension
-            val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            // A die-cut sticker: soft shadow, white rim, a tinted face.
-            drawCircle(Color.Black.copy(alpha = 0.10f), s * 0.42f, c + Offset(0f, s * 0.025f))
-            drawCircle(Color.White, s * 0.42f, c)
-            drawCircle(
-                Brush.linearGradient(
-                    listOf(gift.accent.copy(alpha = 0.10f), gift.accent.copy(alpha = 0.30f)),
-                    start = Offset(c.x - s * 0.4f, c.y - s * 0.4f), end = Offset(c.x + s * 0.4f, c.y + s * 0.4f),
-                ),
-                s * 0.37f, c,
-            )
-            drawOval(Color.White.copy(alpha = 0.45f), topLeft = Offset(c.x - s * 0.22f, c.y - s * 0.32f), size = Size(s * 0.30f, s * 0.14f))
-        }
-        Text(text = gift.emoji, fontSize = (size.value * 0.42f).sp)
-    }
-}
-
-private data class Pose(val dx: Float, val dy: Float, val scale: Float, val turn: Float)
-
-private fun periodOf(motion: GiftMotion): Int = when (motion) {
-    GiftMotion.BEAT -> 900
-    GiftMotion.FLICKER -> 1200
-    GiftMotion.WIGGLE -> 1100
-    GiftMotion.DRIVE -> 2200
-    GiftMotion.LAUNCH -> 2400
-    GiftMotion.SUNRISE -> 4200
-    GiftMotion.SPIN -> 3200
-    GiftMotion.STOMP -> 1400
-    GiftMotion.FLASH -> 2200
-    GiftMotion.BURST -> 1800
-    else -> 2600
-}
-
-private fun poseOf(motion: GiftMotion, t: Float): Pose {
-    val w = sin(t * 2 * PI).toFloat()
-    return when (motion) {
-        GiftMotion.NONE -> Pose(0f, 0f, 1f, 0f)
-        GiftMotion.WIGGLE -> Pose(0f, -0.01f * w, 1f, 14f * w)
-        GiftMotion.BLOOM -> Pose(0f, 0f, 0.92f + 0.10f * ((w + 1f) / 2f), 4f * w)
-        GiftMotion.FLOAT -> Pose(0.02f * cos(t * 2 * PI).toFloat(), -0.06f * w, 1f, 6f * w)
-        GiftMotion.FLICKER -> Pose(0f, 0.01f * w, 1f + 0.02f * w, 0f)
-        GiftMotion.BEAT -> {
-            val hit = if (t < 0.18f) 1f - t / 0.18f else 0f
-            Pose(0f, 0.02f * hit, 1f + 0.14f * hit, 0f)
-        }
-        GiftMotion.SHINE -> Pose(0f, -0.015f * w, 1f + 0.03f * w, 5f * w)
-        GiftMotion.DRIVE -> {
-            // Rolls in from the left, pauses in the middle, rolls out to the right.
-            val x = when {
-                t < 0.35f -> -0.45f + 0.45f * FastOutSlowInEasing.transform(t / 0.35f)
-                t < 0.65f -> 0f
-                else -> 0.45f * FastOutSlowInEasing.transform((t - 0.65f) / 0.35f)
-            }
-            Pose(x, 0.005f * w, 1f, if (t in 0.35f..0.65f) 0f else -3f)
-        }
-        GiftMotion.LAUNCH -> {
-            // Shakes on the pad, then lifts off and comes round again.
-            val y = if (t < 0.4f) 0.01f * sin(t * 80f) else -0.55f * FastOutSlowInEasing.transform((t - 0.4f) / 0.6f)
-            Pose(0f, 0.05f + y, 1f, -45f)
-        }
-        GiftMotion.GLOW -> Pose(0f, -0.02f * w, 1f + 0.03f * w, 0f)
-        GiftMotion.SUNRISE -> Pose(0f, 0.04f, 1.05f, 0f)
-        GiftMotion.SPIN -> Pose(0f, -0.015f * w, 1f, 360f * t)
-        GiftMotion.STEAM -> Pose(0f, 0.01f * w, 1f + 0.015f * w, 3f * w)
-        GiftMotion.FLASH -> {
-            // A quick press of the shutter, then rest.
-            val press = if (t < 0.12f) sin(t / 0.12f * PI).toFloat() else 0f
-            Pose(0f, 0f, 1f - 0.08f * press, -4f * w)
-        }
-        GiftMotion.BURST -> {
-            val pop = if (t < 0.2f) sin(t / 0.2f * PI).toFloat() else 0f
-            Pose(0f, -0.02f * pop, 1f + 0.18f * pop, 8f * pop)
-        }
-        GiftMotion.STOMP -> {
-            // Lifts, then lands heavily with a squash.
-            val lift = if (t < 0.5f) sin(t / 0.5f * PI).toFloat() else 0f
-            val land = if (t in 0.5f..0.65f) sin((t - 0.5f) / 0.15f * PI).toFloat() else 0f
-            Pose(0f, -0.06f * lift, 1f - 0.06f * land, 0f)
-        }
-    }
-}
-
-/** What sits behind the emoji. */
-private fun DrawScope.backdrop(gift: RelayGift, c: Offset, s: Float, t: Float) {
-    when (gift.motion) {
-        GiftMotion.SUNRISE -> {
-            // The sun climbs from behind the mountain and its rays turn.
-            val rise = FastOutSlowInEasing.transform((t * 1.4f).coerceAtMost(1f))
-            val sun = Offset(c.x, c.y + s * 0.05f - s * 0.22f * rise)
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF3C4), Color(0xFFFDBA74), Color.Transparent), center = sun, radius = s * 0.30f), s * 0.30f, sun)
-            drawCircle(Color(0xFFFFD27A), s * 0.11f, sun)
-        }
-        GiftMotion.BEAT -> {
-            // A ring for every drum beat.
-            val ring = (t * 1.0f)
-            drawCircle(gift.accent.copy(alpha = (0.55f * (1f - ring)).coerceIn(0f, 1f)), s * (0.22f + 0.24f * ring), c, style = Stroke(width = s * 0.025f))
-        }
-        GiftMotion.DRIVE -> {
-            // Speed lines, only while it moves.
-            if (t < 0.35f || t > 0.65f) {
-                val alpha = 0.5f
-                for (i in 0 until 3) {
-                    val y = c.y - s * 0.06f + i * s * 0.07f
-                    drawLine(gift.accent.copy(alpha = alpha), Offset(c.x - s * 0.45f, y), Offset(c.x - s * 0.20f, y), strokeWidth = s * 0.02f, cap = StrokeCap.Round)
-                }
-            }
-        }
-        GiftMotion.BURST -> {
-            // Streamers and sparks shooting out from the middle.
-            val p = (t / 0.7f).coerceAtMost(1f)
-            val colours = listOf(gift.accent, Color(0xFFFDE047), Color(0xFF34D399), Color(0xFF60A5FA))
-            for (i in 0 until 10) {
-                val a = i * PI / 5 + 0.2
-                val r = s * (0.12f + 0.32f * p)
-                drawCircle(
-                    colours[i % colours.size].copy(alpha = (1f - p).coerceIn(0f, 1f)),
-                    s * 0.018f,
-                    Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat()),
-                )
-            }
-        }
-        GiftMotion.STOMP -> {
-            // Dust puffs when it lands.
-            val d = ((t - 0.55f) / 0.4f)
-            if (d in 0f..1f) {
-                for (side in listOf(-1f, 1f)) {
-                    drawCircle(
-                        Color(0xFFD6D3D1).copy(alpha = 0.7f * (1f - d)),
-                        s * (0.04f + 0.05f * d),
-                        Offset(c.x + side * s * (0.18f + 0.16f * d), c.y + s * 0.34f),
-                    )
-                }
-            }
-        }
-        GiftMotion.GLOW -> {
-            // Fireworks over the castle.
-            for (k in 0 until 2) {
-                val p = ((t + k * 0.5f) % 1f)
-                val at = Offset(c.x + (if (k == 0) -0.22f else 0.24f) * s, c.y - s * (0.20f + 0.06f * k))
-                val colour = if (k == 0) Color(0xFFFDE047) else Color(0xFFF472B6)
-                for (i in 0 until 8) {
-                    val a = i * PI / 4
-                    val r = s * 0.12f * p
-                    drawCircle(colour.copy(alpha = (1f - p).coerceIn(0f, 1f)), s * 0.014f, Offset(at.x + (r * cos(a)).toFloat(), at.y + (r * sin(a)).toFloat()))
-                }
-            }
-        }
-        else -> Unit
-    }
-}
-
-/** What sits in front of the emoji. */
-private fun DrawScope.foreground(gift: RelayGift, c: Offset, s: Float, t: Float, compact: Boolean) {
-    when (gift.motion) {
-        GiftMotion.BLOOM -> {
-            // Petals drifting down.
-            for (i in 0 until 3) {
-                val p = ((t + i / 3f) % 1f)
-                val x = c.x + s * (-0.28f + i * 0.28f) + s * 0.04f * sin(p * 6f)
-                val y = c.y - s * 0.40f + s * 0.80f * p
-                drawOval(gift.accent.copy(alpha = (1f - p) * 0.8f), topLeft = Offset(x, y), size = Size(s * 0.05f, s * 0.035f))
-            }
-        }
-        GiftMotion.FLICKER -> {
-            // Candle sparks.
-            for (i in 0 until 3) {
-                val flick = 0.5f + 0.5f * sin((t * 2 * PI) * 3 + i * 2.1).toFloat()
-                val at = Offset(c.x + (i - 1) * s * 0.09f, c.y - s * (0.30f + 0.03f * flick))
-                drawCircle(Color(0xFFFFE08A).copy(alpha = 0.4f + 0.6f * flick), s * (0.018f + 0.012f * flick), at)
-            }
-        }
-        GiftMotion.STEAM -> {
-            // Steam rising from the cup or the plate.
-            for (i in 0 until 3) {
-                val p = ((t + i / 3f) % 1f)
-                val x = c.x + (i - 1) * s * 0.08f + s * 0.03f * sin(p * 9f)
-                val y = c.y - s * 0.20f - s * 0.25f * p
-                drawCircle(Color.White.copy(alpha = (0.55f * (1f - p)).coerceIn(0f, 1f)), s * (0.025f + 0.03f * p), Offset(x, y))
-            }
-        }
-        GiftMotion.FLASH -> {
-            // The flash going off.
-            if (t < 0.18f) {
-                val f = 1f - t / 0.18f
-                drawCircle(Color.White.copy(alpha = 0.8f * f), s * (0.12f + 0.3f * (1f - f)), Offset(c.x + s * 0.12f, c.y - s * 0.12f))
-            }
-        }
-        GiftMotion.BURST -> sparkles(c, s, t, Color(0xFFFFE08A), compact)
-        GiftMotion.SHINE, GiftMotion.GLOW, GiftMotion.SUNRISE -> sparkles(c, s, t, if (gift.motion == GiftMotion.SHINE) Color.White else Color(0xFFFFE08A), compact)
-        GiftMotion.LAUNCH -> {
-            // Smoke puffs on the pad.
-            for (i in 0 until 4) {
-                val p = ((t * 2f + i / 4f) % 1f)
-                val x = c.x + (i - 1.5f) * s * 0.09f * (0.5f + p)
-                drawCircle(Color(0xFFE5E7EB).copy(alpha = (0.7f * (1f - p)).coerceIn(0f, 1f)), s * (0.04f + 0.04f * p), Offset(x, c.y + s * 0.34f))
-            }
-        }
-        GiftMotion.FLOAT -> {
-            // The balloon strings.
-            val w = sin(t * 2 * PI).toFloat()
-            val top = Offset(c.x + s * 0.02f, c.y + s * (0.16f - 0.06f * w))
-            val path = Path().apply {
-                moveTo(top.x, top.y)
-                quadraticTo(top.x - s * 0.06f, top.y + s * 0.12f, top.x + s * 0.01f, c.y + s * 0.44f)
-            }
-            drawPath(path, Color(0xFF9CA3AF), style = Stroke(width = s * 0.01f, cap = StrokeCap.Round))
-        }
-        else -> Unit
-    }
-}
-
-private val sparkleSpots = floatArrayOf(-0.32f, -0.26f, 0.30f, -0.30f, 0.34f, 0.18f, -0.30f, 0.22f, 0.02f, -0.40f)
-
-/** Twinkles around a gift. In a small tile they are dots, so a full tray draws without making new shapes each frame. */
-private fun DrawScope.sparkles(c: Offset, s: Float, t: Float, color: Color, compact: Boolean) {
-    for (i in 0 until sparkleSpots.size / 2) {
-        val k = 0.5f + 0.5f * sin((t * 2 * PI) + i * 1.4).toFloat()
-        val at = Offset(c.x + sparkleSpots[i * 2] * s, c.y + sparkleSpots[i * 2 + 1] * s)
-        val tint = color.copy(alpha = 0.3f + 0.7f * k)
-        if (compact) {
-            drawCircle(tint, s * 0.022f * k, at)
-        } else {
-            drawPath(starShape(at, s * 0.05f * k, s * 0.015f * k, points = 4), tint)
-        }
-    }
-}
-
-private fun DrawScope.lightRays(c: Offset, s: Float, degrees: Float, accent: Color) {
-    rotate(degrees, pivot = c) {
-        for (i in 0 until 12) {
-            val a0 = i * PI / 6
-            val a1 = a0 + PI / 18
-            val r = s * 0.50f
-            val path = Path().apply {
-                moveTo(c.x, c.y)
-                lineTo(c.x + (r * cos(a0)).toFloat(), c.y + (r * sin(a0)).toFloat())
-                lineTo(c.x + (r * cos(a1)).toFloat(), c.y + (r * sin(a1)).toFloat())
-                close()
-            }
-            drawPath(path, Brush.radialGradient(listOf(lerpWhite(accent).copy(alpha = 0.45f), Color.Transparent), center = c, radius = r))
-        }
-    }
-}
-
-private fun DrawScope.confetti(c: Offset, s: Float, p: Float, accent: Color) {
-    val colours = listOf(accent, Color(0xFFFDE047), Color(0xFF34D399), Color(0xFF60A5FA), Color(0xFFF472B6))
-    for (i in 0 until 18) {
-        val a = i * (2 * PI / 18) + 0.3
-        val r = s * (0.15f + 0.45f * p)
-        val at = Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat() + s * 0.2f * p * p)
-        drawRect(
-            colours[i % colours.size].copy(alpha = (1f - p).coerceIn(0f, 1f)),
-            topLeft = at, size = Size(s * 0.03f, s * 0.05f),
-        )
     }
 }
 

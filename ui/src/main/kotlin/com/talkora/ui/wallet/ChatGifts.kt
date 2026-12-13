@@ -1,6 +1,5 @@
 package com.talkora.ui.wallet
 
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -344,7 +342,6 @@ fun GiftMessageBubble(
 data class GiftRecipient(val id: UserId, val name: String)
 
 private val QUICK_QUANTITIES = listOf(1, 5, 10, 99)
-private const val GIFTS_PER_PAGE = 8
 
 /** The gift panel's own dark look, the same in light and dark mode, so the art stands out. */
 private val PanelBackground = Color(0xFF15131D)
@@ -355,16 +352,15 @@ private val PanelMuted = Color(0x99FFFFFF)
 /** Relay's send colour: a warm pink to orange. */
 private val SendBrush = Brush.horizontalGradient(listOf(Color(0xFFFF3B6B), Color(0xFFFF8A3D)))
 
-/** Gifts under this price can be sent again with one tap (a combo) without asking each time. */
-private const val COMBO_LIMIT_STARS = 251L
-private const val COMBO_WINDOW_MS = 4_000
+/** How long Send stays locked if the send never reports back, so a lost reply can't freeze the panel. */
+private const val SEND_GUARD_MS = 15_000L
 
 /**
- * The gift panel. A dark sheet with category tabs, then pages of gifts four across and two down that swipe sideways.
- * Tapping a gift selects it: its cell grows, the art starts moving, and a Send button appears inside the cell. The
- * bottom bar shows the wallet balance with Recharge, and how many to send. The first send asks once; after a cheaper
- * gift is sent, a combo button stays for a few seconds so it can be sent again with one tap. Preview plays the gift's
- * full-screen moment here without sending anything. The total is only shown; the server charges from its own prices.
+ * The gift panel, all on one screen over the chat. The chosen gift plays at the top with its name, tier, rarity,
+ * description and price; below are search, category tabs and a grid of gifts. Send Gift sends straight away with no
+ * second step. While it sends the button shows a spinner and ignores more taps; on success the caller closes the panel,
+ * and on failure the panel stays open with the error. Only gifts whose art is in the app are listed. The total is only
+ * shown; the server charges from its own prices.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -380,81 +376,63 @@ fun GiftPickerSheet(
     onBuyStars: () -> Unit,
     onConfirmSend: (gift: GiftItem, quantity: Int, recipient: GiftRecipient) -> Unit,
 ) {
-    val catalog = remember(gifts) { gifts.ifEmpty { RelayGifts.catalog() }.sortedBy { it.stars } }
+    val context = LocalContext.current
+    val finished = remember { GiftAssets.finishedIds(context) }
+    val catalog = remember(gifts, finished) {
+        gifts.ifEmpty { RelayGifts.catalog() }.filter { it.id in finished }.sortedBy { it.stars }
+    }
     val initialSelected = remember(catalog, initialGiftId) {
-        initialGiftId?.takeIf { id -> catalog.any { it.id == id } } ?: catalog.first().id
+        initialGiftId?.takeIf { id -> catalog.any { it.id == id } } ?: catalog.firstOrNull()?.id
     }
     var selectedId by rememberSaveable(initialSelected) { mutableStateOf(initialSelected) }
     var quantity by rememberSaveable { mutableIntStateOf(1) }
     var categoryKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     var recipientId by rememberSaveable(recipients) { mutableStateOf(recipients.singleOrNull()?.id?.value) }
-    var confirming by remember { mutableStateOf(false) }
-    var previewing by remember { mutableStateOf(false) }
-    var previewRound by remember { mutableIntStateOf(0) }
 
-    // Combo: after a send goes through, the same gift can go again with one tap for a few seconds.
-    var awaitingResult by remember { mutableStateOf(false) }
-    var comboCount by remember { mutableIntStateOf(0) }
-    var comboRound by remember { mutableIntStateOf(0) }
-    val comboLeft = remember { androidx.compose.animation.core.Animatable(0f) }
-
-    val selected = catalog.firstOrNull { it.id == selectedId } ?: catalog.first()
-    val recipient = recipients.firstOrNull { it.id.value == recipientId }
-    val total = selected.stars * quantity
-    val canAfford = balance >= total
-    val selectedTier = selected.tierOf()
-    val comboAllowed = selected.stars < COMBO_LIMIT_STARS
-    val shown = remember(catalog, categoryKey) {
-        catalog.filter { g -> categoryKey == null || g.categoryOrNull()?.key == categoryKey }
-    }
-    val pages = remember(shown) { shown.chunked(GIFTS_PER_PAGE).ifEmpty { listOf(emptyList()) } }
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-        initialPage = remember(pages) { pages.indexOfFirst { page -> page.any { it.id == selectedId } }.coerceAtLeast(0) },
-        pageCount = { pages.size },
-    )
-    LaunchedEffect(categoryKey) { pagerState.scrollToPage(0) }
-
-    // A send finished: start (or extend) the combo when it went through.
-    LaunchedEffect(busy) {
-        if (!busy && awaitingResult) {
-            awaitingResult = false
-            if (error == null) {
-                comboCount += 1
-                comboRound += 1
-            }
+    // Guards against a double tap: set on tap, cleared once the send has finished either way.
+    var sending by remember { mutableStateOf(false) }
+    LaunchedEffect(busy, error) { if (!busy) sending = false }
+    LaunchedEffect(sending) {
+        if (sending) {
+            kotlinx.coroutines.delay(SEND_GUARD_MS)
+            sending = false
         }
     }
-    LaunchedEffect(comboRound) {
-        if (comboRound == 0) return@LaunchedEffect
-        comboLeft.snapTo(1f)
-        comboLeft.animateTo(0f, tween(COMBO_WINDOW_MS, easing = androidx.compose.animation.core.LinearEasing))
-        comboCount = 0
-    }
-    // Changing the gift, how many, or who it's for ends the combo.
-    LaunchedEffect(selectedId, quantity, recipientId) {
-        comboCount = 0
-        comboLeft.snapTo(0f)
-    }
-    val comboActive = comboCount > 0 && comboLeft.value > 0f && comboAllowed
+    val locked = busy || sending
 
-    fun send() {
-        val r = recipient ?: return
-        if (busy) return
-        awaitingResult = true
-        onConfirmSend(selected, quantity, r)
+    val selected = catalog.firstOrNull { it.id == selectedId } ?: catalog.firstOrNull()
+    val selectedArt = rememberGiftArt(selected?.id.orEmpty())
+    val recipient = recipients.firstOrNull { it.id.value == recipientId }
+    val total = (selected?.stars ?: 0L) * quantity
+    val canAfford = balance >= total
+    val categories = remember(catalog) {
+        val present = catalog.mapNotNull { it.categoryOrNull() }.toSet()
+        GiftCategory.entries.filter { it in present }
+    }
+    val shown = remember(catalog, categoryKey, query) {
+        val q = query.trim()
+        catalog.filter { g ->
+            (categoryKey == null || g.categoryOrNull()?.key == categoryKey) &&
+                (q.isEmpty() || g.name.contains(q, ignoreCase = true) ||
+                    g.categoryOrNull()?.label?.contains(q, ignoreCase = true) == true)
+        }
     }
 
     fun onSendTapped() {
-        when {
-            recipient == null -> Unit
-            !canAfford -> onBuyStars()
-            comboActive -> send()
-            else -> confirming = true
+        val gift = selected ?: return
+        val r = recipient ?: return
+        if (locked) return
+        if (!canAfford) {
+            onBuyStars()
+            return
         }
+        sending = true
+        onConfirmSend(gift, quantity, r)
     }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = { if (!locked) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PanelBackground,
         contentColor = Color.White,
@@ -470,6 +448,17 @@ fun GiftPickerSheet(
         },
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            if (selected == null) {
+                Text(
+                    text = "No gifts are ready on this device yet. Update Relay to get them.",
+                    color = PanelMuted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+                )
+                return@Column
+            }
+
             // Who it's for, in a group.
             if (recipients.size > 1) {
                 Row(
@@ -485,150 +474,113 @@ fun GiftPickerSheet(
                         RecipientChip(
                             name = r.name,
                             selected = r.id.value == recipientId,
-                            onClick = { if (!busy) recipientId = r.id.value },
+                            onClick = { if (!locked) recipientId = r.id.value },
                         )
                     }
                 }
             }
 
-            // Category tabs with an underline under the open one.
+            // The chosen gift, playing right here: 3D models turn live, vector gifts loop.
             Row(
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(PanelCard)
+                    .padding(10.dp),
             ) {
-                CategoryTab("Gifts", selected = categoryKey == null) { categoryKey = null }
-                GiftCategory.entries.forEach { c ->
-                    CategoryTab(c.label, selected = categoryKey == c.key) { categoryKey = c.key }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(124.dp)) {
+                    androidx.compose.runtime.key(selected.id) {
+                        GiftVisual(
+                            id = selected.id, emoji = selected.emoji, accentHex = selected.accentHex, size = 124.dp,
+                            artKey = selected.artKey, live3d = true,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = selected.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GiftTierBadge(selected.tierOf())
+                        selectedArt?.rarity?.let { Text(it, color = StarGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                    selectedArt?.description?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it, color = PanelMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GiftPriceTag(stars = selected.stars, fontSize = 14.sp, color = StarGold)
+                        Text(" each", color = PanelMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            // Search and category tabs.
+            GiftSearchField(
+                value = query,
+                onValueChange = { query = it.take(40) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+            if (categories.size > 1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    CategoryTab("All", selected = categoryKey == null) { categoryKey = null }
+                    categories.forEach { c ->
+                        CategoryTab(c.label, selected = categoryKey == c.key) { categoryKey = c.key }
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(PanelLine))
 
-            if (error != null) {
-                Text(
-                    text = error,
-                    color = Color(0xFFFF8A8A),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
-            // The chosen gift: name, tier, and a full-screen preview that sends nothing.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 8.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = selected.name,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        GiftTierBadge(selectedTier)
-                    }
-                    Text(
-                        text = when {
-                            selectedTier >= GiftTier.ULTRA -> "The biggest full-screen moment Relay has"
-                            selectedTier >= GiftTier.LEGENDARY -> "A long full-screen scene with extra effects"
-                            selectedTier >= GiftTier.SPECIAL -> "A full-screen scene with light and effects"
-                            else -> "Plays full screen when it arrives"
-                        },
-                        color = PanelMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            // The gifts, four across. Thumbnails are still; only the gift at the top moves.
+            if (shown.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    Text("No gifts match.", color = PanelMuted, fontSize = 14.sp)
                 }
-                Surface(
-                    onClick = { previewRound += 1; previewing = true },
-                    enabled = !busy,
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.10f),
+            } else {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().height(200.dp),
                 ) {
-                    Text(
-                        "▶ Preview",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
-
-            // Pages of gifts, four across and two down. Only the pages on screen are drawn.
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 0,
-                modifier = Modifier.fillMaxWidth().height(262.dp).padding(top = 6.dp),
-            ) { page ->
-                val items = pages[page]
-                if (items.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-                        Text("No gifts here yet.", color = PanelMuted, fontSize = 14.sp)
-                    }
-                } else {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    ) {
-                        items.chunked(4).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                row.forEach { gift ->
-                                    GiftCell(
-                                        gift = gift,
-                                        selected = gift.id == selected.id,
-                                        sendLabel = when {
-                                            busy -> "…"
-                                            recipient == null -> "Pick"
-                                            !canAfford -> "Recharge"
-                                            else -> "Send"
-                                        },
-                                        enabled = !busy,
-                                        onSelect = { selectedId = gift.id },
-                                        onSend = { onSendTapped() },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Page dots.
-            if (pages.size > 1) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                ) {
-                    repeat(pages.size) { i ->
-                        val on = i == pagerState.currentPage
-                        Box(
-                            Modifier
-                                .size(width = if (on) 14.dp else 5.dp, height = 5.dp)
-                                .background(if (on) Color.White else Color.White.copy(alpha = 0.3f), CircleShape),
+                    items(count = shown.size, key = { shown[it].id }) { i ->
+                        val gift = shown[i]
+                        GiftCell(
+                            gift = gift,
+                            selected = gift.id == selected.id,
+                            enabled = !locked,
+                            onSelect = { selectedId = gift.id },
                         )
                     }
                 }
             }
 
-            // Balance with Recharge, how many, and the combo button once a cheaper gift has gone.
+            // Balance with Recharge, and how many.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Surface(
-                    onClick = { if (!busy) onBuyStars() },
+                    onClick = { if (!locked) onBuyStars() },
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.08f),
                 ) {
@@ -643,103 +595,103 @@ fun GiftPickerSheet(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (comboActive) {
-                    ComboButton(
-                        count = comboCount,
-                        left = comboLeft.value,
-                        enabled = !busy && canAfford,
-                        onClick = { send() },
-                    )
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        QUICK_QUANTITIES.forEach { q ->
-                            QuantityChip(q, selected = quantity == q, enabled = !busy) { quantity = q }
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    QUICK_QUANTITIES.forEach { q ->
+                        QuantityChip(q, selected = quantity == q, enabled = !locked) { quantity = q }
                     }
                 }
             }
+
+            if (error != null) {
+                Text(
+                    text = error,
+                    color = Color(0xFFFF8A8A),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+            }
+
+            // Total and the one Send button.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
             ) {
-                Text(
-                    text = when {
-                        busy -> securingText ?: "Sending…"
-                        recipient == null -> "Choose who it's for"
-                        !canAfford -> "You need ${giftStars(total - balance)} more"
-                        comboActive -> "Tap the combo to send another"
-                        else -> "Goes straight to ${recipient.name}'s wallet"
-                    },
-                    color = PanelMuted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (busy) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Total ", color = PanelMuted, fontSize = 12.sp)
+                        GiftPriceTag(stars = total, fontSize = 15.sp, color = StarGold)
+                    }
+                    Text(
+                        text = when {
+                            locked -> securingText ?: "Sending…"
+                            recipient == null -> "Choose who it's for"
+                            !canAfford -> "You need ${giftStars(total - balance)} more"
+                            else -> "To ${recipient.name}"
+                        },
+                        color = PanelMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text("Total ", color = PanelMuted, fontSize = 12.sp)
-                GiftPriceTag(stars = total, fontSize = 13.sp, color = StarGold)
-            }
-        }
-    }
-
-    // One more look before the first send. No note: the gift says it.
-    if (confirming && recipient != null) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Send ${if (quantity > 1) "$quantity × " else ""}${selected.name}?") },
-            text = { Text("${giftStars(total)} go from your wallet to ${recipient.name}. This can't be undone.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    send()
-                }) { Text("Send", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
-        )
-    }
-
-    // The full-screen moment, played here over the panel. Nothing is sent.
-    if (previewing) {
-        val payload = remember(selected.id, quantity) {
-            GiftMessagePayload(
-                giftId = selected.id, name = selected.name, emoji = selected.emoji, stars = selected.stars * quantity,
-                accentHex = selected.accentHex, txId = "preview", quantity = quantity, unitStars = selected.stars,
-                tier = selected.tier,
-            )
-        }
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { previewing = false },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                GiftShowcase(
-                    gift = payload,
-                    senderLabel = "Preview",
-                    key = "preview:${selected.id}:$previewRound",
-                    toLabel = recipient?.name,
-                    onDone = { previewing = false },
-                )
+                val sendEnabled = !locked && recipient != null
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(46.dp)
+                        .width(150.dp)
+                        .clip(CircleShape)
+                        .background(SendBrush, alpha = if (sendEnabled || locked) 1f else 0.4f)
+                        .clickable(enabled = sendEnabled) { onSendTapped() },
+                ) {
+                    if (locked) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(20.dp))
+                    } else {
+                        Text(
+                            text = if (recipient != null && !canAfford) "Recharge" else "Send Gift",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** One gift on a page. Selected, it grows a little, moves, and shows Send in place of its price. */
+/** The search box at the top of the gift list. */
+@Composable
+private fun GiftSearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(horizontal = 14.dp),
+    ) {
+        if (value.isEmpty()) Text("Search gifts", color = PanelMuted, fontSize = 14.sp)
+        androidx.compose.foundation.text.BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** One gift in the grid. Selected, it grows a little and gets a bright outline. */
 @Composable
 private fun GiftCell(
     gift: GiftItem,
     selected: Boolean,
-    sendLabel: String,
     enabled: Boolean,
     onSelect: () -> Unit,
-    onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = remember(gift.accentHex) { parseAccentColor(gift.accentHex, StarGold) }
@@ -748,9 +700,11 @@ private fun GiftCell(
         animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f),
         label = "giftCell",
     )
-    Box(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .height(122.dp)
+            .fillMaxWidth()
+            .height(96.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) PanelCard else Color.Transparent)
             .then(
@@ -763,97 +717,34 @@ private fun GiftCell(
                     Modifier
                 },
             )
-            .clickable(enabled = enabled) { onSelect() },
+            .clickable(enabled = enabled) { onSelect() }
+            .padding(top = 6.dp),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(58.dp)
-                    .graphicsLayer {
-                        val s = 1f + 0.12f * lift
-                        scaleX = s
-                        scaleY = s
-                        translationY = -4.dp.toPx() * lift
-                    },
-            ) {
-                // Only the selected gift moves; the rest show a still frame, which keeps paging smooth.
-                GiftVisual(
-                    id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 54.dp,
-                    thumbnail = !selected, artKey = gift.artKey,
-                )
-            }
-            if (!selected) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = gift.name,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                GiftPriceTag(stars = gift.stars, fontSize = 10.sp, color = StarGold)
-            }
-        }
-        if (selected) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .background(SendBrush, RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
-                    .clickable(enabled = enabled) { onSend() },
-            ) {
-                Text(sendLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-            }
-        }
-    }
-}
-
-/** Sends the same gift again. The ring runs down while the combo is open; the count bounces on each send. */
-@Composable
-private fun ComboButton(count: Int, left: Float, enabled: Boolean, onClick: () -> Unit) {
-    val bounce = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(count) {
-        bounce.snapTo(1.25f)
-        bounce.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f))
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "×$count",
-            color = Color(0xFFFFD166),
-            fontWeight = FontWeight.Black,
-            fontSize = 20.sp,
-            modifier = Modifier.graphicsLayer {
-                scaleX = bounce.value
-                scaleY = bounce.value
-            },
-        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(54.dp)
-                .clip(CircleShape)
-                .background(SendBrush)
-                .clickable(enabled = enabled) { onClick() },
+                .size(50.dp)
+                .graphicsLayer {
+                    val s = 1f + 0.10f * lift
+                    scaleX = s
+                    scaleY = s
+                },
         ) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(3.dp)) {
-                drawArc(
-                    color = Color.White.copy(alpha = 0.9f),
-                    startAngle = -90f,
-                    sweepAngle = 360f * left,
-                    useCenter = false,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()),
-                )
-            }
-            Text("Combo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            GiftVisual(
+                id = gift.id, emoji = gift.emoji, accentHex = gift.accentHex, size = 48.dp,
+                thumbnail = true, artKey = gift.artKey,
+            )
         }
+        Text(
+            text = gift.name,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        GiftPriceTag(stars = gift.stars, fontSize = 10.sp, color = StarGold)
     }
 }
 

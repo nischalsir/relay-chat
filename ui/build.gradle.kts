@@ -40,6 +40,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)
     implementation(libs.lottie.compose)
+    // Open-source (Apache 2.0) renderer for the 3D gifts.
+    implementation(libs.filament.android)
+    implementation(libs.filament.gltfio)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.transformer)

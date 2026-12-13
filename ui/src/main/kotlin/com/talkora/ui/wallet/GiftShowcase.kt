@@ -92,7 +92,10 @@ fun GiftShowcase(
     val tier = gift.giftTier
     val level = if (reduced) 0 else tier.ordinal
     val motion = known?.motion?.takeIf { it != GiftMotion.NONE } ?: GiftMotion.BURST
-    val duration = if (reduced) 1_600 else SceneDurations[level]
+    val art = rememberGiftArt(gift.giftId)
+    val is3d = art?.type == GiftArtType.MODEL
+    // The show runs at least as long as its tier's scene, longer when the gift's own art asks for it.
+    val duration = if (reduced) 1_600 else maxOf(SceneDurations[level], art?.durationMs ?: 0)
     val accent = remember(gift.accentHex) {
         known?.accent ?: runCatching { Color(android.graphics.Color.parseColor(gift.accentHex)) }.getOrDefault(StarGold)
     }
@@ -120,11 +123,7 @@ fun GiftShowcase(
 
     val seconds = duration / 1000f
     val scene = remember(key, level, accent) { if (reduced) null else SceneParts.make(key, level, accent) }
-    val measurer = rememberTextMeasurer()
-    val glyphs = remember(gift.giftId, known?.category) { glyphsFor(gift.giftId, known?.category) }
-    val glyphLayouts: List<TextLayoutResult> = remember(glyphs) {
-        glyphs.map { measurer.measure(it, TextStyle(fontSize = 24.sp)) }
-    }
+    val particleShapes = remember(gift.giftId, known?.category) { particleShapesFor(gift.giftId, known?.category) }
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(key) { detectTapGestures(onTap = { finish() }) }) {
@@ -132,7 +131,12 @@ fun GiftShowcase(
         val hPx = with(density) { maxHeight.toPx() }
         // Read here: the nested boxes below cannot reach this scope's maxHeight.
         val screenH = maxHeight
-        val giftSize = GiftSizes[level].dp
+        // 3D gifts are drawn bigger; Legendary and Ultra 3D gifts fill the width of the screen.
+        val giftSize = when {
+            is3d && level >= 4 -> maxWidth
+            is3d -> (GiftSizes[level] + 70).dp
+            else -> GiftSizes[level].dp
+        }
 
         // Everything but the banner moves with the camera: a zoom for the big tiers and a shake on impacts.
         Box(
@@ -203,7 +207,7 @@ fun GiftShowcase(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                GiftVisual(id = gift.giftId, emoji = gift.emoji, accentHex = gift.accentHex, size = giftSize)
+                GiftVisual(id = gift.giftId, emoji = gift.emoji, accentHex = gift.accentHex, size = giftSize, live3d = true)
             }
 
             // In front of the gift: its particles, glints and flashes.
@@ -214,7 +218,7 @@ fun GiftShowcase(
                 val pose = scenePoseOf(motion, gift.giftId, p, t, size.width, size.height)
                 val c = Offset(size.width / 2f + pose.x, size.height * GIFT_Y + pose.y)
                 front(motion, p, t, c, giftSize.toPx(), accent, parts, level)
-                glyphParticles(motion, p, c, glyphLayouts, parts.glyphMotes, level)
+                shapeParticles(motion, p, c, particleShapes, parts.glyphMotes, level)
                 if (level >= 5) {
                     val flash = (1f - abs(p - 0.50f) / 0.05f).coerceIn(0f, 1f)
                     if (flash > 0f) drawRect(Color.White.copy(alpha = 0.35f * flash))
@@ -618,37 +622,66 @@ private class SceneParts(
     }
 }
 
-/** Small emoji that fly around each gift: its own where it has some, otherwise its category's. */
-private fun glyphsFor(giftId: String, category: GiftCategory?): List<String> = when (giftId) {
-    "blooming_rose", "bouquet" -> listOf("🌹", "🌸", "💕")
-    "sunflower" -> listOf("🌻", "🌼", "✨")
-    "butterfly" -> listOf("🦋", "🌸", "✨")
-    "rainbow" -> listOf("🌈", "☁️", "✨")
-    "madal", "guitar", "headphones" -> listOf("🎵", "🎶", "✨")
-    "himalaya_sunrise" -> listOf("🕊️", "☀️", "✨")
-    "milky_way", "moon_rocket" -> listOf("⭐", "🌙", "✨")
-    "fireworks", "party_popper" -> listOf("🎇", "🎊", "✨")
-    "treasure" -> listOf("🪙", "💰", "✨")
-    "royal_crown", "crown_jewels", "diamond_ring" -> listOf("💎", "✨", "🌟")
-    "rhino", "royal_elephant" -> listOf("💨", "✨")
-    "kitty" -> listOf("🐾", "💕")
-    "puppy" -> listOf("🐾", "🦴")
-    "balloons" -> listOf("🎈", "🎉")
-    "unicorn" -> listOf("🌈", "✨", "💖")
-    "flying_dragon" -> listOf("🔥", "✨")
-    "sky_lantern" -> listOf("🏮", "✨")
-    "love_letter", "blown_kiss" -> listOf("💌", "💋", "💕")
-    "chiya", "momo" -> listOf("♨️", "✨")
-    "party_cake" -> listOf("🕯️", "🎉", "✨")
-    "camera" -> listOf("✨", "💫")
+/** The drawn shapes that fly around a gift. */
+private enum class ParticleShape { HEART, STAR, SPARKLE, PETAL, NOTE, COIN, DOT }
+
+/** Small drawn shapes that fly around each gift: its own where it has some, otherwise its category's. */
+private fun particleShapesFor(giftId: String, category: GiftCategory?): List<ParticleShape> = when (giftId) {
+    "blooming_rose", "bouquet", "sunflower", "butterfly" -> listOf(ParticleShape.PETAL, ParticleShape.SPARKLE)
+    "madal", "guitar", "headphones" -> listOf(ParticleShape.NOTE, ParticleShape.SPARKLE)
+    "milky_way", "moon_rocket", "himalaya_sunrise" -> listOf(ParticleShape.STAR, ParticleShape.SPARKLE)
+    "treasure" -> listOf(ParticleShape.COIN, ParticleShape.SPARKLE)
+    "royal_crown", "crown_jewels", "diamond_ring" -> listOf(ParticleShape.SPARKLE, ParticleShape.STAR)
+    "balloons", "party_cake", "fireworks", "party_popper" -> listOf(ParticleShape.STAR, ParticleShape.DOT, ParticleShape.SPARKLE)
+    "love_letter", "blown_kiss", "little_heart", "heartbeat" -> listOf(ParticleShape.HEART, ParticleShape.SPARKLE)
     else -> when (category) {
-        GiftCategory.LOVE -> listOf("❤️", "💕", "💖")
-        GiftCategory.NATURE -> listOf("🌸", "🍃", "✨")
-        GiftCategory.ANIMALS -> listOf("🐾", "💫")
-        GiftCategory.CELEBRATION -> listOf("🎉", "🎊", "✨")
-        GiftCategory.LUXURY -> listOf("💎", "✨")
-        GiftCategory.FANTASY -> listOf("✨", "🌟", "💫")
-        else -> listOf("✨", "💫", "🌟")
+        GiftCategory.LOVE -> listOf(ParticleShape.HEART, ParticleShape.SPARKLE)
+        GiftCategory.NATURE -> listOf(ParticleShape.PETAL, ParticleShape.SPARKLE)
+        GiftCategory.CELEBRATION -> listOf(ParticleShape.STAR, ParticleShape.DOT)
+        GiftCategory.LUXURY -> listOf(ParticleShape.SPARKLE, ParticleShape.COIN)
+        else -> listOf(ParticleShape.SPARKLE, ParticleShape.STAR)
+    }
+}
+
+/** Draws one particle shape centred on the origin, [r] across, in [color]. */
+private fun DrawScope.particleShape(shape: ParticleShape, r: Float, color: Color, alpha: Float) {
+    val c = color.copy(alpha = alpha.coerceIn(0f, 1f))
+    when (shape) {
+        ParticleShape.HEART -> drawPath(Path().apply {
+            moveTo(0f, r * 0.85f)
+            cubicTo(-r * 1.3f, -r * 0.1f, -r * 0.7f, -r * 1.1f, 0f, -r * 0.45f)
+            cubicTo(r * 0.7f, -r * 1.1f, r * 1.3f, -r * 0.1f, 0f, r * 0.85f)
+            close()
+        }, c)
+        ParticleShape.STAR -> drawPath(Path().apply {
+            for (i in 0 until 10) {
+                val rr = if (i % 2 == 0) r else r * 0.42f
+                val a = -PIf / 2f + i * PIf / 5f
+                if (i == 0) moveTo(rr * cos(a), rr * sin(a)) else lineTo(rr * cos(a), rr * sin(a))
+            }
+            close()
+        }, c)
+        ParticleShape.SPARKLE -> {
+            drawPath(Path().apply {
+                moveTo(0f, -r); quadraticTo(r * 0.12f, -r * 0.12f, r, 0f); quadraticTo(r * 0.12f, r * 0.12f, 0f, r)
+                quadraticTo(-r * 0.12f, r * 0.12f, -r, 0f); quadraticTo(-r * 0.12f, -r * 0.12f, 0f, -r); close()
+            }, c)
+            drawCircle(Color.White.copy(alpha = c.alpha), r * 0.16f, Offset.Zero)
+        }
+        ParticleShape.PETAL -> drawPath(Path().apply {
+            moveTo(0f, -r); cubicTo(r * 0.9f, -r * 0.5f, r * 0.6f, r * 0.7f, 0f, r)
+            cubicTo(-r * 0.6f, r * 0.7f, -r * 0.9f, -r * 0.5f, 0f, -r); close()
+        }, c)
+        ParticleShape.NOTE -> {
+            drawCircle(c, r * 0.36f, Offset(-r * 0.25f, r * 0.55f))
+            drawRect(c, topLeft = Offset(r * 0.04f, -r * 0.8f), size = Size(r * 0.14f, r * 1.35f))
+            drawRect(c, topLeft = Offset(r * 0.04f, -r * 0.8f), size = Size(r * 0.55f, r * 0.18f))
+        }
+        ParticleShape.COIN -> {
+            drawCircle(c, r * 0.8f, Offset.Zero)
+            drawCircle(Color(0xFFB45309).copy(alpha = c.alpha * 0.6f), r * 0.55f, Offset.Zero, style = Stroke(r * 0.12f))
+        }
+        ParticleShape.DOT -> drawCircle(c, r * 0.45f, Offset.Zero)
     }
 }
 
@@ -1099,19 +1132,20 @@ private fun DrawScope.sceneConfetti(motes: List<Mote>, p: Float, t: Float, accen
     }
 }
 
-/** Emoji particles; how they move depends on the scene. */
-private fun DrawScope.glyphParticles(
+/** Drawn particles (hearts, stars, petals and so on); how they move depends on the scene. */
+private fun DrawScope.shapeParticles(
     motion: GiftMotion,
     p: Float,
     c: Offset,
-    layouts: List<TextLayoutResult>,
+    shapes: List<ParticleShape>,
     motes: List<Mote>,
     level: Int,
 ) {
-    if (layouts.isEmpty()) return
+    if (shapes.isEmpty()) return
     val span = size.minDimension
+    val radius = 11.dp.toPx()
     motes.forEachIndexed { i, m ->
-        val layout = layouts[m.glyph % layouts.size]
+        val shape = shapes[m.glyph % shapes.size]
         val at: Offset
         val alpha: Float
         var scale = 0.7f + m.r * 0.6f
@@ -1174,14 +1208,12 @@ private fun DrawScope.glyphParticles(
             }
         }
         if (alpha <= 0.01f) return@forEachIndexed
-        val w = layout.size.width.toFloat()
-        val h = layout.size.height.toFloat()
         withTransform({
             translate(at.x, at.y)
             rotate(turn, pivot = Offset.Zero)
             scale(scale, scale, pivot = Offset.Zero)
         }) {
-            drawText(layout, topLeft = Offset(-w / 2f, -h / 2f), alpha = alpha.coerceIn(0f, 1f))
+            particleShape(shape, radius, m.color, alpha)
         }
     }
 }
