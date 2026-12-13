@@ -19,8 +19,8 @@ class GiftManifestTest {
         MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }.take(16)
 
     @Test
-    fun `eleven finished gifts cover every tier`() {
-        assertEquals(11, gifts.size)
+    fun `ten finished gifts cover every tier`() {
+        assertEquals(10, gifts.size)
         assertEquals(GiftTier.entries.map { it.key }.toSet(), gifts.map { it.getString("tier") }.toSet())
         assertEquals(gifts.size, gifts.map { it.getString("id") }.toSet().size)
     }
@@ -63,7 +63,7 @@ class GiftManifestTest {
     @Test
     fun `blender models have entry, main and exit clips`() {
         val withClips = gifts.filter { it.has("clips_ms") }
-        assertEquals(setOf("blooming_rose", "moon_rocket", "crown_jewels"), withClips.map { it.getString("id") }.toSet())
+        assertEquals(setOf("blooming_rose", "moon_rocket", "diamond_ring"), withClips.map { it.getString("id") }.toSet())
         withClips.forEach { g ->
             val anims = glbJson(File(assets, g.getString("art"))).getJSONArray("animations")
             val names = (0 until anims.length()).map { anims.getJSONObject(it).optString("name") }.toSet()

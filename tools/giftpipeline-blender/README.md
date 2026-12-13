@@ -115,6 +115,6 @@ lengths. The app plays `entry` once, loops `main`, and plays `exit` as the full-
 | :--- | :--- | :--- |
 | `rose` | Blooming Rose (`blooming_rose`) | 50 Stars |
 | `rocket` | Moon Rocket (`moon_rocket`) | 1,999 Stars |
-| `diamond` | Crown Jewels (`crown_jewels`) | 5,000 Stars |
+| `diamond` | Diamond Ring (`diamond_ring`) | 999 Stars |
 
 After changing a model here, run `python3 tools/giftart/build.py` from the repo root.

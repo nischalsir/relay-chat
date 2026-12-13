@@ -125,7 +125,7 @@
   {
    "id": "diamond_ring",
    "name": "Diamond Ring",
-   "description": "A 3D gold ring with a brilliant-cut diamond.",
+   "description": "A 3D brilliant diamond circled by a ring of light.",
    "price": 999,
    "category": "love",
    "tier": "premium",
@@ -134,12 +134,18 @@
    "art": "gifts/diamond_ring/model.glb",
    "preview": "gifts/diamond_ring/preview.webp",
    "sound": "gifts/diamond_ring/sound.ogg",
-   "loop_ms": 6000,
-   "duration_ms": 4800,
+   "loop_ms": 3033,
+   "duration_ms": 5800,
    "sound_ms": 2200,
    "version": 1,
-   "hash": "9e7a8eb56cc75242",
-   "license": "Original artwork and sound made for Relay"
+   "hash": "d39452d2673545a2",
+   "license": "Original artwork and sound made for Relay",
+   "clips_ms": {
+    "entry": 1533,
+    "main": 3033,
+    "exit": 1233
+   },
+   "source": "tools/giftpipeline-blender (Blender, diamond)"
   },
   {
    "id": "sports_car",
@@ -203,31 +209,6 @@
    "version": 1,
    "hash": "f40e7df5359d1696",
    "license": "Original artwork and sound made for Relay"
-  },
-  {
-   "id": "crown_jewels",
-   "name": "Crown Jewels",
-   "description": "A 3D brilliant diamond circled by a ring of light.",
-   "price": 5000,
-   "category": "luxury",
-   "tier": "ultra",
-   "rarity": "Mythic",
-   "type": "glb",
-   "art": "gifts/crown_jewels/model.glb",
-   "preview": "gifts/crown_jewels/preview.webp",
-   "sound": "gifts/crown_jewels/sound.ogg",
-   "loop_ms": 3033,
-   "duration_ms": 6500,
-   "sound_ms": 4400,
-   "version": 1,
-   "hash": "d39452d2673545a2",
-   "license": "Original artwork and sound made for Relay",
-   "clips_ms": {
-    "entry": 1533,
-    "main": 3033,
-    "exit": 1233
-   },
-   "source": "tools/giftpipeline-blender (Blender, diamond)"
   }
  ]
 }

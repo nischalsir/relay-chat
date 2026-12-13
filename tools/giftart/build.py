@@ -34,7 +34,7 @@ SHOW_MS = {"basic": 2600, "standard": 3200, "special": 3800, "premium": 4800, "l
 
 # Models from the Blender pipeline, by gift id.
 BLENDER = os.path.join(ROOT, "tools", "giftpipeline-blender", "output")
-BLENDER_SOURCE = {"blooming_rose": "rose", "moon_rocket": "rocket", "crown_jewels": "diamond"}
+BLENDER_SOURCE = {"blooming_rose": "rose", "moon_rocket": "rocket", "diamond_ring": "diamond"}
 CLIPS = ("entry", "main", "exit")
 
 # id, name, price, category, kind, description
@@ -45,11 +45,10 @@ GIFTS = [
     ("balloons", "Balloons", 99, "celebration", "lottie", "Three glossy balloons bobbing on their strings."),
     ("party_cake", "Party Cake", 199, "celebration", "lottie", "A two-tier cake with flickering candles."),
     ("royal_crown", "Royal Crown", 499, "luxury", "lottie", "A jewelled gold crown with a sweep of light."),
-    ("diamond_ring", "Diamond Ring", 999, "love", "glb", "A 3D gold ring with a brilliant-cut diamond."),
+    ("diamond_ring", "Diamond Ring", 999, "love", "blender", "A 3D brilliant diamond circled by a ring of light."),
     ("sports_car", "Sports Car", 1499, "luxury", "glb", "A 3D red sports car with its wheels spinning."),
     ("moon_rocket", "Moon Rocket", 1999, "fantasy", "blender", "A 3D rocket in a gold ring that lifts off in smoke."),
     ("milky_way", "Milky Way", 5000, "fantasy", "lottie", "A whole galaxy, slowly turning."),
-    ("crown_jewels", "Crown Jewels", 5000, "luxury", "blender", "A 3D brilliant diamond circled by a ring of light."),
 ]
 
 
