@@ -47,7 +47,7 @@ internal object ProxyRoute : ProxySelector() {
             override fun getPasswordAuthentication(): PasswordAuthentication? {
                 val config = checking ?: current
                 if (config.username.isBlank()) return null
-                val forProxy = requestorType == RequestorType.PROXY ||
+                val forProxy = requestorType == Authenticator.RequestorType.PROXY ||
                     requestingProtocol?.startsWith("SOCKS", ignoreCase = true) == true ||
                     requestingHost.equals(config.host, ignoreCase = true)
                 return if (forProxy) PasswordAuthentication(config.username, config.password.toCharArray()) else null

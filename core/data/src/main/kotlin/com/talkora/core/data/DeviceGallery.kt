@@ -32,8 +32,9 @@ internal class DeviceGallery(private val context: Context) : GallerySaver {
      * Copies [file] into the gallery, once for each [key]. Android 10 and newer only: older versions need a storage
      * permission Relay doesn't ask for.
      */
-    suspend fun keep(file: File, mimeType: String, fileName: String, key: String) = withContext(Dispatchers.IO) {
-        if (!_on.value || Build.VERSION.SDK_INT < 29 || !file.exists()) return@withContext
+    suspend fun keep(file: File, mimeType: String, fileName: String, key: String): Unit = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext
+        if (!_on.value || !file.exists()) return@withContext
         val video = mimeType.startsWith("video/")
         if (!video && !mimeType.startsWith("image/")) return@withContext
         copied.mkdirs()
@@ -60,6 +61,7 @@ internal class DeviceGallery(private val context: Context) : GallerySaver {
             }
             resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             mark.createNewFile()
+            Unit
         } catch (e: Exception) {
             runCatching { resolver.delete(target, null, null) }
             throw e
