@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,6 +192,22 @@ fun MessageItemRow(
     // The last bubble of a run gets a small tail at its bottom corner.
     val bubbleShape = remember(isMe, showAvatar, sticker, deleted) { BubbleShape(mine = isMe, tail = showAvatar && !sticker && !deleted) }
     val lightChat = colors.background.luminance() > 0.5f
+    // Double-tap puts a heart on the message: a heart pops over it when one is added, not when it's taken off.
+    val heartPop = remember { androidx.compose.animation.core.Animatable(1f) }
+    var heartPops by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(heartPops) {
+        if (heartPops > 0) {
+            heartPop.snapTo(0f)
+            heartPop.animateTo(1f, androidx.compose.animation.core.tween(760, easing = androidx.compose.animation.core.LinearEasing))
+        }
+    }
+    val doubleTap: (() -> Unit)? = onDoubleClick?.let { like ->
+        {
+            val hadHeart = myUserId != null && message.reactions["❤️"]?.contains(myUserId) == true
+            like()
+            if (!hadHeart) heartPops++
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -202,7 +219,7 @@ fun MessageItemRow(
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
-                onDoubleClick = onDoubleClick,
+                onDoubleClick = doubleTap,
             )
             // Bubbles of one run sit close together; a new run starts a little further down.
             .padding(start = if (isMe) 56.dp else 16.dp, end = if (isMe) 16.dp else 56.dp, top = 1.5.dp, bottom = if (showAvatar) 9.dp else 1.5.dp),
@@ -615,6 +632,32 @@ fun MessageItemRow(
                 }
             }
 
+        }
+        if (heartPop.value < 1f) {
+            val t = heartPop.value
+            Icon(
+                imageVector = com.talkora.ui.icons.TalkoraIcons.HeartFilled,
+                contentDescription = null,
+                tint = Color(0xFFFF3B5C),
+                modifier = Modifier
+                    .align(if (isMe) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 36.dp)
+                    .size(58.dp)
+                    .graphicsLayer {
+                        val grow = when {
+                            t < 0.22f -> 0.4f + t / 0.22f * 0.8f
+                            t < 0.38f -> 1.2f - (t - 0.22f) / 0.16f * 0.2f
+                            else -> 1f
+                        }
+                        scaleX = grow
+                        scaleY = grow
+                        alpha = when {
+                            t < 0.12f -> t / 0.12f
+                            t > 0.68f -> (1f - t) / 0.32f
+                            else -> 1f
+                        }
+                    },
+            )
         }
     }
 }
