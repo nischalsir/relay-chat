@@ -260,7 +260,6 @@ internal interface ChatDao {
     )
     suspend fun editsOf(id: String): List<MessageEditRow>
 
-    @Transaction
     /** Before [rows] replace what this phone has, the words they change are kept as edit history. */
     @Transaction
     suspend fun rememberEdits(rows: List<MessageRow>) {
