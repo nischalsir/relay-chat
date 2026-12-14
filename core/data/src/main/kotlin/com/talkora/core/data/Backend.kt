@@ -23,13 +23,16 @@ import kotlin.time.Duration.Companion.seconds
 /** [key] is the publishable key. [mediaUrl] is the relay-media Worker (cloudflare/relay-media); blank for none. */
 data class BackendConfig(val url: String, val key: String, val mediaUrl: String = "")
 
+@OptIn(SupabaseInternal::class)
 internal fun createClient(config: BackendConfig, sessions: SessionManager): SupabaseClient {
     require(config.url.isNotBlank() && config.key.isNotBlank()) {
         "Set talkora.supabaseUrl and talkora.supabaseKey in local.properties"
     }
     require(!config.key.startsWith("sb_secret_")) { "Never ship a secret key" }
-    return createSupabaseClient(config.url, config.key) {
+    val freshSignIn = FreshSignIn()
+    val client = createSupabaseClient(config.url, config.key) {
         httpEngine = OkHttp.create { config { followProxy() } }
+        httpConfig { install(freshSignIn.plugin) }
         install(Auth) {
             sessionManager = sessions
             codeVerifierCache = MemoryCodeVerifierCache()
@@ -39,6 +42,8 @@ internal fun createClient(config: BackendConfig, sessions: SessionManager): Supa
         install(Functions)
         install(Realtime) { keepTrying() }
     }
+    freshSignIn.client = client
+    return client
 }
 
 /**
