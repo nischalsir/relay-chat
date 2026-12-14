@@ -265,6 +265,7 @@ fun MediaPreSendPreviewDialog(
     val verified = com.talkora.ui.relay.LocalVerified.current
     var caption by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<PendingMediaDraft?>(null) }
+    var trimming by remember { mutableStateOf<PendingMediaDraft?>(null) }
     var hd by rememberSaveable { mutableStateOf(verified.isVerified && com.talkora.ui.relay.VerifiedPrefs.hdDefault.value) }
     var once by rememberSaveable { mutableStateOf(false) }
     val pager = rememberPagerState { drafts.size }
@@ -310,6 +311,16 @@ fun MediaPreSendPreviewDialog(
                         containerColor = Color.White.copy(alpha = 0.14f),
                         iconTint = Color.White,
                         onClick = { editing = draft },
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (draft.kind == MessageKind.VIDEO) {
+                    SoftCircleIconButton(
+                        icon = TalkoraIcons.Scissors,
+                        contentDescription = "Trim video",
+                        containerColor = Color.White.copy(alpha = 0.14f),
+                        iconTint = Color.White,
+                        onClick = { trimming = draft },
                     )
                     Spacer(Modifier.width(10.dp))
                 }
@@ -463,6 +474,13 @@ fun MediaPreSendPreviewDialog(
                 }
             }
         }
+    }
+    trimming?.let { d ->
+        com.talkora.ui.capture.VideoTrimmer(
+            source = d.uri,
+            onDone = { uri -> trimming = null; if (uri != d.uri) onEdited(d, uri) },
+            onCancel = { trimming = null },
+        )
     }
     editing?.let { d ->
         com.talkora.ui.capture.PhotoEditor(
