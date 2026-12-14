@@ -13,6 +13,9 @@ internal class FileHome(cacheRoot: File, filesRoot: File) {
 
     val folders: List<File> get() = listOf(cache, media)
 
+    /** Files that are fetched again when needed: profile photos and the like. Chat files are never left here. */
+    val cacheFolder: File get() = cache
+
     fun fileFor(path: String): File = File(if (isChat(path)) media else cache, nameOf(path))
 
     /** The file if the phone has it. Chat files left in the cache by an older version are moved first. */
@@ -72,6 +75,10 @@ internal class FileHome(cacheRoot: File, filesRoot: File) {
         private val OBJECT = Regex("$UUID/$UUID/$UUID/[A-Za-z0-9._-]{1,80}")
 
         fun isChat(path: String) = path.startsWith(MediaOutbox.BUCKET + "/")
+
+        /** The chat file paths a message's media JSON names: the file and any picture of it. */
+        fun chatPaths(description: String): List<String> =
+            OBJECT.findAll(description).map { MediaOutbox.BUCKET + "/" + it.value }.distinct().toList()
 
         private fun nameOf(path: String) =
             MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }

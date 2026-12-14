@@ -128,6 +128,9 @@ internal data class MessageRow(
     }
 }
 
+/** One message's file description, for the storage page. */
+internal data class KeptMediaRow(val conversationId: String, val type: String, val media: String)
+
 @Entity(tableName = "owner")
 internal data class OwnerRow(@PrimaryKey val key: Int = 0, val userId: String)
 
@@ -293,6 +296,10 @@ internal interface ChatDao {
     /** What describes the files on this phone: media and link preview JSON. */
     @Query("SELECT media FROM messages WHERE media IS NOT NULL UNION ALL SELECT preview FROM messages WHERE preview IS NOT NULL")
     suspend fun fileDescriptions(): List<String>
+
+    /** Every sent or received message with a file, for the storage page. Ones still sending keep their own copy. */
+    @Query("SELECT conversationId, type, media FROM messages WHERE media IS NOT NULL AND state = 0")
+    suspend fun keptMedia(): List<KeptMediaRow>
 
     /** Encrypted messages this phone has not opened yet. */
     @Query("SELECT * FROM messages WHERE type = 'encrypted' AND unsent = 0 AND hidden = 0 ORDER BY sentAt LIMIT :limit")

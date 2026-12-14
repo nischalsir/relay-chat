@@ -64,6 +64,12 @@ internal class StoredFiles(
 
     fun kept(path: String): File? = home.kept(path)
 
+    /** Bytes this phone keeps for [path]; 0 when it has none. Nothing is moved or fetched. */
+    fun keptBytes(path: String): Long = home.fileFor(path).length()
+
+    /** Copies that can be fetched or made again: profile photos and the copies made for sharing. */
+    val cacheFolders: List<File> get() = listOf(home.cacheFolder, shared)
+
     /** The server no longer has it and this phone never got it. */
     fun gone(path: String): Boolean = home.gone(path)
 

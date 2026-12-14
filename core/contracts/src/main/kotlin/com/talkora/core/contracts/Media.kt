@@ -71,3 +71,40 @@ interface VoicePlayer {
     fun setSpeed(speed: Float)
     fun stop()
 }
+
+/** What a chat's files take up on this phone, in bytes. */
+data class ChatStorage(
+    val conversationId: ConversationId,
+    val photos: Long,
+    val videos: Long,
+    val voice: Long,
+    val files: Long,
+) {
+    val total: Long get() = photos + videos + voice + files
+
+    fun bytes(kind: StorageKind): Long = when (kind) {
+        StorageKind.PHOTOS -> photos
+        StorageKind.VIDEOS -> videos
+        StorageKind.VOICE -> voice
+        StorageKind.FILES -> files
+    }
+}
+
+enum class StorageKind { PHOTOS, VIDEOS, VOICE, FILES }
+
+/**
+ * The space chats take up on this phone. Chat files are kept here for good: once every phone has a file, the server
+ * deletes its copy. So a file cleared here may not download again; the screen says so before anything is cleared.
+ */
+interface ChatStorageManager {
+    /** Every chat with files on this phone, largest first. */
+    suspend fun chats(): List<ChatStorage>
+
+    /** Deletes this phone's copies of the chat's files of [kinds]. Returns the bytes freed. */
+    suspend fun clear(conversationId: ConversationId, kinds: Set<StorageKind>): Long
+
+    /** Copies made for sharing, profile photos and downloaded updates: all can be fetched or made again. */
+    suspend fun cacheBytes(): Long
+
+    suspend fun clearCache(): Long
+}

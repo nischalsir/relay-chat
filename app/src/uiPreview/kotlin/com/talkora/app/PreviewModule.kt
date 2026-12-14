@@ -146,6 +146,9 @@ object PreviewModule {
     fun media(): MediaRepository = InMemoryMediaRepository()
 
     @Provides @Singleton
+    fun chatStorage(): com.talkora.core.contracts.ChatStorageManager = com.talkora.core.testing.InMemoryChatStorage()
+
+    @Provides @Singleton
     fun recorder(b: InMemoryBackend): VoiceRecorder = InMemoryVoiceRecorder(b)
 
     @Provides @Singleton

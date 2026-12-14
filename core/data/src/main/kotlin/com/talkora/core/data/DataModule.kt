@@ -483,6 +483,10 @@ internal object DataModule {
         StoredMediaRepository(context, files, dao)
 
     @Provides @Singleton
+    fun chatStorage(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): com.talkora.core.contracts.ChatStorageManager =
+        DeviceChatStorage(dao, files, File(context.cacheDir, "updates"))
+
+    @Provides @Singleton
     fun recorder(@ApplicationContext context: Context, vault: AccountVault, drafts: DeviceDrafts): VoiceRecorder =
         DeviceVoiceRecorder(
             context = context,

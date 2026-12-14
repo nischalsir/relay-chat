@@ -117,6 +117,7 @@ fun ProfileScreen(
     onUpdatesClick: () -> Unit = {},
     onMyCodeClick: () -> Unit = {},
     onBackupClick: () -> Unit = {},
+    onStorageClick: () -> Unit = {},
     backupSubtitle: String = "Off",
     onDismissFeedback: () -> Unit = {},
     savedAccountCount: Int = 1,
@@ -488,6 +489,12 @@ fun ProfileScreen(
                 subtitle = backupSubtitle.takeIf { it != "Off" },
                 value = "Off".takeIf { backupSubtitle == "Off" },
                 onClick = onBackupClick,
+                showDivider = true,
+            )
+            SettingsRow(
+                icon = TalkoraIcons.Folder,
+                title = "Storage",
+                onClick = onStorageClick,
                 showDivider = true,
             )
             DataSaverRow()
