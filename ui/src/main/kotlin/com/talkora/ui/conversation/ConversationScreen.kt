@@ -92,6 +92,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -618,6 +619,32 @@ fun ConversationScreen(
 
     // Photos and videos sent together are drawn as one album bubble.
     val albumLayout = remember(uiState.page.messages) { PhotoAlbums.group(uiState.page.messages) }
+
+    // Mentions button: in a group, an @ button leads to the messages that mention me, oldest first.
+    // A mention counts until it has been on screen, and ones older than my own last message are taken as read.
+    val mentionsSeen = remember(chatKey) { androidx.compose.runtime.mutableStateListOf<MessageId>() }
+    val myHandle = uiState.myProfile?.username
+    val inGroupChat = uiState.groupMembers.isNotEmpty()
+    val pendingMentions = remember(albumLayout, myHandle, inGroupChat, mentionsSeen.size) {
+        if (myHandle.isNullOrBlank() || !inGroupChat) {
+            emptyList()
+        } else {
+            val named = Regex("(^|[^A-Za-z0-9_])@" + Regex.escape(myHandle) + "(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
+            val shown = albumLayout.display // newest first
+            val myLast = shown.indexOfFirst { it.fromMe }.let { if (it < 0) Int.MAX_VALUE else it }
+            shown.withIndex()
+                .filter { (at, m) ->
+                    !m.fromMe && at < myLast && m.id !in mentionsSeen && mentionText(m)?.let(named::containsMatchIn) == true
+                }
+                .map { it.value.id }
+        }
+    }
+    val onScreenKeys by remember(chatKey) {
+        derivedStateOf { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }
+    }
+    LaunchedEffect(onScreenKeys, pendingMentions) {
+        pendingMentions.filter { it.value in onScreenKeys }.forEach { if (it !in mentionsSeen) mentionsSeen.add(it) }
+    }
 
     /** Selecting an album selects every picture in it, so delete and forward take them all. */
     fun toggleSelected(message: Message) {
@@ -1431,6 +1458,19 @@ fun ConversationScreen(
                         )
                     }
                 }
+                if (pendingMentions.isNotEmpty()) {
+                    MentionsJumpButton(
+                        count = pendingMentions.size,
+                        onClick = {
+                            val target = pendingMentions.last() // the oldest
+                            mentionsSeen.add(target)
+                            jumpTo = target
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = with(density) { composerHeight.toDp() } + 14.dp),
+                    )
+                }
             }
         }
         MessageEffectPlayer(uiState.page.messages.firstOrNull())
@@ -1913,3 +1953,43 @@ private fun copyToClipboard(context: Context, text: String) {
 /** How far the frosted top bar fades into the chat, and how strongly it is tinted. */
 private val BAR_FADE = 48.dp
 private const val BAR_TINT = 0.55f
+
+/** What a message says, for finding @mentions: its text or a picture's caption. */
+private fun mentionText(message: Message): String? = when (val c = message.content) {
+    is MessageContent.Text -> c.text
+    is MessageContent.Image -> c.caption
+    is MessageContent.Video -> c.caption
+    else -> null
+}
+
+/** A round @ button with how many mentions of me are left to see. */
+@Composable
+private fun MentionsJumpButton(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = TalkoraTheme.colors
+    Box(modifier = modifier) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = colors.surfaceElevated,
+            shadowElevation = 4.dp,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("@", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.accent)
+            }
+        }
+        Surface(
+            shape = CircleShape,
+            color = colors.accent,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp),
+        ) {
+            Text(
+                text = if (count > 99) "99+" else count.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            )
+        }
+    }
+}
