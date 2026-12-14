@@ -168,6 +168,8 @@ internal fun MediaThumbnailCard(
     onBlue: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    /** One picture in an album grid: fills the space it is given, with smaller corners. */
+    tile: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     val ratio = if (attachment.width != null && attachment.height != null && attachment.height!! > 0) {
@@ -178,9 +180,8 @@ internal fun MediaThumbnailCard(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(ratio)
-            .clip(RoundedCornerShape(16.dp))
+            .then(if (tile) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(ratio))
+            .clip(RoundedCornerShape(if (tile) 6.dp else 16.dp))
             .background(if (onBlue) colors.bubbleOutgoingText.copy(alpha = 0.15f) else colors.surfaceBorder)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,

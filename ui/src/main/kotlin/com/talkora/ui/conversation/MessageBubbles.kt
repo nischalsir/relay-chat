@@ -126,6 +126,10 @@ fun MessageItemRow(
     smart: MessageSmartState? = null,
     /** The chat is a group: gifts say who they were for, and are checked the group way. */
     inGroup: Boolean = false,
+    /** Photos and videos sent together, oldest first: drawn as one album in this message's bubble. */
+    album: List<Message>? = null,
+    /** A picture in the album was tapped. */
+    onAlbumItemClick: (Message) -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
 
@@ -337,6 +341,25 @@ fun MessageItemRow(
                                 }
                             }
 
+                            is MessageContent.Image, is MessageContent.Video -> if (album != null && album.size > 1) {
+                                AlbumGrid(
+                                    members = album,
+                                    onBlue = isMe,
+                                    onItemClick = onAlbumItemClick,
+                                    onLongClick = onLongClick,
+                                    selectionMode = selectionMode,
+                                    onSelectClick = onClick,
+                                )
+                                val caption = albumCaption(album)
+                                if (caption.isNotBlank()) {
+                                    Text(
+                                        text = caption,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = textColor,
+                                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 7.dp),
+                                    )
+                                }
+                            } else when (content) {
                             is MessageContent.Image -> if (storyReplyImage != null) {
                                 TextWithMeta(linkified(storyReplyImage.second.replyText, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                             } else if (content.media.once) {
@@ -379,6 +402,9 @@ fun MessageItemRow(
                                         modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 7.dp),
                                     )
                                 }
+                            }
+
+                            else -> Unit
                             }
 
                             is MessageContent.File -> {

@@ -411,10 +411,13 @@ fun ConversationScreen(
         delay(120)
         repeat(60) {
             val state = latest
-            val at = state.page.messages.indexOfFirst { it.id == target }
+            // A picture inside an album is shown by the album's bubble.
+            val albums = PhotoAlbums.group(state.page.messages)
+            val shown = albums.shownFor(target)
+            val at = albums.display.indexOfFirst { it.id == shown }
             if (at >= 0) {
                 listState.animateScrollToItem(at + if (state.typingUsers.isNotEmpty()) 1 else 0)
-                flashId = target
+                flashId = shown
                 jumpTo = null
                 return@LaunchedEffect
             }
@@ -567,6 +570,45 @@ fun ConversationScreen(
     var askDelete by remember { mutableStateOf<Set<MessageId>?>(null) }
     // The explanation is shown the first time only; after that a tap opens it.
     val hints = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
+    /** A tap on a picture, video, file or place in a message: open, download or explain, as it needs. */
+    fun openMediaOf(message: Message) {
+        val attached = message.content.attachment()
+        when {
+            message.content is MessageContent.Location -> (message.content as MessageContent.Location).place.let { p ->
+                val label = android.net.Uri.encode(p.address ?: "Shared location")
+                runCatching {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}($label)")))
+                }.onFailure {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}"))) }
+                }
+            }
+            attached?.transfer == TransferState.Expired -> expiredOf = message
+            message.content is MessageContent.File -> openDocument(message)
+            message.content is MessageContent.Gif -> touchedId = if (touchedId == message.id) null else message.id
+            attached?.once == true -> if (hints.getBoolean("onceExplained", false)) onOpenOnce(message) else askOnce = message
+            attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
+            // Not on this phone yet: the first tap downloads it, the next one opens it.
+            (message.content is MessageContent.Image || message.content is MessageContent.Video) &&
+                mediaTap(attached?.transfer) == MediaTap.Download -> attached?.ref?.let { ref -> onDownloadMedia(ref) { _, _ -> } }
+            mediaTap(attached?.transfer) == MediaTap.Wait -> Unit
+            else -> onOpenMediaViewer(message)
+        }
+    }
+
+    // Photos and videos sent together are drawn as one album bubble.
+    val albumLayout = remember(uiState.page.messages) { PhotoAlbums.group(uiState.page.messages) }
+
+    /** Selecting an album selects every picture in it, so delete and forward take them all. */
+    fun toggleSelected(message: Message) {
+        val album = albumLayout.members[message.id]
+        if (album == null) {
+            onToggleSelect(message.id)
+            return
+        }
+        val on = message.id in uiState.selectedMessageIds
+        album.filter { (it.id in uiState.selectedMessageIds) == on }.forEach { onToggleSelect(it.id) }
+    }
+
     var showRelayIntro by remember(relay != null, uiState.summary?.id) {
         mutableStateOf(relay != null && !hints.getBoolean("relayIntroSeen", false))
     }
@@ -925,7 +967,9 @@ fun ConversationScreen(
                             }
                         }
 
-                        val msgs = uiState.page.messages
+                        // Photos and videos sent together are drawn as one album.
+                        val albums = albumLayout
+                        val msgs = albums.display
                         val newestMineId = msgs.firstOrNull { it.fromMe && it.content !is MessageContent.Deleted }?.id
                         itemsIndexed(
                             items = msgs,
@@ -989,42 +1033,22 @@ fun ConversationScreen(
                                     selectionMode = selectionMode,
                                     playbackState = if (uiState.playbackState.messageId == message.id) uiState.playbackState else IDLE_PLAYBACK,
                                     onClick = {
-                                        if (selectionMode) onToggleSelect(message.id)
+                                        if (selectionMode) toggleSelected(message)
                                         else touchedId = if (touchedId == message.id) null else message.id
                                     },
                                     onLongClick = {
-                                        if (selectionMode) onToggleSelect(message.id)
+                                        if (selectionMode) toggleSelected(message)
                                         else {
-                                            onToggleSelect(message.id)
+                                            toggleSelected(message)
                                             if (message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) reactingTo = message.id
                                         }
                                     },
                                     onDoubleClick = if (!selectionMode && canReact && message.content !is MessageContent.Deleted && message.status != MessageStatus.SENDING && message.status != MessageStatus.FAILED) {
                                         { onReact(message, "❤️") }
                                     } else null,
-                                    onMediaClick = {
-                                        val attached = message.content.attachment()
-                                        when {
-                                            message.content is MessageContent.Location -> (message.content as MessageContent.Location).place.let { p ->
-                                                val label = android.net.Uri.encode(p.address ?: "Shared location")
-                                                runCatching {
-                                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}($label)")))
-                                                }.onFailure {
-                                                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}"))) }
-                                                }
-                                            }
-                                            attached?.transfer == TransferState.Expired -> expiredOf = message
-                                            message.content is MessageContent.File -> openDocument(message)
-                                            message.content is MessageContent.Gif -> touchedId = if (touchedId == message.id) null else message.id
-                                            attached?.once == true -> if (hints.getBoolean("onceExplained", false)) onOpenOnce(message) else askOnce = message
-                                            attached?.sticker == true -> touchedId = if (touchedId == message.id) null else message.id
-                                            // Not on this phone yet: the first tap downloads it, the next one opens it.
-                                            (message.content is MessageContent.Image || message.content is MessageContent.Video) &&
-                                                mediaTap(attached?.transfer) == MediaTap.Download -> attached?.ref?.let { ref -> onDownloadMedia(ref) { _, _ -> } }
-                                            mediaTap(attached?.transfer) == MediaTap.Wait -> Unit
-                                            else -> onOpenMediaViewer(message)
-                                        }
-                                    },
+                                    onMediaClick = { openMediaOf(message) },
+                                    album = albums.members[message.id],
+                                    onAlbumItemClick = { openMediaOf(it) },
                                     onVoiceToggle = { ref ->
                                         if (message.content.attachment()?.transfer == TransferState.Expired) expiredOf = message
                                         else onToggleVoicePlay(message.id, ref)
