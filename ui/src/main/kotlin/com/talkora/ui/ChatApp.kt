@@ -1159,6 +1159,10 @@ private fun AuthenticatedAppShell(
                 val safetyVm: com.talkora.ui.conversation.SafetyViewModel = hiltViewModel()
                 val safety by safetyVm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(peer) { peer?.let(safetyVm::watch) }
+                // Opening a chat, from anywhere, takes away my own "unread" mark.
+                LaunchedEffect(vm.conversationId) {
+                    com.talkora.ui.chats.ChatUnreadMarks.clear(context, myUserId, vm.conversationId.value)
+                }
                 val relayState by relayVm.state.collectAsStateWithLifecycle()
                 var receiptFor by rememberSaveable { mutableStateOf<String?>(null) }
                 var topupReceiptFor by rememberSaveable { mutableStateOf<String?>(null) }

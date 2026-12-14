@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,6 +143,11 @@ fun ChatsScreen(
     var creatingFolder by remember(userScope) { mutableStateOf(false) }
     var hideLocked by remember(userScope) { mutableStateOf(com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)) }
     var favorites by remember(userScope) { mutableStateOf(ChatFavoritesStore.load(context, userScope)) }
+    // Chats I marked as unread; they count as unread here until opened.
+    val markedUnread by remember(userScope) { ChatUnreadMarks.observe(context, userScope) }.collectAsState()
+    val markedOnly = remember(markedUnread, uiState.allActiveConversations) {
+        uiState.allActiveConversations.count { it.unreadCount == 0 && it.id.value in markedUnread }
+    }
     LifecycleResumeEffect(userScope) {
         hideLocked = com.talkora.ui.profile.PrivacyFlags.isLockedHidden(context)
         favorites = ChatFavoritesStore.load(context, userScope)
@@ -154,9 +160,10 @@ fun ChatsScreen(
         }
     }
     val activeFolder = folders.firstOrNull { it.id == activeFolderId }
-    val visibleConversations = remember(uiState.conversations, uiState.allActiveConversations, activeFolder, favorites, uiState.filter) {
+    val visibleConversations = remember(uiState.conversations, uiState.allActiveConversations, activeFolder, favorites, uiState.filter, markedUnread) {
         if (activeFolder != null) uiState.allActiveConversations.filter { it.id.value in activeFolder.chatIds }
         else if (uiState.filter == ChatFilter.FAVORITES) uiState.allActiveConversations.filter { it.id.value in favorites }
+        else if (uiState.filter == ChatFilter.UNREAD) uiState.allActiveConversations.filter { it.unreadCount > 0 || it.id.value in markedUnread }
         else uiState.conversations
     }
 
@@ -246,9 +253,9 @@ fun ChatsScreen(
                     if (mediaEnabled) {
                         stories()
                     }
-                    val tabs = remember(folders, uiState.unreadChatsCount, uiState.allActiveConversations) {
+                    val tabs = remember(folders, uiState.unreadChatsCount, markedOnly, uiState.allActiveConversations) {
                         ChatFilter.entries.map {
-                            com.talkora.ui.components.FolderTab(it.name, it.label, if (it == ChatFilter.UNREAD) uiState.unreadChatsCount else 0)
+                            com.talkora.ui.components.FolderTab(it.name, it.label, if (it == ChatFilter.UNREAD) uiState.unreadChatsCount + markedOnly else 0)
                         } + folders.map { folder ->
                             com.talkora.ui.components.FolderTab(
                                 "folder_${folder.id}",
@@ -357,8 +364,12 @@ fun ChatsScreen(
                         ChatRow(
                             summary = summary,
                             isOnline = summary.otherUser != null && summary.otherUser in uiState.onlineUsers,
-                            onClick = { onConversationClick(summary.id) },
+                            onClick = {
+                                ChatUnreadMarks.clear(context, userScope, summary.id.value)
+                                onConversationClick(summary.id)
+                            },
                             onLongClick = { actionTarget = summary },
+                            markedUnread = summary.id.value in markedUnread,
                             draft = drafts[summary.id],
                             modifier = Modifier.animateItem(placementSpec = Bounce.soft()),
                             story = summary.otherUser?.takeIf { summary.group == null }?.let { storyRings[it] },
@@ -435,6 +446,18 @@ fun ChatsScreen(
                             onTogglePin(target)
                             actionTarget = null
                         }
+                    },
+                )
+                // Only on this phone: nobody is told, and read receipts stay as they are.
+                val marked = target.id.value in markedUnread
+                if (marked || target.unreadCount == 0) SettingsRow(
+                    icon = TalkoraIcons.ChatBubble,
+                    title = if (marked) "Mark as read" else "Mark as unread",
+                    showChevron = false,
+                    onClick = {
+                        if (marked) ChatUnreadMarks.clear(context, userScope, target.id.value)
+                        else ChatUnreadMarks.mark(context, userScope, target.id.value)
+                        actionTarget = null
                     },
                 )
                 val isFavorite = target.id.value in favorites
@@ -590,9 +613,11 @@ private fun ChatRow(
     /** Null: no story. True: a story I haven't seen. */
     story: Boolean? = null,
     onOpenStory: () -> Unit = {},
+    /** I marked it to come back to: bold with a dot, though every message is read. */
+    markedUnread: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
-    val hasUnread = summary.unreadCount > 0
+    val hasUnread = summary.unreadCount > 0 || markedUnread
     val isMuted = summary.mutedUntil?.isAfter(Instant.now()) == true
     val last = summary.lastMessage
 
@@ -762,8 +787,16 @@ private fun ChatRow(
                             modifier = Modifier.size(15.dp),
                         )
                     }
-                    if (hasUnread) {
+                    if (summary.unreadCount > 0) {
                         UnreadCountBadge(count = summary.unreadCount)
+                    } else if (markedUnread) {
+                        Box(
+                            Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .semantics { contentDescription = "Marked as unread" },
+                        )
                     }
                 }
             }
