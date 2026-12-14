@@ -16,7 +16,7 @@ class DataSaverViewModel @Inject constructor(val saver: DataSaver) : ViewModel()
 
 /** Data saver: on mobile data, photos and videos wait for a tap, and calls use a lighter picture and sound. */
 @Composable
-internal fun DataSaverRow() {
+internal fun DataSaverRow(showDivider: Boolean = false) {
     val saver = hiltViewModel<DataSaverViewModel>().saver
     val on by saver.on.collectAsStateWithLifecycle()
     SettingsToggleRow(
@@ -25,5 +25,6 @@ internal fun DataSaverRow() {
         subtitle = "On mobile data, photos and videos download when you tap them, and calls use less data",
         checked = on,
         onCheckedChange = saver::set,
+        showDivider = showDivider,
     )
 }

@@ -66,6 +66,9 @@ object PreviewModule {
     @Provides @Singleton
     fun dataSaver(): DataSaver = InMemoryDataSaver()
 
+    @Provides @Singleton
+    fun gallerySaver(): com.talkora.core.contracts.GallerySaver = com.talkora.core.testing.InMemoryGallerySaver()
+
     /** The preview never offers an update. */
     @Provides @Singleton
     fun updates(): AppUpdates = object : AppUpdates {

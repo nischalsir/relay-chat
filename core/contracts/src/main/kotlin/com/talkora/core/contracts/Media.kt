@@ -108,3 +108,13 @@ interface ChatStorageManager {
 
     suspend fun clearCache(): Long
 }
+
+/**
+ * Save to gallery: photos and videos that people send are copied into the phone's gallery (Pictures/Relay and
+ * Movies/Relay) when they download by themselves. Kept on this phone only. Locked chats, stickers and
+ * view-once photos are never copied.
+ */
+interface GallerySaver {
+    val on: StateFlow<Boolean>
+    fun set(on: Boolean)
+}

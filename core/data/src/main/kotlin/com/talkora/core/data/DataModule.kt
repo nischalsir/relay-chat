@@ -317,8 +317,16 @@ internal object DataModule {
         MediaPreparer(context, File(vault.scopedDir(context.filesDir), "outbox"))
 
     @Provides @Singleton
-    fun outbox(remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e, r2: R2Files) =
-        MediaOutbox(remote, preparer, files, e2e, r2)
+    fun outbox(
+        remote: ChatRemote, preparer: MediaPreparer, files: StoredFiles, e2e: com.talkora.core.data.e2e.E2e, r2: R2Files,
+        gallery: DeviceGallery, locks: PrivacyLocks,
+    ) = MediaOutbox(remote, preparer, files, e2e, r2, gallery) { locks.chats.value }
+
+    @Provides @Singleton
+    fun deviceGallery(@ApplicationContext context: Context) = DeviceGallery(context)
+
+    @Provides @Singleton
+    fun gallerySaver(gallery: DeviceGallery): com.talkora.core.contracts.GallerySaver = gallery
 
     @Provides @Singleton
     fun files(@ApplicationContext context: Context, client: SupabaseClient, database: LocalDatabase, r2: R2Files, vault: AccountVault) =

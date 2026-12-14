@@ -75,6 +75,10 @@ internal class MediaOutbox(
     private val files: StoredFiles,
     private val e2e: com.talkora.core.data.e2e.E2e? = null,
     private val r2: R2Files,
+    /** Save to gallery, when it is on. */
+    private val gallery: DeviceGallery? = null,
+    /** Locked chats: their photos never go to the gallery. */
+    private val lockedChats: () -> Set<String> = { emptySet() },
 ) {
     private val _progress = MutableStateFlow(emptyMap<String, Float>())
 
@@ -182,6 +186,11 @@ internal class MediaOutbox(
         if (info.path.isNotEmpty() && files.kept("$BUCKET/${info.path}") == null && !files.gone("$BUCKET/${info.path}")) {
             files.get("$BUCKET/${info.path}")
         }
+        val saver = gallery ?: return
+        if (!saver.on.value || row.type !in setOf("image", "video") || info.sticker || info.once) return
+        if (row.conversationId in lockedChats()) return
+        val file = files.kept("$BUCKET/${info.path}") ?: return
+        runCatching { saver.keep(file, info.mimeType, info.fileName, row.id) }
     }
 
     suspend fun takeOnce(path: String, extension: String): File = files.takeOnce(path, extension)

@@ -498,7 +498,8 @@ fun ProfileScreen(
                 onClick = onStorageClick,
                 showDivider = true,
             )
-            DataSaverRow()
+            DataSaverRow(showDivider = true)
+            GallerySaveRow()
         }
         SettingsSectionCard(title = "App", modifier = groups) {
             SettingsRow(
