@@ -61,7 +61,11 @@ internal object DataModule {
     fun sessions(store: SecureStore) = StoredSessionManager(store)
 
     @Provides @Singleton
-    fun client(config: BackendConfig, sessions: StoredSessionManager): SupabaseClient = createClient(config, sessions)
+    fun client(@ApplicationContext context: Context, config: BackendConfig, sessions: StoredSessionManager): SupabaseClient {
+        // The proxy, if one is set, has to be known before the first connection is made.
+        ProxyRoute.load(context)
+        return createClient(config, sessions)
+    }
 
     @Provides @Singleton
     fun account(client: SupabaseClient, store: SecureStore, sessions: StoredSessionManager, settings: SettingsSync) =
@@ -481,6 +485,13 @@ internal object DataModule {
     @Provides @Singleton
     fun media(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): MediaRepository =
         StoredMediaRepository(context, files, dao)
+
+    @Provides @Singleton
+    fun networkProxy(@ApplicationContext context: Context, config: BackendConfig): com.talkora.core.contracts.NetworkProxy =
+        DeviceProxy(context, config)
+
+    @Provides @IntoSet
+    fun proxyStartup(@ApplicationContext context: Context) = AppStartup { ProxyRoute.load(context) }
 
     @Provides @Singleton
     fun chatStorage(@ApplicationContext context: Context, files: StoredFiles, dao: ChatDao): com.talkora.core.contracts.ChatStorageManager =

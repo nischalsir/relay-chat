@@ -29,7 +29,7 @@ internal fun createClient(config: BackendConfig, sessions: SessionManager): Supa
     }
     require(!config.key.startsWith("sb_secret_")) { "Never ship a secret key" }
     return createSupabaseClient(config.url, config.key) {
-        httpEngine = OkHttp.create()
+        httpEngine = OkHttp.create { config { followProxy() } }
         install(Auth) {
             sessionManager = sessions
             codeVerifierCache = MemoryCodeVerifierCache()
@@ -70,7 +70,7 @@ internal fun Realtime.Config.keepTrying() {
 @OptIn(SupabaseInternal::class)
 internal fun createThrowawayClient(config: BackendConfig): SupabaseClient =
     createSupabaseClient(config.url, config.key) {
-        httpEngine = OkHttp.create()
+        httpEngine = OkHttp.create { config { followProxy() } }
         install(Auth) {
             sessionManager = MemorySessionManager()
             codeVerifierCache = MemoryCodeVerifierCache()
@@ -85,6 +85,7 @@ internal fun createThrowawayClient(config: BackendConfig): SupabaseClient =
 /** Chat files in Cloudflare R2, reached through the media-link function as the signed-in user. */
 internal fun r2Files(client: SupabaseClient, config: BackendConfig) = R2Files(
     http = okhttp3.OkHttpClient.Builder()
+        .followProxy()
         .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
@@ -101,6 +102,7 @@ internal fun r2Files(client: SupabaseClient, config: BackendConfig) = R2Files(
 /** Chat backups: the database's backup functions and the chat-backup function. Backups can be large, so waits are longer. */
 internal fun backupRemote(client: SupabaseClient, config: BackendConfig) = com.talkora.core.data.backup.BackupRemote(
     http = okhttp3.OkHttpClient.Builder()
+        .followProxy()
         .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
         .writeTimeout(120, java.util.concurrent.TimeUnit.SECONDS)

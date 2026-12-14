@@ -118,6 +118,7 @@ fun ProfileScreen(
     onMyCodeClick: () -> Unit = {},
     onBackupClick: () -> Unit = {},
     onStorageClick: () -> Unit = {},
+    onProxyClick: () -> Unit = {},
     backupSubtitle: String = "Off",
     onDismissFeedback: () -> Unit = {},
     savedAccountCount: Int = 1,
@@ -506,6 +507,7 @@ fun ProfileScreen(
                 onClick = onPermissionsClick,
                 showDivider = true,
             )
+            ProxyRow(onClick = onProxyClick)
             SettingsRow(
                 icon = TalkoraIcons.Download,
                 title = "Updates",

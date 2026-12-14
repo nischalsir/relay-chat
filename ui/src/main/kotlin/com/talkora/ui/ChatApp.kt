@@ -132,6 +132,7 @@ private object Routes {
     const val SETTINGS_PERMISSIONS = "settings_permissions"
     const val SETTINGS_BACKUP = "settings_backup"
     const val SETTINGS_STORAGE = "settings_storage"
+    const val SETTINGS_PROXY = "settings_proxy"
     const val WALLET = "wallet"
     const val RELAY_ADMIN = "relay_admin"
     const val PACKS = "packs"
@@ -916,6 +917,7 @@ private fun AuthenticatedAppShell(
                                     onMyCodeClick = { navController.navigate(Routes.MY_CODE) },
                                     onBackupClick = { navController.navigate(Routes.SETTINGS_BACKUP) },
                                     onStorageClick = { navController.navigate(Routes.SETTINGS_STORAGE) },
+                                    onProxyClick = { navController.navigate(Routes.SETTINGS_PROXY) },
                                     backupSubtitle = if (backupStatus.on) "On · " + com.talkora.ui.profile.backupSummary(backupStatus) else "Off",
                                     onDismissFeedback = profileVm::clearFeedback,
                                     savedAccountCount = savedAccounts.size.coerceAtLeast(1),
@@ -1706,6 +1708,10 @@ private fun AuthenticatedAppShell(
 
             composable(Routes.SETTINGS_STORAGE) {
                 com.talkora.ui.profile.StorageScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.SETTINGS_PROXY) {
+                com.talkora.ui.profile.ProxyScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Routes.SETTINGS_SECURITY) {
