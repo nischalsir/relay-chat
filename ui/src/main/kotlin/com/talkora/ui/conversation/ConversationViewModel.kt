@@ -267,6 +267,16 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch {
             localState.map { it.draftText }.distinctUntilChanged().collect { drafts.setText(conversationId, it) }
         }
+        // Voice messages in a row: when one played to its end, the next one in the chat plays by itself.
+        viewModelScope.launch {
+            voicePlayer.state.collect { s ->
+                val done = s.messageId ?: return@collect
+                if (!s.finished || done == lastFinishedVoice) return@collect
+                if (voicePlayerOwner.get() !== instanceToken || done == localState.value.onceVoiceId) return@collect
+                lastFinishedVoice = done
+                nextVoiceAfter(done)?.let { (id, ref) -> voicePlayer.play(id, ref) }
+            }
+        }
         // A once-only voice message is gone when it has played through, or when something else plays.
         viewModelScope.launch {
             voicePlayer.state.collect { s ->
@@ -1124,8 +1134,31 @@ class ConversationViewModel @Inject constructor(
             voicePlayer.pause()
         } else {
             voicePlayerOwner.set(instanceToken)
+            lastFinishedVoice = null
             voicePlayer.play(messageId, ref)
         }
+    }
+
+    /** The voice message that played to its end last, so its end starts the next one only once. */
+    private var lastFinishedVoice: MessageId? = null
+
+    /**
+     * The voice message to play after [id]: the next one in the chat from someone else, as long as nothing but other
+     * voice messages comes between. My own are skipped, and so are ones that play only once or are gone from the server.
+     */
+    private fun nextVoiceAfter(id: MessageId): Pair<MessageId, MediaRef>? {
+        val messages = uiState.value.page.messages.sortedBy { it.sentAt }
+        val at = messages.indexOfFirst { it.id == id }
+        if (at < 0) return null
+        for (m in messages.drop(at + 1)) {
+            val content = m.content
+            if (content is MessageContent.System) continue
+            if (content !is MessageContent.Voice) return null
+            if (m.fromMe || content.media.once || content.media.transfer is com.talkora.core.contracts.TransferState.Expired) continue
+            val ref = content.media.ref ?: continue
+            return m.id to ref
+        }
+        return null
     }
 
     fun seekVoice(positionMs: Long) = voicePlayer.seekTo(positionMs)
