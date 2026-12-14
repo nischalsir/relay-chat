@@ -240,6 +240,8 @@ fun ConversationScreen(
     onReplaceDraft: (PendingMediaDraft, Uri) -> Unit = { _, _ -> },
     onSendContact: (String, String) -> Unit,
     onSendProfile: (displayName: String, username: String) -> Unit = { _, _ -> },
+    /** What an edited message said before, on this phone. */
+    onLoadEditHistory: suspend (MessageId) -> List<com.talkora.core.contracts.MessageEdit> = { emptyList() },
     onOpenOnce: (Message) -> Unit,
     onCloseOnce: () -> Unit,
     onOpenMediaViewer: (Message) -> Unit,
@@ -405,6 +407,25 @@ fun ConversationScreen(
     // Going to a message: older pages are fetched until it is there.
     var jumpTo by remember(chatKey) { mutableStateOf<MessageId?>(null) }
     var flashId by remember(chatKey) { mutableStateOf<MessageId?>(null) }
+    // A message picked in search across all chats.
+    LaunchedEffect(chatKey) { PendingJump.take(chatKey.value)?.let { jumpTo = MessageId(it) } }
+    // Tapping "Edited" shows what the message said before.
+    var historyOf by remember(chatKey) { mutableStateOf<Message?>(null) }
+    var historyItems by remember(chatKey) { mutableStateOf<List<com.talkora.core.contracts.MessageEdit>?>(null) }
+    LaunchedEffect(historyOf?.id) {
+        val picked = historyOf ?: return@LaunchedEffect
+        historyItems = null
+        historyItems = onLoadEditHistory(picked.id)
+    }
+    val openEditHistory: (Message) -> Unit = { historyOf = it }
+    historyOf?.let { picked ->
+        val current = uiState.page.messages.firstOrNull { it.id == picked.id } ?: picked
+        EditHistoryDialog(
+            now = (current.content as? MessageContent.Text)?.text.orEmpty(),
+            edits = historyItems,
+            onDismiss = { historyOf = null },
+        )
+    }
     val latest by rememberUpdatedState(uiState)
     LaunchedEffect(jumpTo) {
         val target = jumpTo ?: return@LaunchedEffect
@@ -1012,7 +1033,7 @@ fun ConversationScreen(
                                             rowBounds[message.id] = bounds
                                             if (message.id == reactingTo) reactAnchor = bounds
                                         },
-                                ) {
+                                ) { androidx.compose.runtime.CompositionLocalProvider(LocalEditHistory provides openEditHistory) {
                                 MessageItemRow(
                                     message = message,
                                     inGroup = group != null,
@@ -1080,6 +1101,7 @@ fun ConversationScreen(
                                         } else null
                                     },
                                 )
+                                }
                                 }
                                 }
                             }

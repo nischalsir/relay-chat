@@ -33,6 +33,7 @@ import com.talkora.core.contracts.MessageRepository
 import com.talkora.core.contracts.MessageStatus
 import com.talkora.core.contracts.CallOutcome
 import com.talkora.core.contracts.OpenedOnce
+import com.talkora.core.contracts.MessageEdit
 import com.talkora.core.contracts.StarredMessage
 import com.talkora.core.contracts.OutgoingMedia
 import com.talkora.core.contracts.ReplyPreview
@@ -738,6 +739,23 @@ internal class SupabaseMessageRepository(
                 .map { toMessage(it, conversation, emptyMap(), people) }
         }
     }
+
+    override suspend fun searchEverywhere(words: String): AppResult<List<StarredMessage>> {
+        val wanted = words.trim()
+        if (wanted.length < 2) return AppResult.Success(emptyList())
+        return attempt {
+            val people = names()
+            val pattern = "%" + wanted.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            val chats = HashMap<String, ConversationRow?>()
+            dao.searchEverywhere(pattern).map { row ->
+                val conversation = chats.getOrPut(row.conversationId) { dao.conversation(row.conversationId) }
+                StarredMessage(ConversationId(row.conversationId), conversation?.title.orEmpty(), toMessage(row, conversation, emptyMap(), people))
+            }
+        }
+    }
+
+    override suspend fun editHistory(id: ConversationId, messageId: MessageId): List<MessageEdit> =
+        runCatching { dao.editsOf(messageId.value).map { MessageEdit(it.text, java.time.Instant.ofEpochMilli(it.replacedAt)) } }.getOrDefault(emptyList())
 
     override fun observeGallery(id: ConversationId): Flow<List<Message>> =
         combine(dao.gallery(id.value), dao.observeConversation(id.value), dao.people()) { rows, conversation, people ->

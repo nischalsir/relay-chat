@@ -254,7 +254,14 @@ interface MessageRepository {
     fun observeSharedFiles(id: ConversationId): Flow<List<Message>> = kotlinx.coroutines.flow.flowOf(emptyList())
     /** Text messages that hold a web address, newest first. */
     fun observeSharedLinks(id: ConversationId): Flow<List<Message>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    /** Words in every chat on this phone, at least two letters. Newest first, at most 100. */
+    suspend fun searchEverywhere(words: String): AppResult<List<StarredMessage>> = AppResult.Success(emptyList())
+    /** What an edited message said before, oldest first, as far as this phone saw it. */
+    suspend fun editHistory(id: ConversationId, messageId: MessageId): List<MessageEdit> = emptyList()
 }
+
+/** An earlier wording of an edited message, and when it was replaced. */
+data class MessageEdit(val text: String, val replacedAt: Instant)
 
 sealed interface Presence {
     data object Online : Presence

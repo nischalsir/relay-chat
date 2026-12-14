@@ -67,6 +67,8 @@ fun SearchAndNewChatScreen(
     onNewGroup: (() -> Unit)? = null,
     /** Set on Search: typing the user's secret vault code silently unlocks hidden locked chats. */
     onOpenVault: (() -> Unit)? = null,
+    /** Set on Search: a message found in any chat opens that chat at it. */
+    onMessageClick: ((ConversationId, com.talkora.core.contracts.MessageId) -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -90,6 +92,7 @@ fun SearchAndNewChatScreen(
     fun keepRecent(item: RecentSearch) { if (searchMode) RecentSearches.add(context, item) }
     // Relay takes no calls and calls are one-to-one, so picking someone to call leaves Relay and groups out.
     val people = if (onCall == null) uiState.userResults else uiState.userResults.filterNot { it.id.isRelay }
+    val messages = if (chatsOpen) uiState.messageResults else uiState.messageResults.filterNot { it.conversationId.value in uiState.lockedChatIds }
     val chats = if (onCall == null) uiState.matchingConversations else uiState.matchingConversations.filter { it.group == null && it.otherUser?.isRelay != true }
 
     Column(
@@ -311,13 +314,37 @@ fun SearchAndNewChatScreen(
                         if (onCall != null && person != null) CallButtons { video -> onCall(person, video) }
                     }
                 }
-            } else if (cleanQuery.length < 3 && uiState.query.isNotBlank()) {
+            } else if (cleanQuery.length < 3 && uiState.query.isNotBlank() && (onMessageClick == null || (messages.isEmpty() && !uiState.searchingMessages))) {
                 item(key = "empty_search") {
                     TalkoraEmptyState(
                         icon = TalkoraIcons.Search,
                         title = "No matching conversations",
                         subtitle = "Keep typing (3+ characters) to search all Relay usernames.",
                     )
+                }
+            }
+
+            // Section 3: Messages in every chat on this phone
+            if (onMessageClick != null && uiState.query.trim().length >= 2) {
+                item(key = "messages_header") { SectionLabel("Messages") }
+                if (messages.isEmpty()) {
+                    item(key = "messages_empty") {
+                        Text(
+                            text = if (uiState.searchingMessages) "Searching your chats\u2026" else "No messages with \"${uiState.query.trim()}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    }
+                } else {
+                    items(messages, key = { "m_${it.message.id.value}" }) { found ->
+                        com.talkora.ui.conversation.MessageSearchRow(
+                            item = found,
+                            words = uiState.query,
+                            photo = uiState.chatPhotos[found.conversationId.value],
+                            onClick = { onMessageClick(found.conversationId, found.message.id) },
+                        )
+                    }
                 }
             }
         }

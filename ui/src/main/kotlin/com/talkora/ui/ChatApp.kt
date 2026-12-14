@@ -999,6 +999,12 @@ private fun AuthenticatedAppShell(
                         AppLockState.chatsOpen.value = true
                         navController.navigate(Routes.LOCKED)
                     },
+                    onMessageClick = { cid, mid ->
+                        com.talkora.ui.conversation.PendingJump.set(cid.value, mid.value)
+                        navController.navigate(Routes.conversation(cid.value)) {
+                            popUpTo(Routes.HOME)
+                        }
+                    },
                     onConversationClick = { cid ->
                         navController.navigate(Routes.conversation(cid.value)) {
                             popUpTo(Routes.HOME)
@@ -1327,6 +1333,7 @@ private fun AuthenticatedAppShell(
                     onReplaceDraft = vm::replaceDraft,
                     onSendContact = vm::sendContact,
                     onSendProfile = vm::sendProfile,
+                    onLoadEditHistory = vm::editHistory,
                     onOpenOnce = vm::openOnce,
                     onCloseOnce = vm::closeOnce,
                     onOpenMediaViewer = vm::openMediaViewer,

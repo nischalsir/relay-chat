@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
+import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
@@ -141,6 +142,16 @@ internal data class RestoredRow(
     val media: String?,
 )
 
+/** What an edited message said before, kept only on this phone. */
+@Entity(tableName = "message_edits", indices = [Index("messageId"), Index("conversationId")])
+internal data class MessageEditRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val messageId: String,
+    val conversationId: String,
+    val text: String,
+    val replacedAt: Long,
+)
+
 @Dao
 internal interface ChatDao {
     @Query("SELECT * FROM conversations WHERE archived = :archived AND accepted = 1 AND kind NOT IN ('story', 'story_cf')")
@@ -230,6 +241,41 @@ internal interface ChatDao {
     suspend fun deleteMessagesOf(id: String) {
         deleteOnlyMessagesOf(id)
         deleteRestoredOf(id)
+        deleteEditsOfChat(id)
+    }
+
+    @Insert
+    suspend fun keepEdit(edit: MessageEditRow)
+
+    @Query("DELETE FROM message_edits WHERE messageId = :id")
+    suspend fun deleteEditsOf(id: String)
+
+    @Query("DELETE FROM message_edits WHERE conversationId = :id")
+    suspend fun deleteEditsOfChat(id: String)
+
+    /** Earlier wordings, oldest first; none once the message is unsent or deleted here. */
+    @Query(
+        """SELECT e.* FROM message_edits e JOIN messages m ON m.id = e.messageId
+           WHERE e.messageId = :id AND m.unsent = 0 AND m.hidden = 0 ORDER BY e.replacedAt, e.id""",
+    )
+    suspend fun editsOf(id: String): List<MessageEditRow>
+
+    @Transaction
+    /** Before [rows] replace what this phone has, the words they change are kept as edit history. */
+    @Transaction
+    suspend fun rememberEdits(rows: List<MessageRow>) {
+        for (row in rows) {
+            if (row.unsent || row.hidden) {
+                deleteEditsOf(row.id)
+                continue
+            }
+            if (!row.edited) continue
+            val known = message(row.id) ?: continue
+            val before = known.text ?: continue
+            val after = row.text ?: continue
+            if (known.type != row.type || known.type == "encrypted" || before == after) continue
+            keepEdit(MessageEditRow(messageId = row.id, conversationId = row.conversationId, text = before, replacedAt = System.currentTimeMillis()))
+        }
     }
 
     /** Waiting messages first, then newest first. */
@@ -257,7 +303,26 @@ internal interface ChatDao {
     suspend fun opened(id: String, type: String, text: String?, preview: String?, media: String?)
 
     @Query("UPDATE messages SET text = :text, edited = 1 WHERE id = :id")
-    suspend fun editedHere(id: String, text: String)
+    suspend fun setEditedText(id: String, text: String)
+
+    /** An edit opened on this phone; the words it replaces are kept as edit history. */
+    @Transaction
+    suspend fun editedHere(id: String, text: String) {
+        val known = message(id)
+        val before = known?.text
+        if (known != null && before != null && before != text && known.type != "encrypted") {
+            keepEdit(MessageEditRow(messageId = id, conversationId = known.conversationId, text = before, replacedAt = System.currentTimeMillis()))
+        }
+        setEditedText(id, text)
+    }
+
+    /** Words in every chat on this phone, newest first; LIKE with the wildcards in [pattern] escaped by '\'. Stories are left out. */
+    @Query(
+        """SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversationId
+           WHERE c.kind NOT IN ('story', 'story_cf') AND m.unsent = 0 AND m.hidden = 0 AND m.state = 0
+           AND m.type != 'encrypted' AND m.text LIKE :pattern ESCAPE '\' ORDER BY m.sentAt DESC LIMIT 100""",
+    )
+    suspend fun searchEverywhere(pattern: String): List<MessageRow>
 
     /** Words in this chat's messages on this phone, newest first; LIKE with the wildcards in [pattern] escaped by '\'. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversation AND unsent = 0 AND hidden = 0 AND type != 'encrypted' AND text LIKE :pattern ESCAPE '\\' ORDER BY sentAt DESC LIMIT 100")
@@ -389,6 +454,7 @@ internal interface ChatDao {
     /** Stores the first page, or replaces history after a reset. */
     @Transaction
     suspend fun storeFirstPage(id: String, messages: List<MessageRow>, changeCounter: Long, more: Boolean) {
+        rememberEdits(messages)
         putAll(messages)
         applyRestored()
         conversation(id)?.let {
@@ -398,6 +464,7 @@ internal interface ChatDao {
 
     @Transaction
     suspend fun storeOlder(id: String, messages: List<MessageRow>, more: Boolean) {
+        rememberEdits(messages)
         putAll(messages)
         applyRestored()
         conversation(id)?.let {
@@ -409,7 +476,9 @@ internal interface ChatDao {
     @Transaction
     suspend fun storeChanges(id: String, messages: List<MessageRow>, upTo: Long) {
         val row = conversation(id) ?: return
-        putAll(messages.filter { (it.seq ?: 0) >= row.floorSeq })
+        val kept = messages.filter { (it.seq ?: 0) >= row.floorSeq }
+        rememberEdits(kept)
+        putAll(kept)
         applyRestored()
         if (upTo > row.syncedChange) put(row.copy(syncedChange = upTo))
     }
@@ -419,6 +488,7 @@ internal interface ChatDao {
     suspend fun storeAnswer(row: MessageRow) {
         val known = message(row.id)
         if (known == null || known.state != MessageRow.STORED || known.changeSeq <= row.changeSeq) {
+            rememberEdits(listOf(row))
             put(row)
             applyRestored()
         }
@@ -431,8 +501,9 @@ internal interface ChatDao {
         com.talkora.core.data.e2e.E2eLocalRow::class, com.talkora.core.data.e2e.E2eRecordRow::class,
         com.talkora.core.data.e2e.E2eSessionRow::class, com.talkora.core.data.e2e.E2eIdentityRow::class,
         com.talkora.core.data.e2e.E2eFileKeyRow::class, com.talkora.core.data.e2e.E2eOutgoingRow::class,
+        MessageEditRow::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 internal abstract class LocalDatabase : RoomDatabase() {
@@ -440,6 +511,18 @@ internal abstract class LocalDatabase : RoomDatabase() {
     abstract fun e2e(): com.talkora.core.data.e2e.E2eDao
 
     companion object {
+        /** Keeps what edited messages said before, on this phone only. */
+        val toVersion13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `message_edits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`messageId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `text` TEXT NOT NULL, `replacedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_edits_messageId` ON `message_edits` (`messageId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_edits_conversationId` ON `message_edits` (`conversationId`)")
+            }
+        }
+
         /** Adds server-synced pinnedAt timestamp so pinned chat order stays locked across messages and devices. */
         val toVersion12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {

@@ -283,7 +283,7 @@ private fun Hint(text: String) {
     }
 }
 
-private fun highlighted(text: String, words: String, color: androidx.compose.ui.graphics.Color) = buildAnnotatedString {
+internal fun highlighted(text: String, words: String, color: androidx.compose.ui.graphics.Color) = buildAnnotatedString {
     withStyle(SpanStyle(color = color)) {
         var from = 0
         while (words.isNotEmpty()) {

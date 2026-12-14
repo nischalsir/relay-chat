@@ -6,6 +6,8 @@ import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.ConversationRepository
 import com.talkora.core.contracts.ConversationSummary
+import com.talkora.core.contracts.MessageRepository
+import com.talkora.core.contracts.StarredMessage
 import com.talkora.core.contracts.PrivacyLocks
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.ProfileRepository
@@ -32,6 +34,11 @@ data class SearchUiState(
     val error: String? = null,
     val lockedChatIds: Set<String> = emptySet(),
     val lockedUserIds: Set<String> = emptySet(),
+    /** Messages in every chat on this phone that hold the words. */
+    val messageResults: List<StarredMessage> = emptyList(),
+    val searchingMessages: Boolean = false,
+    /** Each chat's picture, for messages found in it. */
+    val chatPhotos: Map<String, com.talkora.core.contracts.MediaRef?> = emptyMap(),
 )
 
 @OptIn(FlowPreview::class)
@@ -40,6 +47,7 @@ class SearchAndNewChatViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val conversationRepository: ConversationRepository,
     private val locks: PrivacyLocks,
+    private val messages: MessageRepository,
 ) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
@@ -47,8 +55,23 @@ class SearchAndNewChatViewModel @Inject constructor(
     private val searchingUsers = MutableStateFlow(false)
     private val openingUserId = MutableStateFlow<UserId?>(null)
     private val error = MutableStateFlow<String?>(null)
+    private val messageResults = MutableStateFlow<Pair<List<StarredMessage>, Boolean>>(emptyList<StarredMessage>() to false)
 
     init {
+        viewModelScope.launch {
+            queryFlow
+                .debounce(300)
+                .collectLatest { raw ->
+                    val words = raw.trim()
+                    if (words.length < 2) {
+                        messageResults.value = emptyList<StarredMessage>() to false
+                    } else {
+                        messageResults.value = messageResults.value.first to true
+                        val found = (messages.searchEverywhere(words) as? AppResult.Success)?.value.orEmpty()
+                        messageResults.value = found to false
+                    }
+                }
+        }
         viewModelScope.launch {
             queryFlow
                 .debounce(260)
@@ -88,6 +111,7 @@ class SearchAndNewChatViewModel @Inject constructor(
         searchingUsers,
         openingUserId,
         error,
+        messageResults,
     ) { values ->
         val q = values[0] as String
         @Suppress("UNCHECKED_CAST")
@@ -99,6 +123,8 @@ class SearchAndNewChatViewModel @Inject constructor(
         val searching = values[4] as Boolean
         val opening = values[5] as UserId?
         val err = values[6] as String?
+        @Suppress("UNCHECKED_CAST")
+        val (found, searchingMessages) = values[7] as Pair<List<StarredMessage>, Boolean>
 
         val inbox = rawInbox.filterNot { it.id.value in locked }
         val lockedUsers = (rawInbox + archivedInbox).filter { it.id.value in locked }.mapNotNull { it.otherUser?.value }.toSet()
@@ -121,6 +147,9 @@ class SearchAndNewChatViewModel @Inject constructor(
             error = err,
             lockedChatIds = locked,
             lockedUserIds = lockedUsers,
+            messageResults = if (q.trim().length < 2) emptyList() else found,
+            searchingMessages = searchingMessages,
+            chatPhotos = (rawInbox + archivedInbox).associate { it.id.value to it.photo },
         )
     }.stateIn(
         scope = viewModelScope,

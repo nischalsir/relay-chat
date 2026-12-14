@@ -931,6 +931,10 @@ class ConversationViewModel @Inject constructor(
     }
 
     /** Someone's Relay profile as a card in this chat. */
+    /** What an edited message said before, as far as this phone saw it. */
+    suspend fun editHistory(messageId: MessageId): List<com.talkora.core.contracts.MessageEdit> =
+        messageRepository.editHistory(conversationId, messageId)
+
     fun sendProfile(displayName: String, username: String) {
         val card = RelayProfileCard.of(displayName, username) ?: return
         act {

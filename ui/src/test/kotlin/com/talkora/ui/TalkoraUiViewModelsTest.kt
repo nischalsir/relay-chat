@@ -190,6 +190,7 @@ class TalkoraUiViewModelsTest {
             InMemoryProfileRepository(backend),
             InMemoryConversationRepository(backend),
             locks,
+            InMemoryMessageRepository(backend),
         )
         val job = backgroundScope.launch { vm.uiState.collect {} }
         advanceUntilIdle()

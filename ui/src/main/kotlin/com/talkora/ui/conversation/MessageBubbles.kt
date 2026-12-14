@@ -753,7 +753,13 @@ fun TypingIndicatorRow(
 private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         if (message.starred) Text("\u2605", fontSize = 10.sp, color = color)
-        if (message.edited) Text("Edited", fontSize = 11.sp, color = color)
+        if (message.edited) {
+            val openHistory = LocalEditHistory.current
+            Text(
+                "Edited", fontSize = 11.sp, color = color,
+                modifier = if (openHistory != null) Modifier.clickable { openHistory(message) } else Modifier,
+            )
+        }
         Text(message.sentAt.formatMessageClock(), fontSize = 11.sp, color = color)
         if (message.fromMe && message.content !is MessageContent.Deleted && message.content !is MessageContent.Call) {
             DeliveryTicks(status = message.status, onBlueBubble = darkBubble, modifier = Modifier.size(15.dp))
