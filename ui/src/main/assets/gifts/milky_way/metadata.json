@@ -1,17 +1,24 @@
 {
  "id": "milky_way",
  "name": "Milky Way",
- "description": "A whole galaxy, slowly turning.",
+ "description": "A 3D spiral galaxy that swings open and turns, glowing with stars.",
  "price": 5000,
  "category": "fantasy",
  "tier": "ultra",
  "rarity": "Mythic",
- "type": "lottie",
- "art": "gifts/milky_way/animation.json",
+ "type": "glb",
+ "art": "gifts/milky_way/model.glb",
  "preview": "gifts/milky_way/preview.webp",
- "loop_ms": 5000,
- "duration_ms": 6500,
+ "loop_ms": 5033,
+ "duration_ms": 7800,
  "version": 1,
- "hash": "f40e7df5359d1696",
- "license": "Original artwork made for Relay"
+ "hash": "c497614da5dcd77b",
+ "license": "Original artwork made for Relay",
+ "clips_ms": {
+  "entry": 1533,
+  "main": 5033,
+  "exit": 1233
+ },
+ "source": "gifts/relay-gift-pipeline (Blender, galaxy)",
+ "fit": "main"
 }

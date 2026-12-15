@@ -282,7 +282,7 @@
    "loop_ms": 3033,
    "duration_ms": 6500,
    "version": 1,
-   "hash": "586a4ffea923914e",
+   "hash": "f9d017c60c163ef7",
    "license": "Original artwork made for Relay",
    "clips_ms": {
     "entry": 1533,
@@ -329,7 +329,7 @@
    "loop_ms": 3033,
    "duration_ms": 6500,
    "version": 1,
-   "hash": "d639c22e438d4aa0",
+   "hash": "c01a31d8e05ee9d4",
    "license": "Original artwork made for Relay",
    "clips_ms": {
     "entry": 1533,
@@ -339,21 +339,51 @@
    "source": "gifts/relay-gift-pipeline (Blender, private_jet)"
   },
   {
+   "id": "flying_dragon",
+   "name": "Flying Dragon",
+   "description": "A 3D jade dragon that coils through the sky after a glowing pearl.",
+   "price": 2999,
+   "category": "fantasy",
+   "tier": "legendary",
+   "rarity": "Legendary",
+   "type": "glb",
+   "art": "gifts/flying_dragon/model.glb",
+   "preview": "gifts/flying_dragon/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 6600,
+   "version": 1,
+   "hash": "569a4508e01a9cc4",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 2033,
+    "main": 3033,
+    "exit": 1533
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, dragon)"
+  },
+  {
    "id": "milky_way",
    "name": "Milky Way",
-   "description": "A whole galaxy, slowly turning.",
+   "description": "A 3D spiral galaxy that swings open and turns, glowing with stars.",
    "price": 5000,
    "category": "fantasy",
    "tier": "ultra",
    "rarity": "Mythic",
-   "type": "lottie",
-   "art": "gifts/milky_way/animation.json",
+   "type": "glb",
+   "art": "gifts/milky_way/model.glb",
    "preview": "gifts/milky_way/preview.webp",
-   "loop_ms": 5000,
-   "duration_ms": 6500,
+   "loop_ms": 5033,
+   "duration_ms": 7800,
    "version": 1,
-   "hash": "f40e7df5359d1696",
-   "license": "Original artwork made for Relay"
+   "hash": "c497614da5dcd77b",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1533,
+    "main": 5033,
+    "exit": 1233
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, galaxy)",
+   "fit": "main"
   }
  ]
 }

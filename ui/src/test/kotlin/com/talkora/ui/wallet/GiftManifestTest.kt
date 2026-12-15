@@ -19,8 +19,8 @@ class GiftManifestTest {
         MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }.take(16)
 
     @Test
-    fun `seventeen finished gifts cover every tier`() {
-        assertEquals(17, gifts.size)
+    fun `eighteen finished gifts cover every tier`() {
+        assertEquals(18, gifts.size)
         assertEquals(GiftTier.entries.map { it.key }.toSet(), gifts.map { it.getString("tier") }.toSet())
         assertEquals(gifts.size, gifts.map { it.getString("id") }.toSet().size)
     }
@@ -66,7 +66,7 @@ class GiftManifestTest {
         assertEquals(
             setOf(
                 "blooming_rose", "moon_rocket", "diamond_ring", "heartbeat", "chiya", "momo", "candy", "hello_wave",
-                "helicopter", "private_jet",
+                "helicopter", "private_jet", "flying_dragon", "milky_way",
             ),
             withClips.map { it.getString("id") }.toSet(),
         )
@@ -81,7 +81,7 @@ class GiftManifestTest {
 
     @Test
     fun `premium and up are 3d models`() {
-        gifts.filter { it.getString("tier") in setOf("premium", "legendary") }.forEach {
+        gifts.filter { it.getString("tier") in setOf("premium", "legendary", "ultra") }.forEach {
             assertEquals(it.getString("id"), "glb", it.getString("type"))
         }
     }
