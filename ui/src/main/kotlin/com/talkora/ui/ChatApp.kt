@@ -1908,6 +1908,11 @@ private fun AuthenticatedAppShell(
                     onToggleMic = groupVm::toggleMic,
                     onCycleAudioRoute = groupVm::cycleAudioRoute,
                     onToggleNoise = groupVm::toggleNoiseCancelling,
+                    video = groupVm.video,
+                    onToggleCamera = {
+                        if (call.cameraOn) groupVm.setCamera(false) else withCallPermission(true) { groupVm.setCamera(true) }
+                    },
+                    onSwitchCamera = groupVm::switchCamera,
                 )
             }
         }

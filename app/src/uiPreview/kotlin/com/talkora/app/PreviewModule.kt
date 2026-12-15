@@ -169,6 +169,9 @@ object PreviewModule {
     @Provides @Singleton
     fun video(): CallVideoSurfaces = InMemoryCallVideoSurfaces()
 
+    @Provides
+    fun groupVideo(): com.talkora.core.contracts.GroupCallVideo = com.talkora.core.contracts.GroupCallVideo.None
+
     @Provides @Singleton
     fun previewBadges() = InMemoryBadges()
 

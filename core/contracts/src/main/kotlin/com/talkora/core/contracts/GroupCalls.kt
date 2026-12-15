@@ -22,9 +22,10 @@ enum class GroupCallPhase {
 /** Where someone else is in the call. */
 enum class GroupMemberState { RINGING, CONNECTING, CONNECTED, LEFT, DECLINED, MISSED }
 
-data class GroupCallMember(val profile: Profile, val state: GroupMemberState)
+/** [cameraOn]: their picture is coming through, so their tile shows it instead of their photo. */
+data class GroupCallMember(val profile: Profile, val state: GroupMemberState, val cameraOn: Boolean = false)
 
-/** A voice call in a group chat. */
+/** A call in a group chat: voice, with each person's camera on or off as they like. */
 data class GroupCallState(
     val id: CallId,
     val conversation: ConversationId,
@@ -40,6 +41,10 @@ data class GroupCallState(
     val audioRoute: AudioRoute = AudioRoute.EARPIECE,
     val availableRoutes: List<AudioRoute> = emptyList(),
     val noiseCancelling: Boolean = true,
+    /** My camera is filming and going to everyone in the call. */
+    val cameraOn: Boolean = false,
+    /** The front camera, so my own picture is shown like a mirror. */
+    val frontCamera: Boolean = true,
     /** Why it ended for me, when it ended without my pressing Leave: "The call is full" and the like. */
     val endedReason: String? = null,
 ) {
@@ -61,14 +66,18 @@ interface GroupCallManager {
     /** Calls going on now in my groups. */
     val live: StateFlow<List<LiveGroupCall>>
 
-    /** Starts a call in [conversation], or joins the one already going there. */
-    suspend fun start(conversation: ConversationId): AppResult<CallId>
+    /** Starts a call in [conversation], or joins the one already going there; [video] turns my camera on. */
+    suspend fun start(conversation: ConversationId, video: Boolean = false): AppResult<CallId>
     suspend fun join(id: CallId): AppResult<Unit>
     suspend fun decline(id: CallId): AppResult<Unit>
     suspend fun leave(): AppResult<Unit>
     fun setMicMuted(muted: Boolean)
     fun setAudioRoute(route: AudioRoute)
     fun setNoiseCancelling(on: Boolean)
+
+    /** Needs the camera permission; the camera goes to everyone in the call. */
+    fun setCamera(on: Boolean)
+    fun switchCamera()
 
     /** Asks the server about calls now (after a push, or when a group chat opens). */
     fun look()
@@ -77,13 +86,32 @@ interface GroupCallManager {
     object None : GroupCallManager {
         override val current: StateFlow<GroupCallState?> = MutableStateFlow(null)
         override val live: StateFlow<List<LiveGroupCall>> = MutableStateFlow(emptyList())
-        override suspend fun start(conversation: ConversationId): AppResult<CallId> = AppResult.Failure(AppError.Unknown)
+        override suspend fun start(conversation: ConversationId, video: Boolean): AppResult<CallId> = AppResult.Failure(AppError.Unknown)
         override suspend fun join(id: CallId): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
         override suspend fun decline(id: CallId): AppResult<Unit> = AppResult.Success(Unit)
         override suspend fun leave(): AppResult<Unit> = AppResult.Success(Unit)
         override fun setMicMuted(muted: Boolean) = Unit
         override fun setAudioRoute(route: AudioRoute) = Unit
         override fun setNoiseCancelling(on: Boolean) = Unit
+        override fun setCamera(on: Boolean) = Unit
+        override fun switchCamera() = Unit
         override fun look() = Unit
+    }
+}
+
+/** The pictures in a group call. Used on the main thread; a view may be made before its picture exists. */
+interface GroupCallVideo {
+    /** My own camera, mirrored when it is the front one. */
+    fun createLocalView(context: android.content.Context): android.view.View
+
+    /** [user]'s camera, while they are in the call. */
+    fun createMemberView(context: android.content.Context, user: UserId): android.view.View
+    fun release(view: android.view.View)
+
+    /** For tests and previews: plain dark boxes. */
+    object None : GroupCallVideo {
+        override fun createLocalView(context: android.content.Context) = android.view.View(context)
+        override fun createMemberView(context: android.content.Context, user: UserId) = android.view.View(context)
+        override fun release(view: android.view.View) = Unit
     }
 }

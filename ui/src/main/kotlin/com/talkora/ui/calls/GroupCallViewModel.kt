@@ -16,7 +16,11 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class GroupCallViewModel @Inject constructor(private val calls: GroupCallManager) : ViewModel() {
+class GroupCallViewModel @Inject constructor(
+    private val calls: GroupCallManager,
+    /** The pictures in the call's tiles. */
+    val video: com.talkora.core.contracts.GroupCallVideo,
+) : ViewModel() {
     val current: StateFlow<GroupCallState?> = calls.current
     val live: StateFlow<List<LiveGroupCall>> = calls.live
 
@@ -41,6 +45,11 @@ class GroupCallViewModel @Inject constructor(private val calls: GroupCallManager
         val state = current.value ?: return
         calls.setMicMuted(!state.micMuted)
     }
+
+    /** Turning it on needs the camera permission first. */
+    fun setCamera(on: Boolean) = calls.setCamera(on)
+
+    fun switchCamera() = calls.switchCamera()
 
     fun toggleNoiseCancelling() {
         val state = current.value ?: return

@@ -81,6 +81,12 @@ internal class Rtc(private val context: Context) {
 
     fun session(servers: List<IceServerInfo>, video: Boolean, relayOnly: Boolean = false, camera: () -> VideoCapturer? = ::camera) =
         RtcSession(context, this, servers, camera, video, relayOnly)
+
+    /** A connection in a group call: it sends the call's one [SharedCamera]. */
+    fun groupSession(servers: List<IceServerInfo>, shared: SharedCamera) =
+        RtcSession(context, this, servers, ::camera, video = false, relayOnly = false, shared = shared)
+
+    fun sharedCamera() = SharedCamera(context, this, ::camera)
 }
 
 /** One connection to one person. */
@@ -91,6 +97,8 @@ internal class RtcSession(
     private val makeCamera: () -> VideoCapturer?,
     video: Boolean,
     relayOnly: Boolean,
+    /** In a group call: the call's one camera, which this connection sends but does not own. */
+    private val shared: SharedCamera? = null,
 ) {
     /** Made when the camera is first wanted: an audio call does not open it. */
     private var capturer: VideoCapturer? = null
@@ -111,7 +119,7 @@ internal class RtcSession(
     @Volatile private var closed = false
     private var capturing = false
     private var cameraOn = false
-    private val helper: SurfaceTextureHelper
+    private val helper: SurfaceTextureHelper?
     private val videoSource: VideoSource
     private var audioSource = rtc.factory.createAudioSource(audioConstraints(quiet = true))
     private var audioTrack: AudioTrack = rtc.factory.createAudioTrack("audio", audioSource)
@@ -153,12 +161,18 @@ internal class RtcSession(
 
         // Every call carries a picture channel, so an audio call can turn into a video call without starting over.
         // Until the camera is on it sends nothing.
-        val source = rtc.factory.createVideoSource(false)
-        val track = rtc.factory.createVideoTrack("video", source)
-        videoSource = source
+        val track: VideoTrack
+        if (shared != null) {
+            videoSource = shared.source
+            track = shared.track
+            helper = null
+        } else {
+            videoSource = rtc.factory.createVideoSource(false)
+            track = rtc.factory.createVideoTrack("video", videoSource)
+            track.setEnabled(false)
+            helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
+        }
         localVideo = track
-        track.setEnabled(false)
-        helper = SurfaceTextureHelper.create("camera", rtc.egl.eglBaseContext)
         if (video) openCamera()
         val sender = connection.addTrack(track, listOf("talkora"))
         videoSender = sender
@@ -167,8 +181,8 @@ internal class RtcSession(
         sender.parameters = sender.parameters.apply {
             degradationPreference = RtpParameters.DegradationPreference.BALANCED
             encodings.forEach {
-                it.maxBitrateBps = MAX_VIDEO_BPS
-                it.maxFramerate = 30
+                it.maxBitrateBps = fullVideoBps
+                it.maxFramerate = fullFps
             }
         }
         // The phone's hardware H.264 encoder first: it keeps 720p without heating the CPU, which software VP8 does not.
@@ -275,9 +289,14 @@ internal class RtcSession(
     }
 
     /** The camera is on and there is one. */
-    val cameraWorks: Boolean get() = cameraOn && capturer != null
+    val cameraWorks: Boolean get() = cameraOn && (if (shared != null) shared.on else capturer != null)
+
+    /** A group call shares one picture with every connection, so each may send less than a one-to-one call. */
+    private val fullVideoBps get() = if (shared != null) GROUP_VIDEO_BPS else MAX_VIDEO_BPS
+    private val fullFps get() = if (shared != null) 24 else 30
 
     private fun openCamera(): VideoCapturer? {
+        if (shared != null || helper == null) return null // The group call opens its own camera.
         capturer?.let { return it }
         return makeCamera()?.also {
             it.initialize(helper, context, videoSource.capturerObserver)
@@ -298,6 +317,11 @@ internal class RtcSession(
     fun setCamera(on: Boolean) {
         cameraOn = on
         if (closed) return
+        if (shared != null) {
+            // The group call films; this connection only says whether the picture is coming.
+            announceCamera()
+            return
+        }
         // While screen sharing is active, keep the shared screen video track enabled.
         if (screenCapturer != null) return
         val capturer = if (on) openCamera() else capturer
@@ -321,7 +345,7 @@ internal class RtcSession(
 
     @Synchronized
     fun switchCamera(done: (front: Boolean) -> Unit) {
-        if (closed) return
+        if (closed || shared != null) return
         (capturer as? CameraVideoCapturer)?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
             override fun onCameraSwitchDone(front: Boolean) {
                 frontCamera = front
@@ -335,7 +359,7 @@ internal class RtcSession(
     @Synchronized
     private fun announceCamera() {
         if (closed || state.state() != DataChannel.State.OPEN) return
-        val on = (cameraOn && capturer != null) || screenCapturer != null
+        val on = cameraWorks || screenCapturer != null
         state.send(DataChannel.Buffer(ByteBuffer.wrap((if (on) "camera:on" else "camera:off").toByteArray()), false))
     }
 
@@ -355,7 +379,7 @@ internal class RtcSession(
 
     @Synchronized
     fun startScreenShare(permissionData: android.content.Intent, onStopped: () -> Unit): Boolean {
-        if (closed) return false
+        if (closed || shared != null) return false
         var sc: org.webrtc.ScreenCapturerAndroid? = null
         return try {
             if (capturing) {
@@ -493,10 +517,10 @@ internal class RtcSession(
                 encodings.forEach {
                     it.maxBitrateBps = when {
                         savingData -> LOW_DATA_VIDEO_BPS
-                        slowNetwork -> SLOW_VIDEO_BPS
-                        else -> MAX_VIDEO_BPS
+                        slowNetwork -> minOf(SLOW_VIDEO_BPS, fullVideoBps)
+                        else -> fullVideoBps
                     }
-                    it.maxFramerate = if (savingData || slowNetwork) 15 else 30
+                    it.maxFramerate = if (savingData || slowNetwork) 15 else fullFps
                     it.scaleResolutionDownBy = if (savingData) 2.0 else 1.0
                 }
             }
@@ -621,10 +645,13 @@ internal class RtcSession(
         connection.close()
         state.dispose()
         connection.dispose()
-        capturer?.dispose()
-        localVideo.dispose()
-        videoSource.dispose()
-        helper.dispose()
+        // A group call's camera belongs to the call, and goes when the call ends.
+        if (shared == null) {
+            capturer?.dispose()
+            localVideo.dispose()
+            videoSource.dispose()
+            helper?.dispose()
+        }
         audioTrack.dispose()
         audioSource.dispose()
         events.close()
@@ -678,6 +705,9 @@ internal class RtcSession(
 
 /** The picture's ceiling on a good network; WebRTC still goes lower whenever the network can't carry it. */
 private const val MAX_VIDEO_BPS = 4_000_000
+
+/** Each connection's ceiling in a group call, where the phone sends its picture to everyone separately. */
+private const val GROUP_VIDEO_BPS = 700_000
 
 /** The ceiling while the network is slow or losing packets (see RtcSession.fitNetwork). */
 private const val SLOW_VIDEO_BPS = 600_000

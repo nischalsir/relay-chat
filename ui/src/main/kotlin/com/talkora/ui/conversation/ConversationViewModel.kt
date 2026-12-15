@@ -1223,7 +1223,7 @@ class ConversationViewModel @Inject constructor(
     fun startCall(video: Boolean) {
         if (uiState.value.summary?.group != null) {
             viewModelScope.launch {
-                val res = groupCalls.start(conversationId)
+                val res = groupCalls.start(conversationId, video)
                 if (res is AppResult.Failure) localState.update { it.copy(error = com.talkora.ui.calls.groupCallMessage(res.error)) }
             }
             return

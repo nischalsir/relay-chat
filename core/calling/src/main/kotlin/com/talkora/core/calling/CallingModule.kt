@@ -62,8 +62,9 @@ internal object CallingModule {
             iceServers = calls::iceServers,
             hints = hints.calls,
             me = auth.session.map { (it as? SessionState.Ready)?.userId },
-            // Voice only: each person in the call is one more connection.
-            newSession = { servers -> rtc.session(servers, false) },
+            // Each person in the call is one more connection, all sending the call's one camera.
+            newSession = { servers, camera -> rtc.groupSession(servers, camera) },
+            newCamera = rtc::sharedCamera,
             audio = AndroidCallAudio(context, sounds),
             platform = AndroidGroupCallPlatform(context),
             scope = scope,
@@ -84,6 +85,10 @@ internal object CallingModule {
 
     @Provides @Singleton
     fun surfaces(rtc: Rtc, controller: CallController): CallVideoSurfaces = CallSurfaces(rtc, controller, scope)
+
+    @Provides @Singleton
+    fun groupSurfaces(rtc: Rtc, controller: GroupCallController): com.talkora.core.contracts.GroupCallVideo =
+        GroupCallSurfaces(rtc, controller, scope)
 
     /** Calls ring from the start of the process. */
     @Provides @IntoSet

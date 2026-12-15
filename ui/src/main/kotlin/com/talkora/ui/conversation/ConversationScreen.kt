@@ -862,7 +862,6 @@ fun ConversationScreen(
                     onMenuToggle = { headerMenuExpanded = it },
                     canCall = relay == null && channel == null && saved != true && canCompose &&
                         (group != null || uiState.summary?.let { it.accepted && it.otherAccepted } != false),
-                    voiceOnly = group != null,
                     canTakePhoto = canCompose && uiState.summary?.let { it.accepted && it.otherAccepted } != false,
                     official = relay != null,
                     peer = uiState.summary?.otherUser,

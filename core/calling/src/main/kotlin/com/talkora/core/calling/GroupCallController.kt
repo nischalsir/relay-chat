@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import org.webrtc.PeerConnection
+import org.webrtc.VideoTrack
 import java.time.Instant
 import java.util.UUID
 
@@ -48,7 +49,8 @@ internal interface GroupCallPlatform {
 }
 
 /**
- * Voice calls in a group, up to 8 people. Every pair of phones talks directly (a mesh): the phone with
+ * Calls in a group, up to 8 people, each with their camera on or off. Every phone films with one [SharedCamera]
+ * that each connection sends. Every pair of phones talks directly (a mesh): the phone with
  * the smaller user id makes the offer, so two phones never offer to each other at once. The sound is
  * encrypted between phones by WebRTC. Everything runs on one thread, like [CallController].
  */
@@ -58,7 +60,8 @@ internal class GroupCallController(
     private val iceServers: suspend () -> List<IceServerInfo>,
     hints: Flow<CallHint>,
     me: Flow<UserId?>,
-    private val newSession: (List<IceServerInfo>) -> RtcSession,
+    private val newSession: (List<IceServerInfo>, SharedCamera) -> RtcSession,
+    private val newCamera: () -> SharedCamera,
     private val audio: CallAudio,
     private val platform: GroupCallPlatform,
     private val scope: CoroutineScope,
@@ -75,6 +78,14 @@ internal class GroupCallController(
     private val _live = MutableStateFlow<List<LiveGroupCall>>(emptyList())
     override val live: StateFlow<List<LiveGroupCall>> = _live
 
+    /** Each other person's connection, for their picture. */
+    private val _sessions = MutableStateFlow<Map<String, RtcSession>>(emptyMap())
+    val sessions: StateFlow<Map<String, RtcSession>> = _sessions
+
+    /** My own picture while my camera is on. */
+    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
+    val localVideo: StateFlow<VideoTrack?> = _localVideo
+
     private var myId: String? = null
     private var active: Active? = null
     /** Calls I declined or let ring out: they don't ring again while the server catches up. */
@@ -83,6 +94,8 @@ internal class GroupCallController(
     private inner class Peer(val user: String, val joinedAt: String?, val offerer: Boolean, val session: RtcSession) {
         val offerSent = CompletableDeferred<Unit>()
         var connected = false
+        /** They say their camera is on. */
+        var cameraOn = false
         var recovery: Job? = null
         var closed = false
     }
@@ -97,6 +110,9 @@ internal class GroupCallController(
         val peers = HashMap<String, Peer>()
         var lastSignal = 0L
         var micMuted = false
+        /** Made with the first connection, or when I turn my camera on. */
+        var camera: SharedCamera? = null
+        var cameraOn = false
         var card: GroupCallCard? = null
         var watching: Job? = null
         var checkCard = true
@@ -141,23 +157,29 @@ internal class GroupCallController(
 
     // What the app asks for --------------------------------------------------------------------------
 
-    override suspend fun start(conversation: ConversationId): AppResult<CallId> = withContext(thread) {
-        if (myId == null) return@withContext AppResult.Failure(AppError.NotSignedIn)
+    override suspend fun start(conversation: ConversationId, video: Boolean): AppResult<CallId> = withContext(thread) {
+        val result = startNow(conversation)
+        if (video && result is AppResult.Success) active?.takeIf { it.id == result.value }?.let { turnCamera(it, true) }
+        result
+    }
+
+    private suspend fun startNow(conversation: ConversationId): AppResult<CallId> {
+        if (myId == null) return AppResult.Failure(AppError.NotSignedIn)
         active?.let { call ->
-            if (call.conversation == conversation && call.joined && !call.over) return@withContext AppResult.Success(call.id)
-            if (!call.joined && !call.over && call.conversation == conversation) return@withContext join(call.id).map { call.id }
-            return@withContext AppResult.Failure(AppError.InvalidInput("busy"))
+            if (call.conversation == conversation && call.joined && !call.over) return AppResult.Success(call.id)
+            if (!call.joined && !call.over && call.conversation == conversation) return join(call.id).map { call.id }
+            return AppResult.Failure(AppError.InvalidInput("busy"))
         }
-        if (inDirectCall()) return@withContext AppResult.Failure(AppError.InvalidInput("busy"))
-        platform.missingPermission()?.let { return@withContext AppResult.Failure(AppError.PermissionMissing(it)) }
+        if (inDirectCall()) return AppResult.Failure(AppError.InvalidInput("busy"))
+        platform.missingPermission()?.let { return AppResult.Failure(AppError.PermissionMissing(it)) }
         val id = UUID.randomUUID().toString()
         val call = Active(CallId(id), conversation, scope.coroutineContext.job)
         active = call // Nothing else may start meanwhile.
         put(call, title = "", startedBy = myId!!, phase = GroupCallPhase.JOINING)
-        when (val result = attempt { server.start(id, conversation.value, device) }) {
+        return when (val result = attempt { server.start(id, conversation.value, device) }) {
             is AppResult.Success -> {
                 val card = result.value
-                if (active !== call) return@withContext AppResult.Failure(AppError.NotSignedIn)
+                if (active !== call) return AppResult.Failure(AppError.NotSignedIn)
                 if (card.id != id) {
                     // Someone started one first: this joins theirs.
                     active = null
@@ -166,7 +188,7 @@ internal class GroupCallController(
                     val joined = Active(CallId(card.id), conversation, scope.coroutineContext.job)
                     active = joined
                     enter(joined, card)
-                    return@withContext AppResult.Success(joined.id)
+                    return AppResult.Success(joined.id)
                 }
                 enter(call, card)
                 AppResult.Success(call.id)
@@ -234,6 +256,36 @@ internal class GroupCallController(
     }
 
     override fun setAudioRoute(route: AudioRoute) = audio.select(route)
+
+    override fun setCamera(on: Boolean) {
+        scope.launch(thread) { active?.let { turnCamera(it, on) } }
+    }
+
+    override fun switchCamera() {
+        scope.launch(thread) {
+            val call = active?.takeIf { it.cameraOn && !it.over } ?: return@launch
+            val camera = call.camera ?: return@launch
+            withContext(Dispatchers.IO) {
+                camera.switch { front -> scope.launch(thread) { change(call) { it.copy(frontCamera = front) } } }
+            }
+        }
+    }
+
+    private suspend fun turnCamera(call: Active, on: Boolean) {
+        if (call.over || !call.joined) return
+        val camera = cameraOf(call)
+        val filming = withContext(Dispatchers.IO) { runCatching { camera.set(on) }.getOrDefault(false) }
+        if (call.over) return
+        call.cameraOn = filming
+        call.peers.values.forEach { runCatching { it.session.setCamera(filming) } }
+        _localVideo.value = if (filming) camera.track else null
+        // A picture is watched at arm's length, so the sound comes out of the speaker.
+        if (filming && _current.value?.audioRoute == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
+        change(call) { it.copy(cameraOn = filming, frontCamera = camera.front) }
+    }
+
+    /** On the call's thread, so only one is ever made. */
+    private fun cameraOf(call: Active): SharedCamera = call.camera ?: newCamera().also { call.camera = it }
 
     override fun setNoiseCancelling(on: Boolean) {
         scope.launch(thread) {
@@ -381,9 +433,10 @@ internal class GroupCallController(
         val my = myId ?: return
         val servers = call.servers ?: iceServers().also { call.servers = it }
         if (call.over || call.peers[user] != null) return
+        val camera = cameraOf(call)
         val session = try {
             withContext(Dispatchers.IO) {
-                newSession(servers).also {
+                newSession(servers, camera).also {
                     runCatching { it.saveData(savingData()) }
                     runCatching { it.setNoiseCancelling(noisePrefs.on) }
                 }
@@ -399,7 +452,9 @@ internal class GroupCallController(
         }
         val peer = Peer(user, joinedAt, offerer = my < user, session = session)
         call.peers[user] = peer
+        _sessions.update { it + (user to session) }
         session.setMic(!call.micMuted && !audio.interrupted.value)
+        if (call.cameraOn) session.setCamera(true)
         call.scope.launch { listen(call, peer) }
         if (peer.offerer) {
             when (val offer = attempt { session.offer(restart = false) }) {
@@ -418,6 +473,7 @@ internal class GroupCallController(
         peer.closed = true
         peer.recovery?.cancel()
         if (call.peers[peer.user] === peer) call.peers.remove(peer.user)
+        _sessions.update { if (it[peer.user] === peer.session) it - peer.user else it }
         scope.launch(NonCancellable + Dispatchers.IO) {
             delay(VIEW_RELEASE_MS)
             peer.session.close()
@@ -490,6 +546,11 @@ internal class GroupCallController(
     }
 
     private fun handle(call: Active, peer: Peer, event: RtcEvent) {
+        if (event is RtcEvent.RemoteCamera) {
+            peer.cameraOn = event.on
+            call.scope.launch { refreshMembers(call) }
+            return
+        }
         if (event !is RtcEvent.Connection) return
         when (event.state) {
             PeerConnection.PeerConnectionState.CONNECTED -> {
@@ -540,10 +601,16 @@ internal class GroupCallController(
         platform.clear()
         val sessions = call.peers.values.map { it.session }
         call.peers.clear()
-        _current.update { if (it?.id == call.id) it.copy(phase = GroupCallPhase.ENDED, endedReason = reason) else it }
+        _sessions.value = emptyMap()
+        _localVideo.value = null
+        val camera = call.camera
+        call.camera = null
+        _current.update { if (it?.id == call.id) it.copy(phase = GroupCallPhase.ENDED, endedReason = reason, cameraOn = false) else it }
         scope.launch(NonCancellable + Dispatchers.IO) {
             delay(VIEW_RELEASE_MS)
             sessions.forEach { runCatching { it.close() } }
+            // Only once nothing sends it any more.
+            camera?.let { runCatching { it.release() } }
         }
         call.job.cancel()
         if (tell) scope.launch(thread) { retry { server.leave(call.id.value) } }
@@ -593,7 +660,8 @@ internal class GroupCallController(
                     "missed" -> GroupMemberState.MISSED
                     else -> GroupMemberState.LEFT
                 }
-                GroupCallMember(person.profile, state)
+                val peer = call.peers[person.userId]
+                GroupCallMember(person.profile, state, cameraOn = state == GroupMemberState.CONNECTED && peer?.cameraOn == true)
             }
         change(call) { it.copy(title = card.title, members = members) }
     }

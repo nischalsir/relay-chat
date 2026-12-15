@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,11 +47,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.talkora.core.contracts.AudioRoute
 import com.talkora.core.contracts.GroupCallMember
 import com.talkora.core.contracts.GroupCallPhase
 import com.talkora.core.contracts.GroupCallState
+import com.talkora.core.contracts.GroupCallVideo
 import com.talkora.core.contracts.GroupMemberState
 import com.talkora.ui.components.TalkoraAvatar
 import com.talkora.ui.icons.TalkoraIcons
@@ -65,12 +69,16 @@ private val GHangup = Color(0xFFF0443E)
 private val GInk = Color(0xFF07090D)
 private val GSoft = Color.White.copy(alpha = 0.72f)
 
-/** A group voice call: who is in it, and the keys. Minimized, it is the bar from [GroupCallBar]. */
+/**
+ * A group call: a tile for each person, showing their camera when it is on, and the keys. Minimized, it is the
+ * bar from [GroupCallBar].
+ */
 @Composable
 fun GroupCallOverlay(
     call: GroupCallState,
     myName: String,
     myPhoto: com.talkora.core.contracts.MediaRef?,
+    video: GroupCallVideo,
     onMinimize: () -> Unit,
     onJoin: () -> Unit,
     onDecline: () -> Unit,
@@ -78,6 +86,8 @@ fun GroupCallOverlay(
     onToggleMic: () -> Unit,
     onCycleAudioRoute: () -> Unit,
     onToggleNoise: () -> Unit,
+    onToggleCamera: () -> Unit,
+    onSwitchCamera: () -> Unit,
 ) {
     val ringing = call.phase == GroupCallPhase.RINGING
     BackHandler(enabled = !ringing) { onMinimize() }
@@ -105,19 +115,30 @@ fun GroupCallOverlay(
                 if (ringing) call.members.filter { it.state == GroupMemberState.CONNECTED || it.state == GroupMemberState.CONNECTING }
                 else call.members.filter { it.state != GroupMemberState.DECLINED }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (!ringing) {
-                    item(key = "me") {
-                        PersonTile(name = "You", photoName = myName, photo = myPhoto, label = if (call.micMuted) "Muted" else null, live = true, muted = call.micMuted)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // Everyone fits on the screen: one column for two people, two columns for more, and tiles share the height.
+                val count = tiles.size + if (ringing) 0 else 1
+                val columns = if (count <= 2 && maxWidth < 600.dp) 1 else if (count <= 4 || maxWidth < 600.dp) 2 else 3
+                val rows = (count + columns - 1) / columns
+                val tileHeight = ((maxHeight - 24.dp - 10.dp * (rows - 1)) / rows.coerceAtLeast(1)).coerceAtLeast(150.dp)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!ringing) {
+                        item(key = "me") {
+                            PersonTile(
+                                name = "You", photoName = myName, photo = myPhoto, label = if (call.micMuted) "Muted" else null, live = true,
+                                muted = call.micMuted, height = tileHeight,
+                                picture = if (call.cameraOn) ({ ctx -> video.createLocalView(ctx) }) else null, video = video,
+                            )
+                        }
                     }
+                    items(tiles, key = { it.profile.id.value }) { member -> MemberTile(member, tileHeight, video) }
                 }
-                items(tiles, key = { it.profile.id.value }) { member -> MemberTile(member) }
             }
             when {
                 call.phase == GroupCallPhase.ENDED -> Text(
@@ -143,6 +164,11 @@ fun GroupCallOverlay(
                     }
                     ToggleKey(icon, label, on = call.audioRoute == AudioRoute.SPEAKER, onClick = onCycleAudioRoute)
                     ToggleKey(if (call.micMuted) TalkoraIcons.MicOff else TalkoraIcons.Mic, if (call.micMuted) "Unmute" else "Mute", on = call.micMuted, onClick = onToggleMic)
+                    ToggleKey(
+                        if (call.cameraOn) TalkoraIcons.Video else TalkoraIcons.VideoOff, if (call.cameraOn) "Camera on" else "Camera",
+                        on = call.cameraOn, onClick = onToggleCamera,
+                    )
+                    if (call.cameraOn) ToggleKey(TalkoraIcons.CameraSwitch, "Flip", on = false, onClick = onSwitchCamera)
                     RoundKey(TalkoraIcons.PhoneHangup, "Leave", GHangup, big = false, onClick = onLeave)
                 }
             }
@@ -177,7 +203,7 @@ private fun groupStatus(call: GroupCallState): String {
     }
     val inCall = call.inCall.size
     return when (call.phase) {
-        GroupCallPhase.RINGING -> if (inCall == 0) "Group voice call" else "$inCall in the call"
+        GroupCallPhase.RINGING -> if (inCall == 0) "Group call" else "$inCall in the call"
         GroupCallPhase.JOINING -> "Joining"
         GroupCallPhase.ENDED -> "Call ended"
         GroupCallPhase.ACTIVE -> {
@@ -189,7 +215,7 @@ private fun groupStatus(call: GroupCallState): String {
 }
 
 @Composable
-private fun MemberTile(member: GroupCallMember) {
+private fun MemberTile(member: GroupCallMember, height: Dp, video: GroupCallVideo) {
     val label = when (member.state) {
         GroupMemberState.CONNECTED -> null
         GroupMemberState.CONNECTING -> "Connecting"
@@ -201,7 +227,9 @@ private fun MemberTile(member: GroupCallMember) {
     val faded = member.state != GroupMemberState.CONNECTED && member.state != GroupMemberState.CONNECTING
     PersonTile(
         name = member.profile.displayName, photoName = member.profile.displayName, photo = member.profile.photo, label = label,
-        live = member.state == GroupMemberState.CONNECTED, muted = false, modifier = Modifier.alpha(if (faded) 0.5f else 1f),
+        live = member.state == GroupMemberState.CONNECTED, muted = false, height = height,
+        picture = if (member.cameraOn) ({ ctx -> video.createMemberView(ctx, member.profile.id) }) else null, video = video,
+        modifier = Modifier.alpha(if (faded) 0.5f else 1f),
     )
 }
 
@@ -213,29 +241,54 @@ private fun PersonTile(
     label: String?,
     live: Boolean,
     muted: Boolean,
+    height: Dp,
+    /** Makes the view for their camera, when it is on. */
+    picture: ((android.content.Context) -> android.view.View)?,
+    video: GroupCallVideo,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val shape = RoundedCornerShape(20.dp)
+    Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .height(height)
+            .clip(shape)
             .background(GTile)
-            .border(if (live) 2.dp else 1.dp, if (live) GTalk else Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
-            .padding(vertical = 18.dp, horizontal = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .border(if (live) 2.dp else 1.dp, if (live) GTalk else Color.White.copy(alpha = 0.08f), shape),
     ) {
-        Box {
-            TalkoraAvatar(name = photoName, photo = photo, size = 72.dp)
-            if (muted) {
-                Box(
-                    Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape).background(Color.White),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(TalkoraIcons.MicOff, contentDescription = "Muted", tint = GInk, modifier = Modifier.size(14.dp)) }
+        if (picture != null) {
+            AndroidView(factory = picture, onRelease = video::release, modifier = Modifier.fillMaxSize())
+            // The name over the picture, on a dark chip so it reads on any background.
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (muted) {
+                    Icon(TalkoraIcons.MicOff, contentDescription = "Muted", tint = Color.White, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(name, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box {
+                    TalkoraAvatar(name = photoName, photo = photo, size = if (height < 180.dp) 56.dp else 72.dp)
+                    if (muted) {
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape).background(Color.White),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(TalkoraIcons.MicOff, contentDescription = "Muted", tint = GInk, modifier = Modifier.size(14.dp)) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(name, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label ?: " ", color = GSoft, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(name, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label ?: " ", color = GSoft, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
 

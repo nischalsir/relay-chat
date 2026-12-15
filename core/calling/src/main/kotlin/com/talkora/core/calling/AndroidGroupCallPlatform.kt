@@ -42,7 +42,7 @@ internal class AndroidGroupCallPlatform(private val context: Context) : GroupCal
         val notification = NotificationCompat.Builder(context, NotificationChannels.CALLS_INCOMING)
             .setSmallIcon(R.drawable.ic_call)
             .setContentTitle(call.title.ifBlank { "Group call" })
-            .setContentText("Group voice call")
+            .setContentText("Group call")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_MAX)
