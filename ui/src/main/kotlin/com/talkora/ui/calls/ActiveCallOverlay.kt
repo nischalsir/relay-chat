@@ -323,9 +323,10 @@ fun ActiveCallOverlay(
             when {
                 call.phase == CallPhase.INCOMING_RINGING -> AnswerRow(call, onAccept = onAccept, onDecline = onDecline)
                 call.phase == CallPhase.ENDED -> Spacer(Modifier.height(1.dp))
-                // The video keys, End Call among them, stay on screen: only the top row steps aside over a picture.
+                // Over a picture the video keys step aside with the top row after a while untouched; a tap anywhere
+                // brings them back.
                 videoLayout -> AnimatedVisibility(
-                    visible = true,
+                    visible = chromeShown,
                     enter = fadeIn(tween(TalkoraMotion.STANDARD_MS)) + slideInVertically { it / 3 },
                     exit = fadeOut(tween(TalkoraMotion.STANDARD_MS)) + slideOutVertically { it / 3 },
                 ) {
