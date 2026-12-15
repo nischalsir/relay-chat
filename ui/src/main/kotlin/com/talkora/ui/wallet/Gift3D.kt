@@ -253,10 +253,10 @@ internal class GiftModelRenderer private constructor(
         scene.addEntities(loaded.entities)
         asset = loaded
 
-        // Fit the model into a unit box in front of the camera, whatever size it was made at.
-        val box = loaded.boundingBox
-        val half = box.halfExtent
-        val center = box.center
+        // Fit the model into a unit box in front of the camera, whatever size it was made at. The box covers the
+        // whole looping main clip, which is what plays most of the time, so a gift that spreads out as it plays
+        // (steam rising, a dish beside it) stays inside the frame.
+        val (center, half) = fitBox(loaded)
         val s = 1f / maxOf(half[0], half[1], half[2], 0.001f)
         val tm = engine.transformManager
         tm.setTransform(
@@ -289,6 +289,48 @@ internal class GiftModelRenderer private constructor(
             renderer.render(view)
             renderer.endFrame()
         }
+    }
+
+    /** Centre and half size of the box the model fills through its main clip (its rest pose when it has none). */
+    private fun fitBox(a: FilamentAsset): Pair<FloatArray, FloatArray> {
+        val rest = a.boundingBox
+        val lo = FloatArray(3) { Float.MAX_VALUE }
+        val hi = FloatArray(3) { -Float.MAX_VALUE }
+        val animator = a.instance?.animator
+        if (animator != null && animator.animationCount > 0) {
+            val c = clipsOf(animator)
+            val rm = engine.renderableManager
+            val tm = engine.transformManager
+            val local = com.google.android.filament.Box()
+            val world = FloatArray(16)
+            val steps = 12
+            for (k in 0 until steps) {
+                animator.applyAnimation(c.main, c.mainS * k / steps)
+                animator.updateBoneMatrices()
+                for (e in a.renderableEntities) {
+                    val ri = rm.getInstance(e)
+                    if (ri == 0) continue
+                    rm.getAxisAlignedBoundingBox(ri, local)
+                    tm.getWorldTransform(tm.getInstance(e), world)
+                    val sx = world[0] * world[0] + world[1] * world[1] + world[2] * world[2]
+                    if (sx < 1e-8f) continue // scaled away at this moment
+                    val ce = local.center
+                    val he = local.halfExtent
+                    for (corner in 0 until 8) {
+                        val x = ce[0] + if (corner and 1 == 0) -he[0] else he[0]
+                        val y = ce[1] + if (corner and 2 == 0) -he[1] else he[1]
+                        val z = ce[2] + if (corner and 4 == 0) -he[2] else he[2]
+                        for (axis in 0 until 3) {
+                            val v = world[axis] * x + world[4 + axis] * y + world[8 + axis] * z + world[12 + axis]
+                            if (v < lo[axis]) lo[axis] = v
+                            if (v > hi[axis]) hi[axis] = v
+                        }
+                    }
+                }
+            }
+        }
+        if (lo[0] > hi[0]) return rest.center to rest.halfExtent // no clip, or nothing visible in it
+        return FloatArray(3) { (lo[it] + hi[it]) / 2f } to FloatArray(3) { (hi[it] - lo[it]) / 2f }
     }
 
     private fun clipsOf(animator: com.google.android.filament.gltfio.Animator): Clips {
