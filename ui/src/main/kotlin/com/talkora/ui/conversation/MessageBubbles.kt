@@ -354,7 +354,13 @@ fun MessageItemRow(
                                     TextWithMeta(linkified(storyReplyText.replyText, if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
                                 } else {
                                     message.preview?.let { LinkPreviewCard(it, isMe, darkBubble, selectionMode = selectionMode, onSelectClick = onClick, onLongClick = onLongClick) }
-                                    TextWithMeta(linkified(MessageEffect.strip(content.text), if (darkBubble) textColor else colors.accent), textColor) { BubbleMeta(message, metaColor, darkBubble) }
+                                    val shown = MessageEffect.strip(content.text)
+                                    // Just the link under its card: one line is enough, the card says the rest.
+                                    val onlyLink = message.preview?.url?.trim()?.let { it == shown.trim() } == true
+                                    TextWithMeta(
+                                        linkified(shown, if (darkBubble) textColor else colors.accent), textColor,
+                                        maxLines = if (onlyLink) 1 else Int.MAX_VALUE,
+                                    ) { BubbleMeta(message, metaColor, darkBubble) }
                                 }
                             }
 
@@ -812,11 +818,14 @@ private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
 
 /** The time sits at the end of the last line when it fits there, and below it when not. */
 @Composable
-private fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Unit) {
+private fun TextWithMeta(text: AnnotatedString, color: Color, maxLines: Int = Int.MAX_VALUE, meta: @Composable () -> Unit) {
     val last = remember { arrayOfNulls<TextLayoutResult>(1) }
     Layout(
         content = {
-            Text(text = text, style = MaterialTheme.typography.bodyLarge, color = color, onTextLayout = { last[0] = it })
+            Text(
+                text = text, style = MaterialTheme.typography.bodyLarge, color = color, onTextLayout = { last[0] = it },
+                maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
             meta()
         },
     ) { measurables, constraints ->

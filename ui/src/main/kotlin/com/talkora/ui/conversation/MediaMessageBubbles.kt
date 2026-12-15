@@ -455,6 +455,8 @@ private data class LinkCardPresentation(
     val isVideo: Boolean = false,
     val isPortrait: Boolean = false,
     val isWideCard: Boolean = false,
+    /** A platform Relay knows (YouTube, Instagram…), named on the picture; any other site is named once, below. */
+    val known: Boolean = true,
 )
 
 private fun linkCardPresentation(preview: LinkPreview, fallbackAccent: Color): LinkCardPresentation {
@@ -521,6 +523,7 @@ private fun linkCardPresentation(preview: LinkPreview, fallbackAccent: Color): L
         else -> LinkCardPresentation(
             label = preview.site?.takeIf { it.isNotBlank() } ?: host.ifBlank { "Website" },
             accent = fallbackAccent,
+            known = false,
         )
     }
 }
@@ -542,6 +545,8 @@ internal fun LinkPreviewCard(
         linkCardPresentation(preview, colors.accent)
     }
     val image = preview.localImage ?: preview.image
+    // A site that only has a small icon shows it beside the title instead of blown up across the card.
+    var small by remember(image) { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -554,7 +559,7 @@ internal fun LinkPreviewCard(
                 onLongClick = onLongClick,
             ),
     ) {
-        if (image != null) {
+        if (image != null && !small) {
             val imageModifier = when {
                 style.isPortrait -> Modifier.fillMaxWidth().height(186.dp)
                 style.isWideCard -> Modifier.fillMaxWidth().aspectRatio(1.91f)
@@ -566,10 +571,14 @@ internal fun LinkPreviewCard(
                     model = image,
                     contentDescription = preview.title ?: style.label,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { loaded ->
+                        val width = loaded.painter.intrinsicSize.width
+                        if (width.isFinite() && width in 1f..SMALL_PREVIEW_PX) small = true
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
                 // Subtle bottom scrim so the platform badge is always readable
-                Box(
+                if (style.known || style.isVideo) Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -599,7 +608,7 @@ internal fun LinkPreviewCard(
                     }
                 }
                 // Platform pill at bottom-left of thumbnail
-                Surface(
+                if (style.known) Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color.Black.copy(alpha = 0.65f),
                     modifier = Modifier
@@ -635,7 +644,18 @@ internal fun LinkPreviewCard(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            if (image == null) {
+            if (image != null && small) {
+                AsyncImage(
+                    model = image,
+                    contentDescription = preview.title ?: style.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.9f)),
+                )
+            } else if (image == null) {
                 Box(
                     modifier = Modifier
                         .padding(top = 2.dp, end = 9.dp)
@@ -729,3 +749,6 @@ internal fun LocationCard(place: Place, mine: Boolean, onClick: () -> Unit, onLo
         }
     }
 }
+
+/** A preview picture narrower than this (in pixels) is a site icon, not a picture of the page. */
+private const val SMALL_PREVIEW_PX = 360f
