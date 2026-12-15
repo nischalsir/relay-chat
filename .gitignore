@@ -32,3 +32,6 @@ supabase/.branches/
 supabase/functions/.env
 node_modules/
 *.log
+
+# Brainstorm mockups
+.superpowers/

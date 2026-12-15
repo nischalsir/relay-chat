@@ -29,6 +29,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import com.talkora.ui.components.readableWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -646,20 +648,11 @@ private fun AuthenticatedAppShell(
             }
         }
         CompositionLocalProvider(com.talkora.ui.packs.LocalOpenPacks provides { navController.navigate(Routes.PACKS) }) {
-        NavHost(
-            // A tablet shows the app in a column in the middle, as wide as a big phone.
-            modifier = Modifier.weight(1f).readableWidth()
-                .then(if (barCall != null || groupBar != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
-            navController = navController,
-            startDestination = Routes.HOME,
-            enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
-            exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
-            popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
-            popExitTransition = { TalkoraMotion.popExit(reducedMotion) },
-            predictivePopEnterTransition = { _ -> TalkoraMotion.gestureEnter(reducedMotion) },
-            predictivePopExitTransition = { _ -> TalkoraMotion.gestureExit(reducedMotion) },
-        ) {
-            composable(Routes.HOME) {
+        // A tablet held sideways keeps the home screen on the left; what it opens shows on the right.
+        val twoPane = com.talkora.ui.components.isTwoPane()
+        val paneNav = remember(navController, twoPane) { com.talkora.ui.components.PaneNavigator(navController, twoPane, Routes.HOME) }
+        val homeScreen: @Composable () -> Unit = {
+                @Suppress("NAME_SHADOWING") val navController = paneNav
                 var selectedTab by homeTab
                 // Back returns to Chats before leaving the app.
                 BackHandler(enabled = selectedTab != MainNavTab.CHATS) { selectedTab = MainNavTab.CHATS }
@@ -966,6 +959,28 @@ private fun AuthenticatedAppShell(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
+        }
+        androidx.compose.foundation.layout.Row(Modifier.weight(1f).fillMaxWidth()) {
+        if (twoPane) {
+            Box(Modifier.width(com.talkora.ui.components.ListPaneWidth).fillMaxHeight()) { homeScreen() }
+            androidx.compose.material3.VerticalDivider(color = TalkoraTheme.colors.divider)
+        }
+        NavHost(
+            // A tablet shows the app in a column in the middle, as wide as a big phone.
+            modifier = (if (twoPane) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight().readableWidth())
+                .then(if (barCall != null || groupBar != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
+            navController = navController,
+            startDestination = Routes.HOME,
+            enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
+            exitTransition = { TalkoraMotion.pushExit(reducedMotion) },
+            popEnterTransition = { TalkoraMotion.popEnter(reducedMotion) },
+            popExitTransition = { TalkoraMotion.popExit(reducedMotion) },
+            predictivePopEnterTransition = { _ -> TalkoraMotion.gestureEnter(reducedMotion) },
+            predictivePopExitTransition = { _ -> TalkoraMotion.gestureExit(reducedMotion) },
+        ) {
+            composable(Routes.HOME) {
+                // Beside the list, the right side starts empty; on a phone this is the home screen.
+                if (twoPane) com.talkora.ui.components.EmptyPane() else homeScreen()
             }
 
             composable(Routes.ADD_FRIEND) {
@@ -1757,6 +1772,7 @@ private fun AuthenticatedAppShell(
                     ),
                 )
             }
+        }
         }
         }
 
