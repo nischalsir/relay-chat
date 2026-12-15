@@ -19,5 +19,6 @@
   "main": 3033,
   "exit": 1033
  },
- "source": "gifts/relay-gift-pipeline (Blender, heartbeat)"
+ "source": "gifts/relay-gift-pipeline (Blender, heartbeat)",
+ "fit": "main"
 }

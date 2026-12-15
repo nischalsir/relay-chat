@@ -47,6 +47,7 @@ fun Gift3DView(
     modifier: Modifier = Modifier,
     playing: Boolean = true,
     endAfterMs: Long = 0L,
+    fitWhilePlaying: Boolean = false,
     onFailed: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -56,7 +57,7 @@ fun Gift3DView(
         factory = { ctx ->
             TextureView(ctx).also { tv ->
                 tv.isOpaque = false
-                holder[0] = GiftModelRenderer.start(ctx, modelPath, tv, endAfterMs, onFailed)
+                holder[0] = GiftModelRenderer.start(ctx, modelPath, tv, endAfterMs, fitWhilePlaying, onFailed)
             }
         },
         update = { holder[0]?.playing = playing },
@@ -146,6 +147,7 @@ internal class GiftModelRenderer private constructor(
     private val modelPath: String,
     textureView: TextureView,
     private val endAfterMs: Long,
+    private val fitWhilePlaying: Boolean,
 ) : Choreographer.FrameCallback {
     private val engine: Engine = Engine.create()
     private val renderer: Renderer = engine.createRenderer()
@@ -253,10 +255,10 @@ internal class GiftModelRenderer private constructor(
         scene.addEntities(loaded.entities)
         asset = loaded
 
-        // Fit the model into a unit box in front of the camera, whatever size it was made at. The box covers the
-        // whole looping main clip, which is what plays most of the time, so a gift that spreads out as it plays
-        // (steam rising, a dish beside it) stays inside the frame.
-        val (center, half) = fitBox(loaded)
+        // Fit the model into a unit box in front of the camera, whatever size it was made at. Normally the box is
+        // the rest pose's. A gift marked fit "main" spreads out as it plays (steam rising, a dish beside it), so its
+        // box covers the whole looping main clip instead and it stays inside the frame.
+        val (center, half) = if (fitWhilePlaying) fitBox(loaded) else loaded.boundingBox.let { it.center to it.halfExtent }
         val s = 1f / maxOf(half[0], half[1], half[2], 0.001f)
         val tm = engine.transformManager
         tm.setTransform(
@@ -388,13 +390,14 @@ internal class GiftModelRenderer private constructor(
             modelPath: String,
             view: TextureView,
             endAfterMs: Long,
+            fitWhilePlaying: Boolean,
             onFailed: () -> Unit,
         ): GiftModelRenderer? {
             if (!Filament3D.ready()) {
                 onFailed()
                 return null
             }
-            return runCatching { GiftModelRenderer(context.applicationContext, modelPath, view, endAfterMs) }
+            return runCatching { GiftModelRenderer(context.applicationContext, modelPath, view, endAfterMs, fitWhilePlaying) }
                 .onFailure { Log.w("RelayGifts", "3D gift $modelPath didn't start", it); onFailed() }
                 .getOrNull()
         }

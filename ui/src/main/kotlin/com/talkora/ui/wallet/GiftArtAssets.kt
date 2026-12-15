@@ -49,6 +49,8 @@ data class GiftArt(
     val loopMs: Int,
     val durationMs: Int,
     val version: Int,
+    /** Size the 3D model by its whole main clip rather than its rest pose (manifest "fit": "main"). */
+    val fitWhilePlaying: Boolean = false,
 )
 
 /**
@@ -92,6 +94,7 @@ object GiftAssets {
                 loopMs = g.optInt("loop_ms", 3_000),
                 durationMs = g.optInt("duration_ms", 3_000),
                 version = g.optInt("version", 1),
+                fitWhilePlaying = g.optString("fit") == "main",
             )
             // Trust an entry only when its art and picture are really in the app.
             if (exists(context, art.art) && exists(context, art.preview)) {
@@ -204,6 +207,7 @@ fun FinishedGift(
                         modifier = Modifier.size(size),
                         playing = !still,
                         endAfterMs = endAfterMs,
+                        fitWhilePlaying = art.fitWhilePlaying,
                         onFailed = { failed = true },
                     )
                 }

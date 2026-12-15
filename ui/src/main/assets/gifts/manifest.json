@@ -23,7 +23,8 @@
     "main": 3033,
     "exit": 1033
    },
-   "source": "gifts/relay-gift-pipeline (Blender, heartbeat)"
+   "source": "gifts/relay-gift-pipeline (Blender, heartbeat)",
+   "fit": "main"
   },
   {
    "id": "little_heart",
@@ -45,7 +46,7 @@
   {
    "id": "candy",
    "name": "Candy",
-   "description": "A 3D striped sweet that twists open in its wrapper.",
+   "description": "A 3D striped sweet that twists open to show the chocolate inside.",
    "price": 5,
    "category": "celebration",
    "tier": "basic",
@@ -56,7 +57,7 @@
    "loop_ms": 3033,
    "duration_ms": 5300,
    "version": 1,
-   "hash": "c63bbd726583cba0",
+   "hash": "2580e968080221c1",
    "license": "Original artwork made for Relay",
    "clips_ms": {
     "entry": 1233,
@@ -86,7 +87,8 @@
     "main": 3033,
     "exit": 1033
    },
-   "source": "gifts/relay-gift-pipeline (Blender, chiya)"
+   "source": "gifts/relay-gift-pipeline (Blender, chiya)",
+   "fit": "main"
   },
   {
    "id": "hello_wave",
@@ -132,7 +134,8 @@
     "main": 3033,
     "exit": 1033
    },
-   "source": "gifts/relay-gift-pipeline (Blender, momo)"
+   "source": "gifts/relay-gift-pipeline (Blender, momo)",
+   "fit": "main"
   },
   {
    "id": "butterfly",
@@ -279,14 +282,15 @@
    "loop_ms": 3033,
    "duration_ms": 6500,
    "version": 1,
-   "hash": "85aecfeee0475aca",
+   "hash": "586a4ffea923914e",
    "license": "Original artwork made for Relay",
    "clips_ms": {
     "entry": 1533,
     "main": 3033,
     "exit": 1233
    },
-   "source": "gifts/relay-gift-pipeline (Blender, helicopter)"
+   "source": "gifts/relay-gift-pipeline (Blender, helicopter)",
+   "fit": "main"
   },
   {
    "id": "moon_rocket",
