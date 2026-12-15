@@ -29,19 +29,26 @@
   {
    "id": "little_heart",
    "name": "Little Heart",
-   "description": "A heart that beats twice, just for them.",
+   "description": "A 3D crystal heart that turns and shines, just for them.",
    "price": 1,
    "category": "love",
    "tier": "basic",
    "rarity": "Common",
-   "type": "lottie",
-   "art": "gifts/little_heart/animation.json",
+   "type": "glb",
+   "art": "gifts/little_heart/model.glb",
    "preview": "gifts/little_heart/preview.webp",
-   "loop_ms": 3000,
-   "duration_ms": 2600,
+   "loop_ms": 4933,
+   "duration_ms": 7300,
    "version": 1,
-   "hash": "1c6a5ae0de1baf2c",
-   "license": "Original artwork made for Relay"
+   "hash": "fd2b4878796db4ab",
+   "license": "\"Crystal Heart\" by Talaei (sketchfab.com/habedi), CC BY 4.0",
+   "clips_ms": {
+    "entry": 1333,
+    "main": 4933,
+    "exit": 1033
+   },
+   "source": "Sketchfab, wrapped in gifts/relay-gift-pipeline (heart_3d)",
+   "fit": "main"
   },
   {
    "id": "candy",
@@ -140,19 +147,26 @@
   {
    "id": "butterfly",
    "name": "Butterfly",
-   "description": "A butterfly that flutters across the chat.",
+   "description": "A 3D blue butterfly that flutters across the chat.",
    "price": 10,
    "category": "nature",
    "tier": "basic",
    "rarity": "Common",
-   "type": "lottie",
-   "art": "gifts/butterfly/animation.json",
+   "type": "glb",
+   "art": "gifts/butterfly/model.glb",
    "preview": "gifts/butterfly/preview.webp",
-   "loop_ms": 2000,
-   "duration_ms": 2600,
+   "loop_ms": 4733,
+   "duration_ms": 7100,
    "version": 1,
-   "hash": "d84132b19108229e",
-   "license": "Original artwork made for Relay"
+   "hash": "fcdc822a13c8433e",
+   "license": "\"Animated Butterfly\" by Artistic_side (sketchfab.com/leorehman333), CC BY 4.0",
+   "clips_ms": {
+    "entry": 1333,
+    "main": 4733,
+    "exit": 1033
+   },
+   "source": "Sketchfab, wrapped in gifts/relay-gift-pipeline (butterfly_3d)",
+   "fit": "main"
   },
   {
    "id": "blooming_rose",
@@ -197,36 +211,50 @@
   {
    "id": "party_cake",
    "name": "Party Cake",
-   "description": "A two-tier cake with flickering candles.",
+   "description": "A 3D birthday cake with flickering candles.",
    "price": 199,
    "category": "celebration",
    "tier": "standard",
    "rarity": "Uncommon",
-   "type": "lottie",
-   "art": "gifts/party_cake/animation.json",
+   "type": "glb",
+   "art": "gifts/party_cake/model.glb",
    "preview": "gifts/party_cake/preview.webp",
-   "loop_ms": 2000,
-   "duration_ms": 3200,
+   "loop_ms": 5166,
+   "duration_ms": 7533,
    "version": 1,
-   "hash": "34128508a2becf5e",
-   "license": "Original artwork made for Relay"
+   "hash": "1bc35de22c89a178",
+   "license": "\"Cake\" by nodoxi (sketchfab.com/nodoxi), CC BY 4.0",
+   "clips_ms": {
+    "entry": 1333,
+    "main": 5166,
+    "exit": 1033
+   },
+   "source": "Sketchfab, wrapped in gifts/relay-gift-pipeline (cake_3d)",
+   "fit": "main"
   },
   {
    "id": "royal_crown",
    "name": "Royal Crown",
-   "description": "A jewelled gold crown with a sweep of light.",
+   "description": "A 3D jewelled gold crown that turns in the light.",
    "price": 499,
    "category": "luxury",
    "tier": "special",
    "rarity": "Rare",
-   "type": "lottie",
-   "art": "gifts/royal_crown/animation.json",
+   "type": "glb",
+   "art": "gifts/royal_crown/model.glb",
    "preview": "gifts/royal_crown/preview.webp",
-   "loop_ms": 3000,
-   "duration_ms": 3800,
+   "loop_ms": 5000,
+   "duration_ms": 7366,
    "version": 1,
-   "hash": "3c13da93eaa1b0d7",
-   "license": "Original artwork made for Relay"
+   "hash": "ef03cf948912c0c7",
+   "license": "\"Golden crown\" by Pieter Ferreira (sketchfab.com/Badboy17Aiden), CC BY 4.0",
+   "clips_ms": {
+    "entry": 1333,
+    "main": 5000,
+    "exit": 1033
+   },
+   "source": "Sketchfab, wrapped in gifts/relay-gift-pipeline (crown_3d)",
+   "fit": "main"
   },
   {
    "id": "diamond_ring",

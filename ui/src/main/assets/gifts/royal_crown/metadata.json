@@ -1,17 +1,24 @@
 {
  "id": "royal_crown",
  "name": "Royal Crown",
- "description": "A jewelled gold crown with a sweep of light.",
+ "description": "A 3D jewelled gold crown that turns in the light.",
  "price": 499,
  "category": "luxury",
  "tier": "special",
  "rarity": "Rare",
- "type": "lottie",
- "art": "gifts/royal_crown/animation.json",
+ "type": "glb",
+ "art": "gifts/royal_crown/model.glb",
  "preview": "gifts/royal_crown/preview.webp",
- "loop_ms": 3000,
- "duration_ms": 3800,
+ "loop_ms": 5000,
+ "duration_ms": 7366,
  "version": 1,
- "hash": "3c13da93eaa1b0d7",
- "license": "Original artwork made for Relay"
+ "hash": "ef03cf948912c0c7",
+ "license": "\"Golden crown\" by Pieter Ferreira (sketchfab.com/Badboy17Aiden), CC BY 4.0",
+ "clips_ms": {
+  "entry": 1333,
+  "main": 5000,
+  "exit": 1033
+ },
+ "source": "Sketchfab, wrapped in gifts/relay-gift-pipeline (crown_3d)",
+ "fit": "main"
 }

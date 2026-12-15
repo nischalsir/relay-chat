@@ -1,17 +1,24 @@
 {
  "id": "butterfly",
  "name": "Butterfly",
- "description": "A butterfly that flutters across the chat.",
+ "description": "A 3D blue butterfly that flutters across the chat.",
  "price": 10,
  "category": "nature",
  "tier": "basic",
  "rarity": "Common",
- "type": "lottie",
- "art": "gifts/butterfly/animation.json",
+ "type": "glb",
+ "art": "gifts/butterfly/model.glb",
  "preview": "gifts/butterfly/preview.webp",
- "loop_ms": 2000,
- "duration_ms": 2600,
+ "loop_ms": 4733,
+ "duration_ms": 7100,
  "version": 1,
- "hash": "d84132b19108229e",
- "license": "Original artwork made for Relay"
+ "hash": "fcdc822a13c8433e",
+ "license": "\"Animated Butterfly\" by Artistic_side (sketchfab.com/leorehman333), CC BY 4.0",
+ "clips_ms": {
+  "entry": 1333,
+  "main": 4733,
+  "exit": 1033
+ },
+ "source": "Sketchfab, wrapped in gifts/relay-gift-pipeline (butterfly_3d)",
+ "fit": "main"
 }

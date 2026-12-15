@@ -67,6 +67,7 @@ class GiftManifestTest {
             setOf(
                 "blooming_rose", "moon_rocket", "diamond_ring", "heartbeat", "chiya", "momo", "candy", "hello_wave",
                 "helicopter", "private_jet", "flying_dragon", "milky_way",
+                "little_heart", "butterfly", "party_cake", "royal_crown",
             ),
             withClips.map { it.getString("id") }.toSet(),
         )
@@ -76,6 +77,14 @@ class GiftManifestTest {
             assertTrue(g.getString("id"), names.containsAll(listOf("entry", "main", "exit")))
             val clips = g.getJSONObject("clips_ms")
             assertTrue(g.getLong("duration_ms") >= clips.getLong("entry") + clips.getLong("main") + clips.getLong("exit"))
+        }
+    }
+
+    @Test
+    fun `downloaded models credit their author`() {
+        listOf("little_heart", "butterfly", "party_cake", "royal_crown").forEach { id ->
+            val g = gifts.first { it.getString("id") == id }
+            assertTrue(id, g.getString("license").contains("CC BY 4.0"))
         }
     }
 
