@@ -107,7 +107,8 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
         ?: text.ifBlank { "Message deleted" }
     MessageKind.IMAGE -> com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
         ?: if (text.isNotBlank()) "Photo: $text" else "Photo"
-    MessageKind.VIDEO -> if (text.isNotBlank()) "Video: $text" else "Video"
+    // A video message is listed as one; it never has a caption.
+    MessageKind.VIDEO -> if (text == "Video message") text else if (text.isNotBlank()) "Video: $text" else "Video"
     MessageKind.FILE -> "\uD83D\uDCC4 " + text.ifBlank { "Document" }
     MessageKind.VOICE -> "Voice message"
     MessageKind.STICKER -> "Sticker"

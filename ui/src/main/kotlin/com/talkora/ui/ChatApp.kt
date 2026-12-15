@@ -28,6 +28,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.talkora.ui.components.readableWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -292,6 +294,9 @@ private fun SignedOutNavGraph(
         if (canReturn || !com.talkora.ui.auth.WelcomePrefs.seen(signedOutContext)) Routes.WELCOME else Routes.LOGIN
     }
     NavHost(
+        // A tablet shows the sign-in screens in a column in the middle.
+        modifier = Modifier.fillMaxSize().background(com.talkora.ui.components.wideBackdrop())
+            .then(Modifier.fillMaxHeight().readableWidth()),
         navController = navController,
         startDestination = startRoute,
         enterTransition = { TalkoraMotion.pushEnter(reducedMotion) },
@@ -615,7 +620,8 @@ private fun AuthenticatedAppShell(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    // On a tablet the sides around the app's column are the app's own background.
+    Box(modifier = Modifier.fillMaxSize().background(com.talkora.ui.components.wideBackdrop())) {
       androidx.compose.runtime.CompositionLocalProvider(
           com.talkora.ui.calls.LocalActiveCall provides activeCall,
           com.talkora.ui.relay.LocalBadges provides badgeSource,
@@ -641,7 +647,8 @@ private fun AuthenticatedAppShell(
         }
         CompositionLocalProvider(com.talkora.ui.packs.LocalOpenPacks provides { navController.navigate(Routes.PACKS) }) {
         NavHost(
-            modifier = Modifier.weight(1f)
+            // A tablet shows the app in a column in the middle, as wide as a big phone.
+            modifier = Modifier.weight(1f).readableWidth()
                 .then(if (barCall != null || groupBar != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier),
             navController = navController,
             startDestination = Routes.HOME,

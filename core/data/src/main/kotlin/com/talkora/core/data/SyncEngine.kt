@@ -325,6 +325,7 @@ internal class SyncEngine(
         return when {
             info?.once == true -> row.copy(lastType = "view_once", lastText = null)
             info?.sticker == true || gifKind == "sticker" -> row.copy(lastType = "sticker", lastText = null)
+            info?.round == true -> row.copy(lastType = "video", lastText = VIDEO_MESSAGE)
             opened.type == "gif" -> row.copy(lastType = "gif", lastText = if (gifKind == "meme") "Meme" else null)
             opened.type == "location" -> row.copy(lastType = "location", lastText = gif?.get("address")?.toString()?.trim('"')
                 ?: opened.media?.let { runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject)["address"]?.toString()?.trim('"') }.getOrNull() } ?: "Location")
@@ -640,3 +641,6 @@ internal class SyncEngine(
         const val SEND_RETRY_MAX_MS = 6_000L
     }
 }
+
+/** How a video message is listed in the chats (see TalkoraFormatting). */
+internal const val VIDEO_MESSAGE = "Video message"
