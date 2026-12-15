@@ -25,7 +25,7 @@ internal class FreshSignIn {
 
     val plugin: ClientPlugin<Unit> = createClientPlugin("FreshSignIn") {
         onRequest { request, _ ->
-            if (request.url.encodedPath.contains("/auth/v1/")) return@onRequest
+            if (isSignInService(request.url.encodedPathSegments)) return@onRequest
             val header = request.headers[HttpHeaders.Authorization] ?: return@onRequest
             if (!header.startsWith("Bearer ", ignoreCase = true)) return@onRequest
             val sent = header.substring(7).trim()
@@ -51,6 +51,12 @@ internal class FreshSignIn {
     companion object {
         /** Renew this long before the token actually runs out, to allow for clock drift and travel time. */
         private const val MARGIN_SECONDS = 30L
+
+        /** True for paths of the sign-in service (/auth/v1/...), which the renewal itself goes through. */
+        internal fun isSignInService(segments: List<String>): Boolean {
+            val parts = segments.filter { it.isNotEmpty() }
+            return parts.windowed(2).any { (a, b) -> a == "auth" && b == "v1" }
+        }
 
         /** True when [token] is a sign-in token whose expiry is past or close. Keys and unreadable tokens are left alone. */
         internal fun runningOut(token: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean {

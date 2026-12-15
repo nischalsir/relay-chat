@@ -24,6 +24,12 @@ class FreshSignInTest {
         assertFalse(FreshSignIn.runningOut(token("""{"sub":"u1","exp":5000}"""), nowSeconds = 2_000))
     }
 
+    @Test fun theSignInServiceIsLeftAlone() {
+        assertTrue(FreshSignIn.isSignInService(listOf("", "auth", "v1", "token")))
+        assertFalse(FreshSignIn.isSignInService(listOf("", "rest", "v1", "rpc", "device_check")))
+        assertFalse(FreshSignIn.isSignInService(listOf("", "rest", "v1", "auth")))
+    }
+
     @Test fun keysAndOddTokensAreLeftAlone() {
         assertFalse(FreshSignIn.runningOut("sb_publishable_abc", nowSeconds = 2_000))
         assertFalse(FreshSignIn.runningOut(token("""{"role":"anon","exp":1000}"""), nowSeconds = 2_000))
