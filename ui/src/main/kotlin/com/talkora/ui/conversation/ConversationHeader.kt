@@ -152,7 +152,7 @@ internal fun ConversationHeader(
         com.talkora.ui.components.GlassButtonGroup {
             if (LocalFeatures.current.calls && canCall) {
                 if (!voiceOnly) com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Video, "Video call", onVideoCall)
-                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Phone, if (voiceOnly) "Group voice call" else "Audio call", onAudioCall)
+                com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.Phone, if (voiceOnly) "Group voice call" else "Voice call", onAudioCall)
             }
             Box {
                 com.talkora.ui.components.GlassGroupIcon(TalkoraIcons.MoreHorizontal, "Conversation options") { onMenuToggle(true) }

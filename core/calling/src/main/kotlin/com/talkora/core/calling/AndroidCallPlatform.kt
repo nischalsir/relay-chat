@@ -90,7 +90,7 @@ internal class AndroidCallPlatform(
 
     private fun postOngoingLocked(call: CallState) {
         val notification = base(call, NotificationChannels.CALLS_ONGOING)
-            .setContentText(if (call.connectedAt == null) "Calling" else if (call.video) "Video call" else "Audio call")
+            .setContentText(if (call.connectedAt == null) "Calling" else if (call.video) "Video call" else "Voice call")
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(call), action(call.id, CallActionReceiver.END)))
             .setOngoing(true)
             .apply {

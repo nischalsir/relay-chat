@@ -354,7 +354,7 @@ fun SearchAndNewChatScreen(
 @Composable
 private fun CallButtons(onCall: (video: Boolean) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SoftCircleIconButton(icon = TalkoraIcons.Phone, contentDescription = "Audio call", onClick = { onCall(false) }, size = 44.dp)
+        SoftCircleIconButton(icon = TalkoraIcons.Phone, contentDescription = "Voice call", onClick = { onCall(false) }, size = 44.dp)
         SoftCircleIconButton(icon = TalkoraIcons.Video, contentDescription = "Video call", onClick = { onCall(true) }, size = 44.dp)
     }
 }

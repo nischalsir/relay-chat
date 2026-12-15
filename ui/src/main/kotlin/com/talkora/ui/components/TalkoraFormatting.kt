@@ -131,7 +131,7 @@ fun MessageContent.previewSummary(): String = when (this) {
     is MessageContent.Video -> if (media.once) "\u2460 View once" else if (caption.isNotBlank()) "Video: $caption" else "Video"
     is MessageContent.File -> media.fileName.ifBlank { "Document" }
     is MessageContent.Voice -> "Voice message"
-    is MessageContent.Call -> if (video) "Video call" else "Audio call"
+    is MessageContent.Call -> if (video) "Video call" else "Voice call"
     is MessageContent.System -> text
     is MessageContent.Location -> "\uD83D\uDCCD " + (place.address ?: "Location")
     is MessageContent.Gif -> when (gif.kind) {

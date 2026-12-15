@@ -403,8 +403,12 @@ fun FriendsScreen(
                             contacts.matches.isEmpty() -> item(key = "c-none") {
                                 Note(contacts.error ?: if (contacts.others.isNotEmpty() && onInviteContact != null) "None of your contacts are on Relay yet. Invite them below." else "None of your contacts are on Relay yet.")
                             }
+                            // Friends are listed just above; this section only offers the ones still to add.
+                            contacts.matches.none { it.state != FriendState.FRIEND } -> item(key = "c-all-friends") {
+                                Note(contacts.error ?: "Everyone from your contacts who is on Relay is already your friend.")
+                            }
                             else -> {
-                                items(contacts.matches, key = { "ct-" + it.user.value }) { m ->
+                                items(contacts.matches.filter { it.state != FriendState.FRIEND }, key = { "ct-" + it.user.value }) { m ->
                                     val line = if (m.contactName.isNotBlank() && m.contactName != m.name) "${m.contactName} in your contacts" else "@" + m.username
                                     PersonRow(
                                         m.name, line, m.photo, false,

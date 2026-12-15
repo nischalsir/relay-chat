@@ -306,7 +306,7 @@ private fun CallHistoryRow(
         if (!selecting) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SoftCircleIconButton(
                 icon = TalkoraIcons.Phone,
-                contentDescription = "Audio call ${record.peer.displayName}",
+                contentDescription = "Voice call ${record.peer.displayName}",
                 onClick = onAudioCall,
                 size = 38.dp,
                 iconSize = 18.dp,

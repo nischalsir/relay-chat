@@ -640,20 +640,21 @@ private fun ChatRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (story != null) {
-            // A story ring like the strip above; tap the photo to watch it.
-            Box(
-                Modifier
-                    .size(60.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .border(
-                        2.dp,
-                        if (story) Brush.linearGradient(listOf(colors.accent, Color(0xFF8B5CF6)))
-                        else androidx.compose.ui.graphics.SolidColor(colors.textMuted.copy(alpha = 0.5f)),
-                        androidx.compose.foundation.shape.CircleShape,
-                    )
-                    .clickable(onClickLabel = "View story", onClick = onOpenStory),
-                contentAlignment = Alignment.Center,
-            ) {
+            // A story ring like the strip above; tap the photo to watch it. The ring is its own round layer behind
+            // the photo, so the online dot on the photo's corner isn't cut off by the round crop.
+            Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .border(
+                            2.dp,
+                            if (story) Brush.linearGradient(listOf(colors.accent, Color(0xFF8B5CF6)))
+                            else androidx.compose.ui.graphics.SolidColor(colors.textMuted.copy(alpha = 0.5f)),
+                            androidx.compose.foundation.shape.CircleShape,
+                        )
+                        .clickable(onClickLabel = "View story", onClick = onOpenStory),
+                )
                 TalkoraAvatar(
                     name = summary.title,
                     photo = summary.photo,

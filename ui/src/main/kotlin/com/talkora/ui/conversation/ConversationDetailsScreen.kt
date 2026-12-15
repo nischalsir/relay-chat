@@ -199,7 +199,8 @@ fun ConversationDetailsScreen(
                     name = name,
                     photo = photo,
                     size = 94.dp,
-                    isOnline = uiState.peerPresence is Presence.Online,
+                    // No dot: the round frame above cut it off, and "Active now" under the name already says it.
+                    isOnline = false,
                     ring = com.talkora.ui.relay.verifiedRing(summary?.otherUser ?: peer?.id, 3.dp),
                 )
             }
