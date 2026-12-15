@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.AlertDialog
@@ -112,11 +114,14 @@ fun TalkoraErrorBanner(
     val colors = TalkoraTheme.colors
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = colors.destructiveSoft,
+        // Solid, so a chat wallpaper or list behind it never shows through the words.
+        color = colors.destructiveSoft.compositeOver(colors.surfaceElevated),
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.destructive.copy(alpha = 0.18f)),
+        shadowElevation = 2.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {

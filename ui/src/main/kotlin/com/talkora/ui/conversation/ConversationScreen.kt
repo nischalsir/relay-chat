@@ -926,6 +926,11 @@ fun ConversationScreen(
                 }
             }
             if (uiState.error != null) {
+                // A warning goes away by itself; it is not left over the chat after the problem is fixed.
+                LaunchedEffect(uiState.error) {
+                    kotlinx.coroutines.delay(6_000)
+                    onDismissFeedback()
+                }
                 TalkoraErrorBanner(
                     message = uiState.error,
                     onDismiss = onDismissFeedback,

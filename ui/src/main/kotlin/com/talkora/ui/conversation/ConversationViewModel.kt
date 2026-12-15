@@ -543,7 +543,7 @@ class ConversationViewModel @Inject constructor(
         locateJob = viewModelScope.launch {
             try {
                 when (val found = deviceLocation.current()) {
-                    is AppResult.Success -> localState.update { it.copy(locating = false, pendingPlace = found.value) }
+                    is AppResult.Success -> localState.update { it.copy(locating = false, pendingPlace = found.value, error = null) }
                     is AppResult.Failure -> localState.update {
                         it.copy(
                             locating = false,
