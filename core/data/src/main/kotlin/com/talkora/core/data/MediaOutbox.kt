@@ -37,6 +37,8 @@ internal data class MediaInfo(
     val digest: String? = null,
     @SerialName("thumb_key") val thumbKey: String? = null,
     @SerialName("thumb_digest") val thumbDigest: String? = null,
+    /** Photos and videos picked and sent together share this; the chat draws only those as one album. */
+    val album: String? = null,
 )
 
 /**
@@ -112,7 +114,7 @@ internal class MediaOutbox(
             val card = remote.sendMedia(
                 row,
                 MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs ?: info.durationMs, info.hd,
-                    info.sticker, info.once, waveform = info.waveform),
+                    info.sticker, info.once, waveform = info.waveform, album = info.album),
             )
             // What was just sent need not be downloaded again.
             if (!info.once) files.keep("$BUCKET/$path", media.file)
@@ -153,6 +155,7 @@ internal class MediaOutbox(
             path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs ?: info.durationMs,
             info.hd, info.sticker, info.once, waveform = info.waveform,
             key = key.text, digest = key.digestText, thumbKey = thumbKey?.text, thumbDigest = thumbKey?.digestText,
+            album = info.album,
         )
         val described = mediaJson.encodeToString(MediaInfo.serializer(), sent)
         val content = kotlinx.serialization.json.buildJsonObject {

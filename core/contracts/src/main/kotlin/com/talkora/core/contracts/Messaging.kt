@@ -151,6 +151,8 @@ data class Attachment(
     val once: Boolean = false,
     /** A view-once message that has been opened; nothing of it is left. */
     val opened: Boolean = false,
+    /** Shared by photos and videos sent together; null on ones sent by older versions of Relay. */
+    val album: String? = null,
 )
 
 sealed interface TransferState {

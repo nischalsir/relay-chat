@@ -57,6 +57,23 @@ internal object PhotoAlbums {
         else -> ""
     }
 
+    private fun batch(m: Message): String? = when (val c = m.content) {
+        is MessageContent.Image -> c.media.album
+        is MessageContent.Video -> c.media.album
+        else -> null
+    }
+
+    /**
+     * Whether two pictures next to each other were sent together. Ones that carry a send mark go together only
+     * when the marks match; ones from older versions of Relay, which have none, by how close in time they went.
+     */
+    private fun together(older: Message, newer: Message): Boolean {
+        val a = batch(older)
+        val b = batch(newer)
+        if (a != null || b != null) return a == b
+        return older.sentAt.localDate() == newer.sentAt.localDate() && Duration.between(older.sentAt, newer.sentAt).abs() <= GAP
+    }
+
     /** Nothing on it would be lost by drawing it inside someone else's bubble. */
     private fun plain(m: Message): Boolean = m.replyTo == null && m.reactions.isEmpty() && caption(m).isBlank()
 
@@ -82,8 +99,7 @@ internal object PhotoAlbums {
                 val older = messages[j]
                 val newer = run.last()
                 if (!picture(older) || older.senderId != newer.senderId || older.fromMe != newer.fromMe) break
-                if (older.sentAt.localDate() != newer.sentAt.localDate()) break
-                if (Duration.between(older.sentAt, newer.sentAt).abs() > GAP) break
+                if (!together(older, newer)) break
                 run += older
                 j++
                 if (!plain(older)) break // only the oldest may have extras

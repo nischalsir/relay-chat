@@ -498,12 +498,15 @@ internal class SupabaseMessageRepository(
             if (item.caption.length > MAX_TEXT) return fail(AppError.InvalidInput("caption"))
         }
         val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
+        // Photos and videos sent in one go share a mark, so only they are drawn as one album.
+        val batch = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
         // All of them are in the chat before the first is copied.
         val rows = items.mapIndexed { index, item ->
             val info = MediaInfo(
                 hd = item.hd && item.kind != MessageKind.FILE, sticker = item.sticker && item.kind == MessageKind.IMAGE,
                 once = item.once && item.kind != MessageKind.FILE,
                 durationMs = item.durationMs, waveform = item.waveform?.take(64)?.map { it.coerceIn(0, 100) },
+                album = batch.takeIf { item.kind == MessageKind.IMAGE || item.kind == MessageKind.VIDEO },
             )
             waiting(newMessageId(now()), id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply.takeIf { index == 0 }, false).copy(
                 media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = item.source.toString(),
@@ -828,6 +831,7 @@ internal class SupabaseMessageRepository(
             sticker = info.sticker,
             once = info.once,
             opened = info.opened,
+            album = info.album,
             transfer = when (row.state) {
                 MessageRow.SENDING, MessageRow.PREPARING -> TransferState.InProgress(progress[row.id] ?: 0f)
                 MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)
