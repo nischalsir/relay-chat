@@ -132,7 +132,7 @@ fun StorageScreen(onBack: () -> Unit, viewModel: StorageViewModel = hiltViewMode
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
         ) {
-            SubScreenTopBar(title = "Storage", onBack = onBack)
+            SubScreenTopBar(title = "Storage & data", onBack = onBack)
             Spacer(Modifier.height(18.dp))
             if (state.loading) {
                 Row(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalArrangement = Arrangement.Center) {
@@ -169,6 +169,12 @@ fun StorageScreen(onBack: () -> Unit, viewModel: StorageViewModel = hiltViewMode
                     showChevron = false,
                     onClick = if (state.cacheBytes > 0) ({ clearingCache = true }) else null,
                 )
+            }
+            Spacer(Modifier.height(18.dp))
+
+            SettingsSectionCard(title = "Data and media") {
+                DataSaverRow(showDivider = true)
+                GallerySaveRow()
             }
             Spacer(Modifier.height(18.dp))
 

@@ -444,17 +444,11 @@ fun ProfileScreen(
                 onClick = onAccountSecurityClick,
                 showDivider = true,
             )
+            // Blocked people are inside Privacy.
             SettingsRow(
                 icon = TalkoraIcons.Shield,
                 title = "Privacy",
                 onClick = onPrivacyClick,
-                showDivider = true,
-            )
-            SettingsRow(
-                icon = TalkoraIcons.Block,
-                title = "Blocked",
-                value = uiState.blockedUsers.size.takeIf { it > 0 }?.toString() ?: "None",
-                onClick = onBlockedUsersClick,
             )
         }
         SettingsSectionCard(title = "Chats", modifier = groups) {
@@ -485,14 +479,12 @@ fun ProfileScreen(
                 onClick = onBackupClick,
                 showDivider = true,
             )
+            // Data saver and Save to gallery are inside Storage & data.
             SettingsRow(
                 icon = TalkoraIcons.Folder,
-                title = "Storage",
+                title = "Storage & data",
                 onClick = onStorageClick,
-                showDivider = true,
             )
-            DataSaverRow(showDivider = true)
-            GallerySaveRow()
         }
         SettingsSectionCard(title = "App", modifier = groups) {
             SettingsRow(
