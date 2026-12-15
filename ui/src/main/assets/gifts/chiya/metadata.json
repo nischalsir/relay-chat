@@ -1,0 +1,23 @@
+{
+ "id": "chiya",
+ "name": "Chiya",
+ "description": "A 3D clay cup of hot milk tea, steaming.",
+ "price": 5,
+ "category": "special",
+ "tier": "basic",
+ "rarity": "Common",
+ "type": "glb",
+ "art": "gifts/chiya/model.glb",
+ "preview": "gifts/chiya/preview.webp",
+ "loop_ms": 3033,
+ "duration_ms": 5300,
+ "version": 1,
+ "hash": "fb6cc74e94f88e95",
+ "license": "Original artwork made for Relay",
+ "clips_ms": {
+  "entry": 1233,
+  "main": 3033,
+  "exit": 1033
+ },
+ "source": "gifts/relay-gift-pipeline (Blender, chiya)"
+}

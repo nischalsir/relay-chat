@@ -3,6 +3,29 @@
  "ibl": "gifts/studio.ibl",
  "gifts": [
   {
+   "id": "heartbeat",
+   "name": "Heartbeat",
+   "description": "A glossy 3D heart that beats, with little hearts around it.",
+   "price": 1,
+   "category": "love",
+   "tier": "basic",
+   "rarity": "Common",
+   "type": "glb",
+   "art": "gifts/heartbeat/model.glb",
+   "preview": "gifts/heartbeat/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 5300,
+   "version": 1,
+   "hash": "084a30a5cb062ce4",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1233,
+    "main": 3033,
+    "exit": 1033
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, heartbeat)"
+  },
+  {
    "id": "little_heart",
    "name": "Little Heart",
    "description": "A heart that beats twice, just for them.",
@@ -18,6 +41,98 @@
    "version": 1,
    "hash": "1c6a5ae0de1baf2c",
    "license": "Original artwork made for Relay"
+  },
+  {
+   "id": "candy",
+   "name": "Candy",
+   "description": "A 3D striped sweet that twists open in its wrapper.",
+   "price": 5,
+   "category": "celebration",
+   "tier": "basic",
+   "rarity": "Common",
+   "type": "glb",
+   "art": "gifts/candy/model.glb",
+   "preview": "gifts/candy/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 5300,
+   "version": 1,
+   "hash": "c63bbd726583cba0",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1233,
+    "main": 3033,
+    "exit": 1033
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, candy)"
+  },
+  {
+   "id": "chiya",
+   "name": "Chiya",
+   "description": "A 3D clay cup of hot milk tea, steaming.",
+   "price": 5,
+   "category": "special",
+   "tier": "basic",
+   "rarity": "Common",
+   "type": "glb",
+   "art": "gifts/chiya/model.glb",
+   "preview": "gifts/chiya/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 5300,
+   "version": 1,
+   "hash": "fb6cc74e94f88e95",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1233,
+    "main": 3033,
+    "exit": 1033
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, chiya)"
+  },
+  {
+   "id": "hello_wave",
+   "name": "Hello Wave",
+   "description": "A 3D hand that waves hello.",
+   "price": 5,
+   "category": "special",
+   "tier": "basic",
+   "rarity": "Common",
+   "type": "glb",
+   "art": "gifts/hello_wave/model.glb",
+   "preview": "gifts/hello_wave/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 5300,
+   "version": 1,
+   "hash": "995e82b3ac03156b",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1233,
+    "main": 3033,
+    "exit": 1033
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, hello_wave)"
+  },
+  {
+   "id": "momo",
+   "name": "Momo",
+   "description": "A 3D basket of steaming momos with achar on the side.",
+   "price": 5,
+   "category": "special",
+   "tier": "basic",
+   "rarity": "Common",
+   "type": "glb",
+   "art": "gifts/momo/model.glb",
+   "preview": "gifts/momo/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 5300,
+   "version": 1,
+   "hash": "882258f5a6b66002",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1233,
+    "main": 3033,
+    "exit": 1033
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, momo)"
   },
   {
    "id": "butterfly",
@@ -151,6 +266,29 @@
    "license": "Original artwork made for Relay"
   },
   {
+   "id": "helicopter",
+   "name": "Helicopter",
+   "description": "A 3D helicopter that lifts off with its rotors spinning.",
+   "price": 1999,
+   "category": "luxury",
+   "tier": "legendary",
+   "rarity": "Legendary",
+   "type": "glb",
+   "art": "gifts/helicopter/model.glb",
+   "preview": "gifts/helicopter/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 6500,
+   "version": 1,
+   "hash": "85aecfeee0475aca",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1533,
+    "main": 3033,
+    "exit": 1233
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, helicopter)"
+  },
+  {
    "id": "moon_rocket",
    "name": "Moon Rocket",
    "description": "A 3D rocket in a gold ring that lifts off in smoke.",
@@ -172,6 +310,29 @@
     "exit": 1533
    },
    "source": "tools/giftpipeline-blender (Blender, rocket)"
+  },
+  {
+   "id": "private_jet",
+   "name": "Private Jet",
+   "description": "A 3D private jet that banks across the sky.",
+   "price": 1999,
+   "category": "luxury",
+   "tier": "legendary",
+   "rarity": "Legendary",
+   "type": "glb",
+   "art": "gifts/private_jet/model.glb",
+   "preview": "gifts/private_jet/preview.webp",
+   "loop_ms": 3033,
+   "duration_ms": 6500,
+   "version": 1,
+   "hash": "d639c22e438d4aa0",
+   "license": "Original artwork made for Relay",
+   "clips_ms": {
+    "entry": 1533,
+    "main": 3033,
+    "exit": 1233
+   },
+   "source": "gifts/relay-gift-pipeline (Blender, private_jet)"
   },
   {
    "id": "milky_way",
