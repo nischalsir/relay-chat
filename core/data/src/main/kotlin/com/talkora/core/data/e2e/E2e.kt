@@ -45,7 +45,12 @@ import org.signal.libsignal.protocol.util.KeyHelper
  * End-to-end encryption with the Signal protocol. Each phone has its own keys; a message is encrypted separately for
  * every phone of the other person and for the sender's own other phones. Only those phones can read it.
  */
-internal class E2e(private val database: LocalDatabase, private val remote: E2eRemote) {
+internal class E2e(
+    private val database: LocalDatabase,
+    private val remote: E2eRemote,
+    /** The same for every registration from this phone, so the server can replace this phone's earlier device. */
+    private val install: () -> String? = { null },
+) {
     private val dao = database.e2e()
     private val chats = database.chats()
     private val lock = Mutex()
@@ -105,6 +110,7 @@ internal class E2e(private val database: LocalDatabase, private val remote: E2eR
             registration, b64(identity.publicKey.serialize()),
             signed.id, b64(signed.keyPair.publicKey.serialize()), b64(signed.signature),
             last.id, b64(last.keyPair.publicKey.serialize()), b64(last.signature),
+            runCatching { install() }.getOrNull(),
         )
         val local = E2eLocalRow(userId = me, deviceId = device, registrationId = registration, identity = Sealer.seal(identity.serialize()), signedRotatedAt = now)
         dao.putRecord(E2eRecordRow(SignalStore.SIGNED, signed.id, Sealer.seal(signed.serialize())))

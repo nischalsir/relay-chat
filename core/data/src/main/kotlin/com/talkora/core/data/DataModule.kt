@@ -173,8 +173,8 @@ internal object DataModule {
     fun remote(client: SupabaseClient, r2: R2Files) = ChatRemote(client, r2)
 
     @Provides @Singleton
-    fun e2e(database: LocalDatabase, client: SupabaseClient, r2: R2Files) =
-        com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client, r2))
+    fun e2e(@ApplicationContext context: Context, database: LocalDatabase, client: SupabaseClient, r2: R2Files) =
+        com.talkora.core.data.e2e.E2e(database, com.talkora.core.data.e2e.E2eRemote(client, r2)) { e2eInstall(context) }
 
     /** This phone's keys leave the server while it can still be told; local keys are wiped only after sign-out succeeds. */
     @Provides @IntoSet
@@ -555,4 +555,16 @@ internal object DataModule {
     @Provides @Singleton
     fun settings(client: SupabaseClient, account: Account, store: SecureStore): SettingsRepository =
         SupabaseSettingsRepository(client, account, store)
+}
+
+/**
+ * This phone's key for its encryption device: a hash of the app's own Android ID, which stays the same across
+ * sign-outs, clearing data and reinstalls (but not a factory reset), and which no other app sees.
+ */
+@android.annotation.SuppressLint("HardwareIds")
+internal fun e2eInstall(context: Context): String? {
+    val id = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        ?.takeIf { it.isNotBlank() } ?: return null
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest("relay-e2e-install:$id".toByteArray())
+    return digest.joinToString("") { "%02x".format(it) }
 }

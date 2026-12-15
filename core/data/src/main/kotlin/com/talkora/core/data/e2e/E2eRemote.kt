@@ -65,7 +65,7 @@ internal data class Envelope(val user: String, val device: Int, val kind: Int, v
 internal class E2eRemote(private val client: SupabaseClient, private val r2: com.talkora.core.data.R2Files) {
     suspend fun register(
         registration: Int, identity: String, signedId: Int, signedKey: String, signedSignature: String,
-        kyberId: Int, kyberKey: String, kyberSignature: String,
+        kyberId: Int, kyberKey: String, kyberSignature: String, install: String?,
     ): Int = rpc("e2e_register") {
         put("registration_id", registration)
         put("identity_key", identity)
@@ -75,6 +75,8 @@ internal class E2eRemote(private val client: SupabaseClient, private val r2: com
         put("kyber_prekey_id", kyberId)
         put("kyber_prekey", kyberKey)
         put("kyber_prekey_signature", kyberSignature)
+        // Lets the server drop what this phone registered before, if its sign-out never reached it.
+        if (install != null) put("install", install)
     }.decodeAs()
 
     suspend fun rotate(device: Int, signedId: Int, signedKey: String, signedSignature: String, kyberId: Int, kyberKey: String, kyberSignature: String) {
