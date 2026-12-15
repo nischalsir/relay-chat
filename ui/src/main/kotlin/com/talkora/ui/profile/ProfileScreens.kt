@@ -260,13 +260,6 @@ fun ProfileScreen(
                     },
                 )
             }
-            if (savedAccountCount > 1 && onSwitchAccountClick != null) {
-                Text(
-                    text = "$savedAccountCount accounts · tap your name to switch",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary.copy(alpha = 0.8f),
-                )
-            }
             if (me != null && me.username.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(

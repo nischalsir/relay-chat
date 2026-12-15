@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -115,8 +113,8 @@ fun ConversationDetailsScreen(
     val coverPhoto = peer?.coverPhoto
     val isMuted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     var showReport by remember { mutableStateOf(false) }
-    // Media, links and docs share one page; this is the tab it opens on, or null when closed.
-    var sharedTab by remember { mutableStateOf<SharedTab?>(null) }
+    // Media, links and docs: one card here, one page for all three.
+    var showShared by remember { mutableStateOf(false) }
     val sharedLinks = remember(uiState.sharedLinks) { sharedLinksOf(uiState.sharedLinks) }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun openLink(url: String) {
@@ -376,67 +374,44 @@ fun ConversationDetailsScreen(
                 }
             }
 
-            // Media, links and docs: one section, one page with a tab for each.
+            // Media, links and docs: one card; tapping it opens one page with all three.
             if (LocalFeatures.current.media) {
                 val total = uiState.gallery.size + sharedLinks.size + uiState.sharedFiles.size
-                Column {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        com.talkora.ui.components.SettingsHeading("Media, links and docs", Modifier.weight(1f))
-                        if (total > 0) {
-                            Text(
-                                text = "See all $total",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.accent,
-                                modifier = Modifier
-                                    .padding(bottom = 7.dp, end = 8.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        sharedTab = when {
-                                            uiState.gallery.isNotEmpty() -> SharedTab.MEDIA
-                                            sharedLinks.isNotEmpty() -> SharedTab.LINKS
-                                            else -> SharedTab.DOCS
-                                        }
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = com.talkora.ui.components.GroupedCardShape,
-                        color = colors.groupedCard,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column {
-                            if (uiState.gallery.isEmpty()) {
+                Surface(
+                    shape = com.talkora.ui.components.GroupedCardShape,
+                    color = colors.groupedCard,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.clickable(enabled = total > 0) { showShared = true }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Media, links and docs", style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
                                 Text(
-                                    text = "Photos and videos shared in this chat will appear here.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = sharedSummary(uiState.gallery.size, sharedLinks.size, uiState.sharedFiles.size),
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary,
-                                    modifier = Modifier.padding(16.dp),
                                 )
-                            } else {
-                                Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    uiState.gallery.take(6).chunked(3).forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            rowItems.forEach { msg ->
-                                                GalleryTile(
-                                                    message = msg,
-                                                    onClick = { onOpenMedia(msg) },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                            repeat(3 - rowItems.size) {
-                                                Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
-                                }
                             }
-                            SharedCountRow("Links", sharedLinks.size) { sharedTab = SharedTab.LINKS }
-                            SharedCountRow("Docs", uiState.sharedFiles.size) { sharedTab = SharedTab.DOCS }
+                            if (total > 0) {
+                                Text(total.toString(), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                Spacer(Modifier.width(6.dp))
+                                Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (uiState.gallery.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                val shown = uiState.gallery.take(4)
+                                shown.forEach { msg ->
+                                    GalleryTile(message = msg, onClick = { onOpenMedia(msg) }, modifier = Modifier.weight(1f))
+                                }
+                                repeat(4 - shown.size) { Spacer(Modifier.weight(1f)) }
+                            }
                         }
                     }
                 }
@@ -502,55 +477,48 @@ fun ConversationDetailsScreen(
     }
     }
 
-    sharedTab?.let { tab ->
-        SharedContentPage(
-            initial = tab,
-            mediaCount = uiState.gallery.size,
-            linkCount = sharedLinks.size,
-            docCount = uiState.sharedFiles.size,
-            onBack = { sharedTab = null },
-            media = {
-                if (uiState.gallery.isEmpty()) {
-                    SharedEmpty("Photos and videos shared in this chat will appear here.")
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+    if (showShared) {
+        SharedContentPage(onBack = { showShared = false }) {
+            val gallery = uiState.gallery
+            val files = uiState.sharedFiles
+            if (gallery.isEmpty() && sharedLinks.isEmpty() && files.isEmpty()) {
+                item(key = "none") { SharedEmpty("Photos, videos, links and documents shared in this chat will appear here.") }
+            }
+            if (gallery.isNotEmpty()) {
+                item(key = "media-h") { com.talkora.ui.components.SettingsHeading("Media · ${gallery.size}") }
+                items(gallery.chunked(3), key = { "m-" + it.first().id.value }) { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(uiState.gallery.size, key = { uiState.gallery[it].id.value }) { index ->
-                            val msg = uiState.gallery[index]
-                            GalleryTile(message = msg, onClick = { onOpenMedia(msg) })
+                        rowItems.forEach { msg ->
+                            GalleryTile(message = msg, onClick = { onOpenMedia(msg) }, modifier = Modifier.weight(1f))
                         }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-            },
-            links = {
-                if (sharedLinks.isEmpty()) {
-                    SharedEmpty("Links shared in this chat will appear here.")
-                } else {
+            }
+            if (sharedLinks.isNotEmpty()) {
+                item(key = "links-h") { SharedSectionGap(); com.talkora.ui.components.SettingsHeading("Links · ${sharedLinks.size}") }
+                item(key = "links") {
                     SharedListCard {
-                        items(sharedLinks.size, key = { "${sharedLinks[it].message.id.value}|${sharedLinks[it].url}" }) { i ->
-                            val link = sharedLinks[i]
+                        sharedLinks.forEachIndexed { i, link ->
                             SharedLinkRow(link, onClick = { openLink(link.url) }, showDivider = i < sharedLinks.size - 1)
                         }
                     }
                 }
-            },
-            docs = {
-                val files = uiState.sharedFiles
-                if (files.isEmpty()) {
-                    SharedEmpty("Documents shared in this chat will appear here.")
-                } else {
+            }
+            if (files.isNotEmpty()) {
+                item(key = "docs-h") { SharedSectionGap(); com.talkora.ui.components.SettingsHeading("Docs · ${files.size}") }
+                item(key = "docs") {
                     SharedListCard {
-                        items(files.size, key = { files[it].id.value }) { i ->
-                            SharedFileRow(files[i], onClick = { openFile(files[i]) }, showDivider = i < files.size - 1)
+                        files.forEachIndexed { i, file ->
+                            SharedFileRow(file, onClick = { openFile(file) }, showDivider = i < files.size - 1)
                         }
                     }
                 }
-            },
-        )
+            }
+        }
     }
 
     if (uiState.viewingMessage != null) {
@@ -787,28 +755,19 @@ private fun readableSize(bytes: Long): String = when {
     else -> "${"%.1f".format(bytes / (1024.0 * 1024 * 1024))} GB"
 }
 
-private enum class SharedTab(val label: String) { MEDIA("Media"), LINKS("Links"), DOCS("Docs") }
-
-/** A line under the media preview that opens the page on Links or Docs. */
-@Composable
-private fun SharedCountRow(title: String, count: Int, onClick: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    Column {
-        Box(Modifier.fillMaxWidth().padding(start = 14.dp).height(0.5.dp).background(colors.divider))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
-            Text(if (count == 0) "None" else count.toString(), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-            Spacer(Modifier.width(6.dp))
-            Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
-        }
-    }
+/** "2 photos and videos · 1 link · No docs" under the card's title. */
+private fun sharedSummary(media: Int, links: Int, docs: Int): String {
+    if (media + links + docs == 0) return "Nothing shared yet"
+    fun part(n: Int, one: String, many: String) = when (n) { 0 -> null; 1 -> "1 $one"; else -> "$n $many" }
+    return listOfNotNull(
+        part(media, "photo or video", "photos and videos"),
+        part(links, "link", "links"),
+        part(docs, "doc", "docs"),
+    ).joinToString(" · ")
 }
+
+@Composable
+private fun SharedSectionGap() = Spacer(Modifier.height(14.dp))
 
 @Composable
 private fun SharedEmpty(text: String) {
@@ -819,33 +778,24 @@ private fun SharedEmpty(text: String) {
 }
 
 @Composable
-private fun SharedListCard(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun SharedListCard(content: @Composable () -> Unit) {
     val colors = TalkoraTheme.colors
     Surface(
         shape = com.talkora.ui.components.GroupedCardShape,
         color = colors.groupedCard,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        androidx.compose.foundation.lazy.LazyColumn(content = content)
+        Column { content() }
     }
 }
 
-/** Media, links and docs on one page: tap a tab or swipe between them. */
+/** Media, links and docs on one page, one section under the other. */
 @Composable
 private fun SharedContentPage(
-    initial: SharedTab,
-    mediaCount: Int,
-    linkCount: Int,
-    docCount: Int,
     onBack: () -> Unit,
-    media: @Composable () -> Unit,
-    links: @Composable () -> Unit,
-    docs: @Composable () -> Unit,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val tabs = SharedTab.entries
-    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = initial.ordinal) { tabs.size }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Dialog(
         onDismissRequest = onBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -860,53 +810,10 @@ private fun SharedContentPage(
         ) {
             SubScreenTopBar(title = "Media, links and docs", onBack = onBack)
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceSubtle)
-                    .padding(3.dp),
-            ) {
-                tabs.forEach { tab ->
-                    val selected = pager.currentPage == tab.ordinal
-                    val count = when (tab) {
-                        SharedTab.MEDIA -> mediaCount
-                        SharedTab.LINKS -> linkCount
-                        SharedTab.DOCS -> docCount
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(if (selected) colors.groupedCard else Color.Transparent)
-                            .clickable { scope.launch { pager.animateScrollToPage(tab.ordinal) } }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (count > 0) "${tab.label} $count" else tab.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) colors.textPrimary else colors.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = pager,
+            androidx.compose.foundation.lazy.LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalAlignment = Alignment.Top,
-            ) { page ->
-                Box(Modifier.fillMaxSize()) {
-                    when (tabs[page]) {
-                        SharedTab.MEDIA -> media()
-                        SharedTab.LINKS -> links()
-                        SharedTab.DOCS -> docs()
-                    }
-                }
-            }
+                content = content,
+            )
         }
     }
 }
