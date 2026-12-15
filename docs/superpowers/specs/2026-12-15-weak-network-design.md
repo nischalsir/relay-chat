@@ -88,10 +88,10 @@ The server is not the bottleneck. It is in Mumbai, and most calls take 3 to 50 m
 
 ### 3. Sending
 - **Per-chat lanes.** The next message to send is the oldest SENDING one in a chat that is not waiting out a backoff. Order within a chat stays strict. A chat in backoff is skipped until its retry time, and other chats keep going.
-- **After a successful send**, only that chat is refreshed: store the answer, then catch up that chat if its change counter moved. There is no full pass.
-- **The E2E lock is shared, but briefly.** Incoming decryption (`openWaiting`, `openIncoming`, `answerRequests`) takes the lock per small batch of envelopes rather than per whole run, so a send can slip in between batches. Each envelope is still processed fully under the lock, so session state is never touched by two operations at once.
+- **After a successful send**, the answer is stored and the next message goes straight away. One refresh pass runs once the queue is empty, never one per message.
+- **The E2E lock is shared, but briefly.** Incoming decryption (`openWaiting`, `openIncoming`, `answerRequests`) today holds the lock *while waiting on the network* (fetching envelopes, asking again, acks, sending again). Those network calls move outside the lock, so the lock covers only reading and writing Signal session state. Session state is still never touched by two operations at once. Sending keeps its lock as it is.
 - **Error kinds.**
-  - Network, timeout, offline, not signed in and rate-limited errors are "waiting": the message keeps retrying with backoff (1 s doubling, 30 s max) and never turns FAILED on its own.
+  - Network, timeout, offline, not signed in and rate-limited errors are "waiting": the message keeps retrying with backoff (1 s doubling, 6 s max, as today; a code comment records that longer waits felt like the app had stopped) and never turns FAILED on its own. Gateway errors (HTTP 408, 502, 503, 504 and 520 to 530) count as network errors.
   - Real refusals stay FAILED as today, for example blocked, not a member, or bad input.
   - Unknown errors keep the 3 tries, but a timeout is no longer "unknown".
 - **GIF and location messages** are queued like text: the row stays SENDING and retries. They are no longer deleted on failure.
@@ -129,5 +129,4 @@ The server is not the bottleneck. It is in Mumbai, and most calls take 3 to 50 m
 ## Left to the builder
 
 - Exact class and file names for `NetworkWatch` and the send worker.
-- Batch size for decrypting under the lock (start at 10 envelopes).
 - How "waiting until" backoff times are held per chat (in memory is fine; a restart just retries at once).
