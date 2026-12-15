@@ -81,7 +81,8 @@ internal class StoredMediaRepository(
                     else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
                 }
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    // Photos and videos get a fresh Relay name; documents keep theirs.
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, if (GalleryNames.isPicture(mime)) GalleryNames.fresh(mime, name) else name)
                     put(MediaStore.MediaColumns.MIME_TYPE, mime)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Relay")
                 }

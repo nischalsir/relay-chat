@@ -40,9 +40,7 @@ internal class DeviceGallery(private val context: Context) : GallerySaver {
         copied.mkdirs()
         val mark = File(copied, digest(key))
         if (mark.exists()) return@withContext
-        val name = fileName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank {
-            "Relay_${System.currentTimeMillis()}" + if (video) ".mp4" else ".jpg"
-        }
+        val name = GalleryNames.fresh(mimeType, fileName)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
