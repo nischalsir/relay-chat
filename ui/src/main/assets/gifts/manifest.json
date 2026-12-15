@@ -372,14 +372,14 @@
    "type": "glb",
    "art": "gifts/milky_way/model.glb",
    "preview": "gifts/milky_way/preview.webp",
-   "loop_ms": 5033,
-   "duration_ms": 7800,
+   "loop_ms": 6033,
+   "duration_ms": 8800,
    "version": 1,
-   "hash": "c497614da5dcd77b",
+   "hash": "d5a2ae913e32c4ca",
    "license": "Original artwork made for Relay",
    "clips_ms": {
     "entry": 1533,
-    "main": 5033,
+    "main": 6033,
     "exit": 1233
    },
    "source": "gifts/relay-gift-pipeline (Blender, galaxy)",
