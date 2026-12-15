@@ -151,6 +151,7 @@ class ConversationViewModel @Inject constructor(
     private val drafts: com.talkora.core.contracts.Drafts = NoDrafts,
     private val locks: com.talkora.core.contracts.PrivacyLocks = NoPrivacyLocks,
     private val groupCalls: com.talkora.core.contracts.GroupCallManager = com.talkora.core.contracts.GroupCallManager.None,
+    private val liveLocations: com.talkora.core.contracts.LiveLocations = NoLiveLocations,
 ) : ViewModel() {
 
     private val instanceToken = Any()
@@ -582,6 +583,31 @@ class ConversationViewModel @Inject constructor(
         localState.update { it.copy(pendingPlace = null, replyingTo = null) }
         viewModelScope.launch {
             val res = messageRepository.sendLocation(conversationId, place, replyId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    /** Where each live location in this chat is now. */
+    val livePositions: StateFlow<Map<MessageId, com.talkora.core.contracts.LivePosition>> by lazy {
+        liveLocations.positions(conversationId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }
+
+    /** The live locations this phone is sending. */
+    val liveSharing: StateFlow<Set<MessageId>> get() = liveLocations.sharing
+
+    fun sendLivePlace(minutes: Int) {
+        val place = localState.value.pendingPlace ?: return
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(pendingPlace = null, replyingTo = null) }
+        viewModelScope.launch {
+            val res = liveLocations.start(conversationId, place, minutes, replyId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
+    fun stopLive(message: MessageId) {
+        viewModelScope.launch {
+            val res = liveLocations.stop(message)
             if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
         }
     }
@@ -1292,4 +1318,13 @@ class ConversationViewModel @Inject constructor(
         val HTTPS_URL_REGEX = Regex("""https://[^\s<>"]+""")
         val ANY_URL_REGEX = Regex("""(?:https?://|www\.)[^\s<>"]+""", RegexOption.IGNORE_CASE)
     }
+}
+
+/** Where live location isn't offered (previews and tests). */
+private object NoLiveLocations : com.talkora.core.contracts.LiveLocations {
+    override fun positions(id: ConversationId) = kotlinx.coroutines.flow.flowOf(emptyMap<MessageId, com.talkora.core.contracts.LivePosition>())
+    override val sharing: StateFlow<Set<MessageId>> = MutableStateFlow(emptySet())
+    override suspend fun start(id: ConversationId, place: com.talkora.core.contracts.Place, minutes: Int, replyTo: MessageId?) =
+        AppResult.Failure(com.talkora.core.contracts.AppError.Unknown)
+    override suspend fun stop(message: MessageId): AppResult<Unit> = AppResult.Success(Unit)
 }

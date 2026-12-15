@@ -133,7 +133,7 @@ fun MessageContent.previewSummary(): String = when (this) {
     is MessageContent.Voice -> "Voice message"
     is MessageContent.Call -> if (video) "Video call" else "Voice call"
     is MessageContent.System -> text
-    is MessageContent.Location -> "\uD83D\uDCCD " + (place.address ?: "Location")
+    is MessageContent.Location -> "\uD83D\uDCCD " + (if (liveUntil != null) "Live location" else place.address ?: "Location")
     is MessageContent.Gif -> when (gif.kind) {
         com.talkora.core.contracts.GifKind.GIF -> "GIF"
         com.talkora.core.contracts.GifKind.STICKER -> "Sticker"

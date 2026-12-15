@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -716,9 +717,29 @@ internal fun LinkPreviewCard(
     }
 }
 
+/** The live locations of the open chat: where each is now, which this phone sends, and how to stop one. */
+data class LiveUi(
+    val positions: Map<com.talkora.core.contracts.MessageId, com.talkora.core.contracts.LivePosition>,
+    val mine: Set<com.talkora.core.contracts.MessageId>,
+    val onStop: (com.talkora.core.contracts.MessageId) -> Unit,
+)
+
+val LocalLive = androidx.compose.runtime.compositionLocalOf<LiveUi?> { null }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LocationCard(place: Place, mine: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun LocationCard(
+    place: Place,
+    mine: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    messageId: com.talkora.core.contracts.MessageId? = null,
+    liveUntil: java.time.Instant? = null,
+) {
+    if (liveUntil != null && messageId != null) {
+        LiveLocationCard(place, mine, messageId, liveUntil, onClick, onLongClick)
+        return
+    }
     val colors = TalkoraTheme.colors
     val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
     Column(Modifier.width(240.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
@@ -747,6 +768,97 @@ internal fun LocationCard(place: Place, mine: Boolean, onClick: () -> Unit, onLo
             )
             Text("Open in Maps", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (mine && ink.luminance() > 0.5f) ink else colors.accent, modifier = Modifier.padding(top = 2.dp))
         }
+    }
+}
+
+/** A location that follows its sender: where they are now, how fresh that is, and until when. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LiveLocationCard(
+    sent: Place,
+    mine: Boolean,
+    messageId: com.talkora.core.contracts.MessageId,
+    liveUntil: java.time.Instant,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val ink = if (mine) colors.bubbleOutgoingText else colors.bubbleIncomingText
+    val live = LocalLive.current
+    val position = live?.positions?.get(messageId)
+    // The times on the card move on by themselves.
+    val now by androidx.compose.runtime.produceState(java.time.Instant.now()) {
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            value = java.time.Instant.now()
+        }
+    }
+    val endsAt = position?.endsAt ?: liveUntil
+    val on = if (position != null) position.liveAt(now) else now.isBefore(endsAt)
+    val updated = position?.updatedAt
+    val clock = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+        .withZone(java.time.ZoneId.systemDefault())
+    val green = Color(0xFF2EB85C)
+    Column(Modifier.width(240.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(
+            Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFFDDEFD9), Color(0xFFCFE3F3)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val line = Color.White.copy(alpha = 0.7f)
+                val step = 28.dp.toPx()
+                var x = -step / 2
+                while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x + size.height * 0.4f, size.height), 3.dp.toPx()); x += step * 2 }
+                var y = step
+                while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y - 10.dp.toPx()), 2.dp.toPx()); y += step * 1.5f }
+                // A soft ring round the pin while it is live.
+                if (on) drawCircle(green.copy(alpha = 0.22f), radius = 34.dp.toPx())
+            }
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(if (on) green else Color(0xFF8A9099)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(TalkoraIcons.MapPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Row(
+                Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (on) green else Color(0xFFB0B5BC)))
+                Spacer(Modifier.width(5.dp))
+                Text(if (on) "LIVE" else "ENDED", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+            Text("Live location", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = ink)
+            val detail = when {
+                on && updated != null -> "Updated ${agoText(updated, now)} \u00B7 until ${clock.format(endsAt)}"
+                on -> "Until ${clock.format(endsAt)}"
+                updated != null -> "Ended \u00B7 last seen ${clock.format(updated)}"
+                else -> "Ended"
+            }
+            Text(detail, fontSize = 12.sp, color = ink.copy(alpha = 0.65f))
+            val accent = if (mine && ink.luminance() > 0.5f) ink else colors.accent
+            if (on && live != null && messageId in live.mine) {
+                Text(
+                    "Stop sharing", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE5484D),
+                    modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(6.dp)).clickable { live.onStop(messageId) }.padding(vertical = 2.dp),
+                )
+            } else {
+                Text("Open in Maps", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+private fun agoText(at: java.time.Instant, now: java.time.Instant): String {
+    val seconds = java.time.Duration.between(at, now).seconds.coerceAtLeast(0)
+    return when {
+        seconds < 60 -> "just now"
+        seconds < 3600 -> "${seconds / 60} min ago"
+        else -> "${seconds / 3600} h ago"
     }
 }
 

@@ -11,4 +11,5 @@ object NotificationChannels {
     const val SOCIAL = "social"
     const val WALLET = "wallet_rewards"
     const val SECURITY = "security_alerts"
+    const val LIVE_LOCATION = "live_location"
 }

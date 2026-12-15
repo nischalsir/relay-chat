@@ -122,7 +122,8 @@ sealed interface MessageContent {
     /** [waveform] has up to 64 values from 0 to 100. */
     data class Voice(val media: Attachment, val waveform: List<Int>) : MessageContent
     data class Call(val video: Boolean, val outcome: CallOutcome, val durationSeconds: Int) : MessageContent
-    data class Location(val place: Place) : MessageContent
+    /** [liveUntil]: a live location, which follows its sender until then (see [LiveLocations]). */
+    data class Location(val place: Place, val liveUntil: Instant? = null) : MessageContent
     data class Gif(val gif: com.talkora.core.contracts.Gif) : MessageContent
     data class System(val text: String) : MessageContent
     /** From Relay, the app's own account. Only the server can send these. */
@@ -340,4 +341,27 @@ interface GifSearch {
 
 interface DeviceLocation {
     suspend fun current(): AppResult<Place>
+}
+
+/** Where a live location's sender is now. [place] is null until their phone sends a first move. */
+data class LivePosition(
+    val place: Place?,
+    val updatedAt: Instant?,
+    val endsAt: Instant,
+    val stopped: Boolean,
+) {
+    fun liveAt(now: Instant): Boolean = !stopped && now.isBefore(endsAt)
+}
+
+/**
+ * Live location: a location message that keeps following its sender for 15 minutes to 8 hours. Each move is sealed on the
+ * sender's phone with a key that travels only inside the encrypted message, so the server never sees where anyone is.
+ */
+interface LiveLocations {
+    /** The live locations of this chat, by message, kept fresh while collected. */
+    fun positions(id: ConversationId): Flow<Map<MessageId, LivePosition>>
+    /** The ones this phone is sending now. */
+    val sharing: kotlinx.coroutines.flow.StateFlow<Set<MessageId>>
+    suspend fun start(id: ConversationId, place: Place, minutes: Int, replyTo: MessageId? = null): AppResult<MessageId>
+    suspend fun stop(message: MessageId): AppResult<Unit>
 }

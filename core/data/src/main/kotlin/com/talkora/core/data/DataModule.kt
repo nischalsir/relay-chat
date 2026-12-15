@@ -386,6 +386,36 @@ internal object DataModule {
     fun places(@ApplicationContext context: Context): com.talkora.core.contracts.DeviceLocation = DevicePlaces(context)
 
     @Provides @Singleton
+    fun liveHub(
+        @ApplicationContext context: Context, remote: ChatRemote, dao: ChatDao, messages: MessageRepository, engine: SyncEngine,
+        vault: AccountVault,
+    ) = LiveLocationHub(context, remote, dao, messages, engine, { vault.scopedName("live_location") }, scope)
+
+    @Provides
+    fun liveLocations(hub: LiveLocationHub): com.talkora.core.contracts.LiveLocations = hub
+
+    /** A live location keeps going after the app is closed, and picks up again for the account it belongs to. */
+    @Provides @IntoSet
+    fun liveStartup(@ApplicationContext context: Context, hub: LiveLocationHub, account: Account): AppStartup = AppStartup {
+        LiveLocationService.hub = hub
+        val visible = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) }
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
+                if (user == null) {
+                    LiveLocationService.stop(context)
+                    return@collectLatest
+                }
+                hub.reload()
+                // Android lets a location service start only while the app is on screen.
+                combine(hub.sharing.map { it.isNotEmpty() }, visible) { on, shown -> on to shown }.collect { (on, shown) ->
+                    if (on && shown) LiveLocationService.start(context)
+                    if (!on) LiveLocationService.stop(context)
+                }
+            }
+        }
+    }
+
+    @Provides @Singleton
     fun deviceLocks(@ApplicationContext context: Context, vault: AccountVault) =
         DeviceLocks(context, vault.scopedName("locks"))
 

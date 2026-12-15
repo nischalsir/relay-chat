@@ -372,7 +372,13 @@ internal class SupabaseMessageRepository(
     override suspend fun sendLocation(id: ConversationId, place: Place, replyTo: MessageId?): AppResult<MessageId> =
         postLocation(id, place, replyTo, forwarded = false)
 
-    private suspend fun postLocation(id: ConversationId, place: Place, replyTo: MessageId?, forwarded: Boolean): AppResult<MessageId> {
+    /** A live location: only ever encrypted, since its message carries the key its moves are sealed with. */
+    internal suspend fun sendLiveLocation(id: ConversationId, place: Place, until: Instant, key: String, replyTo: MessageId?): AppResult<MessageId> =
+        postLocation(id, place, replyTo, forwarded = false, live = until to key)
+
+    private suspend fun postLocation(
+        id: ConversationId, place: Place, replyTo: MessageId?, forwarded: Boolean, live: Pair<Instant, String>? = null,
+    ): AppResult<MessageId> {
         if (place.latitude !in -90.0..90.0 || place.longitude !in -180.0..180.0) return fail(AppError.InvalidInput("place"))
         val messageId = newMessageId(now())
         val where = buildJsonObject {
@@ -380,10 +386,12 @@ internal class SupabaseMessageRepository(
             put("lng", place.longitude)
             place.accuracyMeters?.let { put("accuracy", it) }
             place.address?.take(200)?.let { put("address", it) }
+            live?.let { (until, key) -> put("live_until", until.toEpochMilli().toString()); put("live_key", key) }
         }
         return attempt {
             val card = sendEncrypted(messageId, id, "location", where, replyTo, forwarded = forwarded)
                 ?: run {
+                    if (live != null) throw ServerCodeException("encrypted_only")
                     if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
                     remote.sendLocation(messageId, id.value, where, replyTo?.value).toRow()
                 }
@@ -854,6 +862,7 @@ internal class SupabaseMessageRepository(
                     m["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0, m["lng"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
                     m["accuracy"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt(), m["address"]?.jsonPrimitive?.contentOrNull,
                 ),
+                liveUntil = m["live_until"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.let(Instant::ofEpochMilli),
             )
         } ?: MessageContent.Deleted
         row.type == "gif" -> gifOf(row)?.let { MessageContent.Gif(it) } ?: MessageContent.Deleted

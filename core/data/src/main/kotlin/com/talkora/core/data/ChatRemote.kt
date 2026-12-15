@@ -51,6 +51,17 @@ internal data class MessageCard(
     )
 }
 
+/** One live location: [body] is the sender's last position, sealed with the key in their message. */
+@Serializable
+internal data class LiveRow(
+    @SerialName("message_id") val messageId: String,
+    @SerialName("sender_id") val senderId: String,
+    val body: String? = null,
+    @SerialName("ends_at") val endsAt: String,
+    @SerialName("stopped_at") val stoppedAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
 @Serializable
 internal data class GroupMemberCard(
     @SerialName("user_id") val userId: String,
@@ -347,6 +358,20 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
             })
         }.decodeSingle()
     }
+
+    suspend fun liveStart(message: String, endsAt: Instant) {
+        rpc("live_start") { put("message", message); put("ends_at", endsAt.toString()) }
+    }
+
+    suspend fun liveMove(message: String, sealed: String) {
+        rpc("live_move") { put("message", message); put("sealed", sealed) }
+    }
+
+    suspend fun liveStop(message: String) {
+        rpc("live_stop") { put("message", message) }
+    }
+
+    suspend fun livePositions(conversation: String): List<LiveRow> = rpc("live_positions") { put("conversation", conversation) }.decodeList()
 
     suspend fun sendLocation(message: String, conversation: String, place: JsonObject, replyTo: String?): MessageCard = rpc("send_location") {
         put("message_id", message)

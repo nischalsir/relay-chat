@@ -1300,7 +1300,11 @@ private fun AuthenticatedAppShell(
                         },
                     )
                 }
-                ChatTheming(look.look) { ConversationScreen(
+                val livePositions by vm.livePositions.collectAsStateWithLifecycle()
+                val liveMine by vm.liveSharing.collectAsStateWithLifecycle()
+                ChatTheming(look.look) { androidx.compose.runtime.CompositionLocalProvider(
+                    com.talkora.ui.conversation.LocalLive provides com.talkora.ui.conversation.LiveUi(livePositions, liveMine, vm::stopLive),
+                ) { ConversationScreen(
                     look = look.look,
                     onAcceptRequest = vm::acceptRequest,
                     onDeclineRequest = { vm.declineRequest { navController.popBackStack() } },
@@ -1401,8 +1405,9 @@ private fun AuthenticatedAppShell(
                             walletVm.dismissFeedback()
                             pendingGiftId = ""
                         }) else null,
+                        onSendLivePlace = vm::sendLivePlace,
                     ),
-                ) }
+                ) } }
             }
 
             composable(

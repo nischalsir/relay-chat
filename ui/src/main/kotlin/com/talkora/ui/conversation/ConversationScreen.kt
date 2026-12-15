@@ -181,6 +181,8 @@ data class ConversationExtras(
     val onLocate: () -> Unit = {},
     val onCancelLocate: () -> Unit = {},
     val onSendPlace: () -> Unit = {},
+    /** Share where I am for this many minutes, following me. */
+    val onSendLivePlace: (Int) -> Unit = {},
     val onCancelPlace: () -> Unit = {},
     val onSendPoll: (String, List<String>) -> Unit = { _, _ -> },
     val onDismissLinkPreview: () -> Unit = {},
@@ -283,6 +285,7 @@ fun ConversationScreen(
     val onLocate = extras.onLocate
     val onCancelLocate = extras.onCancelLocate
     val onSendPlace = extras.onSendPlace
+    val onSendLivePlace = extras.onSendLivePlace
     val onCancelPlace = extras.onCancelPlace
     val onSendPoll = extras.onSendPoll
     val onDismissLinkPreview = extras.onDismissLinkPreview
@@ -592,11 +595,12 @@ fun ConversationScreen(
     var askDelete by remember { mutableStateOf<Set<MessageId>?>(null) }
     // The explanation is shown the first time only; after that a tap opens it.
     val hints = remember { context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE) }
+    val live = LocalLive.current
     /** A tap on a picture, video, file or place in a message: open, download or explain, as it needs. */
     fun openMediaOf(message: Message) {
         val attached = message.content.attachment()
         when {
-            message.content is MessageContent.Location -> (message.content as MessageContent.Location).place.let { p ->
+            message.content is MessageContent.Location -> (live?.positions?.get(message.id)?.place ?: (message.content as MessageContent.Location).place).let { p ->
                 val label = android.net.Uri.encode(p.address ?: "Shared location")
                 runCatching {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}($label)")))
@@ -1775,10 +1779,24 @@ fun ConversationScreen(
                         style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text("$peerName sees this place once. It does not follow you.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    Text("Send this place once, or share it live: it follows you until the time is up or you stop it.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Share live location for", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(15 to "15 min", 60 to "1 hour", 480 to "8 hours").forEach { (minutes, label) ->
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.accent.copy(alpha = 0.14f))
+                                    .clickable { onSendLivePlace(minutes) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) { Text(label, color = colors.accent, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge) }
+                        }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = onSendPlace) { Text("Send", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
+            confirmButton = { TextButton(onClick = onSendPlace) { Text("Send once", color = colors.accent, fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = onCancelPlace) { Text("Cancel", color = colors.textSecondary) } },
         )
     }

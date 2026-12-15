@@ -491,7 +491,10 @@ fun MessageItemRow(
                             }
 
                             is MessageContent.Location -> {
-                                LocationCard(content.place, isMe, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
+                                LocationCard(
+                                    content.place, isMe, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick,
+                                    messageId = message.id, liveUntil = content.liveUntil,
+                                )
                             }
 
                             is MessageContent.Call -> {
