@@ -281,9 +281,13 @@ fun MessageItemRow(
                         .widthIn(max = if (parsedGift != null) 256.dp else if (picture) 268.dp else 300.dp)
                         .then(if (isMe && !deleted && !sticker && !isSpecialVisual) Modifier.chatBubble(LocalChatTheme.current, bubbleShape) else Modifier),
                 ) {
+                    // A text reply is as wide as its words or the quote, whichever is wider, not the widest bubble.
+                    val fitReply = message.replyTo != null && message.content is MessageContent.Text && message.preview == null &&
+                        parsedGift == null && !isSpecialVisual
                     Column(
                         // Edits and unsends change size smoothly.
                         modifier = Modifier
+                            .then(if (fitReply) Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max) else Modifier)
                             .animateContentSize(TalkoraMotion.snappySpring())
                             .padding(if (isSpecialVisual || sticker) PaddingValues(0.dp) else if (picture) PaddingValues(3.dp) else PaddingValues(start = 11.dp, end = 9.dp, top = 7.dp, bottom = 5.dp)),
                     ) {
