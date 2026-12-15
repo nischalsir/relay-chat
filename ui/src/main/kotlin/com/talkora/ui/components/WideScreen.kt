@@ -3,6 +3,7 @@ package com.talkora.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
@@ -83,5 +84,15 @@ fun EmptyPane(modifier: Modifier = Modifier) {
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+/** A whole screen kept to the middle column on a tablet, with the backdrop around it; on a phone, just the screen. */
+@androidx.compose.runtime.Composable
+fun ReadableColumn(content: @androidx.compose.runtime.Composable () -> Unit) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(wideBackdrop())) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.readableWidth().fillMaxHeight(),
+        ) { content() }
     }
 }

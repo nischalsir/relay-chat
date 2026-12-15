@@ -130,6 +130,8 @@ fun ChatsScreen(
     onOpenStory: (UserId) -> Unit = {},
     /** Current signed-in user id to scope custom chat folders per account. */
     userScope: String = "",
+    /** On a tablet, the chat open beside the list: its row is tinted so it's easy to find. */
+    selectedId: ConversationId? = null,
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
@@ -374,6 +376,7 @@ fun ChatsScreen(
                             modifier = Modifier.animateItem(placementSpec = Bounce.soft()),
                             story = summary.otherUser?.takeIf { summary.group == null }?.let { storyRings[it] },
                             onOpenStory = { summary.otherUser?.let(onOpenStory) },
+                            selected = summary.id == selectedId,
                         )
                     }
                 }
@@ -615,6 +618,8 @@ private fun ChatRow(
     onOpenStory: () -> Unit = {},
     /** I marked it to come back to: bold with a dot, though every message is read. */
     markedUnread: Boolean = false,
+    /** The chat open beside the list on a tablet. */
+    selected: Boolean = false,
 ) {
     val colors = TalkoraTheme.colors
     val hasUnread = summary.unreadCount > 0 || markedUnread
@@ -626,7 +631,7 @@ private fun ChatRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(if (summary.pinned) colors.groupedBackground.copy(alpha = if (colors.isDark) 0.6f else 1f) else Color.Transparent)
+            .background(if (selected) colors.accentSoft else if (summary.pinned) colors.groupedBackground.copy(alpha = if (colors.isDark) 0.6f else 1f) else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,

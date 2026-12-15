@@ -56,6 +56,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.talkora.core.contracts.CallPhase
 import com.talkora.core.contracts.CallState
@@ -225,42 +226,48 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                 }
 
                 is SessionState.NeedsEmailVerification -> {
-                    VerifyEmailScreen(
-                        email = state.email,
-                        uiState = authUiState,
-                        onVerify = { code -> authViewModel.verifyEmail(state.email, code) },
-                        onResend = { onDone -> authViewModel.resendVerification(state.email, onDone) },
-                        onSignOut = authViewModel::signOut,
-                        onDismissError = authViewModel::clearMessages,
-                    )
+                    com.talkora.ui.components.ReadableColumn {
+                        VerifyEmailScreen(
+                            email = state.email,
+                            uiState = authUiState,
+                            onVerify = { code -> authViewModel.verifyEmail(state.email, code) },
+                            onResend = { onDone -> authViewModel.resendVerification(state.email, onDone) },
+                            onSignOut = authViewModel::signOut,
+                            onDismissError = authViewModel::clearMessages,
+                        )
+                    }
                 }
 
                 is SessionState.NeedsDeviceCode -> {
-                    VerifyEmailScreen(
-                        email = state.email,
-                        uiState = authUiState,
-                        onVerify = { code -> authViewModel.verifyDeviceCode(state.email, code) },
-                        onResend = { onDone -> authViewModel.resendDeviceCode(state.email, onDone) },
-                        onSignOut = authViewModel::cancelDeviceCode,
-                        onDismissError = authViewModel::clearMessages,
-                        title = "New phone",
-                        message = "To keep your account safe, enter the 6-digit sign-in code we sent to ${state.email}. Don't see it? Check your spam or junk folder.",
-                        verifyLabel = "Sign in",
-                        leaveLabel = "Back",
-                    )
+                    com.talkora.ui.components.ReadableColumn {
+                        VerifyEmailScreen(
+                            email = state.email,
+                            uiState = authUiState,
+                            onVerify = { code -> authViewModel.verifyDeviceCode(state.email, code) },
+                            onResend = { onDone -> authViewModel.resendDeviceCode(state.email, onDone) },
+                            onSignOut = authViewModel::cancelDeviceCode,
+                            onDismissError = authViewModel::clearMessages,
+                            title = "New phone",
+                            message = "To keep your account safe, enter the 6-digit sign-in code we sent to ${state.email}. Don't see it? Check your spam or junk folder.",
+                            verifyLabel = "Sign in",
+                            leaveLabel = "Back",
+                        )
+                    }
                 }
 
                 is SessionState.NeedsProfile -> {
-                    ProfileSetupScreen(
-                        uiState = authUiState,
-                        onAvatarPicked = authViewModel::onAvatarPicked,
-                        onComplete = authViewModel::completeProfileSetup,
-                        onSignOut = authViewModel::signOut,
-                        onDismissError = authViewModel::clearMessages,
-                        onUsernameChange = authViewModel::onSetupUsernameChanged,
-                        onSelectSuggestion = authViewModel::selectUsernameSuggestion,
-                        onClearFieldError = authViewModel::clearSetupFieldError,
-                    )
+                    com.talkora.ui.components.ReadableColumn {
+                        ProfileSetupScreen(
+                            uiState = authUiState,
+                            onAvatarPicked = authViewModel::onAvatarPicked,
+                            onComplete = authViewModel::completeProfileSetup,
+                            onSignOut = authViewModel::signOut,
+                            onDismissError = authViewModel::clearMessages,
+                            onUsernameChange = authViewModel::onSetupUsernameChanged,
+                            onSelectSuggestion = authViewModel::selectUsernameSuggestion,
+                            onClearFieldError = authViewModel::clearSetupFieldError,
+                        )
+                    }
                 }
 
                 is SessionState.Ready -> {
@@ -651,6 +658,10 @@ private fun AuthenticatedAppShell(
         // A tablet held sideways keeps the home screen on the left; what it opens shows on the right.
         val twoPane = com.talkora.ui.components.isTwoPane()
         val paneNav = remember(navController, twoPane) { com.talkora.ui.components.PaneNavigator(navController, twoPane, Routes.HOME) }
+        // The chat open on the right, so the list can tint its row.
+        val rightEntry by navController.currentBackStackEntryAsState()
+        val openChatId = if (twoPane && rightEntry?.destination?.route == Routes.CONVERSATION)
+            rightEntry?.arguments?.getString("conversationId")?.let { com.talkora.core.contracts.ConversationId(it) } else null
         val homeScreen: @Composable () -> Unit = {
                 @Suppress("NAME_SHADOWING") val navController = paneNav
                 var selectedTab by homeTab
@@ -757,6 +768,7 @@ private fun AuthenticatedAppShell(
                         when (tab) {
                             MainNavTab.CHATS -> {
                                 ChatsScreen(
+                                    selectedId = openChatId,
                                     stories = { com.talkora.ui.stories.StoriesRow(hiltViewModel(), com.talkora.ui.stories.StripMode.NOTES) },
                                     storyRings = chatStoryRings,
                                     onOpenStory = { chatStoryFor = it },
