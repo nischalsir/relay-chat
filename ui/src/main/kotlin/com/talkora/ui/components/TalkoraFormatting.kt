@@ -71,7 +71,7 @@ fun formatDurationSeconds(seconds: Int): String {
     val m = (safe % 3600) / 60
     val s = safe % 60
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-    else String.format(Locale.US, "%02d:%02d", m, s)
+    else String.format(Locale.US, "%d:%02d", m, s)
 }
 
 fun formatDurationMs(ms: Long): String = formatDurationSeconds((ms / 1000L).toInt())

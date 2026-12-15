@@ -110,6 +110,7 @@ internal fun VideoPlayer(
  * The iOS player's controls: a big glass play / pause button in the middle, and a glass bar at the bottom with the
  * time gone, a thin seek line and the time left. A tap shows or hides them; they hide by themselves while playing.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun KitVideoControls(player: ExoPlayer) {
     var shown by remember { mutableStateOf(true) }
@@ -193,11 +194,23 @@ private fun KitVideoControls(player: ExoPlayer) {
                         dragging?.let { player.seekTo((it * duration).toLong()) }
                         dragging = null
                     },
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        thumbColor = androidx.compose.ui.graphics.Color.White,
-                        activeTrackColor = androidx.compose.ui.graphics.Color.White,
-                        inactiveTrackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f),
-                    ),
+                    // A thin rounded line with a round thumb, not the default thick bar, gap and end dot.
+                    thumb = {
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(androidx.compose.ui.graphics.Color.White),
+                        )
+                    },
+                    track = { state ->
+                        val span = state.valueRange.endInclusive - state.valueRange.start
+                        val fraction = if (span > 0f) ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f) else 0f
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                            val y = size.height / 2
+                            val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            drawLine(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), size.height, cap)
+                            if (fraction > 0f) drawLine(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width * fraction, y), size.height, cap)
+                        }
+                    },
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                 )
                 androidx.compose.material3.Text(

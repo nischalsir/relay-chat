@@ -212,7 +212,8 @@ class TalkoraUiViewModelsTest {
     fun formattingHelpers_produceExpectedLabels() {
         assertEquals("99+", formatUnreadCount(100))
         assertEquals("3", formatUnreadCount(3))
-        assertEquals("06:12", formatDurationSeconds(372))
+        assertEquals("6:12", formatDurationSeconds(372))
+        assertEquals("0:12", formatDurationSeconds(12))
         assertEquals("234 KB", formatFileSize(240_000))
         assertTrue(AppError.WeakPassword.toUserMessage().contains("8"))
     }

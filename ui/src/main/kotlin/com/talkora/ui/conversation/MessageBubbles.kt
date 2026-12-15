@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -551,7 +552,29 @@ fun MessageItemRow(
                         // Played in the bubble, which shows its own time.
                         !m.once || (!isMe && (!m.opened || message.id == onceVoiceId))
                     })) {
-                            Box(
+                            // A photo or video with no words under it has its time on its corner, not on a strip below.
+                            val caption = when (val c = message.content) {
+                                is MessageContent.Image -> c.caption
+                                is MessageContent.Video -> c.caption
+                                else -> ""
+                            }
+                            val onPicture = picture && caption.isBlank() && (album == null || albumCaption(album).isBlank()) &&
+                                !(smart != null && (smart.translating || smart.translation != null))
+                            if (onPicture) Box(
+                                Modifier
+                                    .align(Alignment.End)
+                                    .layout { measurable, constraints ->
+                                        val stamp = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                        val inset = 8.dp.roundToPx()
+                                        // Takes no room of its own: it is drawn up over the picture's lower corner.
+                                        layout(stamp.width, 0) { stamp.place(-inset, -stamp.height - inset) }
+                                    }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                BubbleMeta(message, Color.White, darkBubble = false)
+                            } else Box(
                                 Modifier.align(Alignment.End).padding(
                                     if (picture || sticker) PaddingValues(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp) else PaddingValues(top = 2.dp),
                                 ).then(
