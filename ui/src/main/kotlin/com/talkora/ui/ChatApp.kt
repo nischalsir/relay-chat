@@ -1334,6 +1334,7 @@ private fun AuthenticatedAppShell(
                     onDismissForward = vm::dismissForwardSheet,
                     onForwardTo = vm::forwardTo,
                     onCreateCaptureUri = vm::createCaptureUri,
+                    onSendVideoNote = vm::sendVideoNote,
                     onStageMedia = vm::stageMedia,
                     onStageAll = vm::stageAll,
                     onUnstage = vm::unstage,

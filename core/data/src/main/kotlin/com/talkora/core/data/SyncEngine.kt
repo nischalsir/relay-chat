@@ -112,6 +112,7 @@ internal class SyncEngine(
                 return@withTimeoutOrNull when {
                     info?.once == true -> "View-once photo"
                     info?.sticker == true || gifKind == "sticker" -> "Sticker"
+                    info?.round == true -> "Video message"
                     raw.startsWith("[relay-story-reply:mention-") -> "📸 Mentioned you in their story"
                     raw.startsWith("[relay-story-reply:") -> {
                         val body = raw.substringAfter(']', "").trim()

@@ -229,6 +229,8 @@ fun ConversationScreen(
     onDismissForward: () -> Unit,
     onForwardTo: (List<com.talkora.core.contracts.ConversationId>) -> Unit,
     onCreateCaptureUri: (MessageKind) -> Uri,
+    /** Sends a recorded video message. */
+    onSendVideoNote: (Uri) -> Unit = {},
     onStageMedia: (Uri, MessageKind, String) -> Unit,
     onStageAll: (List<PendingMediaDraft>) -> Unit,
     onUnstage: (PendingMediaDraft) -> Unit,
@@ -474,6 +476,7 @@ fun ConversationScreen(
     }
 
     var camera by remember { mutableStateOf<Boolean?>(null) } // true: starts with video
+    var videoNote by remember { mutableStateOf(false) }
     var showCreatePoll by remember { mutableStateOf(false) }
     var showShareProfile by remember { mutableStateOf(false) }
 
@@ -1007,6 +1010,7 @@ fun ConversationScreen(
                     )
                 } else androidx.compose.runtime.CompositionLocalProvider(
                     LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale),
+                    LocalVideoNoteFile provides { ref, done -> onDownloadMedia(ref) { uri, _ -> done(uri) } },
                 ) {
                     LazyColumn(
                         state = listState,
@@ -1424,6 +1428,7 @@ fun ConversationScreen(
                                         onFocus = { composerFocused = it },
                                         onGift = if (relay == null && canAttach) extras.onOpenGifts else null,
                                         onMic = if (relay == null && features.voice && canAttach) ({ requestVoiceRecord() }) else null,
+                                        onVideoNote = if (relay == null && features.voice && canAttach) ({ videoNote = true }) else null,
                                         onSchedule = if (relay == null && canAttach) ({
                                             if (!verifiedCtx.isVerified && scheduledItems.size >= 2) {
                                                 verifiedCtx.onRequirePerk(com.talkora.ui.relay.VerifiedPerk.UNLIMITED_SCHEDULED)
@@ -1629,6 +1634,16 @@ fun ConversationScreen(
             onCreate = { q, opts ->
                 showCreatePoll = false
                 onSendPoll(q, opts)
+            },
+        )
+    }
+    if (videoNote) {
+        VideoNoteRecorder(
+            newFile = onCreateCaptureUri,
+            onClose = { videoNote = false },
+            onRecorded = { uri ->
+                videoNote = false
+                onSendVideoNote(uri)
             },
         )
     }

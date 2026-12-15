@@ -39,6 +39,8 @@ internal data class MediaInfo(
     @SerialName("thumb_digest") val thumbDigest: String? = null,
     /** Photos and videos picked and sent together share this; the chat draws only those as one album. */
     val album: String? = null,
+    /** A video message, shown as a circle. */
+    val round: Boolean = false,
 )
 
 /**
@@ -94,7 +96,7 @@ internal class MediaOutbox(
         return try {
             _progress.update { it + (row.id to 0f) }
             val ready = if (info.path.isNotEmpty() || info.sticker) preparer.reused(row, info)
-            else preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind, info.hd)
+            else preparer.prepare(PickedFile(source, info.fileName, info.mimeType), row.id, kind, info.hd, round = info.round)
             // Nothing of a view-once picture may be seen before it is opened.
             val media = if (info.once) ready.copy(thumbnail = null) else ready
             val folder = "${row.conversationId}/${row.senderId}/${row.id}"
@@ -114,7 +116,7 @@ internal class MediaOutbox(
             val card = remote.sendMedia(
                 row,
                 MediaInfo(path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs ?: info.durationMs, info.hd,
-                    info.sticker, info.once, waveform = info.waveform, album = info.album),
+                    info.sticker, info.once, waveform = info.waveform, album = info.album, round = info.round),
             )
             // What was just sent need not be downloaded again.
             if (!info.once) files.keep("$BUCKET/$path", media.file)
@@ -155,7 +157,7 @@ internal class MediaOutbox(
             path, thumbPath, media.mimeType, media.file.length(), media.name, media.width, media.height, media.durationMs ?: info.durationMs,
             info.hd, info.sticker, info.once, waveform = info.waveform,
             key = key.text, digest = key.digestText, thumbKey = thumbKey?.text, thumbDigest = thumbKey?.digestText,
-            album = info.album,
+            album = info.album, round = info.round,
         )
         val described = mediaJson.encodeToString(MediaInfo.serializer(), sent)
         val content = kotlinx.serialization.json.buildJsonObject {

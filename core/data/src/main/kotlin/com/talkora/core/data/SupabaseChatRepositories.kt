@@ -514,7 +514,8 @@ internal class SupabaseMessageRepository(
                 hd = item.hd && item.kind != MessageKind.FILE, sticker = item.sticker && item.kind == MessageKind.IMAGE,
                 once = item.once && item.kind != MessageKind.FILE,
                 durationMs = item.durationMs, waveform = item.waveform?.take(64)?.map { it.coerceIn(0, 100) },
-                album = batch.takeIf { item.kind == MessageKind.IMAGE || item.kind == MessageKind.VIDEO },
+                album = batch.takeIf { (item.kind == MessageKind.IMAGE || item.kind == MessageKind.VIDEO) && !item.round },
+                round = item.round && item.kind == MessageKind.VIDEO,
             )
             waiting(newMessageId(now()), id, me, item.kind.name.lowercase(), item.caption.ifBlank { null }, reply.takeIf { index == 0 }, false).copy(
                 media = mediaJson.encodeToString(MediaInfo.serializer(), info), localPath = item.source.toString(),
@@ -840,6 +841,7 @@ internal class SupabaseMessageRepository(
             once = info.once,
             opened = info.opened,
             album = info.album,
+            round = info.round,
             transfer = when (row.state) {
                 MessageRow.SENDING, MessageRow.PREPARING -> TransferState.InProgress(progress[row.id] ?: 0f)
                 MessageRow.FAILED -> TransferState.Failed(AppError.Unknown)

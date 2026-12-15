@@ -1024,6 +1024,16 @@ class ConversationViewModel @Inject constructor(
         sendMediaNow(localState.value.pendingMedia, caption, hd, once)
     }
 
+    /** A video message, sent as soon as it is recorded. */
+    fun sendVideoNote(uri: Uri) {
+        val replyId = localState.value.replyingTo?.id
+        localState.update { it.copy(replyingTo = null) }
+        viewModelScope.launch {
+            val res = messageRepository.sendMedia(conversationId, listOf(OutgoingMedia(uri, MessageKind.VIDEO, round = true)), replyId)
+            if (res is AppResult.Failure) localState.update { it.copy(error = res.error.toUserMessage()) }
+        }
+    }
+
     /** Straight from the paperclip panel: nothing is staged, so the preview never flashes up. */
     fun sendMediaNow(drafts: List<PendingMediaDraft>, caption: String, hd: Boolean = false, once: Boolean = false) {
         if (drafts.isEmpty()) return

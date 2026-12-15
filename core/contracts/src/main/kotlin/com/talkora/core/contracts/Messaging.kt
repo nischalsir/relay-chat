@@ -154,6 +154,8 @@ data class Attachment(
     val opened: Boolean = false,
     /** Shared by photos and videos sent together; null on ones sent by older versions of Relay. */
     val album: String? = null,
+    /** A video message: a short square video from the front camera, shown as a circle that plays in the chat. */
+    val round: Boolean = false,
 )
 
 sealed interface TransferState {
@@ -192,6 +194,8 @@ data class OutgoingMedia(
     /** Voice messages only. */
     val durationMs: Long? = null,
     val waveform: List<Int>? = null,
+    /** A video message (see [Attachment.round]). */
+    val round: Boolean = false,
 )
 
 /** A view-once picture or video, for as long as it is being looked at. */

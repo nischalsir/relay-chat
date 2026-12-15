@@ -128,7 +128,7 @@ fun MessageContent.previewSummary(): String = when (this) {
         else if (media.sticker) "Sticker"
         else com.talkora.ui.conversation.StoryReplyCodec.previewSummary(caption)
             ?: if (caption.isNotBlank()) "Photo: $caption" else "Photo"
-    is MessageContent.Video -> if (media.once) "\u2460 View once" else if (caption.isNotBlank()) "Video: $caption" else "Video"
+    is MessageContent.Video -> if (media.once) "\u2460 View once" else if (media.round) "Video message" else if (caption.isNotBlank()) "Video: $caption" else "Video"
     is MessageContent.File -> media.fileName.ifBlank { "Document" }
     is MessageContent.Voice -> "Voice message"
     is MessageContent.Call -> if (video) "Video call" else "Voice call"

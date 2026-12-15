@@ -84,6 +84,8 @@ internal fun TextComposerRow(
     onPanel: (ComposerPanel) -> Unit,
     onCamera: () -> Unit,
     onMic: (() -> Unit)? = null,
+    /** Holding the camera button records a video message. */
+    onVideoNote: (() -> Unit)? = null,
     onSchedule: (() -> Unit)? = null,
     onSendWithEffect: ((MessageEffect) -> Unit)? = null,
     onFocus: (Boolean) -> Unit = {},
@@ -193,7 +195,10 @@ internal fun TextComposerRow(
                         enter = expandHorizontally(Bounce.soft()) + fadeIn(),
                         exit = shrinkHorizontally(tween(160)) + fadeOut(tween(90)),
                     ) {
-                        ComposerIcon(TalkoraIcons.Camera, "Camera", false, Modifier.padding(end = 2.dp), compact = true, onClick = onCamera)
+                        ComposerIcon(
+                            TalkoraIcons.Camera, "Camera", false, Modifier.padding(end = 2.dp), compact = true,
+                            onLongClick = onVideoNote, longClickLabel = "Record video message", onClick = onCamera,
+                        )
                     }
                 } else Spacer(Modifier.width(8.dp))
             }
@@ -291,6 +296,9 @@ internal fun ComposerIcon(
     compact: Boolean = false,
     /** While its panel is open, a soft circle sits behind it. */
     ring: Boolean = false,
+    /** Holding it does something else, such as recording a video message. */
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -300,7 +308,10 @@ internal fun ComposerIcon(
             .size(width = if (compact) 38.dp else 42.dp, height = if (compact) 42.dp else 52.dp)
             .pressScale(interaction, 0.82f)
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .combinedClickable(
+                interactionSource = interaction, indication = null,
+                onLongClick = onLongClick, onLongClickLabel = longClickLabel, onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (ring) {

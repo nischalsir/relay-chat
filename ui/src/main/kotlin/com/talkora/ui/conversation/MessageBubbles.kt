@@ -188,7 +188,9 @@ fun MessageItemRow(
         (message.content as? MessageContent.Text)?.let { StoryReplyCodec.parse(it.text) }
     }
     val gifKind = (message.content as? MessageContent.Gif)?.gif?.kind
-    val sticker = media?.sticker == true || gifKind == com.talkora.core.contracts.GifKind.STICKER
+    // A video message is a circle on its own, without a bubble, like a sticker.
+    val roundNote = media?.round == true && !media.once
+    val sticker = media?.sticker == true || gifKind == com.talkora.core.contracts.GifKind.STICKER || roundNote
     val picture = (media != null && !media.once && !sticker && storyReplyImage == null) || (gifKind != null && !sticker)
     // The last bubble of a run gets a small tail at its bottom corner.
     val bubbleShape = remember(isMe, showAvatar, sticker, deleted) { BubbleShape(mine = isMe, tail = showAvatar && !sticker && !deleted) }
@@ -414,6 +416,8 @@ fun MessageItemRow(
 
                             is MessageContent.Video -> if (content.media.once) {
                                 OnceCard(content.media, isMe, isVideo = true, selectionMode = selectionMode, onClick = if (selectionMode) onClick else onMediaClick, onLongClick = onLongClick)
+                            } else if (content.media.round) {
+                                VideoNoteBubble(content.media, selectionMode, onOpen = onMediaClick, onSelect = onClick, onLongClick = onLongClick)
                             } else {
                                 MediaThumbnailCard(
                                     attachment = content.media,

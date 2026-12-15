@@ -97,11 +97,12 @@ internal class MediaPreparer(
         }
     }
 
-    suspend fun prepare(picked: PickedFile, id: String, kind: MessageKind, hd: Boolean = false): PreparedMedia = withContext(Dispatchers.IO) {
+    /** [round]: a video message, cut to a small square. */
+    suspend fun prepare(picked: PickedFile, id: String, kind: MessageKind, hd: Boolean = false, round: Boolean = false): PreparedMedia = withContext(Dispatchers.IO) {
         val folder = File(outbox, id)
         when (kind) {
             MessageKind.IMAGE -> image(picked, folder, if (hd) HD_PHOTO_SIDE else PHOTO_SIDE, if (hd) HD_PHOTO_QUALITY else PHOTO_QUALITY)
-            MessageKind.VIDEO -> video(picked, folder, hd)
+            MessageKind.VIDEO -> video(picked, folder, hd && !round, round)
             else -> PreparedMedia(picked.file, picked.mimeType, picked.name, null, null, null, null)
         }
     }
@@ -226,10 +227,11 @@ internal class MediaPreparer(
 
     // Videos ---------------------------------------------------------------------------------------
 
-    private suspend fun video(picked: PickedFile, folder: File, hd: Boolean): PreparedMedia {
+    private suspend fun video(picked: PickedFile, folder: File, hd: Boolean, round: Boolean = false): PreparedMedia {
         // Avoid double-transcoding already compact MP4 exports (e.g. StoryEditor outputs).
         val maxShortSide = if (hd) HD_VIDEO_SHORT_SIDE else VIDEO_SHORT_SIDE
-        val skipCompress = picked.mimeType == "video/mp4" && picked.file.length() in 1..(25L * MB) && runCatching {
+        // A video message is always cut to its square, so it is never sent as it is.
+        val skipCompress = !round && picked.mimeType == "video/mp4" && picked.file.length() in 1..(25L * MB) && runCatching {
             val probe = MediaMetadataRetriever()
             try {
                 probe.setDataSource(picked.file.path)
@@ -241,10 +243,11 @@ internal class MediaPreparer(
             }
         }.getOrDefault(false)
         val out = File(folder, "video.mp4")
-        val converted = if (skipCompress) false else compress(picked.file, out, hd)
+        val converted = if (skipCompress) false else compress(picked.file, out, hd, round)
         val original = picked.file.length()
         val file = when {
             skipCompress -> picked.file
+            round && converted -> out
             // Already small: compressing made it bigger.
             converted && out.length() in 1 until original -> out
             picked.mimeType == "video/mp4" -> picked.file
@@ -290,14 +293,14 @@ internal class MediaPreparer(
 
     /** Media3 must be driven from a thread with a looper. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private suspend fun compress(source: File, target: File, hd: Boolean): Boolean = withContext(Dispatchers.Main) {
+    private suspend fun compress(source: File, target: File, hd: Boolean, round: Boolean = false): Boolean = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { waiting: CancellableContinuation<Boolean> ->
             val transformer = Transformer.Builder(context)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(
                     DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(if (hd) HD_VIDEO_BITRATE else VIDEO_BITRATE).build())
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(if (round) ROUND_VIDEO_BITRATE else if (hd) HD_VIDEO_BITRATE else VIDEO_BITRATE).build())
                         .build(),
                 )
                 .addListener(object : Transformer.Listener {
@@ -311,7 +314,9 @@ internal class MediaPreparer(
                     }
                 })
                 .build()
-            val effects = Effects(emptyList(), listOf(Presentation.createForShortSide(if (hd) HD_VIDEO_SHORT_SIDE else VIDEO_SHORT_SIDE)))
+            val size = if (round) Presentation.createForWidthAndHeight(ROUND_SIDE, ROUND_SIDE, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+            else Presentation.createForShortSide(if (hd) HD_VIDEO_SHORT_SIDE else VIDEO_SHORT_SIDE)
+            val effects = Effects(emptyList(), listOf(size))
             transformer.start(
                 EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source))).setEffects(effects).build(),
                 target.path,
@@ -351,6 +356,9 @@ internal class MediaPreparer(
         private const val THUMB_SIDE = 480
         private const val THUMB_QUALITY = 82
         private const val VIDEO_SHORT_SIDE = 1080
+        /** A video message: a 480 square is sharp in its circle and small to send. */
+        private const val ROUND_SIDE = 480
+        private const val ROUND_VIDEO_BITRATE = 1_200_000
         private const val VIDEO_BITRATE = 5_000_000
         private const val HD_VIDEO_SHORT_SIDE = 1080
         private const val HD_VIDEO_BITRATE = 10_000_000

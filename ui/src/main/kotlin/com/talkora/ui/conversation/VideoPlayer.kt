@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 /** Plays one video. Pauses when the app is left, and frees the decoder when closed. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun VideoPlayer(
     uri: Uri,
@@ -41,6 +42,10 @@ internal fun VideoPlayer(
     onDuration: ((Long) -> Unit)? = null,
     onReady: ((Boolean) -> Unit)? = null,
     onEnded: (() -> Unit)? = null,
+    /** Fills its space, cutting off the edges, instead of fitting inside it. */
+    zoom: Boolean = false,
+    /** How far it has played, from 0 to 1, a few times a second. */
+    onPosition: ((Float) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val latestPlay by rememberUpdatedState(play)
@@ -58,6 +63,16 @@ internal fun VideoPlayer(
     }
     LaunchedEffect(player, play) {
         player.playWhenReady = play
+    }
+    if (onPosition != null) {
+        val latestPosition by rememberUpdatedState(onPosition)
+        LaunchedEffect(player) {
+            while (true) {
+                val length = player.duration
+                if (length > 0) latestPosition(player.currentPosition.toFloat() / length)
+                kotlinx.coroutines.delay(50)
+            }
+        }
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -94,6 +109,7 @@ internal fun VideoPlayer(
                 PlayerView(it).apply {
                     // Our own glass controls draw on top; the platform's controller stays off.
                     useController = false
+                    if (zoom) resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     isClickable = false
                     isFocusable = false
                 }
