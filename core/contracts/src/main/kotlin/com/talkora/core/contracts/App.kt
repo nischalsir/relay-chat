@@ -25,6 +25,8 @@ object AppWindow {
     val pip = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** When true, MainActivity sets FLAG_SECURE to block screenshots and screen recording. */
     val blockScreenshots = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The phone has a network connection (it may still be slow). */
+    val online = kotlinx.coroutines.flow.MutableStateFlow(true)
 }
 
 /** A newer Relay than the one installed. [downloadUrl] is the APK for this phone, or the release page. */

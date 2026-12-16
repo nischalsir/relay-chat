@@ -687,8 +687,9 @@ class ConversationViewModel @Inject constructor(
         presenceRepository.setTyping(conversationId, false)
 
         viewModelScope.launch {
-            val preview = readyPreview ?: if (pendingUrl != null) {
+            val preview = readyPreview ?: if (pendingUrl != null && com.talkora.core.contracts.AppWindow.online.value) {
                 // If user pasted a link and tapped Send quickly, fetch the preview briefly before queuing.
+                // With no network it goes at once, without a preview.
                 kotlinx.coroutines.withTimeoutOrNull(2_500L) {
                     runCatching { linkPreviews.fetch(pendingUrl) }.getOrNull()
                 }

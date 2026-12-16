@@ -207,9 +207,12 @@ internal object DataModule {
                     }
                 }
         }
-        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e, dataSaver::savingNow, wifi = {
-            connectivity?.let { !it.isActiveNetworkMetered } ?: false
-        })
+        val network = NetworkWatch(context)
+        return SyncEngine(
+            client, remote, database, account, outbox, foreground, scope, e2e, dataSaver::savingNow,
+            wifi = { connectivity?.let { !it.isActiveNetworkMetered } ?: false },
+            networkBack = network.back,
+        )
     }
 
     @Provides @Singleton

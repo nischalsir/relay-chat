@@ -222,6 +222,8 @@ internal class SyncEngine(
                 callHints.emit(CallHint.CALL)
             }
         }
+        // The network came back: catch up at once.
+        launch { networkBack.collect { nudge() } }
         var wait = 1_000L
         while (isActive) {
             wake.receive()
