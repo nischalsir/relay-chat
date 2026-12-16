@@ -212,6 +212,7 @@ internal object DataModule {
             client, remote, database, account, outbox, foreground, scope, e2e, dataSaver::savingNow,
             wifi = { connectivity?.let { !it.isActiveNetworkMetered } ?: false },
             networkBack = network.back,
+            wantBackgroundSend = { SendPendingWorker.enqueue(context) },
         )
     }
 

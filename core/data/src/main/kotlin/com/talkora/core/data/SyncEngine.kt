@@ -53,6 +53,8 @@ internal class SyncEngine(
     private val wifi: () -> Boolean = { false },
     /** Emits when a network becomes available again. */
     private val networkBack: Flow<Unit> = MutableSharedFlow(),
+    /** Asks for the background job that finishes sending if the app is closed first. */
+    private val wantBackgroundSend: () -> Unit = {},
 ) : CallHints, PushSync {
     /** Chats a push or a live hint named: caught up before everything else, so their new messages show at once. */
     private val hot: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -184,6 +186,14 @@ internal class SyncEngine(
         keysCheckedFor = null
         nudge()
     }
+
+    override suspend fun drainOutbox(maxMs: Long): Boolean = withTimeoutOrNull(maxMs) {
+        // Woken from nothing: the engine starts its lanes once the account is loaded.
+        if (withTimeoutOrNull(30_000) { ready.first { it != null } } == null) return@withTimeoutOrNull account.userId == null
+        nudge()
+        dao.observeOutgoing().first { it.isEmpty() }
+        true
+    } ?: false
 
     override fun heartbeatSoon() {
         scope.launch { heartbeat() }
@@ -618,6 +628,12 @@ internal class SyncEngine(
             }
         }
         var queued = false
+        var backstop = false
+        fun askBackstop() {
+            if (backstop) return
+            backstop = true
+            runCatching { wantBackgroundSend() }
+        }
         while (true) {
             // Read fresh each time, so a message just answered is never picked again from an older list.
             val rows = dao.observeOutgoing().first()
@@ -626,10 +642,13 @@ internal class SyncEngine(
                     queued = false
                     nudge()
                 }
+                backstop = false
                 unknownTries.clear()
                 poke.receive()
                 continue
             }
+            // Something is waiting: in case the app is closed before it goes.
+            if (!queued) askBackstop()
             queued = true
             val row = lanes.next(rows)
             if (row == null) {
@@ -649,7 +668,10 @@ internal class SyncEngine(
                     val tries = if (result.error == AppError.Unknown) (unknownTries[row.id] ?: 0) + 1 else 0
                     if (tries > 0) unknownTries[row.id] = tries
                     when (outcomeOf(result.error, tries)) {
-                        SendOutcome.RETRY -> lanes.rest(row.conversationId)
+                        SendOutcome.RETRY -> {
+                            lanes.rest(row.conversationId)
+                            askBackstop()
+                        }
                         SendOutcome.FAIL -> {
                             unknownTries.remove(row.id)
                             dao.moveState(row.id, MessageRow.SENDING, MessageRow.FAILED)

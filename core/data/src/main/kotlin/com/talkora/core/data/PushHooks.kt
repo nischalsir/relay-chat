@@ -30,6 +30,9 @@ interface PushSync {
 
     /** [heartbeat] without waiting for it. */
     fun heartbeatSoon() {}
+
+    /** Waits until every waiting message has gone, at most [maxMs]; true when none is left. */
+    suspend fun drainOutbox(maxMs: Long): Boolean = true
 }
 
 /** See who is calling. */
