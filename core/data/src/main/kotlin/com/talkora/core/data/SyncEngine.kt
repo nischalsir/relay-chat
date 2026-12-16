@@ -93,7 +93,7 @@ internal class SyncEngine(
                     coroutineScope {
                         // Only while someone could be looking, or a call needs it; pushes cover the rest.
                         launch { live().collectLatest { on -> if (on) listen(me) } }
-                        launch { send(dao.observeNextText()) { attempt { sendText(it, me) } } }
+                        launch { sendOutgoing(me) }
                         launch { send(dao.observeNextMedia()) { media.send(it) } }
                         launch { announce(me) }
                         launch { keepUp(me) }
@@ -572,7 +572,65 @@ internal class SyncEngine(
         }
     }
 
-    /** Sends waiting messages one at a time, in order. */
+    /**
+     * Texts go out in one lane per chat: in order within a chat, and a chat waiting to try again never holds up
+     * another. Once nothing is left waiting, one refresh pass runs (not one per message).
+     */
+    private suspend fun sendOutgoing(me: String) = coroutineScope {
+        val lanes = SendLanes()
+        val unknownTries = HashMap<String, Int>()
+        val poke = Channel<Unit>(Channel.CONFLATED)
+        launch { dao.observeOutgoing().collect { poke.trySend(Unit) } }
+        launch {
+            networkBack.collect {
+                lanes.wakeAll()
+                poke.trySend(Unit)
+            }
+        }
+        var queued = false
+        while (true) {
+            // Read fresh each time, so a message just answered is never picked again from an older list.
+            val rows = dao.observeOutgoing().first()
+            if (rows.isEmpty()) {
+                if (queued) {
+                    queued = false
+                    nudge()
+                }
+                unknownTries.clear()
+                poke.receive()
+                continue
+            }
+            queued = true
+            val row = lanes.next(rows)
+            if (row == null) {
+                // Every chat with something waiting is resting: sleep until the first wait ends, a new message is
+                // written, or the network comes back.
+                val at = lanes.nextWakeAt()
+                if (at == null) poke.receive() else withTimeoutOrNull((at - System.currentTimeMillis()).coerceAtLeast(1)) { poke.receive() }
+                continue
+            }
+            when (val result = attempt { sendText(row, me) }) {
+                is AppResult.Success -> {
+                    dao.storeAnswer(result.value)
+                    lanes.clear(row.conversationId)
+                    unknownTries.remove(row.id)
+                }
+                is AppResult.Failure -> {
+                    val tries = if (result.error == AppError.Unknown) (unknownTries[row.id] ?: 0) + 1 else 0
+                    if (tries > 0) unknownTries[row.id] = tries
+                    when (outcomeOf(result.error, tries)) {
+                        SendOutcome.RETRY -> lanes.rest(row.conversationId)
+                        SendOutcome.FAIL -> {
+                            unknownTries.remove(row.id)
+                            dao.moveState(row.id, MessageRow.SENDING, MessageRow.FAILED)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Sends waiting files one at a time, in order. */
     private suspend fun send(next: Flow<MessageRow?>, deliver: suspend (MessageRow) -> AppResult<MessageRow>) {
         var wait = 1_000L
         var refusals = 0
@@ -645,8 +703,6 @@ internal class SyncEngine(
         const val SAFETY_SYNC_MS = 30_000L
         /** A quick look at another app keeps the connection. */
         const val LIVE_GRACE_MS = 60_000L
-        /** The longest a waiting message rests between tries while the network is down or weak. */
-        const val SEND_RETRY_MAX_MS = 6_000L
     }
 }
 

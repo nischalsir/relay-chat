@@ -356,8 +356,9 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversation AND seq = :seq")
     suspend fun messageAt(conversation: String, seq: Long): MessageRow?
 
-    @Query("SELECT * FROM messages WHERE state = 1 AND type = 'text' ORDER BY sentAt, id LIMIT 1")
-    fun observeNextText(): Flow<MessageRow?>
+    /** Everything waiting to go out that has nothing to upload, oldest first. */
+    @Query("SELECT * FROM messages WHERE state = 1 AND type = 'text' ORDER BY sentAt, id")
+    fun observeOutgoing(): Flow<List<MessageRow>>
 
     /**
      * Uploads have their own lane, so a long video never holds up text. GIFs, stickers, memes and places have nothing
