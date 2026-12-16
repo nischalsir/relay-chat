@@ -388,17 +388,27 @@ internal class SupabaseMessageRepository(
             place.address?.take(200)?.let { put("address", it) }
             live?.let { (until, key) -> put("live_until", until.toEpochMilli().toString()); put("live_key", key) }
         }
+        // A place waits with its clock like a text and goes out in its chat's lane.
+        if (live == null) return queueWithMedia(messageId, id, "location", where, replyTo, forwarded)
         return attempt {
             val card = sendEncrypted(messageId, id, "location", where, replyTo, forwarded = forwarded)
-                ?: run {
-                    if (live != null) throw ServerCodeException("encrypted_only")
-                    if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
-                    remote.sendLocation(messageId, id.value, where, replyTo?.value).toRow()
-                }
+                ?: throw ServerCodeException("encrypted_only")
             engine.store(card)
             engine.nudge()
             MessageId(messageId)
         }
+    }
+
+    /** A GIF or a place, written to wait like a text: the sending lane delivers it and retries on a weak network. */
+    private suspend fun queueWithMedia(
+        messageId: String, id: ConversationId, type: String, what: kotlinx.serialization.json.JsonObject, replyTo: MessageId?, forwarded: Boolean,
+    ): AppResult<MessageId> {
+        val me = account.userId ?: return fail(AppError.NotSignedIn)
+        if (dao.conversation(id.value) == null) return fail(AppError.NotFound)
+        val reply = replyTo?.let { dao.message(it.value) }?.takeIf { it.state == MessageRow.STORED }
+        if (replyTo != null && reply == null) return fail(AppError.NotFound)
+        dao.put(waiting(messageId, id, me, type, null, reply, forwarded).copy(media = what.toString()))
+        return AppResult.Success(MessageId(messageId))
     }
 
     override suspend fun sendGif(id: ConversationId, gif: Gif, replyTo: MessageId?): AppResult<MessageId> =
@@ -408,20 +418,10 @@ internal class SupabaseMessageRepository(
         if (!KLIPY_URL.matches(gif.url) || gif.gifUrl?.let { !KLIPY_URL.matches(it) } == true || gif.width !in 1..4000 || gif.height !in 1..4000) {
             return fail(AppError.InvalidInput("gif"))
         }
-        val messageId = newMessageId(now())
-        return attempt {
-            val card = sendEncrypted(messageId, id, "gif", gifJson(gif), replyTo, forwarded)
-                ?: run {
-                    if (dao.conversation(id.value)?.group == true) throw ServerCodeException("encrypted_only")
-                    remote.sendGif(messageId, id.value, gifJson(gif), replyTo?.value, forwarded).toRow()
-                }
-            engine.store(card)
-            engine.nudge()
-            MessageId(messageId)
-        }
+        return queueWithMedia(newMessageId(now()), id, "gif", gifJson(gif), replyTo, forwarded)
     }
 
-    /** A GIF or a place, end-to-end encrypted when the chat is; null to send it the old way. */
+    /** A live location, end-to-end encrypted when the chat is; null when it can't be. */
     private suspend fun sendEncrypted(
         messageId: String, id: ConversationId, type: String, what: kotlinx.serialization.json.JsonObject, replyTo: MessageId?, forwarded: Boolean,
     ): MessageRow? {

@@ -356,8 +356,11 @@ internal interface ChatDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversation AND seq = :seq")
     suspend fun messageAt(conversation: String, seq: Long): MessageRow?
 
-    /** Everything waiting to go out that has nothing to upload, oldest first. */
-    @Query("SELECT * FROM messages WHERE state = 1 AND type = 'text' ORDER BY sentAt, id")
+    /**
+     * Everything waiting to go out that has nothing to upload, oldest first. A live location is sent as it is
+     * shared, not from here.
+     */
+    @Query("SELECT * FROM messages WHERE state = 1 AND type IN ('text', 'gif', 'location') AND NOT (type = 'location' AND media LIKE '%live_until%') ORDER BY sentAt, id")
     fun observeOutgoing(): Flow<List<MessageRow>>
 
     /**

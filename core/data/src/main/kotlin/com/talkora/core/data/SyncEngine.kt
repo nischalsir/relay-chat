@@ -362,6 +362,34 @@ internal class SyncEngine(
         return remote.send(row).toRow()
     }
 
+    /** One waiting message to the server: a text, or a GIF or a place. */
+    suspend fun deliver(row: MessageRow, me: String): MessageRow = when (row.type) {
+        "gif", "location" -> sendWithMedia(row)
+        else -> sendText(row, me)
+    }
+
+    /** A GIF or a place: encrypted when the chat is, otherwise the old way (never in a group). */
+    private suspend fun sendWithMedia(row: MessageRow): MessageRow {
+        val what = row.media?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as JsonObject }.getOrNull() }
+            ?: throw ServerCodeException("invalid_media")
+        val group = dao.conversation(row.conversationId)?.group == true
+        if (e2e.willEncrypt(row.conversationId)) {
+            val content = kotlinx.serialization.json.buildJsonObject {
+                put("v", kotlinx.serialization.json.JsonPrimitive(1))
+                put("t", kotlinx.serialization.json.JsonPrimitive(row.type))
+                put("media", what)
+            }
+            val card = e2e.send(row, content, null)
+                ?: throw if (group) ServerCodeException("encrypted_only") else java.io.IOException("e2e_send_failed")
+            return card.toRow().copy(type = row.type, media = row.media, encrypted = true)
+        }
+        if (group) throw ServerCodeException("encrypted_only")
+        return when (row.type) {
+            "gif" -> remote.sendGif(row.id, row.conversationId, what, row.replyToId, row.forwarded).toRow()
+            else -> remote.sendLocation(row.id, row.conversationId, what, row.replyToId).toRow()
+        }
+    }
+
     /** Names of people in groups, for who sent what; fetched when a group's members change or a name is missing. */
     private suspend fun learnPeople(before: Map<String, ConversationRow>, now: List<ConversationRow>) {
         val known = dao.allPeople().map { it.id }.toSet()
@@ -609,7 +637,7 @@ internal class SyncEngine(
                 if (at == null) poke.receive() else withTimeoutOrNull((at - System.currentTimeMillis()).coerceAtLeast(1)) { poke.receive() }
                 continue
             }
-            when (val result = attempt { sendText(row, me) }) {
+            when (val result = attempt { deliver(row, me) }) {
                 is AppResult.Success -> {
                     dao.storeAnswer(result.value)
                     lanes.clear(row.conversationId)
