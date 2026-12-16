@@ -207,9 +207,9 @@ internal object DataModule {
                     }
                 }
         }
-        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e, dataSaver::savingNow) {
+        return SyncEngine(client, remote, database, account, outbox, foreground, scope, e2e, dataSaver::savingNow, wifi = {
             connectivity?.let { !it.isActiveNetworkMetered } ?: false
-        }
+        })
     }
 
     @Provides @Singleton

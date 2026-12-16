@@ -51,6 +51,8 @@ internal class SyncEngine(
     private val savingData: () -> Boolean = { false },
     /** Whether the phone is on Wi-Fi (or another connection that isn't metered). */
     private val wifi: () -> Boolean = { false },
+    /** Emits when a network becomes available again. */
+    private val networkBack: Flow<Unit> = MutableSharedFlow(),
 ) : CallHints, PushSync {
     /** Chats a push or a live hint named: caught up before everything else, so their new messages show at once. */
     private val hot: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -68,6 +70,12 @@ internal class SyncEngine(
     private val dao = database.chats()
     private val inboxLock = Mutex()
     private val wake = Channel<Unit>(Channel.CONFLATED)
+    /** Chats whose catch-up failed, each waiting on its own. */
+    private val retry = ChatRetry()
+    /** The one pending wake-up for a chat whose wait ends. */
+    @Volatile private var retryWake: kotlinx.coroutines.Job? = null
+    /** When stories were last fetched. */
+    @Volatile private var storiesAt = 0L
     private val ready = MutableStateFlow<String?>(null)
 
     init {
@@ -220,7 +228,8 @@ internal class SyncEngine(
             if (attempt { refresh(me) } is AppResult.Success) {
                 wait = 1_000
             } else {
-                delay(wait)
+                // The network coming back ends the wait at once.
+                withTimeoutOrNull(wait) { networkBack.first() }
                 wait = (wait * 2).coerceAtMost(30_000)
                 nudge()
             }
@@ -236,51 +245,43 @@ internal class SyncEngine(
 
     private suspend fun refreshLocked(me: String) {
         flushReads()
-        // Ensure local E2E keys are ready before opening any encrypted incoming messages.
-        checkKeys(me)
+        // Keys are needed before anything encrypted can be opened; otherwise their top-up waits until the end.
+        if (e2e.device() == null) checkKeys(me)
         // The chat a push or a live hint named: one small request, and its new message is on the phone. A chat this
         // phone doesn't have yet is listed by the full pass below.
+        var storyHint = false
         for (id in hot.toList()) {
             hot -= id
-            dao.conversation(id)?.let { attempt { catchUp(it) } }
+            val here = dao.conversation(id)
+            // Unknown here: it may be a new story, so stories are asked for too.
+            if (here == null || here.story) storyHint = true
+            here?.let { attempt { catchUp(it) } }
         }
-        // One chat that can't be read must not hold back the others; the pass is still tried again afterwards.
-        var trouble: AppError? = null
-        suspend fun each(block: suspend () -> Unit) {
-            (attempt { block() } as? AppResult.Failure)?.let { trouble = trouble ?: it.error }
+        val before = dao.allConversations().associateBy { it.id }
+        // The list first: written as soon as it arrives, with the stories already here, so chats show even if
+        // nothing else gets through. Only this call failing fails the pass.
+        val inbox = remote.inbox().map { it.toRow() }
+        val storiesHere = before.values.filter { it.story }
+        dao.replaceInbox((inbox + storiesHere).map { withOpenedLast(it) })
+        attempt { learnPeople(before, inbox) }
+        // Stories now and then, or when a hint may be about one; if they can't be fetched, the ones here stay.
+        val now = System.currentTimeMillis()
+        if (storyHint || storiesAt == 0L || now - storiesAt >= STORIES_EVERY) {
+            val stories = attempt { remote.stories().map { it.toRow() } }
+            if (stories is AppResult.Success) {
+                storiesAt = now
+                dao.replaceInbox((inbox + stories.value).map { withOpenedLast(it) })
+            }
         }
-        val existingAll = dao.allConversations()
-        // Stories come with the chats; if they can't be fetched now, the ones here stay.
-        val stories = attempt { remote.stories().map { it.toRow() } }
-        val incoming = remote.inbox().map { it.toRow() } +
-            ((stories as? AppResult.Success)?.value ?: existingAll.filter { it.story })
-        val fetched = mutableListOf<Triple<ConversationRow, OpenedBatch, Boolean>>()
-        val before = existingAll.associateBy { it.id }
-        // Chats already here whose newest message is encrypted are caught up (and opened) first, so the list shows
-        // the words straight away.
-        for (row in incoming) {
-            if (row.lastType != "encrypted") continue
-            val here = before[row.id]
-            if (here == null) {
-                // A chat new to this phone (a request, say): its first messages are fetched and opened before it is listed.
-                each {
-                    val page = remote.page(row.id, null, PAGE)
-                    fetched += Triple(row, keepOpened(page.map { it.toRow() }), page.size == PAGE)
-                }
-            } else if (here.syncedChange < row.changeCounter) each { catchUp(here.copy(changeCounter = row.changeCounter)) }
-        }
-        dao.replaceInbox(incoming.map { row -> withOpenedLast(row, fetched.firstOrNull { it.first.id == row.id }?.second?.rows.orEmpty()) })
-        attempt { learnPeople(before, incoming) }
-        // Now that those chats are listed, they also know how far their history goes.
-        for ((row, batch, more) in fetched) {
-            dao.storeFirstPage(row.id, batch.rows, row.changeCounter, more)
-            e2e.confirmOpened(batch.ackIds, batch.outgoingIds)
-            fetchOnArrival(batch.rows)
-        }
+        // Each chat catches up on its own: one that fails waits a while, and the rest carry on.
         val currentAll = dao.allConversations()
         for (row in currentAll) {
-            if (row.syncedChange < row.changeCounter) each { catchUp(row) }
-            each { confirmDelivery(row.id, me) }
+            if (row.syncedChange >= row.changeCounter) {
+                retry.succeeded(row.id)
+            } else if (retry.due(row.id)) {
+                if (attempt { catchUp(row) } is AppResult.Success) retry.succeeded(row.id) else retry.failed(row.id)
+            }
+            attempt { confirmDelivery(row.id, me) }
         }
         // Encrypted messages that couldn't open inline are retried here, and resend requests are answered.
         attempt { e2e.openWaiting(me) }
@@ -288,11 +289,16 @@ internal class SyncEngine(
         for (row in currentAll) {
             if (row.lastType == "encrypted") listOpened(row.id)
         }
-        trouble?.let { throw ChatsBehind(it) }
+        checkKeys(me)
+        // A chat left waiting is tried again when its wait is over, even if nothing else wakes the engine.
+        retry.nextDueAt()?.takeIf { it > System.currentTimeMillis() }?.let { at ->
+            retryWake?.cancel()
+            retryWake = scope.launch {
+                delay(at - System.currentTimeMillis())
+                nudge()
+            }
+        }
     }
-
-    /** Some chats could not be brought up to date this time; the others were. */
-    private class ChatsBehind(val error: AppError) : java.io.IOException("chats behind: $error")
 
     /** Voice messages and photos that just came in are fetched now, so they play or open without a wait. */
     private fun fetchOnArrival(rows: List<MessageRow>) {
@@ -632,6 +638,8 @@ internal class SyncEngine(
 
     private companion object {
         const val KEYS_EVERY = 3_600_000L
+        /** Stories are asked for at most this often, unless a hint may be about one. */
+        const val STORIES_EVERY = 60_000L
         const val PAGE = 50
         const val SYNC_ROWS = 200
         const val SAFETY_SYNC_MS = 30_000L
