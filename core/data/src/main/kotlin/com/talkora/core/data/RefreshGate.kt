@@ -2,6 +2,8 @@ package com.talkora.core.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
@@ -38,7 +40,12 @@ internal class RefreshGate(
             }
             if (mine == null) {
                 if (!force) return other!!.await()
-                runCatching { other!!.await() }
+                // Its outcome doesn't matter, but this caller being cancelled does: stop rather than loop.
+                try {
+                    other!!.await()
+                } catch (_: Throwable) {
+                }
+                currentCoroutineContext().ensureActive()
                 continue
             }
             try {

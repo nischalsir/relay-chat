@@ -32,4 +32,25 @@ class ChatRetryTest {
         r.failed("a"); r.succeeded("a")
         assertTrue(r.due("a")); assertNull(r.nextDueAt())
     }
+
+    @Test fun chatsThatLeftAreDropped() {
+        val r = ChatRetry { 0L }
+        r.failed("gone"); r.failed("kept")
+        r.retainOnly(setOf("kept"))
+        assertTrue(r.due("gone"))
+        assertEquals(2_000L, r.nextDueAt())
+        r.retainOnly(emptySet())
+        assertNull(r.nextDueAt())
+    }
+
+    /** A wait that ended while the pass was still running is still woken for, soon, not skipped. */
+    @Test fun wakeIsNeverInThePast() {
+        var now = 0L
+        val r = ChatRetry { now }
+        r.failed("a")
+        now = 5_000
+        assertEquals(6_000L, r.wakeAt())
+        now = 0
+        assertEquals(2_000L, r.wakeAt())
+    }
 }

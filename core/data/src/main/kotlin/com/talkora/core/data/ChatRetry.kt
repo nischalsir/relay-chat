@@ -23,9 +23,18 @@ internal class ChatRetry(private val clock: () -> Long = System::currentTimeMill
     /** When the soonest waiting chat may be tried again, or null when none is waiting. */
     fun nextDueAt(): Long? = waits.values.minOfOrNull { it.dueAt }
 
+    /** Forgets chats no longer listed (deleted, left, an expired story), so they never hold a wait. */
+    fun retainOnly(ids: Set<String>) {
+        waits.keys.retainAll(ids)
+    }
+
+    /** When to wake for the soonest waiting chat: never in the past, so a wait that ended mid-pass is still woken for. */
+    fun wakeAt(): Long? = nextDueAt()?.let { maxOf(it, clock() + MIN_WAKE) }
+
     private companion object {
         const val FIRST = 2_000L
         const val MAX = 60_000L
         const val SHIFT_MAX = 10
+        const val MIN_WAKE = 1_000L
     }
 }

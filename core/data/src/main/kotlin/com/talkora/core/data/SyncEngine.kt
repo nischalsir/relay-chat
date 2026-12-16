@@ -192,7 +192,7 @@ internal class SyncEngine(
     override suspend fun drainOutbox(maxMs: Long): Boolean = withTimeoutOrNull(maxMs) {
         // Woken from nothing: the engine starts its lanes once the account is loaded.
         if (withTimeoutOrNull(30_000) { ready.first { it != null } } == null) return@withTimeoutOrNull account.userId == null
-        nudge()
+        // The lanes run from the waiting rows themselves; no refresh pass is needed to start them.
         dao.observeOutgoing().first { it.isEmpty() }
         true
     } ?: false
@@ -311,7 +311,8 @@ internal class SyncEngine(
         }
         checkKeys(me)
         // A chat left waiting is tried again when its wait is over, even if nothing else wakes the engine.
-        retry.nextDueAt()?.takeIf { it > System.currentTimeMillis() }?.let { at ->
+        retry.retainOnly(currentAll.map { it.id }.toSet())
+        retry.wakeAt()?.let { at ->
             retryWake?.cancel()
             retryWake = scope.launch {
                 delay(at - System.currentTimeMillis())
@@ -635,6 +636,12 @@ internal class SyncEngine(
                 poke.trySend(Unit)
             }
         }
+        // Leaving the app with something still waiting: the background job finishes it if the app is closed.
+        launch {
+            foreground.distinctUntilChanged().filter { !it }.collect {
+                if (dao.observeOutgoing().first().isNotEmpty()) runCatching { wantBackgroundSend() }
+            }
+        }
         var queued = false
         var backstop = false
         fun askBackstop() {
@@ -655,8 +662,6 @@ internal class SyncEngine(
                 poke.receive()
                 continue
             }
-            // Something is waiting: in case the app is closed before it goes.
-            if (!queued) askBackstop()
             queued = true
             val row = lanes.next(rows)
             if (row == null) {

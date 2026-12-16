@@ -1,6 +1,11 @@
 package com.talkora.core.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNotNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -46,5 +51,21 @@ class RefreshGateTest {
         gate.run(false) { runs++ }
         assertEquals(2, runs)
         assertTrue(gate.everRan)
+    }
+
+    /** A forced caller waiting on another run, then cancelled (its screen closed), must stop, not spin. */
+    @Test fun cancelledForcedWaiterStops() = runBlocking {
+        val gate = RefreshGate(30_000) { 0L }
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val first = launch(Dispatchers.Default) { gate.run(false) { started.complete(Unit); release.await() } }
+        started.await()
+        val waiter = launch(Dispatchers.Default) { gate.run(true) {} }
+        delay(100)
+        waiter.cancel()
+        val ended = withTimeoutOrNull(2_000) { waiter.join() }
+        release.complete(Unit)
+        first.join()
+        assertNotNull("the cancelled waiter kept running", ended)
     }
 }
