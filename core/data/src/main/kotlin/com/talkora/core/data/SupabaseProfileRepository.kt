@@ -50,6 +50,8 @@ internal class SupabaseProfileRepository(
     /** People seen by the current account, keyed by viewer so accounts never share them. */
     private val known = MutableStateFlow(emptyMap<Pair<String?, String>, Profile?>())
     private val blocked = MutableStateFlow(emptyMap<String, List<Profile>>())
+    /** Per account: the blocked list is fetched once per app start. */
+    private val blockedOnce = java.util.concurrent.ConcurrentHashMap<String, RefreshGate>()
 
     override fun observeMe(): Flow<Profile?> =
         account.state.map { (it as? AccountState.SignedIn)?.profile?.toProfile() }.distinctUntilChanged()
@@ -243,7 +245,10 @@ internal class SupabaseProfileRepository(
                 }
             }
         }
-        launch { attempt { loadBlocked() } }
+        // Once per app start: the list only changes by my own block or unblock, which reload it themselves.
+        account.userId?.let { me ->
+            launch { attempt { blockedOnce.getOrPut(me) { RefreshGate(minGapMs = Long.MAX_VALUE) }.run(force = false) { loadBlocked() } } }
+        }
         combine(blocked, account.state) { lists, _ -> account.userId?.let { lists[it] }.orEmpty() }
             .distinctUntilChanged()
             .collect { send(it) }
@@ -278,15 +283,11 @@ internal class SupabaseProfileRepository(
     private suspend fun load(me: String?, id: String) {
         val key = me to id
         val result = attempt {
-            runCatching {
-                rpc("get_profile_v4") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
-            }.recoverCatching {
-                rpc("get_profile_v3") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
-            }.recoverCatching {
-                rpc("get_profile_v2") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
-            }.getOrElse {
-                rpc("get_profile") { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile()
-            }
+            withFallback(
+                listOf("get_profile_v4", "get_profile_v3", "get_profile_v2", "get_profile").map { name ->
+                    name to suspend { rpc(name) { put("user_id", id) }.decodeList<ProfileRow>().firstOrNull()?.toProfile() }
+                },
+            )
         }
         if (result is AppResult.Success) {
             val profile = result.value
@@ -308,6 +309,23 @@ internal class SupabaseProfileRepository(
         client.awaitSession()
         return client.postgrest.rpc(name, buildJsonObject(arguments))
     }
+}
+
+/**
+ * Tries each RPC in order, moving to the next only when the server lacks that function (an older
+ * server). Any other failure, such as the network, is thrown at once instead of trying the rest.
+ */
+internal suspend fun <T> withFallback(steps: List<Pair<String, suspend () -> T>>): T {
+    steps.forEachIndexed { i, (name, step) ->
+        try {
+            return step()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (i == steps.lastIndex || !missingFunction(e, name)) throw e
+        }
+    }
+    error("no steps")
 }
 
 /** The server's highlight JSON. File paths become highlights/<owner>/<highlight>/<item>.<ext>. */
