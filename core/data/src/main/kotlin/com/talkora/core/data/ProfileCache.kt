@@ -31,6 +31,9 @@ internal interface ProfileCache {
     fun remove(viewerId: String, userId: String)
     fun getBlocked(viewerId: String): List<Profile>?
     fun putBlocked(viewerId: String, profiles: List<Profile>)
+    /** The friends list exactly as get_friends returned it. */
+    fun getFriendRows(viewerId: String): String?
+    fun putFriendRows(viewerId: String, json: String)
     fun clear()
 }
 
@@ -63,12 +66,19 @@ internal class AndroidProfileCache(
         prefs.edit().putString(blockedKey(viewerId), ProfileCacheCodec.encodeProfileList(profiles)).apply()
     }
 
+    override fun getFriendRows(viewerId: String): String? = prefs.getString(friendsKey(viewerId), null)
+
+    override fun putFriendRows(viewerId: String, json: String) {
+        prefs.edit().putString(friendsKey(viewerId), json).apply()
+    }
+
     override fun clear() {
         prefs.edit().clear().apply()
     }
 
     private fun profileKey(viewerId: String, userId: String) = "p:$viewerId:$userId"
     private fun blockedKey(viewerId: String) = "b:$viewerId"
+    private fun friendsKey(viewerId: String) = "f:$viewerId"
 }
 
 internal object ProfileCacheCodec {

@@ -60,8 +60,8 @@ internal class SyncEngine(
     @Volatile private var keysCheckedAt = 0L
     @Volatile private var keysCheckedFor: String? = null
     private val callHints = MutableSharedFlow<CallHint>(extraBufferCapacity = 64)
-    /** Friends or requests changed. */
-    val friendHints = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    /** Friends or requests changed (true), or realtime came back and they may have (false). */
+    val friendHints = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
     /** A live location in this chat moved or stopped. */
     val liveHints = MutableSharedFlow<String>(extraBufferCapacity = 16)
     override val calls: Flow<CallHint> = callHints
@@ -518,7 +518,7 @@ internal class SyncEngine(
                     }
                     launch { channel.broadcastFlow<JsonObject>("call").collect { callHints.emit(CallHint.CALL) } }
                     launch { channel.broadcastFlow<JsonObject>("signal").collect { callHints.emit(CallHint.SIGNAL) } }
-                    launch { channel.broadcastFlow<JsonObject>("friends").collect { friendHints.emit(Unit) } }
+                    launch { channel.broadcastFlow<JsonObject>("friends").collect { friendHints.emit(true) } }
                     launch {
                         channel.broadcastFlow<JsonObject>("live").collect { hint ->
                             (hint["conversation_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { liveHints.emit(it) }
@@ -529,7 +529,7 @@ internal class SyncEngine(
                         channel.status.filter { it == RealtimeChannel.Status.SUBSCRIBED }.collect {
                             nudge()
                             callHints.emit(CallHint.CALL)
-                            friendHints.emit(Unit)
+                            friendHints.emit(false)
                         }
                     }
                     attempt { channel.subscribe() }

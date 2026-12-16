@@ -213,8 +213,10 @@ internal object DataModule {
     }
 
     @Provides @Singleton
-    fun friends(client: SupabaseClient, account: Account, engine: SyncEngine): com.talkora.core.contracts.FriendRepository =
-        SupabaseFriendRepository(client, account, engine.friendHints, scope)
+    fun friends(
+        client: SupabaseClient, account: Account, engine: SyncEngine, profileCache: ProfileCache,
+    ): com.talkora.core.contracts.FriendRepository =
+        SupabaseFriendRepository(client, account, engine.friendHints, scope, profileCache)
 
     @Provides @Singleton
     fun conversations(

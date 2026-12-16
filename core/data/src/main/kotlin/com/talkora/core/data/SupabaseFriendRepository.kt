@@ -67,31 +67,65 @@ internal data class FriendRow(
     )
 }
 
+private val friendJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+/** The friends list from get_friends' raw JSON. */
+internal fun decodeFriendRows(json: String): List<Friend> =
+    friendJson.decodeFromString<List<FriendRow>>(json).map { it.toFriend() }
+
+/** This account's saved list, or null when there is none or it no longer reads. */
+internal fun cachedFriends(cache: ProfileCache?, me: String): List<Friend>? =
+    cache?.getFriendRows(me)?.let { runCatching { decodeFriendRows(it) }.getOrNull() }
+
 internal class SupabaseFriendRepository(
     private val client: SupabaseClient,
     private val account: Account,
-    /** The server says something changed: a request, an answer, a removal. */
-    hints: SharedFlow<Unit>,
+    /** The server says something changed (true), or realtime came back and something may have (false). */
+    hints: SharedFlow<Boolean>,
     scope: CoroutineScope,
+    private val cache: ProfileCache? = null,
 ) : FriendRepository {
     /** Per account, so a second account never sees the first one's friends. */
     private val lists = MutableStateFlow(emptyMap<String, List<Friend>>())
+    /** One fetch at a time per account; a reconnect within 30 s of the last fetch asks nothing. */
+    private val gates = java.util.concurrent.ConcurrentHashMap<String, RefreshGate>()
 
     init {
-        scope.launch { hints.collect { refresh() } }
+        scope.launch {
+            hints.collect { changed ->
+                if (changed) {
+                    refresh()
+                } else {
+                    val me = account.userId ?: return@collect
+                    attempt { gate(me).run(force = false) { load(me) } }
+                }
+            }
+        }
     }
 
+    private fun gate(me: String) = gates.getOrPut(me) { RefreshGate(minGapMs = 30_000) }
+
+    /** The saved list shows at once; the server is asked once per app start, then only when something changes. */
     override fun observe(): Flow<List<Friend>?> = channelFlow {
-        launch { refresh() }
-        combine(lists, account.state) { all, _ -> account.userId?.let { all[it] } }
+        launch {
+            val me = account.userId ?: return@launch
+            if (!gate(me).everRan) attempt { gate(me).run(force = false) { load(me) } }
+        }
+        combine(lists, account.state) { all, _ -> account.userId?.let { me -> all[me] ?: cachedFriends(cache, me) } }
             .distinctUntilChanged()
             .collect { send(it) }
     }
 
     override suspend fun refresh(): AppResult<Unit> = attempt {
         val me = account.userId ?: return@attempt
-        val rows = rpc("get_friends").decodeList<FriendRow>().map { it.toFriend() }
+        gate(me).run(force = true) { load(me) }
+    }
+
+    private suspend fun load(me: String) {
+        val raw = rpc("get_friends").data
+        val rows = decodeFriendRows(raw)
         lists.update { it + (me to rows) }
+        cache?.putFriendRows(me, raw)
     }
 
     override suspend fun add(user: UserId): AppResult<Boolean> = attempt {
