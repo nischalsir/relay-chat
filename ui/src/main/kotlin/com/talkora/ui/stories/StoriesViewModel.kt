@@ -198,10 +198,19 @@ class StoriesViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Runs each time the notes strip appears (every tab switch), so it asks only for notes, which change as friends
+     * post them. The friends list loads once per start and again when the server says it changed; close friends
+     * once per app run for each account, and again when their editor opens.
+     */
     fun refreshExtras() {
         viewModelScope.launch { extras.refreshNotes() }
-        viewModelScope.launch { extras.refreshCloseFriends() }
-        viewModelScope.launch { friendsRepo.refresh() }
+        val user = me.value?.value ?: return
+        if (closeFriendsAsked.claim(user)) {
+            viewModelScope.launch {
+                if (extras.refreshCloseFriends() !is AppResult.Success) closeFriendsAsked.release(user)
+            }
+        }
     }
 
     fun refreshCloseFriendsList() {
@@ -518,4 +527,14 @@ internal fun notShownText(names: List<String>): String {
         else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
     }
     return "$who can't see it until they update Relay and sign in."
+}
+
+/** Close friends are asked for once per app run for each account, not every time the notes strip appears. */
+private val closeFriendsAsked = OncePerAccount()
+
+/** Lets one ask per account through; a failed ask is released so the next one tries again. */
+internal class OncePerAccount {
+    private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun claim(user: String): Boolean = asked.add(user)
+    fun release(user: String) { asked.remove(user) }
 }

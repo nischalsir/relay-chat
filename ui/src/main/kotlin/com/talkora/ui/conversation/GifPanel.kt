@@ -36,7 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +63,7 @@ import coil3.gif.repeatCount
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.talkora.core.contracts.AppError
+import com.talkora.core.contracts.AppWindow
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.Gif
 import com.talkora.core.contracts.GifKind
@@ -74,7 +77,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -308,6 +314,16 @@ internal fun GifMessageView(gif: Gif, onClick: () -> Unit, onLongClick: () -> Un
     val context = LocalContext.current
     val colors = TalkoraTheme.colors
     var plays by remember { mutableIntStateOf(0) }
+    // A GIF that failed to load (no network) tries again by itself: soon, then less often, and at once when the
+    // network comes back. Without this it stays blank until the chat is opened again.
+    var retries by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(failed, retries) {
+        if (!failed) return@LaunchedEffect
+        withTimeoutOrNull(imageRetryDelay(retries)) { AppWindow.online.drop(1).first { it } }
+        failed = false
+        retries++
+    }
     val sticker = gif.kind == GifKind.STICKER
     val url = if (android.os.Build.VERSION.SDK_INT < 28) gif.gifUrl ?: gif.url else gif.url
     val request = remember(url, plays) {
@@ -320,23 +336,28 @@ internal fun GifMessageView(gif: Gif, onClick: () -> Unit, onLongClick: () -> Un
     }
     val ratio = if (gif.width > 0 && gif.height > 0) (gif.width.toFloat() / gif.height).coerceIn(0.45f, 2.4f) else 1f
     Box {
-        AsyncImage(
-            model = request,
-            contentDescription = gif.title ?: if (sticker) "Sticker" else "GIF",
-            contentScale = if (sticker) ContentScale.Fit else ContentScale.Crop,
-            modifier = Modifier
-                .then(if (sticker) Modifier.size(148.dp) else Modifier.width(236.dp).aspectRatio(ratio))
-                .clip(RoundedCornerShape(if (sticker) 0.dp else 11.dp))
-                .background(if (sticker) Color.Transparent else colors.surfaceElevated)
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    onClick = {
-                        if (playable && gif.kind != GifKind.MEME) plays++
-                        onClick()
-                    },
-                    onLongClick = onLongClick,
-                ),
-        )
+        // A retry is a fresh image view: an equal request would not be loaded again.
+        key(retries) {
+            AsyncImage(
+                model = request,
+                contentDescription = gif.title ?: if (sticker) "Sticker" else "GIF",
+                contentScale = if (sticker) ContentScale.Fit else ContentScale.Crop,
+                onSuccess = { failed = false },
+                onError = { failed = true },
+                modifier = Modifier
+                    .then(if (sticker) Modifier.size(148.dp) else Modifier.width(236.dp).aspectRatio(ratio))
+                    .clip(RoundedCornerShape(if (sticker) 0.dp else 11.dp))
+                    .background(if (sticker) Color.Transparent else colors.surfaceElevated)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() }, indication = null,
+                        onClick = {
+                            if (playable && gif.kind != GifKind.MEME) plays++
+                            onClick()
+                        },
+                        onLongClick = onLongClick,
+                    ),
+            )
+        }
         if (gif.kind == GifKind.GIF) {
             Text(
                 "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
@@ -346,3 +367,6 @@ internal fun GifMessageView(gif: Gif, onClick: () -> Unit, onLongClick: () -> Un
         }
     }
 }
+
+/** How long a picture that failed to load waits before trying again: 2 s, doubling, at most 30 s. */
+internal fun imageRetryDelay(attempt: Int): Long = (2_000L shl attempt.coerceIn(0, 4)).coerceAtMost(30_000L)
