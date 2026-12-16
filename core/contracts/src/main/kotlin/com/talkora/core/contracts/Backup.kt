@@ -41,8 +41,8 @@ interface ChatBackups {
     val status: StateFlow<BackupStatus>
     /** A backup to restore here, unless this phone makes its own or the person said not now. */
     val offer: StateFlow<BackupOffer?>
-    /** Asks the server how things stand. */
-    suspend fun refresh()
+    /** Asks the server how things stand: at most once a day unless [force]d. */
+    suspend fun refresh(force: Boolean = false)
     suspend fun turnOn(pin: String): AppResult<Unit>
     suspend fun changePin(pin: String): AppResult<Unit>
     suspend fun backUpNow(): AppResult<Unit>

@@ -176,6 +176,8 @@ internal class SyncEngine(
             ?: return false
         if (status is SessionStatus.NotAuthenticated) return false
         if (withTimeoutOrNull(10_000) { ready.first { it != null } } == null) return false
+        // On screen, the foreground loop already keeps last seen current: one heartbeat, not two.
+        if (foreground.first()) return true
         attempt { remote.touchLastSeen() }
         return true
     }
@@ -227,9 +229,15 @@ internal class SyncEngine(
             }
         }
         launch {
+            var callsAskedAt = 0L
             foreground.distinctUntilChanged().filter { it }.collect {
                 nudge()
-                callHints.emit(CallHint.CALL)
+                // Back on screen: is a call ringing? Not again within 30 s of the last time this asked.
+                val now = System.currentTimeMillis()
+                if (dueAgain(callsAskedAt, now, FOREGROUND_CALLS_EVERY)) {
+                    callsAskedAt = now
+                    callHints.emit(CallHint.CALL)
+                }
             }
         }
         // The network came back: catch up at once.
@@ -748,6 +756,8 @@ internal class SyncEngine(
 
     private companion object {
         const val KEYS_EVERY = 3_600_000L
+        /** Coming back to the app asks about calls at most this often; call hints and reconnects always do. */
+        const val FOREGROUND_CALLS_EVERY = 30_000L
         /** Stories are asked for at most this often, unless a hint may be about one. */
         const val STORIES_EVERY = 60_000L
         const val PAGE = 50

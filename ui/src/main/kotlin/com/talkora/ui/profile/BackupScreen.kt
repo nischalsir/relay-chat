@@ -93,8 +93,9 @@ class BackupViewModel @Inject constructor(private val backups: ChatBackups) : Vi
     private val _note = MutableStateFlow<String?>(null)
     val note = _note.asStateFlow()
 
-    fun refresh() {
-        viewModelScope.launch { backups.refresh() }
+    /** [force]: ask the server now, not at most once a day. */
+    fun refresh(force: Boolean = false) {
+        viewModelScope.launch { backups.refresh(force) }
     }
 
     private fun run(done: String?, block: suspend () -> AppResult<*>) {

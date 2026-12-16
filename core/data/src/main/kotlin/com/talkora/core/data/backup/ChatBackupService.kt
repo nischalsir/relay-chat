@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.talkora.core.data.dueAgain
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
@@ -79,11 +80,21 @@ internal class ChatBackupService(
         sizeBytes = prefs.getLong(SIZE, 0).takeIf { on && it > 0 },
     )
 
-    override suspend fun refresh() {
+    override suspend fun refresh(force: Boolean) {
         val me = user() ?: return
         val on = key() != null
         _status.update { local(on).copy(running = it.running) }
+        // Asked at most once a day on resume. In between, a phone making backups shows what it knows, and one that
+        // doesn't shows the kept answer, so a backup waiting to be restored is still offered.
+        if (!force && !dueAgain(prefs.getLong(INFO_AT + me, 0), now(), INFO_EVERY_MS) && prefs.contains(INFO + me)) {
+            if (on) return
+            val kept = prefs.getString(INFO + me, null)
+                ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+            showOffer(me, kept)
+            return
+        }
         val info = runCatching { remote.info() }.getOrElse { return }
+        prefs.edit().putLong(INFO_AT + me, now()).putString(INFO + me, info?.toString() ?: "null").apply()
         if (on) {
             // Turned off on another phone, or deleted after wrong PINs: this phone stops too.
             if (info == null) forgetHere() else {
@@ -95,13 +106,24 @@ internal class ChatBackupService(
             _offer.value = null
             _waiting.value = null
         } else {
-            _waiting.value = info?.takeIf { it.instant("made_at") != null }
-                ?.let { BackupOffer(it.instant("made_at"), it.long("size"), it.int("tries_left") ?: 0) }
-            _offer.value = _waiting.value?.takeIf { prefs.getString(NOT_NOW, null) != me }
+            showOffer(me, info)
         }
     }
 
+    private fun showOffer(me: String, info: JsonObject?) {
+        _waiting.value = info?.takeIf { it.instant("made_at") != null }
+            ?.let { BackupOffer(it.instant("made_at"), it.long("size"), it.int("tries_left") ?: 0) }
+        _offer.value = _waiting.value?.takeIf { prefs.getString(NOT_NOW, null) != me }
+    }
+
+    /** The kept server answer no longer holds after a change made here: the next refresh asks again. */
+    private fun forgetInfo() {
+        val me = user() ?: return
+        prefs.edit().remove(INFO_AT + me).remove(INFO + me).apply()
+    }
+
     override suspend fun turnOn(pin: String): AppResult<Unit> {
+        forgetInfo()
         if (!ChatBackups.isPin(pin)) return AppResult.Failure(AppError.InvalidInput("pin"))
         val setUp = tryBackup {
             lock.withLock {
@@ -136,6 +158,7 @@ internal class ChatBackupService(
     }
 
     override suspend fun backUpNow(): AppResult<Unit> = tryBackup {
+        forgetInfo()
         lock.withLock {
             val me = user() ?: throw BackupRefused(AppError.NotSignedIn)
             val d = key() ?: throw BackupRefused(AppError.NotFound)
@@ -162,6 +185,7 @@ internal class ChatBackupService(
     }
 
     override suspend fun turnOff(): AppResult<Unit> = tryBackup {
+        forgetInfo()
         lock.withLock {
             remote.delete()
             forgetHereLocked()
@@ -169,6 +193,7 @@ internal class ChatBackupService(
     }
 
     override suspend fun restore(pin: String): AppResult<RestoreOutcome> {
+        forgetInfo()
         if (!ChatBackups.isPin(pin)) return AppResult.Failure(AppError.InvalidInput("pin"))
         return tryBackup {
             lock.withLock {
@@ -263,6 +288,7 @@ internal class ChatBackupService(
     }
 
     private suspend fun forgetHereLocked() {
+        forgetInfo()
         store.put(KEY, "")
         prefs.edit().remove(MADE_AT).remove(SIZE).apply()
         schedule.stop()
@@ -273,6 +299,10 @@ internal class ChatBackupService(
 
     private companion object {
         const val KEY = "backup_key"
+        /** When backup_info was last asked, and its answer, per account. */
+        const val INFO_AT = "infoAt:"
+        const val INFO = "info:"
+        const val INFO_EVERY_MS = 24 * 60 * 60_000L
         const val MADE_AT = "madeAt"
         const val SIZE = "size"
         const val NOT_NOW = "notNow"

@@ -55,3 +55,6 @@ internal class RefreshGate(
         }
     }
 }
+
+/** Whether something last done at [lastAt] (0: never) may be done again at [now]. A clock set back counts as due. */
+internal fun dueAgain(lastAt: Long, now: Long, gapMs: Long): Boolean = lastAt <= 0 || now < lastAt || now - lastAt >= gapMs

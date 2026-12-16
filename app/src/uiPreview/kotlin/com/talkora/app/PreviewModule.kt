@@ -114,7 +114,7 @@ object PreviewModule {
     fun backups(): com.talkora.core.contracts.ChatBackups = object : com.talkora.core.contracts.ChatBackups {
         override val status = kotlinx.coroutines.flow.MutableStateFlow(com.talkora.core.contracts.BackupStatus())
         override val offer = kotlinx.coroutines.flow.MutableStateFlow<com.talkora.core.contracts.BackupOffer?>(null)
-        override suspend fun refresh() {}
+        override suspend fun refresh(force: Boolean) {}
         override suspend fun turnOn(pin: String): AppResult<Unit> {
             status.value = com.talkora.core.contracts.BackupStatus(on = true, lastMadeAt = java.time.Instant.now(), sizeBytes = 48_000)
             return AppResult.Success(Unit)

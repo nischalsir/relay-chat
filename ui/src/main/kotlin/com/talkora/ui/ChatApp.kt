@@ -1724,7 +1724,8 @@ private fun AuthenticatedAppShell(
                 val status by vm.status.collectAsStateWithLifecycle()
                 val busy by vm.busy.collectAsStateWithLifecycle()
                 val note by vm.note.collectAsStateWithLifecycle()
-                androidx.compose.runtime.LaunchedEffect(Unit) { vm.refresh() }
+                // The backup page itself always shows how things stand now.
+                androidx.compose.runtime.LaunchedEffect(Unit) { vm.refresh(force = true) }
                 com.talkora.ui.profile.BackupScreen(
                     status = status,
                     busy = busy,
