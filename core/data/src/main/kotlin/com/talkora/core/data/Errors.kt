@@ -45,11 +45,16 @@ internal fun Throwable.toAppError(): AppError = when (this) {
         -> AppError.NotSignedIn
         else -> serverCode(error)
     }
+    // A proxy or gateway that timed out or could not reach the server: the network, not a refusal.
+    is RestException if gatewayStatus(statusCode) -> AppError.Offline
     is RestException -> serverCode(bodyCode(error) ?: error)
         .let { if (it == AppError.Unknown && this is UnauthorizedRestException) AppError.NotSignedIn else it }
     is IOException -> AppError.Offline
     else -> AppError.Unknown
 }
+
+/** HTTP statuses a proxy or gateway sends when the request never got a real answer. */
+internal fun gatewayStatus(code: Int): Boolean = code == 408 || code in 502..504 || code in 520..530
 
 private val functionError = Regex("^\\s*\\{\\s*\"error\"\\s*:\\s*\"([a-z_]+)\"\\s*\\}\\s*$") // Android needs the brace escaped.
 
