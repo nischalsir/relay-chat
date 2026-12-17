@@ -19,8 +19,8 @@ android {
         applicationId = "com.talkora.com"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 89
-        versionName = "2.8.1"
+        versionCode = 90
+        versionName = "2.8.2"
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("talkora.supabaseUrl", "")}\"")
         for ((name, key) in listOf("APP_ID" to "fcmAppId", "API_KEY" to "fcmApiKey", "PROJECT" to "fcmProject", "SENDER" to "fcmSender")) {
             buildConfigField("String", "FCM_$name", "\"${localProperties.getProperty("talkora.$key", "")}\"")
