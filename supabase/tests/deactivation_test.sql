@@ -118,5 +118,53 @@ select throws_ok($$ select private.deactivate(pg_temp.u('3')) $$, '42501', null,
 select throws_ok($$ select public.deactivate(pg_temp.u('3')) $$, '42501', null, 'the public wrapper is service-only');
 select throws_ok($$ select * from public.purge_due(10) $$, '42501', null, 'others cannot list purges');
 
+
+-- What everyone else can do (Task 2) ---------------------------------------------------------------
+select pg_temp.as_admin();
+delete from private.deactivations;   -- start clean: d1 and d3 active again (profiles are not needed here)
+insert into private.phone_numbers (user_id, e164, hash, discoverable) values
+  (pg_temp.u('1'), '+9779800000001', repeat('a', 64), true);
+create temp table dm (id uuid);
+grant all on dm to public;
+select pg_temp.act_as('2');
+insert into dm select open_direct_conversation(pg_temp.u('1'));
+select pg_temp.as_admin();
+insert into private.conversations (id, type, title) values ('00000000-0000-0000-0000-0000000000e1', 'group', 'Trip');
+insert into private.conversation_members (conversation_id, user_id) values
+  ('00000000-0000-0000-0000-0000000000e1', pg_temp.u('1')), ('00000000-0000-0000-0000-0000000000e1', pg_temp.u('2'));
+select private.deactivate(pg_temp.u('1'));
+
+select pg_temp.act_as('2');
+select is_empty($$ select 1 from search_users('deact_o') $$, 'search hides deactivated');
+select is_empty($$ select 1 from match_contacts(array[repeat('a', 64)]) $$, 'contacts hide deactivated');
+select throws_ok($$ select open_direct_conversation(pg_temp.u('1')) $$, 'P0001', 'account_deactivated', 'no new chat');
+select throws_ok($$ select send_message(gen_random_uuid(), (select id from dm), 'hi') $$, 'P0001', 'account_deactivated',
+  'no message');
+select throws_ok($$ select send_text(gen_random_uuid(), (select id from dm), 'hi', null, null) $$, 'P0001', 'account_deactivated',
+  'no text');
+select throws_ok($$ select send_encrypted(gen_random_uuid(), (select id from dm), 1, '[]'::jsonb, null, false, null) $$,
+  'P0001', 'account_deactivated', 'no encrypted message');
+select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('1'), false, 'phone-b') $$, 'P0001', 'account_deactivated',
+  'no call');
+select throws_ok($$ select send_star_gift_v2(pg_temp.u('1'), 'rose', 1, (select id from dm), null, gen_random_uuid()) $$,
+  'P0001', 'account_deactivated', 'no gift');
+select pg_temp.act_as('3');
+select throws_ok($$ select add_friend(pg_temp.u('1')) $$, 'P0001', 'account_deactivated', 'no friend request');
+select throws_ok($$ select claim_username('deact_one') $$, 'P0001', 'username_taken', 'the username stays reserved');
+select pg_temp.as_admin();
+select set_config('request.jwt.claims', json_build_object('sub', pg_temp.u('2'))::text, true);
+select lives_ok($$ select private.refuse_deactivated_peer('00000000-0000-0000-0000-0000000000e1') $$, 'groups keep working');
+select throws_ok($$ select private.refuse_deactivated_peer((select id from dm)) $$, 'P0001', 'account_deactivated',
+  'the same check refuses the direct chat');
+
+select pg_temp.act_as('2');
+select results_eq($$ select display_name, avatar_path from get_friends() where user_id = pg_temp.u('1') $$,
+  $$ values ('deact_one'::text, null::text) $$, 'friends see username only');
+
+select pg_temp.act_with_amr('1', 'otp', 5);
+select reactivate();
+select pg_temp.act_as('2');
+select lives_ok($$ select send_message(gen_random_uuid(), (select id from dm), 'welcome back') $$, 'after reactivating, messages go again');
+
 select * from finish();
 rollback;
