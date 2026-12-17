@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 private const val MIN_PASSWORD = com.talkora.core.contracts.PasswordRules.MIN_LENGTH
+/** When an in-memory deactivated account would be erased: a fixed date, so screens show the same text every run. */
+val DEACTIVATED_UNTIL: java.time.Instant = java.time.Instant.parse("2027-01-01T12:00:00Z")
 
 /** Password "wrong" fails. An email containing "new" goes through verification and profile setup. */
 class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
@@ -31,8 +33,21 @@ class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
     override suspend fun signIn(email: String, password: String): AppResult<Unit> = when {
         password == "wrong" -> fail(AppError.InvalidCredentials)
         "new" in email -> moveTo(SessionState.NeedsEmailVerification(email))
+        // An account deleted less than 15 days ago: signing in shows the reactivation screen.
+        "deactivated" in email -> moveTo(SessionState.Deactivated(email, DEACTIVATED_UNTIL, null))
         else -> moveTo(SessionState.Ready(b.me.id))
     }
+
+    override suspend fun keepAccount(): AppResult<Unit> {
+        val gone = b.session.value as? SessionState.Deactivated ?: return ok
+        moveTo(gone.copy(codeSentTo = gone.email))
+        return fail(AppError.CodeRequired)
+    }
+
+    override suspend fun confirmKeepAccount(code: String): AppResult<Unit> =
+        if (code == InMemoryBackend.CODE) moveTo(SessionState.Ready(b.me.id)) else fail(AppError.InvalidCode)
+
+    override suspend fun resendKeepAccountCode(): AppResult<Unit> = ok
 
     override suspend fun startPasskeySignIn(): AppResult<PasskeyChallenge> = AppResult.Success(
         PasskeyChallenge("inmem-auth-challenge", """{"challenge":"inmem","rpId":"relay-chat-1fg.pages.dev"}"""),

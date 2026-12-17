@@ -56,6 +56,8 @@ internal class SupabaseAuthRepository(
     private val unverified = MutableStateFlow<String?>(null)
     /** The email a new-phone sign-in code was sent to, while that code screen shows. */
     private val deviceCode = MutableStateFlow<String?>(null)
+    /** Set while the signed-in account is deleted and waiting out its 15 days. */
+    private val deactivated = MutableStateFlow<Deactivation?>(null)
     private val secretLock = kotlinx.coroutines.sync.Mutex()
 
     init {
@@ -70,7 +72,14 @@ internal class SupabaseAuthRepository(
             account.state
                 .map { (it as? AccountState.SignedIn)?.userId }
                 .distinctUntilChanged()
-                .collect { userId -> if (userId != null) deviceCheck(client) }
+                .collect { userId ->
+                    if (userId == null) {
+                        deactivated.value = null
+                    } else {
+                        deviceCheck(client)
+                        checkDeactivated()
+                    }
+                }
         }
     }
 
@@ -79,19 +88,9 @@ internal class SupabaseAuthRepository(
         store.put(PENDING_EMAIL, email.orEmpty())
     }
 
-    override val session: StateFlow<SessionState> = combine(account.state, unverified, deviceCode) { state, email, code ->
-        val waiting: SessionState? = code?.let { SessionState.NeedsDeviceCode(it) }
-            ?: email?.let { SessionState.NeedsEmailVerification(it) }
-        when (state) {
-            AccountState.Loading -> waiting ?: SessionState.Loading
-            AccountState.SignedOut -> waiting ?: SessionState.SignedOut
-            is AccountState.SignedIn -> when {
-                state.profile == null -> waiting ?: SessionState.Loading
-                state.profile.username == null -> SessionState.NeedsProfile(UserId(state.userId))
-                else -> SessionState.Ready(UserId(state.userId))
-            }
-        }
-    }.stateIn(scope, SharingStarted.Eagerly, SessionState.Loading)
+    override val session: StateFlow<SessionState> =
+        combine(account.state, unverified, deviceCode, deactivated, ::sessionFor)
+            .stateIn(scope, SharingStarted.Eagerly, SessionState.Loading)
 
     override val email: Flow<String?> =
         client.auth.sessionStatus.map { client.auth.currentUserOrNull()?.email }.distinctUntilChanged()
@@ -144,7 +143,7 @@ internal class SupabaseAuthRepository(
             withTimeoutOrNull(10_000) {
                 account.state.first { it is AccountState.SignedIn && it.profile != null }
             }
-            Unit
+            checkDeactivated()
         }
         when {
             result is AppResult.Success -> setUnverified(null)
@@ -159,6 +158,7 @@ internal class SupabaseAuthRepository(
         return attempt {
             client.auth.verifyEmailOtp(OtpType.Email.EMAIL, email.trim(), clean)
             deviceCheck(client)
+            checkDeactivated()
             // Hold the code screen until the profile loads, as after verifying a new account's email.
             withTimeoutOrNull(10_000) {
                 account.state.first { it is AccountState.SignedIn && it.profile != null }
@@ -172,6 +172,66 @@ internal class SupabaseAuthRepository(
 
     override fun cancelDeviceCode() {
         deviceCode.value = null
+    }
+
+    /** Asks the server whether the signed-in account is deactivated. Unknown (offline) leaves the last answer. */
+    private suspend fun checkDeactivated() {
+        val status = try {
+            client.postgrest.rpc("deactivation_status").decodeAs<DeactivationStatus>()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val purgeAt = status.purgeAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        deactivated.value = if (status.deactivated && purgeAt != null) {
+            Deactivation(
+                email = client.auth.currentUserOrNull()?.email.orEmpty(),
+                purgeAt = purgeAt,
+                codeSentTo = deactivated.value?.codeSentTo,
+            )
+        } else {
+            null
+        }
+    }
+
+    override suspend fun keepAccount(): AppResult<Unit> {
+        val gone = deactivated.value ?: return done
+        val result = attempt { client.postgrest.rpc("reactivate"); Unit }
+        return when {
+            result is AppResult.Success -> kept()
+            result is AppResult.Failure && result.error == AppError.CodeRequired -> {
+                val sent = attempt { sendDeviceCode(gone.email) }
+                if (sent is AppResult.Failure) return sent
+                deactivated.value = gone.copy(codeSentTo = gone.email)
+                fail(AppError.CodeRequired)
+            }
+            else -> result
+        }
+    }
+
+    override suspend fun confirmKeepAccount(code: String): AppResult<Unit> {
+        val gone = deactivated.value ?: return done
+        val clean = code.trim()
+        if (clean.length < 6) return fail(AppError.InvalidCode)
+        val result = attempt {
+            client.auth.verifyEmailOtp(OtpType.Email.EMAIL, gone.email, clean)
+            client.postgrest.rpc("reactivate")
+            Unit
+        }
+        return if (result is AppResult.Success) kept() else result
+    }
+
+    override suspend fun resendKeepAccountCode(): AppResult<Unit> {
+        val gone = deactivated.value ?: return done
+        return attempt { sendDeviceCode(gone.email) }
+    }
+
+    /** The account is back: show its restored profile. */
+    private suspend fun kept(): AppResult<Unit> {
+        attempt { account.refresh() }
+        deactivated.value = null
+        return done
     }
 
     /** Signs in on a throwaway client: true when this phone may sign in with the password alone. */
@@ -432,6 +492,7 @@ internal class SupabaseAuthRepository(
         store.clear()
         unverified.value = null
         deviceCode.value = null
+        deactivated.value = null
         wipe()
         afterSignOut()
     }
@@ -444,6 +505,12 @@ internal class SupabaseAuthRepository(
         const val DEVICE_NEEDS_CODE = "needs_code"
     }
 }
+
+@Serializable
+private data class DeactivationStatus(
+    val deactivated: Boolean = false,
+    @SerialName("purge_at") val purgeAt: String? = null,
+)
 
 @Serializable
 private data class PersonalProfileRow(

@@ -170,6 +170,8 @@ fun AppError.toUserMessage(): String = when (this) {
     AppError.UsernameTaken -> "That username is already taken. Try another one."
     AppError.WeakPassword -> "That password is too weak. Use 8+ characters with upper and lower case letters and a number."
     AppError.RequiresRecentLogin -> "Please confirm your current password before continuing."
+    AppError.AccountDeactivated -> "This account has been deleted."
+    AppError.CodeRequired -> "Enter the code we emailed you to keep your account."
     is AppError.RateLimited -> if (retryAfterSeconds != null) {
         "Too many attempts. Try again in ${retryAfterSeconds}s."
     } else {

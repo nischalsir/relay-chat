@@ -14,6 +14,11 @@ sealed interface SessionState {
     /** Signed in, but no username claimed yet. */
     data class NeedsProfile(val userId: UserId) : SessionState
     data class Ready(val userId: UserId) : SessionState
+    /**
+     * The account was deleted and is waiting out its 15 days before it is erased. Keeping it needs a code emailed to
+     * [email]; [codeSentTo] is set once that code has been sent.
+     */
+    data class Deactivated(val email: String, val purgeAt: Instant, val codeSentTo: String?) : SessionState
 }
 
 data class PasskeyChallenge(
@@ -83,6 +88,11 @@ interface AuthRepository {
     suspend fun signOutEverywhere(): AppResult<Unit>
     /** Needs a recent sign-in. */
     suspend fun deleteAccount(): AppResult<Unit>
+    /** Keeps a deactivated account. Fails with [AppError.CodeRequired] after emailing a code when one is needed. */
+    suspend fun keepAccount(): AppResult<Unit> = AppResult.Success(Unit)
+    /** Keeps a deactivated account with the code [keepAccount] emailed. */
+    suspend fun confirmKeepAccount(code: String): AppResult<Unit> = AppResult.Success(Unit)
+    suspend fun resendKeepAccountCode(): AppResult<Unit> = AppResult.Success(Unit)
 }
 
 data class Profile(

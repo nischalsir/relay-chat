@@ -25,6 +25,10 @@ sealed interface AppError {
     data object UsernameTaken : AppError
     data object WeakPassword : AppError
     data object RequiresRecentLogin : AppError
+    /** This account, or the person it is trying to reach, was deleted and is waiting out its 15 days. */
+    data object AccountDeactivated : AppError
+    /** Keeping a deactivated account needs the code that was just emailed. */
+    data object CodeRequired : AppError
     data class RateLimited(val retryAfterSeconds: Int?) : AppError
     data class TooLarge(val maxBytes: Long) : AppError
     data class UnsupportedType(val mimeType: String) : AppError

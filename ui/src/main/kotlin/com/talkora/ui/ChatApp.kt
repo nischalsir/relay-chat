@@ -220,6 +220,8 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
         ) { state ->
             when (state) {
                 SessionState.Loading -> SplashScreen()
+                // The reactivation screen comes in the next change.
+                is SessionState.Deactivated -> SplashScreen()
 
                 SessionState.SignedOut -> {
                     SignedOutNavGraph(authViewModel = authViewModel, authUiState = authUiState)

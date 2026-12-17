@@ -67,6 +67,8 @@ private fun serverCode(code: String): AppError = when (code) {
     "email_not_verified" -> AppError.EmailNotVerified
     "rate_limited" -> AppError.RateLimited(null)
     "requires_recent_login" -> AppError.RequiresRecentLogin
+    "account_deactivated" -> AppError.AccountDeactivated
+    "requires_code" -> AppError.CodeRequired
     "username_taken" -> AppError.UsernameTaken
     "not_found", "call_over", "already_opened" -> AppError.NotFound
     "blocked" -> AppError.Blocked
