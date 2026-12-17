@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.talkora.core.contracts.AppWindow
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,18 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+
+/** Whether a download is signed with the same key as the installed Relay. */
+internal object ApkSigners {
+    enum class Verdict { SAME, DIFFERENT, UNREADABLE }
+
+    /** [theirs] and [ours] are certificate fingerprints; one shared key is a match. */
+    fun compare(theirs: Set<String>, ours: Set<String>): Verdict = when {
+        theirs.isEmpty() || ours.isEmpty() -> Verdict.UNREADABLE
+        theirs.any { it in ours } -> Verdict.SAME
+        else -> Verdict.DIFFERENT
+    }
+}
 
 /** What Android said about the install it was handed. */
 internal object InstallStatus {
@@ -134,9 +147,11 @@ internal class ApkInstaller(private val context: Context) {
         if (archive.packageName != context.packageName) return "That download isn't Relay, so it wasn't installed."
         val installed = pm.getPackageInfo(context.packageName, signatureFlags())
         if (versionOf(archive) <= versionOf(installed)) return "You already have this version of Relay."
-        val theirs = signers(archive)
-        val ours = signers(installed)
-        if (theirs.isEmpty() || theirs != ours) return "That download isn't signed by Relay, so it wasn't installed."
+        val verdict = ApkSigners.compare(signers(archive), signers(installed))
+        if (verdict == ApkSigners.Verdict.DIFFERENT) return "That download isn't signed by Relay, so it wasn't installed."
+        // UNREADABLE: some phones don't report a download's key. Android's installer still refuses any update
+        // that isn't signed with the installed app's key, so it is left to Android rather than refused here.
+        if (verdict == ApkSigners.Verdict.UNREADABLE) Log.w("ApkInstaller", "signing key unreadable; Android will check it")
         return null
     }
 
@@ -173,26 +188,28 @@ internal class ApkInstaller(private val context: Context) {
             pm.getPackageArchiveInfo(apk.path, signatureFlags())
         }
 
+    /** Both ways of asking: some phones only answer one of them for a downloaded file. */
     @Suppress("DEPRECATION")
     private fun signatureFlags(): Int =
-        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        else PackageManager.GET_SIGNATURES
 
     @Suppress("DEPRECATION")
     private fun versionOf(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
 
-    /** SHA-256 of each signing certificate. */
+    /** SHA-256 of every signing certificate the phone reports, however it reports them. */
     @Suppress("DEPRECATION")
     private fun signers(info: PackageInfo): Set<String> {
-        val certs = if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
-            info.signingInfo!!.let { s ->
-                s.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: s.signingCertificateHistory
+        val certs = buildList {
+            if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.let { s ->
+                s.apkContentsSigners?.let { addAll(it) }
+                s.signingCertificateHistory?.let { addAll(it) }
             }
-        } else {
-            info.signatures
+            info.signatures?.let { addAll(it) }
         }
         val sha = MessageDigest.getInstance("SHA-256")
-        return certs.orEmpty().mapTo(mutableSetOf()) { cert -> sha.digest(cert.toByteArray()).joinToString("") { "%02x".format(it) } }
+        return certs.mapTo(mutableSetOf()) { cert -> sha.digest(cert.toByteArray()).joinToString("") { "%02x".format(it) } }
     }
 
     private companion object {
