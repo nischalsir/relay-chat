@@ -225,15 +225,17 @@ class MainActivity : FragmentActivity() {
                     uri.pathSegments[1]
                 else -> null
             }
-            val referrer = uri.getQueryParameter("ref")
-                ?.trim()
-                ?.removePrefix("@")
-                ?.lowercase()
-                ?.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
-            if (referrer != null) {
-                com.talkora.ui.profile.PendingInvitePrefs.save(this, referrer)
+            if (!username.isNullOrBlank()) {
+                val referrer = uri.getQueryParameter("ref")
+                    ?.trim()
+                    ?.removePrefix("@")
+                    ?.lowercase()
+                    ?.takeIf { Regex("^[a-z0-9_]{3,20}$").matches(it) }
+                if (referrer != null) {
+                    com.talkora.ui.profile.PendingInvitePrefs.save(this, referrer)
+                }
+                return StartTarget.AddUser(username, referrer = referrer)
             }
-            if (!username.isNullOrBlank()) return StartTarget.AddUser(username, referrer = referrer)
         }
         return intent.getStringExtra(LaunchExtras.CONVERSATION_ID)
             ?.takeIf { it.isNotBlank() }

@@ -182,8 +182,9 @@ internal class SupabaseAuthRepository(
                 email = address
                 this.password = password
             }
-            // No answer (the check isn't set up on the server yet, or it failed) lets the password through, as before.
-            return deviceCheck(temporary) != DEVICE_NEEDS_CODE
+            // Fail closed: require an explicit "trusted" verdict; transient/network errors surface instead of bypassing OTP.
+            val verdict = deviceCheck(temporary) ?: throw java.io.IOException("device_check_failed")
+            return verdict == DEVICE_TRUSTED
         } finally {
             withContext(NonCancellable) {
                 attempt { temporary.auth.signOut(SignOutScope.LOCAL) }
@@ -367,14 +368,18 @@ internal class SupabaseAuthRepository(
     private suspend fun checkNotPersonalInDb(supabase: SupabaseClient, email: String?, password: String) {
         val uid = supabase.auth.currentUserOrNull()?.id
         val profile = uid?.let {
-            runCatching {
+            try {
                 supabase.postgrest.from("profiles")
                     .select(Columns.list("username", "display_name")) {
                         filter { eq("id", it) }
                         limit(1)
                     }
                     .decodeSingleOrNull<PersonalProfileRow>()
-            }.getOrNull()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         }
         val personal = PasswordRules.personalWords(profile?.displayName, profile?.username, email)
         if (PasswordRules.Rule.NOT_PERSONAL in PasswordRules.broken(password, personal)) {
@@ -408,7 +413,10 @@ internal class SupabaseAuthRepository(
         if (client.auth.currentSessionOrNull() == null) return fail(AppError.NotSignedIn)
         val result = attempt { client.functions.invoke("delete-account") }
         if (result is AppResult.Failure) return result
-        withContext(NonCancellable) { forget() }
+        withContext(NonCancellable) {
+            attempt { before() }
+            forget()
+        }
         return done
     }
 
@@ -432,6 +440,7 @@ internal class SupabaseAuthRepository(
         const val MIN_PASSWORD = com.talkora.core.contracts.PasswordRules.MIN_LENGTH
         const val PENDING_EMAIL = "pending_verification_email"
         const val DEVICE_SECRET = "device_secret"
+        const val DEVICE_TRUSTED = "trusted"
         const val DEVICE_NEEDS_CODE = "needs_code"
     }
 }

@@ -493,7 +493,12 @@ internal class SyncEngine(
         var after = row.syncedChange
         while (true) {
             val changes = remote.sync(row.id, after, SYNC_ROWS)
-            if (changes.isEmpty()) break
+            if (changes.isEmpty()) {
+                // Conversation-level bumps (e.g. pin_message) raise change_counter without touching message rows;
+                // advance syncedChange so we don't re-poll sync_messages indefinitely.
+                if (row.changeCounter > after) dao.storeChanges(row.id, emptyList(), row.changeCounter)
+                break
+            }
             val last = changes.last().changeSeq
             // A full answer may end in the middle of one change, so that change is asked for again.
             val complete = if (changes.size == SYNC_ROWS && changes.first().changeSeq < last) last - 1 else last

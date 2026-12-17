@@ -179,7 +179,10 @@ private fun Viewfinder(
     }
     LaunchedEffect(front) {
         val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-        runCatching { if (controller.hasCamera(wanted)) controller.cameraSelector = wanted }
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { controller.initializationFuture.get() }
+            if (controller.hasCamera(wanted)) controller.cameraSelector = wanted
+        }
     }
     LaunchedEffect(flash, recording) {
         controller.imageCaptureFlashMode = flash

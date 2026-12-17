@@ -23,6 +23,8 @@ import kotlin.time.Duration.Companion.seconds
 /** [key] is the publishable key. [mediaUrl] is the relay-media Worker (cloudflare/relay-media); blank for none. */
 data class BackendConfig(val url: String, val key: String, val mediaUrl: String = "")
 
+private val freshTokens = java.util.Collections.synchronizedMap(java.util.WeakHashMap<SupabaseClient, FreshSignIn>())
+
 @OptIn(SupabaseInternal::class)
 internal fun createClient(config: BackendConfig, sessions: SessionManager): SupabaseClient {
     require(config.url.isNotBlank() && config.key.isNotBlank()) {
@@ -43,7 +45,13 @@ internal fun createClient(config: BackendConfig, sessions: SessionManager): Supa
         install(Realtime) { keepTrying() }
     }
     freshSignIn.client = client
+    freshTokens[client] = freshSignIn
     return client
+}
+
+internal suspend fun SupabaseClient.freshAccessToken(): String? {
+    awaitSession()
+    return freshTokens[this]?.freshAccessToken() ?: auth.currentAccessTokenOrNull()
 }
 
 /**
@@ -97,10 +105,7 @@ internal fun r2Files(client: SupabaseClient, config: BackendConfig) = R2Files(
         .build(),
     baseUrl = config.url,
     apiKey = config.key,
-    token = {
-        client.awaitSession()
-        client.auth.currentAccessTokenOrNull()
-    },
+    token = { client.freshAccessToken() },
     worker = config.mediaUrl,
 )
 
@@ -114,8 +119,5 @@ internal fun backupRemote(client: SupabaseClient, config: BackendConfig) = com.t
         .build(),
     baseUrl = config.url,
     apiKey = config.key,
-    token = {
-        client.awaitSession()
-        client.auth.currentAccessTokenOrNull()
-    },
+    token = { client.freshAccessToken() },
 )

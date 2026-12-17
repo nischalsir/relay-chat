@@ -77,8 +77,12 @@ export async function accessToken(key: ServiceAccount): Promise<string> {
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion: await signedAssertion(key),
     }),
+    signal: AbortSignal.timeout(15_000),
   })
-  if (!response.ok) throw new Error(`token ${response.status}`)
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error(`token ${response.status}`)
+  }
   const { access_token, expires_in } = await response.json()
   cached = { token: access_token, until: Date.now() + (expires_in - 300) * 1000 }
   return access_token

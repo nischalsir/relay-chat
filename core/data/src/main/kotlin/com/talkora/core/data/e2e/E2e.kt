@@ -383,13 +383,17 @@ internal class E2e(
     }
 
     /** Whether all of [peer]'s phones seal call setup. */
+    /** Whether every phone of [peer] understands sealed call setup. Throws on network/RPC error so callers fail closed. */
     suspend fun sealsCalls(peer: String): Boolean {
-        val devices = runCatching { remote.devicesOf(listOf(peer)) }.getOrNull()?.filter { it.userId == peer } ?: return false
+        val devices = remote.devicesOf(listOf(peer)).filter { it.userId == peer }
         return devices.isNotEmpty() && devices.all { it.level >= CALL_LEVEL }
     }
 
-    private suspend fun startSessions(store: SignalStore, user: String, devices: List<Int>) {
-        for (b in remote.claim(user, devices)) {
+    private suspend fun startSessions(store: SignalStore, user: String, devices: List<Int>, replaceExisting: Boolean = false): Boolean {
+        val bundles = remote.claim(user, devices)
+        if (bundles.isEmpty()) return false
+        for (b in bundles) {
+            val address = SignalProtocolAddress(user, b.deviceId)
             val bundle = PreKeyBundle(
                 b.registrationId, b.deviceId,
                 b.preKeyId ?: PreKeyBundle.NULL_PRE_KEY_ID, b.preKey?.let { ECPublicKey(unb64(it)) },
@@ -397,8 +401,10 @@ internal class E2e(
                 IdentityKey(unb64(b.identityKey)),
                 b.kyberId, KEMPublicKey(unb64(b.kyberKey)), unb64(b.kyberSignature),
             )
-            SessionBuilder(store, SignalProtocolAddress(user, b.deviceId)).process(bundle)
+            if (replaceExisting) store.deleteSession(address)
+            SessionBuilder(store, address).process(bundle)
         }
+        return true
     }
 
     /**
@@ -544,6 +550,7 @@ internal class E2e(
             } catch (e: RestException) {
                 last = e
                 if ("devices_changed" !in e.message.orEmpty()) throw e
+                deviceCache.clear()
             }
         }
         throw last ?: IllegalStateException("not sent")
@@ -568,6 +575,7 @@ internal class E2e(
                 return@withLock true
             } catch (e: RestException) {
                 if ("devices_changed" !in e.message.orEmpty() || attempt == 1) throw e
+                deviceCache.clear()
             }
         }
         false
@@ -675,10 +683,13 @@ internal class E2e(
                 // Keys may have been replaced (a sign-out) since this began.
                 if (io { dao.local() }?.deviceId != local.deviceId) return
                 val store = io { storeFor(local) } ?: return
-                val ready = runCatching {
-                    io { store.deleteSession(address) }
-                    startSessions(store, userId, listOf(deviceId))
-                }.isSuccess
+                val ready = try {
+                    startSessions(store, userId, listOf(deviceId), replaceExisting = true)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
                 if (!ready) return@withLock emptyList()
                 requests.mapNotNull { (ask, row) ->
                     runCatching { ask to io { SessionCipher(store, address).encrypt(contentOf(row).toString().toByteArray()) } }.getOrNull()
@@ -717,6 +728,8 @@ internal class E2e(
         dao.clearIdentities()
         store = null
         levelSent = null
+        deviceCache.clear()
+        asksPausedUntil = 0L
     }
 
     private fun signedKey(identity: IdentityKeyPair, id: Int, now: Long): SignedPreKeyRecord {

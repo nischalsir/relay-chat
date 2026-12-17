@@ -202,7 +202,10 @@ private fun HighlightViewer(highlight: Highlight, isMe: Boolean, vm: HighlightsV
                     LaunchedEffect(item.id) { uri = vm.video(item); failed = uri == null }
                     val shown = uri
                     when {
-                        shown != null -> VideoPlayer(uri = shown, modifier = Modifier.fillMaxSize(), play = !paused, controls = false, onEnded = { next() })
+                        shown != null -> VideoPlayer(
+                            uri = shown, modifier = Modifier.fillMaxSize(), play = !paused, controls = false,
+                            onPosition = { progress = it.coerceIn(0f, 1f) }, onEnded = { next() },
+                        )
                         failed -> Text("Couldn't load this video", color = Color.White, modifier = Modifier.align(Alignment.Center))
                         else -> CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
                     }
@@ -222,7 +225,7 @@ private fun HighlightViewer(highlight: Highlight, isMe: Boolean, vm: HighlightsV
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     items.forEachIndexed { i, _ ->
                         LinearProgressIndicator(
-                            progress = { if (i < at) 1f else if (i == at && item.kind != HighlightKind.VIDEO) progress else 0f },
+                            progress = { if (i < at) 1f else if (i == at) progress else 0f },
                             color = Color.White, trackColor = Color.White.copy(alpha = 0.3f),
                             modifier = Modifier.weight(1f).height(3.dp).clip(CircleShape),
                         )

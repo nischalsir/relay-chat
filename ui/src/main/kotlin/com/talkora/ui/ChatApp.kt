@@ -251,6 +251,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                             message = "To keep your account safe, enter the 6-digit sign-in code we sent to ${state.email}. Don't see it? Check your spam or junk folder.",
                             verifyLabel = "Sign in",
                             leaveLabel = "Back",
+                            resendFlow = "device",
                         )
                     }
                 }
@@ -833,8 +834,10 @@ private fun AuthenticatedAppShell(
                                         chatsVm.deleteChat(summary)
                                     },
                                     onClearChat = { summary ->
-                                        context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
-                                            .edit().putBoolean("relayIntroSeen", false).apply()
+                                        if (summary.otherUser?.isRelay == true) {
+                                            context.getSharedPreferences("asked", android.content.Context.MODE_PRIVATE)
+                                                .edit().putBoolean("relayIntroSeen", false).apply()
+                                        }
                                         chatsVm.clearChat(summary)
                                     },
                                     drafts = chatDrafts,
@@ -1934,10 +1937,11 @@ private fun AuthenticatedAppShell(
             exit = TalkoraMotion.modalExit(reducedMotion),
         ) {
             groupCall?.let { call ->
+                val selfProfile = shellProfileVm.uiState.collectAsStateWithLifecycle().value.me
                 com.talkora.ui.calls.GroupCallOverlay(
                     call = call,
-                    myName = "You",
-                    myPhoto = null,
+                    myName = selfProfile?.displayName?.ifBlank { selfProfile.username } ?: "You",
+                    myPhoto = selfProfile?.photo,
                     onMinimize = { context.afterUnlock { groupMinimized = true } },
                     onJoin = { withCallPermission(false) { groupVm.join(call.id) } },
                     onDecline = { groupVm.decline(call.id) },

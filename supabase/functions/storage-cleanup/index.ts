@@ -7,7 +7,8 @@ import { type Queued, split } from './cleanup.ts'
 // Removes files that are no longer wanted: delivered, unsent, 30 days old, or uploaded and never sent. New files are
 // in Cloudflare R2; older ones in Supabase Storage. Called by the database on a schedule.
 Deno.serve(async (req) => {
-  const expected = Deno.env.get('PUSH_HOOK_SECRET') ?? ''
+  if (req.method !== 'POST') return new Response('method_not_allowed', { status: 405 })
+  const expected = Deno.env.get('STORAGE_CLEANUP_SECRET') ?? Deno.env.get('PUSH_HOOK_SECRET') ?? ''
   if (expected.length < 32 || !(await sameSecret(req.headers.get('x-hook-secret') ?? '', expected))) {
     return new Response('forbidden', { status: 403 })
   }
@@ -35,21 +36,38 @@ Deno.serve(async (req) => {
   const keyId = Deno.env.get('R2_ACCESS_KEY_ID')
   const secret = Deno.env.get('R2_SECRET_ACCESS_KEY')
   const bucket = Deno.env.get('R2_BUCKET')
-  if (r2.length > 0 && account && keyId && secret && bucket) {
-    const client = new AwsClient({ accessKeyId: keyId, secretAccessKey: secret, service: 's3', region: 'auto' })
-    for (let i = 0; i < r2.length; i += 10) {
-      const batch = r2.slice(i, i + 10)
-      const results = await Promise.all(batch.map(async (path) => {
-        const response = await client.fetch(objectUrl(account, bucket, path), { method: 'DELETE' }).catch(() => null)
-        await response?.body?.cancel().catch(() => {})
-        // Already gone counts as removed.
-        return response && (response.ok || response.status === 404) ? path : null
-      }))
-      removed.push(...results.filter((p): p is string => p !== null))
+  if (r2.length > 0) {
+    if (!account || !keyId || !secret || !bucket) {
+      console.error('storage-cleanup r2 not configured', { pending: r2.length })
+      hadError = true
+    } else {
+      const client = new AwsClient({ accessKeyId: keyId, secretAccessKey: secret, service: 's3', region: 'auto' })
+      for (let i = 0; i < r2.length; i += 10) {
+        const batch = r2.slice(i, i + 10)
+        const results = await Promise.all(batch.map(async (path) => {
+          const response = await client.fetch(objectUrl(account, bucket, path), {
+            method: 'DELETE',
+            signal: AbortSignal.timeout(15_000),
+          }).catch(() => null)
+          await response?.body?.cancel().catch(() => {})
+          // Already gone counts as removed.
+          if (response && (response.ok || response.status === 404)) return path
+          console.error('storage-cleanup r2 delete failed', { path, status: response?.status ?? 'network' })
+          hadError = true
+          return null
+        }))
+        removed.push(...results.filter((p): p is string => p !== null))
+      }
     }
   }
 
-  if (removed.length > 0) await db.rpc('files_removed', { paths: removed })
+  if (removed.length > 0) {
+    const { error: markError } = await db.rpc('files_removed', { paths: removed })
+    if (markError) {
+      console.error('storage-cleanup files_removed failed', markError)
+      return Response.json({ error: 'mark_failed', removed: removed.length }, { status: 500 })
+    }
+  }
   if (hadError && removed.length === 0) return Response.json({ error: 'remove_failed' }, { status: 500 })
   return Response.json({ removed: removed.length, partial: hadError })
 })

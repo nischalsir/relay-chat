@@ -388,6 +388,7 @@ fun NoteMusicCard(
     DisposableEffect(player) {
         onDispose { player.release() }
     }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         player.pause()
         playing = false
@@ -400,10 +401,14 @@ fun NoteMusicCard(
             song = song,
             startMs = song.startMs,
             clipDurationMs = clipMs,
-            playWhenReady = autoPlay && !paused,
+            playWhenReady = false,
         )
         resolving = false
         failed = res.isFailure
+        val resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val shouldPlay = !failed && autoPlay && playing && !paused && resumed
+        player.playWhenReady = shouldPlay
+        if (!shouldPlay) player.pause()
     }
     LaunchedEffect(playing, paused, resolving, failed) {
         if (!resolving && !failed) {
@@ -581,6 +586,7 @@ fun MusicPickerSheet(
     DisposableEffect(Unit) {
         onDispose { player.release() }
     }
+    val sheetLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         player.pause()
         previewPlaying = false
@@ -616,7 +622,7 @@ fun MusicPickerSheet(
                 player = player,
                 song = song,
                 initialStartMs = playFromMs,
-                playWhenReady = true,
+                playWhenReady = false,
             )
             scrubberResolving = false
             res.fold(
@@ -631,10 +637,12 @@ fun MusicPickerSheet(
                             playFromMs = maxStart
                         }
                     }
+                    val resumed = sheetLifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                     scrubberReady = true
-                    scrubberPlaying = true
+                    scrubberPlaying = resumed
                     player.seekTo(playFromMs.toLong())
-                    player.playWhenReady = true
+                    player.playWhenReady = resumed
+                    if (!resumed) player.pause()
                 },
                 onFailure = {
                     scrubberReady = false

@@ -17,8 +17,15 @@ export async function verify(token: string | null, secret: string, ip: string | 
   if (!token) return { ok: false, reason: 'missing' }
   const form = new URLSearchParams({ secret, response: token })
   if (ip) form.set('remoteip', ip)
-  const response = await fetcher(SITEVERIFY, { method: 'POST', body: form }).catch(() => null)
-  if (!response || !response.ok) return { ok: false, reason: 'unreachable' }
+  const response = await fetcher(SITEVERIFY, {
+    method: 'POST',
+    body: form,
+    signal: AbortSignal.timeout(4_000),
+  }).catch(() => null)
+  if (!response || !response.ok) {
+    await response?.body?.cancel().catch(() => {})
+    return { ok: false, reason: 'unreachable' }
+  }
   const answer = await response.json().catch(() => null) as
     | { success?: boolean; action?: string; hostname?: string }
     | null

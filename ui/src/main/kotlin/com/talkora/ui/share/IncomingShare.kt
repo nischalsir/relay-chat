@@ -146,8 +146,19 @@ object IncomingShares {
         val label = name?.takeIf { it.isNotBlank() } ?: if (kind == MessageKind.FILE) "Document" else ""
         // Very large files stay where they are, so the phone doesn't fill up with a second copy.
         if (size > MAX_COPY_BYTES) return PendingMediaDraft(source, kind, if (kind == MessageKind.FILE) label else "")
-        val folder = File(context.cacheDir, "capture/incoming/${UUID.randomUUID()}").apply { mkdirs() }
-        val safe = (name ?: "shared").replace(Regex("[^A-Za-z0-9._ -]"), "_").take(80).ifBlank { "shared" }
+        // Prune stale incoming share copies older than 24 hours so cache doesn't grow unbounded.
+        val incomingRoot = File(context.cacheDir, "capture/incoming")
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        incomingRoot.listFiles()?.forEach { dir ->
+            if (dir.lastModified() < cutoff) dir.deleteRecursively()
+        }
+        val folder = File(incomingRoot, UUID.randomUUID().toString()).apply { mkdirs() }
+        val safe = (name ?: "shared")
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            .trim()
+            .take(80)
+            .takeIf { it.isNotBlank() && it != "." && it != ".." }
+            ?: "shared"
         val copy = File(folder, safe)
         resolver.openInputStream(source)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
             ?: error("Couldn't read the shared file")

@@ -166,8 +166,6 @@ fun AppearanceScreen(
     val verified = com.talkora.ui.relay.LocalVerified.current
     val vm: AppearanceViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val textScale by vm.textScale.collectAsStateWithLifecycle()
-    val currentIcon by com.talkora.ui.relay.VerifiedPrefs.appIcon.collectAsStateWithLifecycle()
-    val hdDefault by com.talkora.ui.relay.VerifiedPrefs.hdDefault.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPhoto) }
     val packsVm: com.talkora.ui.packs.PacksViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val installedPacks by packsVm.installed.collectAsStateWithLifecycle()

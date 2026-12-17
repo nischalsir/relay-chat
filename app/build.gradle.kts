@@ -48,6 +48,7 @@ android {
             signingConfig = signingConfigs.findByName("release")
             // R8 shrinks and optimises the code: without it Compose runs unoptimised and every screen lags.
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Phones only (see splits below). Emulators use the debug build.
         }

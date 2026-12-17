@@ -165,7 +165,8 @@ fun AttachDock(
     var edited by remember { mutableStateOf(emptyMap<Long, Uri>()) }
     var editing by remember { mutableStateOf<RecentMedia?>(null) }
     var caption by remember { mutableStateOf(draft) }
-    var hd by remember { mutableStateOf(false) }
+    val verified = com.talkora.ui.relay.LocalVerified.current
+    var hd by remember { mutableStateOf(verified.isVerified && com.talkora.ui.relay.VerifiedPrefs.hdDefault.value) }
     var once by remember { mutableStateOf(false) }
     var folders by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }

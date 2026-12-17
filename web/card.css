@@ -298,7 +298,7 @@ body.card-page main { max-width: 520px; padding-top: 28px; }
 }
 @keyframes holo-light { from { background-position: 160% 0; } to { background-position: -60% 0; } }
 @keyframes holo-drift { from { background-position: 0 0; } to { background-position: 200% 0; } }
-@media (prefers-reduced-motion: reduce) { .tc-holo .shine, .tc-holo .foil, .tc-holo .art-foil, .tc-holo .gframe { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tc-holo .shine, .tc-holo .foil, .tc-holo .art-foil, .tc-holo .gframe, .tc-rainbow .frame { animation: none; } }
 
 .tc-rainbow {
   --face: linear-gradient(#f3f6fb, #dce3ee, #c9d3e2); --panel: #ffffffdb; --ink: #151a24; --soft: #4b5568; --accent: #7c3aed;
@@ -424,7 +424,7 @@ body.card-page main { max-width: 520px; padding-top: 28px; }
 /* ---- Crystal, Neon and Opal Holo (HoloCards.kt) ---- */
 .tc-crystal, .tc-neon, .tc-opal { overflow: hidden; }
 .tc-holo .nm { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 5); max-width: 100%; }
-.tc-holo .nm .tick { width: calc(var(--u) * 15); height: calc(var(--u) * 15); }
+.tc-holo:not(.tc-aurora) .nm .tick { width: calc(var(--u) * 15); height: calc(var(--u) * 15); }
 .tc-holo .qr-wrap { flex: none; background: #fff; }
 .tc-holo .qr-wrap .qr { width: 100%; height: 100%; padding: 0; }
 .tc-holo .panel { display: flex; align-items: center; gap: calc(var(--u) * 12); }
@@ -506,4 +506,3 @@ body.card-page main { max-width: 520px; padding-top: 28px; }
 .tc-opal .kicker { color: #b0679a; }
 .tc-opal .line { opacity: 0.75; }
 .tc-opal .qr-wrap { width: calc(var(--u) * 126); height: calc(var(--u) * 126); padding: calc(var(--u) * 9); border-radius: calc(var(--u) * 12); box-shadow: inset 0 0 0 calc(var(--u) * 4) #e2d9ff; }
-@media (prefers-reduced-motion: reduce) { .tc-holo .shine { animation: none; } }

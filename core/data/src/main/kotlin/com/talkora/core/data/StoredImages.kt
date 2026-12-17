@@ -185,7 +185,12 @@ internal class StoredFiles(
     suspend fun finishOnce(path: String) = withContext(Dispatchers.IO) {
         remove(path)
         if (FileHome.isChat(path) && r2 != null) {
-            runCatching { r2.received(path.substringAfter('/'), keys?.local()?.deviceId) }
+            try {
+                r2.received(path.substringAfter('/'), keys?.local()?.deviceId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -203,6 +208,7 @@ internal class StoredFiles(
     /** Part of signing out. */
     suspend fun clear() = withContext(Dispatchers.IO) {
         (home.folders + listOf(shared, captureDir, once)).forEach { it.deleteRecursively() }
+        locks.clear()
         _transfers.value = emptyMap()
         _version.update { it + 1 }
     }
@@ -215,8 +221,10 @@ internal class StoredImages(private val context: Context, private val files: Sto
         .components {
             add(Keyer<MediaRef> { ref, _ -> ref.path })
             add(Fetcher.Factory<MediaRef> { ref, _, _ -> StoredFetcher(ref) })
-            // GIFs, stickers and memes come straight from KLIPY's addresses.
-            add(coil3.network.okhttp.OkHttpNetworkFetcherFactory())
+            // GIFs, stickers and memes come straight from KLIPY's addresses, honoring the user's proxy.
+            add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
+                okhttp3.OkHttpClient.Builder().followProxy().build()
+            }))
             if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
         }
         // Only for those; a chat's own files are kept by StoredFiles. Scrolling back does not download them again.

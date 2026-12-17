@@ -31,7 +31,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val backups = EntryPointAccessors.fromApplication(applicationContext, BackupEntry::class.java).backups()
         return when (val result = backups.backUpNow()) {
             is AppResult.Success -> Result.success()
-            is AppResult.Failure -> if (result.error == AppError.Offline || result.error == AppError.Unknown) Result.retry() else Result.success()
+            is AppResult.Failure -> if (result.error == AppError.Offline || result.error == AppError.Unknown || result.error == AppError.NotSignedIn) Result.retry() else Result.success()
         }
     }
 }

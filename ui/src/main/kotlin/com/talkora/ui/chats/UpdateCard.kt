@@ -114,7 +114,7 @@ fun UpdateCard(
 ) {
     val colors = TalkoraTheme.colors
     var last by remember { mutableStateOf(update) }
-    if (update != null) last = update
+    androidx.compose.runtime.SideEffect { if (update != null) last = update }
     AnimatedVisibility(update != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val shown = update ?: last ?: return@AnimatedVisibility
         Surface(shape = RoundedCornerShape(20.dp), color = colors.accentSoft, modifier = modifier.fillMaxWidth()) {

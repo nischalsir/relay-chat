@@ -63,7 +63,7 @@ internal fun AskForNotificationsOnce() {
     }
 }
 
-internal fun Context.isLocked(): Boolean = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+internal fun Context.isLocked(): Boolean = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
 /** Over a locked screen only the call may be seen, so leaving it means unlocking first. */
 internal fun Context.afterUnlock(then: () -> Unit) {
@@ -71,7 +71,8 @@ internal fun Context.afterUnlock(then: () -> Unit) {
     var context: Context? = this
     while (context is ContextWrapper && context !is Activity) context = context.baseContext
     val activity = context as? Activity ?: return
-    getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
+    val km = getSystemService(KeyguardManager::class.java) ?: return then()
+    km.requestDismissKeyguard(
         activity,
         object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = then()

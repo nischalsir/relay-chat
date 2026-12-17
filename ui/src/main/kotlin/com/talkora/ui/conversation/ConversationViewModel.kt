@@ -288,7 +288,6 @@ class ConversationViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         localState.value.openedOnce?.let(messageRepository::closeOnce)
         if (activeOwner.compareAndSet(instanceToken, null)) {
             activeConversation.set(null)

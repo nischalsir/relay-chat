@@ -288,13 +288,6 @@ fun FriendsScreen(
                 rows = 6,
                 modifier = Modifier.fillMaxSize(),
             )
-            all.isEmpty() -> TalkoraEmptyState(
-                icon = TalkoraIcons.Friends,
-                title = "No friends yet",
-                subtitle = "Add friends by their username or code. Once they say yes, you can chat and call.",
-                actionLabel = "Add friend",
-                onAction = onAddFriend,
-            )
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -302,7 +295,18 @@ fun FriendsScreen(
                 ),
             ) {
                 item(key = "stories") { stories() }
-                item(key = "tabs") {
+                if (all.isEmpty()) {
+                    item(key = "empty-friends") {
+                        TalkoraEmptyState(
+                            icon = TalkoraIcons.Friends,
+                            title = "No friends yet",
+                            subtitle = "Add friends by their username or code. Once they say yes, you can chat and call.",
+                            actionLabel = "Add friend",
+                            onAction = onAddFriend,
+                        )
+                    }
+                } else {
+                    item(key = "tabs") {
                     com.talkora.ui.components.GlassFolderTabs(
                         tabs = listOf(
                             com.talkora.ui.components.FolderTab("friends", "Friends"),
@@ -377,7 +381,9 @@ fun FriendsScreen(
                             if (f.user in state.busy) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                         }
                     }
-                    if (contacts != null) {
+                }
+                }
+                if (contacts != null && (all.isEmpty() || !activeShowRequests)) {
                         item(key = "h-contacts") { Header("From your contacts") }
                         when {
                             contacts.loading -> item(key = "c-loading") {
@@ -442,7 +448,6 @@ fun FriendsScreen(
                             }
                         }
                     }
-                }
             }
         }
     }

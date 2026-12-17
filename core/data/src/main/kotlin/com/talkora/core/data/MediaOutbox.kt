@@ -226,7 +226,7 @@ internal class MediaOutbox(
 
     /** Removes this device's copies of an unsent or hidden message's files. */
     fun forget(row: MessageRow) {
-        val info = row.media?.let { mediaJson.decodeFromString(MediaInfo.serializer(), it) } ?: return
+        val info = row.media?.let { runCatching { mediaJson.decodeFromString(MediaInfo.serializer(), it) }.getOrNull() } ?: return
         listOfNotNull(info.path, info.thumbPath).filter { it.isNotEmpty() }.forEach { files.remove("$BUCKET/$it") }
     }
 

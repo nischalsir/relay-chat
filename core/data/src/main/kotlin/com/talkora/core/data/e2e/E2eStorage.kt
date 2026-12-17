@@ -131,6 +131,7 @@ internal object Sealer {
     private const val ALIAS = "relay_e2e_v1"
     private const val IV = 12
 
+    @Synchronized
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
@@ -151,6 +152,7 @@ internal object Sealer {
     }
 
     fun open(sealed: ByteArray): ByteArray {
+        if (sealed.size <= IV) throw IllegalArgumentException("sealed payload too short")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV))
         return cipher.doFinal(sealed, IV, sealed.size - IV)

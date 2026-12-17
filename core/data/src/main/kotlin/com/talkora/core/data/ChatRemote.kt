@@ -131,8 +131,8 @@ internal data class InboxCard(
             last?.type == "gif" -> if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "sticker") "sticker" else "gif"
             else -> last?.type
         },
-        // A document is listed by its name.
-        lastText = if (last?.type == "gif") (if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "meme") "Meme" else null) else if (last?.type == "notice") (last.text?.takeIf { it.startsWith("group:") } ?: noticeText(last.text, null)) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Voice call") else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
+        // A document is listed by its name; a round video shows as "Video message".
+        lastText = if (last?.type == "gif") (if (last.media?.get("kind")?.jsonPrimitive?.contentOrNull == "meme") "Meme" else null) else if (last?.type == "notice") (last.text?.takeIf { it.startsWith("group:") } ?: noticeText(last.text, null)) else if (last?.type == "location") last.media?.get("address")?.jsonPrimitive?.contentOrNull ?: "Location" else if (last?.type == "call") (if (last.flag("video")) "Video call" else "Voice call") else if (last?.type == "video" && last.flag("round")) "Video message" else last?.text ?: last?.media?.takeIf { last.type == "file" }?.get("file_name")?.jsonPrimitive?.contentOrNull,
         lastSentAt = last?.sentAt?.let(::millis),
         lastUnsent = last?.deletedAt != null,
         changeCounter = changeCounter,

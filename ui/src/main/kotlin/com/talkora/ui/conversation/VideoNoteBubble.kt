@@ -64,6 +64,9 @@ internal fun VideoNoteBubble(attachment: Attachment, selectionMode: Boolean, onO
     var progress by remember(key) { mutableFloatStateOf(0f) }
     var length by remember(key) { mutableStateOf(attachment.durationMs ?: 0L) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var mounted by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { mounted = false } }
     fun toggle() {
         if (playing) {
             playingNote.value = null
@@ -81,9 +84,12 @@ internal fun VideoNoteBubble(attachment: Attachment, selectionMode: Boolean, onO
         loading = true
         fetch(ref) { uri ->
             loading = false
+            if (!mounted) return@fetch
             if (uri != null) {
                 file = uri
                 playingNote.value = key
+            } else {
+                android.widget.Toast.makeText(context, "Couldn't load video message", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }

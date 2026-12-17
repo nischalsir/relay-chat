@@ -118,21 +118,29 @@ fun AppLockGate(locked: Boolean, overDialogs: Boolean = true, onUnlocked: () -> 
         }
     }
     AnimatedVisibility(locked && !overDialogs, enter = fadeIn(), exit = fadeOut()) {
-        LockedCover("Relay is locked", "Unlock to see your chats.", onUnlocked, forApp = true)
+        // Keep the app obscured behind the incoming/active call UI without popping BiometricPrompt over the call.
+        LockedCover("Relay is locked", "Unlock to see your chats.", onUnlocked, forApp = true, autoPrompt = false)
     }
 }
 
 @Composable
-fun LockedCover(title: String, subtitle: String, onUnlocked: () -> Unit, modifier: Modifier = Modifier, forApp: Boolean = false) {
+fun LockedCover(
+    title: String,
+    subtitle: String,
+    onUnlocked: () -> Unit,
+    modifier: Modifier = Modifier,
+    forApp: Boolean = false,
+    autoPrompt: Boolean = true,
+) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     var problem by remember { mutableStateOf<String?>(null) }
     fun ask() = unlockWithPhone(context, title) { why ->
         if (why == null) onUnlocked() else problem = why.ifBlank { null }
     }
-    // Not while the whole app is asking already, and not again as the app-lock cover fades out.
+    // Not while the whole app is asking already, not while a call overlay is on top, and not as the cover fades out.
     val appLocked by AppLockState.locked.collectAsState()
-    LaunchedEffect(forApp, appLocked) { if (if (forApp) appLocked else !appLocked) ask() }
+    LaunchedEffect(forApp, appLocked, autoPrompt) { if (autoPrompt && if (forApp) appLocked else !appLocked) ask() }
     Box(
         modifier
             .fillMaxSize()

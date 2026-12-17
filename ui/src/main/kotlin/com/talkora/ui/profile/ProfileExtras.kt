@@ -289,16 +289,27 @@ private fun ProfileSongSheet(
     var loading by remember(song) { mutableStateOf(true) }
     var failed by remember(song) { mutableStateOf(false) }
     var progress by remember(song) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(player) { onDispose { player.release() } }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { playing = false }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        player.pause()
+        playing = false
+    }
     androidx.compose.runtime.LaunchedEffect(song) {
         val clipMs = song.clipDurationMs.toLong().takeIf { it > 0L } ?: com.talkora.ui.stories.NOTE_CLIP_MS
         val result = com.talkora.ui.stories.OnlineMusicEngine.prepareSongOnPlayer(
             player = player, song = song, startMs = song.startMs,
-            clipDurationMs = clipMs, playWhenReady = true,
+            clipDurationMs = clipMs, playWhenReady = false,
         )
         loading = false
         failed = result.isFailure
+        val resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (!failed && playing && resumed) {
+            player.playWhenReady = true
+        } else {
+            playing = false
+            player.pause()
+        }
     }
     androidx.compose.runtime.LaunchedEffect(playing, loading, failed) {
         if (!loading && !failed) player.playWhenReady = playing

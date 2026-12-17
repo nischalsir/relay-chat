@@ -127,12 +127,13 @@ class SearchAndNewChatViewModel @Inject constructor(
         val (found, searchingMessages) = values[7] as Pair<List<StarredMessage>, Boolean>
 
         val inbox = rawInbox.filterNot { it.id.value in locked }
+        val searchable = (rawInbox + archivedInbox).distinctBy { it.id }.filterNot { it.id.value in locked }
         val lockedUsers = (rawInbox + archivedInbox).filter { it.id.value in locked }.mapNotNull { it.otherUser?.value }.toSet()
         val filteredChats = if (q.isBlank()) {
             inbox
         } else {
             val lower = q.trim().lowercase()
-            inbox.filter {
+            searchable.filter {
                 it.title.lowercase().contains(lower) ||
                     it.lastMessage?.text?.lowercase()?.contains(lower) == true
             }

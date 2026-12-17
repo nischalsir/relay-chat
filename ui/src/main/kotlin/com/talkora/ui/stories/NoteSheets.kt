@@ -1058,6 +1058,7 @@ private fun rememberNoteAudioPlayback(song: NoteSong?, paused: Boolean = false):
     androidx.compose.runtime.DisposableEffect(player) {
         onDispose { player?.release() }
     }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
         player?.pause()
         playing = false
@@ -1072,11 +1073,18 @@ private fun rememberNoteAudioPlayback(song: NoteSong?, paused: Boolean = false):
             song = song,
             startMs = song.startMs,
             clipDurationMs = clipMs,
-            playWhenReady = !paused,
+            playWhenReady = false,
         )
         resolving = false
         failed = res.isFailure
-        if (failed) playing = false
+        val resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val shouldPlay = !failed && playing && !paused && resumed
+        if (!shouldPlay) {
+            if (failed || !resumed) playing = false
+            player.pause()
+        } else {
+            player.playWhenReady = true
+        }
     }
     androidx.compose.runtime.LaunchedEffect(player, playing, paused, resolving, failed) {
         if (player != null && !resolving && !failed) {

@@ -179,6 +179,12 @@ object GiftChecks {
     fun confirmed(txId: String) {
         if (txId.isNotBlank()) _results.update { it + (txId to GiftCheck.CONFIRMED) }
     }
+
+    /** Clears cached gift verification verdicts on account switch / sign-out. */
+    fun clear() {
+        synchronized(asked) { asked.clear() }
+        _results.value = emptyMap()
+    }
 }
 
 /**

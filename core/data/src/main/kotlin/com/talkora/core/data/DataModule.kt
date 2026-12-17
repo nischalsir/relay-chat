@@ -109,6 +109,7 @@ internal object DataModule {
         locks: DeviceLocks,
         previews: DeviceLinkPreviews,
         safetyNumbers: com.talkora.core.data.e2e.SafetyNumberService,
+        liveHub: LiveLocationHub,
         vault: AccountVault,
         before: Set<@JvmSuppressWildcards BeforeSignOut>,
         afterGlobalSignOutFailed: Set<@JvmSuppressWildcards AfterGlobalSignOutFailed>,
@@ -120,6 +121,7 @@ internal object DataModule {
                 // Stop settings sync before clearing preferences so empty local prefs are never uploaded.
                 settings.forget()
                 backupService.forgetHere()
+                liveHub.clear()
                 e2e.wipeLocal()
                 PresenceHeartbeatWorker.cancel(context)
                 engine.wipe()
@@ -132,6 +134,9 @@ internal object DataModule {
                 com.talkora.core.contracts.AppLockState.locked.value = false
                 context.getSharedPreferences(vault.scopedName("privacy_flags"), Context.MODE_PRIVATE).edit().clear().apply()
                 context.getSharedPreferences(vault.scopedName("recent_searches"), Context.MODE_PRIVATE).edit().clear().apply()
+                account.userId?.let { uid ->
+                    context.getSharedPreferences("pin_times_$uid", Context.MODE_PRIVATE).edit().clear().apply()
+                }
                 previews.clear()
                 safetyNumbers.clear()
                 drafts.clear()

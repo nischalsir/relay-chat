@@ -34,12 +34,15 @@ internal object CallingModule {
     fun rtc(@ApplicationContext context: Context) = Rtc(context)
 
     @Provides @Singleton
+    fun callServer(client: SupabaseClient) = CallServer(client)
+
+    @Provides @Singleton
     fun controller(
-        @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
+        @ApplicationContext context: Context, server: CallServer, hints: CallHints, auth: AuthRepository, rtc: Rtc,
         avatars: Avatars, sounds: SoundRepository, keys: com.talkora.core.data.CallKeys,
         dataSaver: com.talkora.core.contracts.DataSaver,
     ) = CallController(
-        server = CallServer(client),
+        server = server,
         hints = hints.calls,
         me = auth.session.map { (it as? SessionState.Ready)?.userId },
         newSession = { servers, video -> rtc.session(servers, video) },
@@ -53,26 +56,24 @@ internal object CallingModule {
 
     @Provides @Singleton
     fun groupController(
-        @ApplicationContext context: Context, client: SupabaseClient, hints: CallHints, auth: AuthRepository, rtc: Rtc,
-        sounds: SoundRepository, dataSaver: com.talkora.core.contracts.DataSaver, controller: CallController,
-    ): GroupCallController {
-        val calls = CallServer(client)
-        return GroupCallController(
-            server = GroupCallServer(client),
-            iceServers = calls::iceServers,
-            hints = hints.calls,
-            me = auth.session.map { (it as? SessionState.Ready)?.userId },
-            // Each person in the call is one more connection, all sending the call's one camera.
-            newSession = { servers, camera -> rtc.groupSession(servers, camera) },
-            newCamera = rtc::sharedCamera,
-            audio = AndroidCallAudio(context, sounds),
-            platform = AndroidGroupCallPlatform(context),
-            scope = scope,
-            inDirectCall = { controller.current.value.let { it != null && it.phase != com.talkora.core.contracts.CallPhase.ENDED } },
-            savingData = dataSaver::savingNow,
-            noisePrefs = NoisePrefs.Device(context),
-        )
-    }
+        @ApplicationContext context: Context, client: SupabaseClient, calls: CallServer, hints: CallHints,
+        auth: AuthRepository, rtc: Rtc, sounds: SoundRepository, dataSaver: com.talkora.core.contracts.DataSaver,
+        controller: CallController,
+    ): GroupCallController = GroupCallController(
+        server = GroupCallServer(client),
+        iceServers = calls::iceServers,
+        hints = hints.calls,
+        me = auth.session.map { (it as? SessionState.Ready)?.userId },
+        // Each person in the call is one more connection, all sending the call's one camera.
+        newSession = { servers, camera -> rtc.groupSession(servers, camera) },
+        newCamera = rtc::sharedCamera,
+        audio = AndroidCallAudio(context, sounds),
+        platform = AndroidGroupCallPlatform(context),
+        scope = scope,
+        inDirectCall = { controller.current.value.let { it != null && it.phase != com.talkora.core.contracts.CallPhase.ENDED } },
+        savingData = dataSaver::savingNow,
+        noisePrefs = NoisePrefs.Device(context),
+    )
 
     @Provides
     fun groupManager(controller: GroupCallController): com.talkora.core.contracts.GroupCallManager = controller

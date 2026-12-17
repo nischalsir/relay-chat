@@ -17,6 +17,7 @@ const PATH = new RegExp(`^${UUID}/${UUID}/${UUID}/[A-Za-z0-9._-]{1,80}$`)
 const MAX_BYTES = 52428800
 // A signed batch older than this is refused, so a copied request can't send the same notifications again.
 const PUSH_FRESH_SECONDS = 120
+const seenPushSigs = new Map()
 
 const encoder = new TextEncoder()
 
@@ -32,7 +33,10 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
     try {
-      if (url.pathname === '/health') return new Response('ok')
+      if (url.pathname === '/health') {
+        const ok = Boolean(env.MEDIA && env.SUPABASE_URL && env.SUPABASE_KEY && env.WORKER_KEY)
+        return new Response(ok ? 'ok' : 'misconfigured', { status: ok ? 200 : 503 })
+      }
       if (url.pathname === '/push' && request.method === 'POST') return await push(request, env, ctx)
       if (url.pathname.startsWith('/media/')) {
         let path
@@ -59,8 +63,19 @@ export default {
 // Files -------------------------------------------------------------------------------------------------------------
 
 async function upload(request, env, path, auth) {
+  if (!env.WORKER_KEY) {
+    await request.body?.cancel()
+    return fail(503, 'not_configured')
+  }
   const size = Number(request.headers.get('content-length'))
-  if (!Number.isSafeInteger(size) || size < 1 || size > MAX_BYTES) return fail(400, 'invalid_media')
+  if (!Number.isSafeInteger(size) || size < 1) {
+    await request.body?.cancel()
+    return fail(400, 'invalid_media')
+  }
+  if (size > MAX_BYTES) {
+    await request.body?.cancel()
+    return fail(400, 'too_large')
+  }
   const mime = (request.headers.get('content-type') || 'application/octet-stream').slice(0, 100)
   // Both at once: the database's answer and whether an earlier attempt already got the file here.
   const [allowed, here] = await Promise.all([rpc(env, 'allow_upload', { path, size, mime }, auth), env.MEDIA.head(path)])
@@ -70,16 +85,17 @@ async function upload(request, env, path, auth) {
     if (allowed.status === 400 && said(allowed, 'already_done') && here && here.size === size) return Response.json({ ok: true })
     return refusal(allowed)
   }
-  let object = here
+  let object = here && here.size === size ? here : null
   if (object) {
     await request.body?.cancel()
   } else {
     try {
-      // Never overwrite an object that already landed from a concurrent retry.
-      object = await env.MEDIA.put(path, request.body, {
-        httpMetadata: { contentType: mime },
-        onlyIf: { etagDoesNotMatch: '*' },
-      })
+      // Only guard with etagDoesNotMatch when nothing is at path yet; if a stale unfinished object has a different
+      // size, overwrite it so retries with re-encoded/re-encrypted bytes succeed instead of deadlocking.
+      const options = here
+        ? { httpMetadata: { contentType: mime } }
+        : { httpMetadata: { contentType: mime }, onlyIf: { etagDoesNotMatch: '*' } }
+      object = await env.MEDIA.put(path, request.body, options)
       if (!object) object = await env.MEDIA.head(path)
     } catch (e) {
       // Usually the phone went away halfway; whatever arrived is not kept.
@@ -108,10 +124,16 @@ async function download(env, path, auth) {
     return Response.json({ legacy: true }, { status: 409 })
   }
   if (!object) return fail(404, 'not_uploaded')
+  const rawType = (object.httpMetadata?.contentType || 'application/octet-stream').trim()
+  const safeType = /^(text\/html|image\/svg\+xml|application\/xhtml\+xml|text\/javascript|application\/javascript)/i.test(rawType)
+    ? 'application/octet-stream'
+    : (rawType || 'application/octet-stream')
   return new Response(object.body, {
     headers: {
       'content-length': String(object.size),
-      'content-type': object.httpMetadata?.contentType || 'application/octet-stream',
+      'content-type': safeType,
+      'content-disposition': 'attachment',
+      'x-content-type-options': 'nosniff',
       'cache-control': 'private, no-store',
     },
   })
@@ -123,12 +145,30 @@ async function push(request, env, ctx) {
   const raw = await request.text()
   const signature = request.headers.get('x-relay-sig') || ''
   if (!env.WORKER_KEY || !(await same(signature, await hmac(env.WORKER_KEY, raw)))) return new Response('forbidden', { status: 403 })
-  const batch = JSON.parse(raw)
-  if (!(Math.abs(Date.now() / 1000 - Number(batch.at)) <= PUSH_FRESH_SECONDS)) return new Response('stale', { status: 403 })
+  let batch
+  try {
+    batch = JSON.parse(raw)
+  } catch {
+    return fail(400, 'invalid_json')
+  }
+  const nowSec = Date.now() / 1000
+  const age = nowSec - Number(batch?.at)
+  if (!(Math.abs(age) <= PUSH_FRESH_SECONDS)) return new Response('stale', { status: 403 })
+  // Reject duplicate signed deliveries within the freshness window.
+  for (const [sig, exp] of seenPushSigs) if (exp < nowSec) seenPushSigs.delete(sig)
+  if (seenPushSigs.has(signature)) return new Response('duplicate', { status: 409 })
+  seenPushSigs.set(signature, nowSec + 2 * PUSH_FRESH_SECONDS)
+
   if (!env.FCM_SERVICE_ACCOUNT) return fail(503, 'not_configured')
+  let serviceAccount
+  try {
+    serviceAccount = JSON.parse(env.FCM_SERVICE_ACCOUNT)
+  } catch {
+    return fail(503, 'not_configured')
+  }
   const pushes = Array.isArray(batch.pushes) ? batch.pushes : []
   // Answered at once; the sending carries on. Unfinished ones are retried by the sweep.
-  ctx.waitUntil(sendAll(env, JSON.parse(env.FCM_SERVICE_ACCOUNT), pushes))
+  ctx.waitUntil(sendAll(env, serviceAccount, pushes))
   return Response.json({ taken: pushes.length })
 }
 
@@ -140,29 +180,49 @@ async function sendAll(env, key, pushes) {
     console.error('fcm token', String(e))
     return
   }
-  await Promise.all(pushes.map(async (item) => {
-    const gone = []
-    let retry = false
-    await Promise.all((item.fids || []).map(async (fid) => {
-      const response = await fetch(`https://fcm.googleapis.com/v1/projects/${key.project_id}/messages:send`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ message: buildMessage(item, fid) }),
-      }).catch(() => null)
-      if (response?.ok) {
-        // sent
-      } else if (response?.status === 404) gone.push(fid)
-      else if (response?.status === 401) {
-        cachedToken = null
-        retry = true
-      } else if (response === null || response.status === 429 || response.status >= 500) retry = true
-      else console.error('fcm', item.kind, response.status)
-      await response?.body?.cancel().catch(() => {})
-    }))
-    if (retry) return
-    const proof = await hmac(env.WORKER_KEY, `${item.id}:${gone.join(',')}`)
-    const finished = await rpc(env, 'worker_finish_push', { push_id: item.id, gone_fids: gone, proof }, null)
-    if (!finished.ok) console.error('finish_push', finished.status)
+  await Promise.allSettled(pushes.map(async (item) => {
+    try {
+      const gone = []
+      let retry = false
+      await Promise.allSettled((item.fids || []).map(async (fid) => {
+        const response = await fetch(`https://fcm.googleapis.com/v1/projects/${key.project_id}/messages:send`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ message: buildMessage(item, fid) }),
+          signal: AbortSignal.timeout(15_000),
+        }).catch(() => null)
+        if (response?.ok) {
+          await response.body?.cancel().catch(() => {})
+          return
+        }
+        const status = response?.status
+        if (status === 404) {
+          gone.push(fid)
+          await response?.body?.cancel().catch(() => {})
+          return
+        }
+        if (status === 400 || status === 403) {
+          const text = await response?.text().catch(() => '') ?? ''
+          if (/UNREGISTERED|SENDER_ID_MISMATCH/i.test(text) || (/INVALID_ARGUMENT/i.test(text) && /registration token/i.test(text))) gone.push(fid)
+          console.error('fcm', item.kind, status)
+          return
+        }
+        if (status === 401) {
+          cachedToken = null
+          retry = true
+        } else if (response === null || status === 429 || (status !== undefined && status >= 500)) {
+          retry = true
+        }
+        console.error('fcm', item.kind, status ?? 'network')
+        await response?.body?.cancel().catch(() => {})
+      }))
+      if (retry) return
+      const proof = await hmac(env.WORKER_KEY, `${item.id}:${gone.join(',')}`)
+      const finished = await rpc(env, 'worker_finish_push', { push_id: item.id, gone_fids: gone, proof }, null)
+      if (!finished.ok) console.error('finish_push', finished.status)
+    } catch (e) {
+      console.error('sendAll item failed', item?.id, String(e))
+    }
   }))
 }
 
@@ -195,7 +255,10 @@ async function accessToken(key) {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: await signedAssertion(key) }),
   })
-  if (!response.ok) throw new Error(`token ${response.status}`)
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error(`token ${response.status}`)
+  }
   const { access_token, expires_in } = await response.json()
   cachedToken = { token: access_token, until: Date.now() + (expires_in - 300) * 1000 }
   return access_token
@@ -240,6 +303,7 @@ const said = (answer, word) => typeof answer.body?.message === 'string' && answe
 /** The database's own words for what went wrong, the same answers the media-link function gave. */
 export function refusal(answer) {
   if (answer.status === 401) return fail(401, 'not_signed_in')
+  if (said(answer, 'already_done')) return fail(400, 'invalid_media')
   for (const code of ['invalid_media', 'too_large']) if (said(answer, code)) return fail(400, code)
   if (said(answer, 'gone')) return fail(410, 'gone')
   if (said(answer, 'not_found')) return fail(403, 'not_allowed')

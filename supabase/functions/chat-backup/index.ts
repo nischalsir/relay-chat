@@ -49,15 +49,21 @@ export default {
     if (body?.action === 'saved') {
       const path = body?.path
       if (!ownBackup(path, uid)) return fail(400, 'invalid_backup')
-      const head = await store.client.fetch(store.url(path), { method: 'HEAD' }).catch(() => null)
+      const head = await store.client.fetch(store.url(path), {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(15_000),
+      }).catch(() => null)
       if (!head) return fail(502, 'storage_unreachable')
       await head.body?.cancel().catch(() => {})
       if (head.status === 404) return fail(404, 'not_uploaded')
       if (!head.ok) return fail(502, 'storage_unreachable')
+      const rawLength = head.headers.get('content-length')?.trim() ?? ''
+      const size = /^\d+$/.test(rawLength) ? Number(rawLength) : NaN
+      if (!Number.isSafeInteger(size) || size < 1) return fail(502, 'storage_unreachable')
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
         auth: { persistSession: false },
       })
-      const { data, error } = await admin.rpc('backup_saved', { uid, path, size: Number(head.headers.get('content-length')) })
+      const { data, error } = await admin.rpc('backup_saved', { uid, path, size })
       if (error) return refusal(error.message)
       if (data !== true) return fail(400, 'invalid_backup')
       return Response.json({ ok: true })

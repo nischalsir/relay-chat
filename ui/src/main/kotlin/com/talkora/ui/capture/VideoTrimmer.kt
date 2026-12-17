@@ -101,9 +101,11 @@ fun VideoTrimmer(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
             part = 0L..loaded.durationMs
         }
     }
-    // The picture where the kept part starts, so the cut can be seen.
-    LaunchedEffect(source, part.first) {
+    // The picture where the kept part starts, so the cut can be seen. Keyed on video too so initial open loads,
+    // and debounced once a frame is visible so dragging the handle does not thrash MediaMetadataRetriever.
+    LaunchedEffect(source, video, part.first) {
         if (video == null) return@LaunchedEffect
+        if (still != null) kotlinx.coroutines.delay(90)
         still = withContext(Dispatchers.IO) { frameAt(context, source, part.first) }
     }
 

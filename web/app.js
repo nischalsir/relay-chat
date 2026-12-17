@@ -29,9 +29,10 @@
     if (release.draft || release.prerelease) return
     const version = String(release.tag_name || '').replace(/^v/, '')
     const safeUrl = (u) => typeof u === 'string' && u.startsWith('https://github.com/nischalsir/relay-chat/releases/download/')
-    const apk = (abi) => (release.assets || []).find((a) => typeof a?.name === 'string' && a.name.endsWith(`-${abi}.apk`) && safeUrl(a.browser_download_url))
-    const main = apk('arm64')
-    const old = apk('arm32')
+    const apk = (suffixes) => (release.assets || []).find((a) =>
+      typeof a?.name === 'string' && suffixes.some((s) => a.name.endsWith(s)) && safeUrl(a.browser_download_url))
+    const main = apk(['-arm64.apk', 'arm64-v8a-release.apk', 'arm64-v8a.apk'])
+    const old = apk(['-arm32.apk', 'armeabi-v7a-release.apk', 'armeabi-v7a.apk'])
     if (main) {
       document.getElementById('download').href = main.browser_download_url
       const sizeText = Number.isFinite(main.size) && main.size > 0 ? `${(main.size / 1048576).toFixed(0)} MB · ` : ''

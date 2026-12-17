@@ -43,9 +43,22 @@ internal class FreshSignIn {
         return renewing.withLock {
             val current = supabase.auth.currentSessionOrNull()?.accessToken ?: return@withLock null
             if (!runningOut(current)) return@withLock current.takeIf { it != sent }
-            runCatching { supabase.auth.refreshCurrentSession() }
+            try {
+                supabase.auth.refreshCurrentSession()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             supabase.auth.currentSessionOrNull()?.accessToken?.takeIf { it != sent && !runningOut(it) }
         }
+    }
+
+    /** Returns a non-expired access token for standalone OkHttp callers (R2 media, backups). */
+    suspend fun freshAccessToken(): String? {
+        val supabase = client ?: return null
+        val current = supabase.auth.currentAccessTokenOrNull() ?: return null
+        if (!runningOut(current)) return current
+        return freshToken(current) ?: supabase.auth.currentAccessTokenOrNull()
     }
 
     companion object {

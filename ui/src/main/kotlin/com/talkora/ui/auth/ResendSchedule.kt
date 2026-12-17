@@ -50,9 +50,15 @@ object ResendSchedule {
     fun canSend(state: ResendState?, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean =
         state == null || nowMillis >= nextAllowedMillis(state, zone)
 
-    fun afterSend(state: ResendState?, nowMillis: Long): ResendState {
-        if (state == null || state.sends > waits.size) return ResendState(1, nowMillis)
+    fun afterSend(state: ResendState?, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): ResendState {
+        if (state == null || state.sends > waits.size || isNewDay(state, nowMillis, zone)) return ResendState(1, nowMillis)
         return ResendState(state.sends + 1, nowMillis)
+    }
+
+    private fun isNewDay(state: ResendState, nowMillis: Long, zone: ZoneId): Boolean {
+        val lastDay = Instant.ofEpochMilli(state.lastMillis).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        return today.isAfter(lastDay)
     }
 
     /** "Resend code (4:59)", "Try again tomorrow", or "Resend code" when allowed. */
@@ -75,21 +81,34 @@ object ResendSchedule {
         }
     }
 
-    private fun keyFor(email: String) = "v_" + email.trim().lowercase()
+    private fun keyFor(email: String, flow: String = "verify") = "${flow}_" + email.trim().lowercase()
 
-    fun loadOrStart(context: Context, email: String, nowMillis: Long = System.currentTimeMillis()): ResendState {
+    fun loadOrStart(
+        context: Context,
+        email: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        flow: String = "verify",
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ResendState {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val existing = ResendState.decode(prefs.getString(keyFor(email), null))
-        if (existing != null) return existing
+        val existing = ResendState.decode(prefs.getString(keyFor(email, flow), null))
+        if (existing != null && !isNewDay(existing, nowMillis, zone)) return existing
         val initial = ResendState(1, nowMillis)
-        prefs.edit().putString(keyFor(email), initial.encode()).apply()
+        prefs.edit().putString(keyFor(email, flow), initial.encode()).apply()
         return initial
     }
 
-    fun recordSent(context: Context, email: String, current: ResendState?, nowMillis: Long = System.currentTimeMillis()): ResendState {
-        val next = afterSend(current, nowMillis)
+    fun recordSent(
+        context: Context,
+        email: String,
+        current: ResendState?,
+        nowMillis: Long = System.currentTimeMillis(),
+        flow: String = "verify",
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ResendState {
+        val next = afterSend(current, nowMillis, zone)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(keyFor(email), next.encode()).apply()
+            .edit().putString(keyFor(email, flow), next.encode()).apply()
         return next
     }
 }

@@ -52,15 +52,21 @@ export default {
     }
 
     if (action === 'done') {
-      // The phone's own upload: the database already knows it is theirs from allow_upload.
+      // Only the uploader may mark an upload done.
+      if (path.split('/')[1] !== ctx.userClaims.id) return fail(403, 'not_allowed')
       const { error: mine } = await ctx.supabase.rpc('allow_download', { path })
       if (mine) return refusal(mine.message)
-      const head = await store.client.fetch(store.url(path), { method: 'HEAD' }).catch(() => null)
+      const head = await store.client.fetch(store.url(path), {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(15_000),
+      }).catch(() => null)
       if (!head) return fail(502, 'storage_unreachable')
       await head.body?.cancel().catch(() => {})
       if (head.status === 404) return fail(404, 'not_uploaded')
       if (!head.ok) return fail(502, 'storage_unreachable')
-      const size = Number(head.headers.get('content-length'))
+      const rawLength = head.headers.get('content-length')?.trim() ?? ''
+      const size = /^\d+$/.test(rawLength) ? Number(rawLength) : NaN
+      if (!Number.isSafeInteger(size) || size < 1) return fail(502, 'storage_unreachable')
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
         auth: { persistSession: false },
       })

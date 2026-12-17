@@ -333,6 +333,7 @@ fun ConversationScreen(
     var permissionRationale by remember(chatKey) { mutableStateOf<PendingPermission?>(null) }
     // Kept across rotation, so a video call asked for before the permission prompt stays a video call.
     var pendingCallVideo by androidx.compose.runtime.saveable.rememberSaveable(chatKey.toString()) { mutableStateOf(false) }
+    var pendingJoinGroupCall by androidx.compose.runtime.saveable.rememberSaveable(chatKey.toString()) { mutableStateOf(false) }
 
     val selectionMode = uiState.selectedMessageIds.isNotEmpty()
     val group = uiState.summary?.group
@@ -509,11 +510,13 @@ fun ConversationScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         val wantVideo = pendingCallVideo
+        val joiningGroup = pendingJoinGroupCall
+        pendingJoinGroupCall = false
         permissionRationale = null
         if (grants[Manifest.permission.RECORD_AUDIO] == true &&
             (!wantVideo || grants[Manifest.permission.CAMERA] == true)
         ) {
-            onStartCall(wantVideo)
+            if (joiningGroup) onJoinGroupCall() else onStartCall(wantVideo)
         }
     }
 
@@ -820,7 +823,7 @@ fun ConversationScreen(
                                     com.talkora.ui.wallet.RelayGiftMessage.parse(clean) == null &&
                                     com.talkora.ui.wallet.RelayStarSticker.parse(clean) == null &&
                                     RelayProfileCard.parse(clean) == null
-                            } != false
+                            } == true
                     }?.let { m -> { onClearSelection(); onStartEdit(m) } },
                     onStar = one?.takeIf(passable)?.let { m -> { tools.star(m); onClearSelection() } },
                     starred = one?.starred == true,
@@ -908,7 +911,7 @@ fun ConversationScreen(
                 Surface(
                     onClick = {
                         val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        if (micOk) onJoinGroupCall() else permissionRationale = PendingPermission.Call(false)
+                        if (micOk) onJoinGroupCall() else permissionRationale = PendingPermission.Call(video = false, joinGroup = true)
                     },
                     shape = RoundedCornerShape(14.dp),
                     color = colors.accentSoft,
@@ -1079,7 +1082,7 @@ fun ConversationScreen(
                                     onceVoiceId = uiState.onceVoiceId,
                                     myUserId = uiState.myUserId,
                                     senderName = if (message.fromMe) myName else message.senderName ?: peerName,
-                                    senderPhoto = if (message.fromMe) myPhoto else if (group != null) null else peerPhoto,
+                                    senderPhoto = if (message.fromMe) myPhoto else if (group != null) uiState.groupMembers.firstOrNull { it.id == message.senderId }?.photo else peerPhoto,
                                     showAvatar = showAvatar,
                                     groupSender = message.senderName?.takeIf {
                                         group != null && (older == null || older.senderId != message.senderId || older.content is MessageContent.System ||
@@ -1709,20 +1712,25 @@ fun ConversationScreen(
     }
 
     askOnce?.let { message ->
-        // Seen once is enough, whichever button is pressed.
-        LaunchedEffect(Unit) { hints.edit().putBoolean("onceExplained", true).apply() }
         AlertDialog(
             onDismissRequest = { if (!uiState.openingOnce) askOnce = null },
             containerColor = colors.surfaceElevated,
             title = { Text("View once", color = colors.textPrimary) },
             text = { Text("You can open this a single time. After you close it, it is gone for both of you.", color = colors.textSecondary) },
             confirmButton = {
-                TextButton(enabled = !uiState.openingOnce, onClick = { onOpenOnce(message) }) {
+                TextButton(enabled = !uiState.openingOnce, onClick = {
+                    hints.edit().putBoolean("onceExplained", true).apply()
+                    onOpenOnce(message)
+                }) {
                     if (uiState.openingOnce) CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     else Text("Open", color = colors.accent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            dismissButton = { TextButton(onClick = { askOnce = null }) { Text("Not now", color = colors.textSecondary) } },
+            dismissButton = {
+                TextButton(enabled = !uiState.openingOnce, onClick = { askOnce = null }) {
+                    Text("Not now", color = colors.textSecondary)
+                }
+            },
         )
     }
     LaunchedEffect(uiState.openedOnce, uiState.error) { if (uiState.openedOnce != null || uiState.error != null) askOnce = null }
@@ -1920,6 +1928,7 @@ fun ConversationScreen(
                 },
                 onConfirm = {
                     pendingCallVideo = pending.video
+                    pendingJoinGroupCall = pending.joinGroup
                     permissionRationale = null
                     val perms = if (pending.video) {
                         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
@@ -1936,7 +1945,7 @@ fun ConversationScreen(
 
 private sealed interface PendingPermission {
     data object Microphone : PendingPermission
-    data class Call(val video: Boolean) : PendingPermission
+    data class Call(val video: Boolean, val joinGroup: Boolean = false) : PendingPermission
 }
 
 private fun MessageContent.copyableText(): String? = when (this) {

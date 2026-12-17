@@ -7,6 +7,7 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,24 +52,44 @@ fun Gift3DView(
     onFailed: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val holder = remember(modelPath) { arrayOfNulls<GiftModelRenderer>(1) }
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            TextureView(ctx).also { tv ->
-                tv.isOpaque = false
-                holder[0] = GiftModelRenderer.start(ctx, modelPath, tv, endAfterMs, fitWhilePlaying, onFailed)
+    val currentOnFailed by androidx.compose.runtime.rememberUpdatedState(onFailed)
+    // Read GLB bytes and studio IBL off the main thread before initializing Filament.
+    val preloaded by androidx.compose.runtime.produceState<PreloadedGift3D?>(initialValue = null, modelPath, context) {
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val appCtx = context.applicationContext
+                val bytes = appCtx.assets.open(modelPath).use { it.readBytes() }
+                val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes)
+                buffer.flip()
+                val light = StudioLight.load(appCtx, GiftAssets.iblPath(appCtx))
+                PreloadedGift3D(buffer, light)
+            }.getOrNull()
+        }
+        if (loaded == null) currentOnFailed() else value = loaded
+    }
+    val ready = preloaded ?: return
+    androidx.compose.runtime.key(modelPath) {
+        val holder = remember(modelPath) { arrayOfNulls<GiftModelRenderer>(1) }
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                TextureView(ctx).also { tv ->
+                    tv.isOpaque = false
+                    holder[0] = GiftModelRenderer.start(ctx, modelPath, ready.glb, ready.light, tv, endAfterMs, fitWhilePlaying, currentOnFailed)
+                }
+            },
+            update = { holder[0]?.playing = playing },
+        )
+        DisposableEffect(modelPath, context) {
+            onDispose {
+                holder[0]?.release()
+                holder[0] = null
             }
-        },
-        update = { holder[0]?.playing = playing },
-    )
-    DisposableEffect(modelPath, context) {
-        onDispose {
-            holder[0]?.release()
-            holder[0] = null
         }
     }
 }
+
+private class PreloadedGift3D(val glb: ByteBuffer, val light: StudioLight?)
 
 /**
  * Each live 3D gift runs its own renderer, so the chat lets only a few play at once. A gift bubble asks for a slot;
@@ -115,7 +136,7 @@ internal object Filament3D {
 }
 
 /** The studio lighting the gifts are lit by: assets/gifts/studio.ibl, made by tools/giftart/ibl.py. */
-private class StudioLight(val sh: FloatArray, val size: Int, val levels: Int, val faces: List<ByteBuffer>) {
+internal class StudioLight(val sh: FloatArray, val size: Int, val levels: Int, val faces: List<ByteBuffer>) {
     companion object {
         @Volatile private var cached: StudioLight? = null
 
@@ -143,8 +164,9 @@ private class StudioLight(val sh: FloatArray, val size: Int, val levels: Int, va
 }
 
 internal class GiftModelRenderer private constructor(
-    private val context: Context,
     private val modelPath: String,
+    glbBytes: ByteBuffer,
+    studioLight: StudioLight?,
     textureView: TextureView,
     private val endAfterMs: Long,
     private val fitWhilePlaying: Boolean,
@@ -174,53 +196,59 @@ internal class GiftModelRenderer private constructor(
     @Volatile var playing = true
 
     init {
-        view.scene = scene
-        view.camera = camera
-        view.blendMode = View.BlendMode.TRANSLUCENT
-        renderer.clearOptions = Renderer.ClearOptions().apply {
-            clear = true
-            setClearColor(0.0, 0.0, 0.0, 0.0)
-        }
-        camera.setExposure(16f, 1f / 125f, 100f)
-        camera.lookAt(0.0, 0.35, 4.4, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
-
-        LightManager.Builder(LightManager.Type.DIRECTIONAL)
-            .color(1f, 0.97f, 0.92f)
-            .intensity(70_000f)
-            .direction(0.45f, -0.75f, -0.6f)
-            .castShadows(false)
-            .build(engine, sun)
-        scene.addEntity(sun)
-        lightWithStudio()
-
-        uiHelper.isOpaque = false
-        uiHelper.renderCallback = object : UiHelper.RendererCallback {
-            override fun onNativeWindowChanged(surface: Surface) {
-                swapChain?.let { engine.destroySwapChain(it) }
-                swapChain = engine.createSwapChain(surface, uiHelper.swapChainFlags)
+        try {
+            view.scene = scene
+            view.camera = camera
+            view.blendMode = View.BlendMode.TRANSLUCENT
+            renderer.clearOptions = Renderer.ClearOptions().apply {
+                clear = true
+                setClearColor(0.0, 0.0, 0.0, 0.0)
             }
+            camera.setExposure(16f, 1f / 125f, 100f)
+            camera.lookAt(0.0, 0.35, 4.4, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 
-            override fun onDetachedFromSurface() {
-                swapChain?.let {
-                    engine.destroySwapChain(it)
-                    engine.flushAndWait()
+            LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .color(1f, 0.97f, 0.92f)
+                .intensity(70_000f)
+                .direction(0.45f, -0.75f, -0.6f)
+                .castShadows(false)
+                .build(engine, sun)
+            scene.addEntity(sun)
+            lightWithStudio(studioLight)
+
+            uiHelper.isOpaque = false
+            uiHelper.renderCallback = object : UiHelper.RendererCallback {
+                override fun onNativeWindowChanged(surface: Surface) {
+                    swapChain?.let { engine.destroySwapChain(it) }
+                    swapChain = engine.createSwapChain(surface, uiHelper.swapChainFlags)
                 }
-                swapChain = null
-            }
 
-            override fun onResized(width: Int, height: Int) {
-                view.viewport = Viewport(0, 0, width, height)
-                val aspect = width.toDouble() / height.coerceAtLeast(1)
-                camera.setProjection(30.0, aspect, 0.05, 50.0, Camera.Fov.VERTICAL)
+                override fun onDetachedFromSurface() {
+                    swapChain?.let {
+                        engine.destroySwapChain(it)
+                        engine.flushAndWait()
+                    }
+                    swapChain = null
+                }
+
+                override fun onResized(width: Int, height: Int) {
+                    view.viewport = Viewport(0, 0, width, height)
+                    val aspect = width.toDouble() / height.coerceAtLeast(1)
+                    camera.setProjection(30.0, aspect, 0.05, 50.0, Camera.Fov.VERTICAL)
+                }
             }
+            uiHelper.attachTo(textureView)
+            loadModel(glbBytes)
+            Choreographer.getInstance().postFrameCallback(this)
+        } catch (t: Throwable) {
+            // Release all native Filament/GPU resources if setup or model loading fails mid-construction.
+            release()
+            throw t
         }
-        uiHelper.attachTo(textureView)
-        loadModel()
-        Choreographer.getInstance().postFrameCallback(this)
     }
 
-    private fun lightWithStudio() {
-        val light = StudioLight.load(context, GiftAssets.iblPath(context)) ?: return
+    private fun lightWithStudio(light: StudioLight?) {
+        if (light == null) return
         runCatching {
             val tex = Texture.Builder()
                 .width(light.size)
@@ -245,10 +273,7 @@ internal class GiftModelRenderer private constructor(
         }.onFailure { Log.w("RelayGifts", "gift lighting didn't start", it) }
     }
 
-    private fun loadModel() {
-        val bytes = context.assets.open(modelPath).use { it.readBytes() }
-        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes)
-        buffer.flip()
+    private fun loadModel(buffer: ByteBuffer) {
         val loaded = assetLoader.createAsset(buffer) ?: error("$modelPath isn't a model Filament can read")
         resourceLoader.loadResources(loaded)
         loaded.releaseSourceData()
@@ -388,6 +413,8 @@ internal class GiftModelRenderer private constructor(
         fun start(
             context: Context,
             modelPath: String,
+            glbBytes: ByteBuffer,
+            studioLight: StudioLight?,
             view: TextureView,
             endAfterMs: Long,
             fitWhilePlaying: Boolean,
@@ -397,7 +424,7 @@ internal class GiftModelRenderer private constructor(
                 onFailed()
                 return null
             }
-            return runCatching { GiftModelRenderer(context.applicationContext, modelPath, view, endAfterMs, fitWhilePlaying) }
+            return runCatching { GiftModelRenderer(modelPath, glbBytes, studioLight, view, endAfterMs, fitWhilePlaying) }
                 .onFailure { Log.w("RelayGifts", "3D gift $modelPath didn't start", it); onFailed() }
                 .getOrNull()
         }

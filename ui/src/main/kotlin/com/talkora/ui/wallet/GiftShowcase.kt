@@ -198,10 +198,12 @@ fun GiftShowcase(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                GiftVisual(
-                    id = gift.giftId, emoji = gift.emoji, accentHex = gift.accentHex, size = giftSize, live3d = true,
-                    endAfterMs = duration.toLong(),
-                )
+                androidx.compose.runtime.key(gift.giftId) {
+                    GiftVisual(
+                        id = gift.giftId, emoji = gift.emoji, accentHex = gift.accentHex, size = giftSize, live3d = true,
+                        endAfterMs = duration.toLong(),
+                    )
+                }
             }
 
             // In front of the gift: its particles, glints and flashes.

@@ -99,7 +99,12 @@ internal object FileCrypt {
         if (!MessageDigest.isEqual(mac.doFinal(), tag)) throw IOException("changed on the way")
         source.inputStream().buffered().use { input ->
             val iv = ByteArray(IV)
-            input.read(iv)
+            var ivRead = 0
+            while (ivRead < IV) {
+                val n = input.read(iv, ivRead, IV - ivRead)
+                if (n < 0) throw IOException("cut short")
+                ivRead += n
+            }
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
                 init(Cipher.DECRYPT_MODE, SecretKeySpec(key.key, 0, 32, "AES"), IvParameterSpec(iv))
             }

@@ -255,14 +255,14 @@ fun ChatsScreen(
                     if (mediaEnabled) {
                         stories()
                     }
-                    val tabs = remember(folders, uiState.unreadChatsCount, markedOnly, uiState.allActiveConversations) {
+                    val tabs = remember(folders, uiState.unreadChatsCount, markedOnly, markedUnread, uiState.allActiveConversations) {
                         ChatFilter.entries.map {
                             com.talkora.ui.components.FolderTab(it.name, it.label, if (it == ChatFilter.UNREAD) uiState.unreadChatsCount + markedOnly else 0)
                         } + folders.map { folder ->
                             com.talkora.ui.components.FolderTab(
                                 "folder_${folder.id}",
                                 folder.name,
-                                uiState.allActiveConversations.count { it.id.value in folder.chatIds && it.unreadCount > 0 },
+                                uiState.allActiveConversations.count { it.id.value in folder.chatIds && (it.unreadCount > 0 || it.id.value in markedUnread) },
                             )
                         }
                     }

@@ -129,11 +129,11 @@ internal fun VideoPlayer(
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun KitVideoControls(player: ExoPlayer) {
-    var shown by remember { mutableStateOf(true) }
-    var playing by remember { mutableStateOf(player.isPlaying) }
-    var position by remember { mutableStateOf(0L) }
-    var duration by remember { mutableStateOf(0L) }
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    var shown by remember(player) { mutableStateOf(true) }
+    var playing by remember(player) { mutableStateOf(player.isPlaying) }
+    var position by remember(player) { mutableStateOf(0L) }
+    var duration by remember(player) { mutableStateOf(0L) }
+    var dragging by remember(player) { mutableStateOf<Float?>(null) }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }

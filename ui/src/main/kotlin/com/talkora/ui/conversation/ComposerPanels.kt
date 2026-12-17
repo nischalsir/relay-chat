@@ -178,7 +178,9 @@ internal fun StickerPanel(
     var tab by rememberSaveable {
         androidx.compose.runtime.mutableIntStateOf(if (mine.isNotEmpty()) 4 else 0)
     }
-    if (tab >= baseTabs.size + stickerPacks.size) tab = 0
+    val tabCount = baseTabs.size + stickerPacks.size
+    androidx.compose.runtime.LaunchedEffect(tabCount) { if (tab >= tabCount) tab = 0 }
+    val activeTab = tab.coerceIn(0, (tabCount - 1).coerceAtLeast(0))
     var removing by remember { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onCreate) }
     Column(Modifier.fillMaxWidth().heightIn(min = 250.dp, max = 370.dp)) {
@@ -187,7 +189,7 @@ internal fun StickerPanel(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             (baseTabs + stickerPacks.map { it.pack.name }).forEachIndexed { index, label ->
-                val chosen = tab == index
+                val chosen = activeTab == index
                 val interaction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { tab = index }, interactionSource = interaction, shape = CircleShape,
@@ -210,7 +212,7 @@ internal fun StickerPanel(
                 }
             }
         }
-        Crossfade(tab, label = "stickerTab") { current ->
+        Crossfade(activeTab, label = "stickerTab") { current ->
             val shifted = current
             if (shifted in 1..3) {
                 val kind = listOf(com.talkora.core.contracts.GifKind.GIF, com.talkora.core.contracts.GifKind.STICKER, com.talkora.core.contracts.GifKind.MEME)[shifted - 1]

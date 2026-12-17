@@ -340,7 +340,8 @@ fun PhotoEditor(source: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit, sendin
     var saving by remember { mutableStateOf(false) }
     var applyingCrop by remember { mutableStateOf(false) }
     var caption by remember { mutableStateOf("") }
-    var hd by remember { mutableStateOf(false) }
+    val verified = com.talkora.ui.relay.LocalVerified.current
+    var hd by remember { mutableStateOf(verified.isVerified && com.talkora.ui.relay.VerifiedPrefs.hdDefault.value) }
     var once by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
 

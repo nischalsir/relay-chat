@@ -591,11 +591,12 @@ fun VerifyEmailScreen(
     message: String = "Enter the 6-digit code we sent to $email. Don't see it? Check your spam or junk folder.",
     verifyLabel: String = "Verify email",
     leaveLabel: String = "Sign out",
+    resendFlow: String = "verify",
 ) {
     val colors = TalkoraTheme.colors
     val context = LocalContext.current
     var code by rememberSaveable(email) { mutableStateOf("") }
-    var resendState by remember(email) { mutableStateOf<ResendState?>(ResendSchedule.loadOrStart(context, email)) }
+    var resendState by remember(email, resendFlow) { mutableStateOf<ResendState?>(ResendSchedule.loadOrStart(context, email, flow = resendFlow)) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var resending by remember { mutableStateOf(false) }
 
@@ -688,7 +689,7 @@ fun VerifyEmailScreen(
                         if (sent) {
                             val now = System.currentTimeMillis()
                             nowMillis = now
-                            resendState = ResendSchedule.recordSent(context, email, resendState, now)
+                            resendState = ResendSchedule.recordSent(context, email, resendState, now, flow = resendFlow)
                         }
                     }
                 },

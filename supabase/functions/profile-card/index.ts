@@ -5,7 +5,7 @@ import { cardLink, cleanName, corsHeaders, qrRows, shownDesign } from './card.ts
 // The public profile card behind relay-chat-1fg.pages.dev/u/<username>. No sign-in: it answers only
 // for people who turned their public card on, and only with what the card shows. The photo is a
 // short-lived signed link; the avatars bucket itself stays private.
-const PHOTO_SECONDS = 3600
+const PHOTO_SECONDS = 600
 
 const reply = (status: number, body: unknown, cache = 'no-store') =>
   Response.json(body, { status, headers: { ...corsHeaders, 'cache-control': cache } })
@@ -35,6 +35,7 @@ export default {
     let photo: string | null = null
     if (card.avatar_path) {
       const signed = await admin.storage.from('avatars').createSignedUrl(card.avatar_path, PHOTO_SECONDS)
+      if (signed.error) console.error('profile-card: createSignedUrl failed', signed.error)
       photo = signed.data?.signedUrl ?? null
     }
     const link = cardLink(card.username, ref)

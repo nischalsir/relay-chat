@@ -170,7 +170,8 @@ internal fun MessageActionBar(
 @Composable
 private fun AnimatedBarIcon(action: (() -> Unit)?, content: @Composable (() -> Unit) -> Unit) {
     var last by remember { mutableStateOf(action) }
-    if (action != null) last = action
+    androidx.compose.runtime.SideEffect { if (action != null) last = action }
+    val shown = action ?: last
     androidx.compose.animation.AnimatedVisibility(
         visible = action != null,
         enter = androidx.compose.animation.expandHorizontally(PillSpring, expandFrom = Alignment.End) +
@@ -178,7 +179,7 @@ private fun AnimatedBarIcon(action: (() -> Unit)?, content: @Composable (() -> U
         exit = androidx.compose.animation.shrinkHorizontally(PillSpring, shrinkTowards = Alignment.End) +
             androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
     ) {
-        last?.let { content(it) }
+        shown?.let { content(it) }
     }
 }
 

@@ -178,8 +178,11 @@ fun WithdrawStarsSheet(
 
             Spacer(Modifier.height(14.dp))
             if (error != null) {
-                TalkoraErrorBanner(message = error, onDismiss = {})
-                Spacer(Modifier.height(10.dp))
+                var hidden by remember(error) { mutableStateOf(false) }
+                if (!hidden) {
+                    TalkoraErrorBanner(message = error, onDismiss = { hidden = true })
+                    Spacer(Modifier.height(10.dp))
+                }
             }
 
             // Quick amount chips

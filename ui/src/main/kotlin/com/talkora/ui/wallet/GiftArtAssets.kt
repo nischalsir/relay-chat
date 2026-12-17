@@ -78,6 +78,15 @@ object GiftAssets {
         val list = json.getJSONArray("gifts")
         val out = LinkedHashMap<String, GiftArt>()
         val missing = ArrayList<String>()
+        val dirCache = HashMap<String, Set<String>>()
+        fun assetExists(path: String): Boolean {
+            val dir = path.substringBeforeLast('/', "")
+            val name = path.substringAfterLast('/')
+            val entries = dirCache.getOrPut(dir) {
+                runCatching { context.assets.list(dir)?.toSet() }.getOrNull().orEmpty()
+            }
+            return name in entries
+        }
         for (i in 0 until list.length()) {
             val g = list.getJSONObject(i)
             val art = GiftArt(
@@ -97,7 +106,7 @@ object GiftAssets {
                 fitWhilePlaying = g.optString("fit") == "main",
             )
             // Trust an entry only when its art and picture are really in the app.
-            if (exists(context, art.art) && exists(context, art.preview)) {
+            if (assetExists(art.art) && assetExists(art.preview)) {
                 out[art.id] = art
             } else {
                 Log.w(TAG, "gift ${art.id} is in the manifest but its files are missing, so it stays hidden")
@@ -122,6 +131,9 @@ object GiftAssets {
         return runCatching { context.assets.list(dir)?.contains(name) == true }.getOrDefault(false)
     }
 
+    /** The finished art for gift [id] if the manifest is already warm in memory. */
+    fun cachedArt(id: String): GiftArt? = catalogue?.gifts?.get(id)
+
     /** The finished art for gift [id], or null when this version of the app has none. */
     fun art(context: Context, id: String): GiftArt? = catalogue(context).gifts[id]
 
@@ -134,6 +146,8 @@ object GiftAssets {
     fun iblPath(context: Context): String = catalogue(context).ibl
 
     private val previews = LruCache<String, ImageBitmap>(24)
+
+    fun cachedPreview(path: String): ImageBitmap? = previews.get(path)
 
     /** The gift's still picture, decoded once and kept for a while. */
     fun preview(context: Context, art: GiftArt): ImageBitmap? = previews.get(art.preview) ?: runCatching {
@@ -152,11 +166,19 @@ fun rememberReducedMotion(): Boolean {
     }
 }
 
-/** The finished art for gift [id], looked up once. */
+/** The finished art for gift [id], loaded off the main thread when the manifest is not yet warm. */
 @Composable
 fun rememberGiftArt(id: String): GiftArt? {
     val context = LocalContext.current
-    return remember(id) { GiftAssets.art(context, id) }
+    val warm = GiftAssets.cachedArt(id)
+    val loaded by androidx.compose.runtime.produceState(initialValue = warm, id) {
+        if (value == null) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                GiftAssets.art(context.applicationContext, id)
+            }
+        }
+    }
+    return loaded
 }
 
 /** Plays a gift's Lottie file, looping. With [still], shows its first frame only. */
@@ -173,13 +195,20 @@ fun LottieGift(path: String, size: Dp, modifier: Modifier = Modifier, still: Boo
     }
 }
 
-/** A gift's still picture (its first frame, or the 3D model's first pose). */
+/** A gift's still picture (its first frame, or the 3D model's first pose), decoded off the main thread on cache miss. */
 @Composable
 fun GiftPreviewImage(art: GiftArt, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val bitmap = remember(art.preview) { GiftAssets.preview(context, art) }
+    val warm = GiftAssets.cachedPreview(art.preview)
+    val bitmap by androidx.compose.runtime.produceState(initialValue = warm, art.preview) {
+        if (value == null) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                GiftAssets.preview(context.applicationContext, art)
+            }
+        }
+    }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap = bitmap, contentDescription = art.name, modifier = Modifier.size(size))
+        bitmap?.let { Image(bitmap = it, contentDescription = art.name, modifier = Modifier.size(size)) }
     }
 }
 

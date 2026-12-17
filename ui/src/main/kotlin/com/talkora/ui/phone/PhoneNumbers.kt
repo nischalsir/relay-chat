@@ -510,7 +510,7 @@ fun AddPhoneSheet(
                     }
                 }
                 if (mine != null && onRemove != null) {
-                    TextButton(onClick = { onRemove(); onDismiss() }, modifier = Modifier.padding(top = 4.dp)) {
+                    TextButton(onClick = { onRemove() }, modifier = Modifier.padding(top = 4.dp)) {
                         Text("Remove my number", color = colors.destructive)
                     }
                 }

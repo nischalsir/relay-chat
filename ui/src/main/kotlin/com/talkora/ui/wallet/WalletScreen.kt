@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -138,6 +137,8 @@ class WalletViewModel @Inject constructor(
      * starts a new one. Cleared once a send goes through.
      */
     private var pendingGift: Pair<String, String>? = null
+    private var pendingVerified: Pair<Int, String>? = null
+    private var pendingWithdrawal: Pair<String, String>? = null
 
     fun refresh() {
         viewModelScope.launch {
@@ -209,15 +210,17 @@ class WalletViewModel @Inject constructor(
     /** Securely deducts stars with idempotency key + minimum processing window, then activates Relay Verified. */
     fun buyVerifiedWithStars(months: Int, onSuccess: () -> Unit) {
         if (_state.value.busy) return
+        val txId = pendingVerified?.takeIf { it.first == months }?.second
+            ?: UUID.randomUUID().toString().also { pendingVerified = months to it }
+        _state.update { it.copy(busy = true, securingText = "Verifying Stars & activating…", error = null) }
         viewModelScope.launch {
-            val txId = UUID.randomUUID().toString()
             val started = System.currentTimeMillis()
-            _state.update { it.copy(busy = true, securingText = "Verifying Stars & activating…", error = null) }
             val res = wallet.buyVerifiedWithStars(months, txId)
             val remaining = SECURE_DEDUCT_MIN_MS - (System.currentTimeMillis() - started)
             if (remaining > 0) delay(remaining)
             when (res) {
                 is AppResult.Success -> {
+                    if (pendingVerified?.second == txId) pendingVerified = null
                     _state.update { it.copy(busy = false, securingText = null, notice = "Relay Verified activated! Remaining balance: ${res.value} ★") }
                     onSuccess()
                 }
@@ -273,15 +276,18 @@ class WalletViewModel @Inject constructor(
         onOpenRelayChat: (ConversationId) -> Unit,
     ) {
         if (_state.value.busy) return
+        val key = "$stars|$qrUri|${esewaNote.trim()}"
+        val txId = pendingWithdrawal?.takeIf { it.first == key }?.second
+            ?: UUID.randomUUID().toString().also { pendingWithdrawal = key to it }
+        _state.update { it.copy(busy = true, securingText = "Securing withdrawal…", error = null) }
         viewModelScope.launch {
-            val txId = UUID.randomUUID().toString()
             val started = System.currentTimeMillis()
-            _state.update { it.copy(busy = true, securingText = "Securing withdrawal…", error = null) }
             val res = wallet.requestWithdrawal(stars, qrUri, esewaNote, txId)
             val remaining = SECURE_DEDUCT_MIN_MS - (System.currentTimeMillis() - started)
             if (remaining > 0) delay(remaining)
             when (res) {
                 is AppResult.Success -> {
+                    if (pendingWithdrawal?.second == txId) pendingWithdrawal = null
                     _state.update { it.copy(busy = false, securingText = null, notice = "eSewa withdrawal request sent! Check Relay chat for your payout bill.") }
                     onOpenRelayChat(res.value)
                 }
@@ -399,7 +405,25 @@ fun WalletScreen(
 
         val data = summary
         if (data == null) {
-            WalletSkeleton(Modifier.fillMaxSize())
+            if (state.error != null && !state.refreshing) {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    TalkoraErrorBanner(message = state.error!!, onDismiss = vm::dismissFeedback)
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = { vm.dismissFeedback(); vm.refresh() },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    ) {
+                        Text("Try again", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            } else {
+                WalletSkeleton(Modifier.fillMaxSize())
+            }
             return@Column
         }
 
@@ -784,8 +808,11 @@ fun BuyStarsSheet(
             Spacer(Modifier.height(20.dp))
 
             if (error != null) {
-                TalkoraErrorBanner(message = error, onDismiss = {})
-                Spacer(Modifier.height(12.dp))
+                var hidden by remember(error) { mutableStateOf(false) }
+                if (!hidden) {
+                    TalkoraErrorBanner(message = error, onDismiss = { hidden = true })
+                    Spacer(Modifier.height(12.dp))
+                }
             }
 
             com.talkora.ui.components.SettingsSectionCard(

@@ -309,7 +309,7 @@ internal class MessageNotifications(private val context: Context, private val so
         val intent = internalLaunchIntent()
             .putExtra(LaunchExtras.FRIENDS, true)
             .putExtra(LaunchExtras.FRIENDS_REQUESTS, request)
-        val notification = NotificationCompat.Builder(context, channel())
+        val notification = NotificationCompat.Builder(context, NotificationChannels.SOCIAL)
             .setSmallIcon(R.drawable.ic_relay_mark)
             .setColor(0xFF0A84FF.toInt())
             .setContentTitle(name.ifBlank { "Relay" })

@@ -61,8 +61,18 @@ internal class LiveLocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            scope.launch { hub?.stopAll() }
-            stop()
+            // Stop GPS updates immediately, then finish remote live_stop + persistence before stopping the service.
+            wanted = false
+            main.removeCallbacks(tick)
+            manager?.let { m -> runCatching { m.removeUpdates(listener) } }
+            manager = null
+            scope.launch {
+                try {
+                    hub?.stopAll()
+                } finally {
+                    main.post { stop() }
+                }
+            }
             return START_NOT_STICKY
         }
         NotificationManagerCompat.from(this).createNotificationChannel(
@@ -168,8 +178,11 @@ internal class LiveLocationService : Service() {
         private const val TICK_MS = 30_000L
         private const val STILL_MS = 2 * 60_000L
 
-        /** Set at startup; the service has nothing to do without it. */
-        @Volatile var hub: LiveLocationHub? = null
+        /** Set at startup; held weakly to avoid static context leak warnings while DataModule retains the singleton. */
+        private var hubRef: java.lang.ref.WeakReference<LiveLocationHub>? = null
+        var hub: LiveLocationHub?
+            get() = hubRef?.get()
+            set(value) { hubRef = value?.let { java.lang.ref.WeakReference(it) } }
         @Volatile private var wanted = false
         @Volatile private var running = false
 

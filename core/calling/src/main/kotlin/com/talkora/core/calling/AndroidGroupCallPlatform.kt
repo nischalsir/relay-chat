@@ -85,7 +85,7 @@ internal class AndroidGroupCallPlatform(private val context: Context) : GroupCal
             }
             .build()
         notifications.cancel(RINGING)
-        CallService.show(context, notification, false, ringing = false)
+        CallService.show(context, notification, withVideo = call.cameraOn, ringing = false)
     }
 
     override fun clear() {
@@ -112,7 +112,8 @@ internal class AndroidGroupCallPlatform(private val context: Context) : GroupCal
     )
 
     private companion object {
-        const val RINGING = 4103
+        // Distinct from UploadService.ID / StoryUploads.PROGRESS_ID (4103) and CallService.ID (4102).
+        const val RINGING = 4105
         const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         const val INTERNAL_LAUNCHER = "com.talkora.app.InternalLauncher"
     }

@@ -50,6 +50,7 @@ internal class LiveLocationHub(
 
     private val shares = MutableStateFlow(emptyList<Share>())
     private val lock = Mutex()
+    private var cachedStore: Pair<String, SecureStore>? = null
 
     override val sharing: StateFlow<Set<MessageId>> =
         shares.map { list -> list.mapTo(mutableSetOf()) { MessageId(it.message) } }.stateIn(scope, SharingStarted.Eagerly, emptySet())
@@ -58,11 +59,29 @@ internal class LiveLocationHub(
     val endsAt: Long? get() = shares.value.maxOfOrNull { it.until }
 
     /** This account's shares, after a start or an account switch. */
-    fun reload() {
+    suspend fun reload() {
         val now = System.currentTimeMillis()
+        val secure = secureStore()
+        // One-time migration from legacy plaintext SharedPreferences to Keystore-backed SecureStore.
+        val legacyPrefs = context.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
+        val legacyRaw = legacyPrefs.getString(KEY, null)
+        if (legacyRaw != null) {
+            if (secure.get(KEY) == null) secure.put(KEY, legacyRaw)
+            legacyPrefs.edit().remove(KEY).apply()
+        }
         shares.value = runCatching {
-            prefs().getString(KEY, null)?.let { Json.decodeFromString(ListSerializer(Share.serializer()), it) }
+            secure.get(KEY)?.let { Json.decodeFromString(ListSerializer(Share.serializer()), it) }
         }.getOrNull().orEmpty().filter { it.until > now }
+    }
+
+    /** Part of signing out: stops active sharing locally and wipes stored live keys. */
+    suspend fun clear() {
+        lock.withLock {
+            shares.value = emptyList()
+            secureStore().clear()
+            context.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit().clear().apply()
+        }
+        LiveLocationService.stop(context)
     }
 
     override suspend fun start(id: ConversationId, place: Place, minutes: Int, replyTo: MessageId?): AppResult<MessageId> {
@@ -83,7 +102,12 @@ internal class LiveLocationHub(
             shares.value = shares.value + Share(message, id.value, key, until.toEpochMilli())
             save()
         }
-        runCatching { remote.liveMove(message, LiveSeal.seal(key, message, place, System.currentTimeMillis())) }
+        try {
+            remote.liveMove(message, LiveSeal.seal(key, message, place, System.currentTimeMillis()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
         LiveLocationService.start(context)
         return sent
     }
@@ -135,7 +159,13 @@ internal class LiveLocationHub(
         launch { engine.liveHints.filter { it == id.value }.collect { poke.trySend(Unit) } }
         val keys = HashMap<String, String>()
         while (true) {
-            val rows = runCatching { remote.livePositions(id.value) }.getOrNull()
+            val rows = try {
+                remote.livePositions(id.value)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
             var anyLive = false
             if (rows != null) {
                 val now = Instant.now()
@@ -160,14 +190,22 @@ internal class LiveLocationHub(
     }
 
     /** The key inside a live location message, once this phone has opened it. */
-    private suspend fun keyOf(message: String): String? = runCatching {
+    private suspend fun keyOf(message: String): String? = try {
         dao.message(message)?.media?.let { Json.parseToJsonElement(it).jsonObject["live_key"]?.jsonPrimitive?.contentOrNull }
-    }.getOrNull()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
-    private fun prefs() = context.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
+    private fun secureStore(): SecureStore {
+        val name = "${prefsName()}_secure"
+        cachedStore?.takeIf { it.first == name }?.let { return it.second }
+        return KeystoreSecureStore(context, name).also { cachedStore = name to it }
+    }
 
-    private fun save() {
-        prefs().edit().putString(KEY, Json.encodeToString(ListSerializer(Share.serializer()), shares.value)).apply()
+    private suspend fun save() {
+        secureStore().put(KEY, Json.encodeToString(ListSerializer(Share.serializer()), shares.value))
     }
 
     companion object {

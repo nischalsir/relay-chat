@@ -8,6 +8,7 @@ import com.talkora.core.contracts.SafetyNumbers
 import com.talkora.core.contracts.SafetyState
 import com.talkora.core.contracts.UserId
 import com.talkora.core.data.attempt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,7 +85,12 @@ internal class SafetyNumberService(
 
     override suspend fun check(user: UserId) {
         val me = signedIn() ?: return
-        runCatching { current(me, user.value) }
+        try {
+            current(me, user.value)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     override suspend fun setVerified(user: UserId, verified: Boolean): AppResult<Unit> {

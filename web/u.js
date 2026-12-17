@@ -19,15 +19,14 @@
   const safeDecode = (v) => {
     try { return decodeURIComponent(v); } catch { return v; }
   };
-  const raw = safeDecode(parts[1] || params.get('u') || '').replace(/^@/, '').toLowerCase();
+  const raw = safeDecode(parts[1] || params.get('u') || '').trim().replace(/^@/, '').toLowerCase();
   const name = /^[a-z0-9_]{3,20}$/.test(raw) ? raw : null;
-  const rawRef = (params.get('ref') || '').replace(/^@/, '').toLowerCase();
+  const rawRef = (params.get('ref') || '').trim().replace(/^@/, '').toLowerCase();
   // Only honor ?ref= when it matches the profile card owner (prevents spoofing another user's card with an attacker's ref).
   const ref = /^[a-z0-9_]{3,20}$/.test(rawRef) && rawRef === name ? rawRef : null;
   const link = name ? `${SITE}/u/${name}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}` : SITE;
 
   const stage = $('stage');
-  const status = $('status');
   const openBtn = $('openBtn');
   const copyBtn = $('copyBtn');
   const retryBtn = $('retryBtn');
@@ -51,8 +50,8 @@
   const linkLabel = (url) => url.replace(/^https:\/\//, '');
 
   function initials(full) {
-    const words = full.trim().split(/\s+/).filter(Boolean).slice(0, 2);
-    return words.map((w) => w[0].toUpperCase()).join('') || 'R';
+    const words = String(full || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+    return words.map((w) => ([...w][0] || '').toUpperCase()).join('') || 'R';
   }
 
   function tick() {
@@ -465,12 +464,14 @@
 
   // ---- Page states ----
   function showInvite(lead) {
+    activeCardEl = null;
     stage.replaceChildren();
     stage.hidden = true;
     if (lead) $('lead').textContent = lead;
   }
 
   function showError() {
+    activeCardEl = null;
     stage.hidden = false;
     stage.replaceChildren(h('p', 'status error', "Couldn't load this card. Check your connection and try again."));
     retryBtn.hidden = false;
@@ -490,26 +491,29 @@
       }
       if (!response.ok) return showError();
       const card = await response.json();
-      if (!card || !card.qr || !Array.isArray(card.qr.rows)) return showError();
+      if (!card || typeof card.username !== 'string' || typeof card.displayName !== 'string' || !card.qr || !Array.isArray(card.qr.rows)) return showError();
+      renderCard(card);
       document.title = `${card.displayName} (@${card.username}) on Relay`;
       $('handle').textContent = card.displayName;
       $('lead').textContent = ref
         ? `@${card.username} invited you — join Relay and you both automatically get 50 ★ bonus Stars!`
         : `@${card.username} · Scan the card in Relay or tap below to add them.`;
-      renderCard(card);
     } catch {
       showError();
     }
   }
 
+  let copyTimer = null;
   copyBtn.addEventListener('click', async () => {
+    clearTimeout(copyTimer);
     try {
       await navigator.clipboard.writeText(link);
       copyBtn.textContent = 'Copied';
+      copyTimer = setTimeout(() => (copyBtn.textContent = 'Copy link'), 1800);
     } catch {
       copyBtn.textContent = link;
+      copyTimer = setTimeout(() => (copyBtn.textContent = 'Copy link'), 6000);
     }
-    setTimeout(() => (copyBtn.textContent = 'Copy link'), 1800);
   });
   retryBtn.addEventListener('click', load);
 

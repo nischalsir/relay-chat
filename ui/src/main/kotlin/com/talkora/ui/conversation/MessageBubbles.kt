@@ -853,7 +853,7 @@ private fun BubbleMeta(message: Message, color: Color, darkBubble: Boolean) {
 /** The time sits at the end of the last line when it fits there, and below it when not. */
 @Composable
 private fun TextWithMeta(text: AnnotatedString, color: Color, maxLines: Int = Int.MAX_VALUE, meta: @Composable () -> Unit) {
-    val last = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val last = remember(text, maxLines) { arrayOfNulls<TextLayoutResult>(1) }
     Layout(
         content = {
             Text(
@@ -867,7 +867,9 @@ private fun TextWithMeta(text: AnnotatedString, color: Color, maxLines: Int = In
         val stamp = measurables[1].measure(Constraints())
         val gap = 8.dp.roundToPx()
         val layout = last[0]
-        val lastLine = layout?.let { (it.getLineRight(it.lineCount - 1) - it.getLineLeft(it.lineCount - 1)).toInt() } ?: words.width
+        val lastLine = layout?.takeIf { it.lineCount > 0 }
+            ?.let { (it.getLineRight(it.lineCount - 1) - it.getLineLeft(it.lineCount - 1)).toInt() }
+            ?: words.width
         val inline = lastLine + gap + stamp.width <= constraints.maxWidth
         val width = (if (inline) maxOf(words.width, lastLine + gap + stamp.width) else maxOf(words.width, stamp.width))
             .coerceIn(constraints.minWidth, constraints.maxWidth)

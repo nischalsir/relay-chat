@@ -12,9 +12,9 @@ export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     if (req.method !== 'POST') return fail(405, 'method_not_allowed')
     if (!ctx.userClaims?.id) return fail(401, 'not_signed_in')
-    const { data, error } = await ctx.supabase.rpc('get_live_call')
+    const { data, error } = await ctx.supabase.rpc('has_live_call')
     if (error) return fail(500, 'call_check_failed')
-    if (!data || data.length === 0) return fail(403, 'not_allowed')
+    if (data !== true) return fail(403, 'not_allowed')
 
     const { error: rateError } = await ctx.supabase.rpc('check_turn_rate')
     if (rateError) {
@@ -30,13 +30,16 @@ export default {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ ttl: LIFETIME_SECONDS }),
+      signal: AbortSignal.timeout(10_000),
     }).catch(() => null)
     if (!response?.ok) {
       console.error('turn', response?.status ?? 'network')
       await response?.body?.cancel().catch(() => {})
       return Response.json({ relay: false, iceServers: STUN })
     }
-    const { iceServers } = await response.json()
-    return Response.json({ relay: true, iceServers: usable(iceServers) })
+    const payload = await response.json().catch(() => null) as { iceServers?: unknown } | null
+    const servers = payload?.iceServers ? usable(payload.iceServers as Parameters<typeof usable>[0]) : []
+    if (servers.length === 0) return Response.json({ relay: false, iceServers: STUN })
+    return Response.json({ relay: true, iceServers: servers })
   }),
 }

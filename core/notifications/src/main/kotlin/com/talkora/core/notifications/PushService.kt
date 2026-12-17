@@ -66,7 +66,13 @@ internal class PushHandler @Inject constructor(
                     (!hidden || AppLockState.chatsOpen.value)
                 if (conversation.isNotBlank() && visibleAndUnlocked && openChat.id.value?.value == conversation) return@coroutineScope
                 val request = data["request"] == "true"
-                val showPreview = runCatching { withTimeoutOrNull(1_500) { settings.observe().first().showPreview } }.getOrNull() ?: true
+                val showPreview = try {
+                    withTimeoutOrNull(1_500) { settings.observe().first().showPreview }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: true
                 // Encrypted: the push carries nothing readable, so the phone opens the message first (only if previews are allowed).
                 val opened = if (data["type"] == "encrypted" && !request && !hidden && showPreview) sync.opened(data["messageId"].orEmpty()) else null
                 notifications.add(
@@ -103,7 +109,13 @@ internal class PushHandler @Inject constructor(
             "read" -> notifications.clear(conversation)
             "friend" -> {
                 sync.nudge()
-                val allowSocial = runCatching { withTimeoutOrNull(1_500) { settings.observe().first().socialNotifications } }.getOrNull() ?: true
+                val allowSocial = try {
+                    withTimeoutOrNull(1_500) { settings.observe().first().socialNotifications }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: true
                 if (!allowSocial) return
                 notifications.friend(
                     senderId = data["senderId"].orEmpty(),
@@ -116,7 +128,13 @@ internal class PushHandler @Inject constructor(
             "alert" -> {
                 sync.nudge()
                 val category = data["category"].orEmpty()
-                val prefs = runCatching { withTimeoutOrNull(1_500) { settings.observe().first() } }.getOrNull()
+                val prefs = try {
+                    withTimeoutOrNull(1_500) { settings.observe().first() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 val allowed = when (category) {
                     "wallet" -> prefs?.walletNotifications ?: true
                     "social" -> prefs?.socialNotifications ?: true

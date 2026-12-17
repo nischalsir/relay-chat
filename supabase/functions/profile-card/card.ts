@@ -35,5 +35,4 @@ export const corsHeaders = {
   'access-control-allow-origin': SITE,
   'access-control-allow-methods': 'GET, OPTIONS',
   'access-control-max-age': '86400',
-  vary: 'origin',
 }

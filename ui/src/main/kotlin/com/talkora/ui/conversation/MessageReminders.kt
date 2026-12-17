@@ -127,12 +127,13 @@ object MessageReminders {
         if (userId != null && userId != active) return
         val reminders = load(context, active)
         val r = reminders.firstOrNull { it.id == id } ?: return
-        save(context, active, reminders - r)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            // Keep the reminder saved rather than silently dropping it when notification permission is denied.
             return
         }
+        save(context, active, reminders - r)
         val locked = isChatLocked(context, r.conversation)
         val notifTitle = if (locked) "Message reminder" else "Reminder: ${r.title}"
         val notifText = if (locked) "You have a reminder in a locked chat." else r.preview

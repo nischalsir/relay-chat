@@ -69,51 +69,67 @@ class GiftPlaybackViewModel @Inject constructor(
     /** Gifts being checked, waiting or playing, so two triggers at once never play one gift twice. */
     private val busy = HashSet<String>()
 
-    /**
-     * Gifts from before this version reached the phone never play by themselves, so updating doesn't replay a whole
-     * history. It reaches back three days, so gifts that came shortly before the update still play once.
-     */
-    private val since: Instant = run {
-        val saved = prefs.getLong(KEY_SINCE, 0L)
-        if (saved > 0L) {
+    /** Current signed-in user id so local view tracking never bleeds across accounts. */
+    @Volatile private var activeAccount: String? = null
+
+    private fun scoped(base: String, account: String?): String =
+        if (account.isNullOrBlank()) base else "${base}_$account"
+
+    private fun sinceFor(account: String?): Instant {
+        val key = scoped(KEY_SINCE, account)
+        val saved = prefs.getLong(key, 0L)
+        return if (saved > 0L) {
             Instant.ofEpochMilli(saved)
         } else {
-            Instant.now().minus(Duration.ofDays(3)).also { prefs.edit().putLong(KEY_SINCE, it.toEpochMilli()).apply() }
+            Instant.now().minus(Duration.ofDays(3)).also { prefs.edit().putLong(key, it.toEpochMilli()).apply() }
         }
     }
 
-    init {
-        // Views saved while offline go to the server now.
-        viewModelScope.launch { flushUnsynced() }
+    fun bindAccount(account: String?) {
+        if (activeAccount == account) return
+        activeAccount = account
+        GiftChecks.clear()
+        synchronized(busy) { busy.clear() }
+        viewModelScope.launch {
+            lock.withLock {
+                queue.clear()
+                _current.value = null
+            }
+            if (!account.isNullOrBlank()) flushUnsynced(account)
+        }
     }
 
-    private fun seenHere(): Set<String> = prefs.getStringSet(KEY_SEEN, emptySet()) ?: emptySet()
+    private fun seenHere(account: String?): Set<String> =
+        prefs.getStringSet(scoped(KEY_SEEN, account), emptySet()) ?: emptySet()
 
-    private fun addSeen(txIds: Collection<String>) {
+    private fun addSeen(account: String?, txIds: Collection<String>) {
         if (txIds.isEmpty()) return
-        val seen = (seenHere() + txIds).toList()
+        val seen = (seenHere(account) + txIds).toList()
         // This phone keeps the newest few hundred; the server keeps them all.
-        prefs.edit().putStringSet(KEY_SEEN, seen.takeLast(MAX_LOCAL).toSet()).apply()
+        prefs.edit().putStringSet(scoped(KEY_SEEN, account), seen.takeLast(MAX_LOCAL).toSet()).apply()
     }
 
-    private fun rememberWatched(txId: String, messageId: String?) {
-        addSeen(listOf(txId))
-        val unsynced = (prefs.getStringSet(KEY_UNSYNCED, emptySet()) ?: emptySet()) + "$txId|${messageId.orEmpty()}"
-        prefs.edit().putStringSet(KEY_UNSYNCED, unsynced).apply()
+    private fun rememberWatched(account: String?, txId: String, messageId: String?) {
+        addSeen(account, listOf(txId))
+        val key = scoped(KEY_UNSYNCED, account)
+        val unsynced = (prefs.getStringSet(key, emptySet()) ?: emptySet()) + "$txId|${messageId.orEmpty()}"
+        prefs.edit().putStringSet(key, unsynced).apply()
     }
 
-    private suspend fun flushUnsynced() {
-        val pending = (prefs.getStringSet(KEY_UNSYNCED, emptySet()) ?: emptySet()).toList()
+    private suspend fun flushUnsynced(account: String? = activeAccount) {
+        val key = scoped(KEY_UNSYNCED, account)
+        val pending = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toList()
         if (pending.isEmpty()) return
         val done = mutableSetOf<String>()
         for (entry in pending) {
+            if (activeAccount != account) return
             val tx = entry.substringBefore('|')
             val msg = entry.substringAfter('|', "").ifEmpty { null }
             if (wallet.markGiftViewed(tx, msg) is AppResult.Success) done.add(entry)
         }
         if (done.isNotEmpty()) {
-            val left = (prefs.getStringSet(KEY_UNSYNCED, emptySet()) ?: emptySet()) - done
-            prefs.edit().putStringSet(KEY_UNSYNCED, left).apply()
+            val left = (prefs.getStringSet(key, emptySet()) ?: emptySet()) - done
+            prefs.edit().putStringSet(key, left).apply()
         }
     }
 
@@ -133,9 +149,11 @@ class GiftPlaybackViewModel @Inject constructor(
 
     /** The messages in the chat now, newest first as the chat holds them. Queues gifts this person hasn't watched. */
     fun consider(messages: List<Message>, peerName: String, inGroup: Boolean, me: String?) {
-        val seen = seenHere()
+        bindAccount(me)
+        val seen = seenHere(me)
+        val cutoff = sinceFor(me)
         val candidates = messages.asSequence()
-            .filter { !it.fromMe && !it.sentAt.isBefore(since) }
+            .filter { !it.fromMe && !it.sentAt.isBefore(cutoff) }
             .mapNotNull { m ->
                 val text = (m.content as? MessageContent.Text)?.text ?: return@mapNotNull null
                 val gift = RelayGiftMessage.parse(MessageEffect.strip(text)) ?: return@mapNotNull null
@@ -160,7 +178,7 @@ class GiftPlaybackViewModel @Inject constructor(
                 return@launch
             }
             // Watched on another of my devices: remember that here too.
-            addSeen(watched)
+            addSeen(me, watched)
             val toPlay = fresh
                 .filter { (_, g) -> g.txId in confirmed && g.txId !in watched }
                 .sortedBy { it.first.sentAt }
@@ -192,8 +210,9 @@ class GiftPlaybackViewModel @Inject constructor(
                 _current.value = queue.removeFirstOrNull()
             }
             if (show.record && show.gift.txId.isNotBlank()) {
-                rememberWatched(show.gift.txId, show.messageId)
-                flushUnsynced()
+                val account = activeAccount
+                rememberWatched(account, show.gift.txId, show.messageId)
+                flushUnsynced(account)
             }
             // Free the gift only once its view is saved here, so a new look at the chat can't queue it again.
             val stillQueued = lock.withLock { _current.value?.gift?.txId == show.gift.txId || queue.any { it.gift.txId == show.gift.txId } }
@@ -235,7 +254,9 @@ internal fun GiftEffectPlayer(
     }
     val current by vm.current.collectAsStateWithLifecycle()
     val show = current ?: return
-    GiftShowcase(gift = show.gift, senderLabel = show.senderLabel, key = show.key, toLabel = show.toLabel) {
-        vm.finished(show)
+    androidx.compose.runtime.key(show.key) {
+        GiftShowcase(gift = show.gift, senderLabel = show.senderLabel, key = show.key, toLabel = show.toLabel) {
+            vm.finished(show)
+        }
     }
 }

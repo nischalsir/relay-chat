@@ -144,13 +144,6 @@ internal class GroupCallController(
         }
         scope.launch(thread) { audio.interrupted.collect { active?.let(::applyMic) } }
         scope.launch(thread) {
-            platform.visible.distinctUntilChanged().collect { visible ->
-                val state = _current.value ?: return@collect
-                if (!visible && state.phase == GroupCallPhase.RINGING) platform.showRinging(state)
-                if (visible && state.phase == GroupCallPhase.RINGING) platform.clear()
-            }
-        }
-        scope.launch(thread) {
             _current.collect { com.talkora.core.contracts.AppWindow.inGroupCall.value = it != null && it.phase != GroupCallPhase.ENDED }
         }
     }
@@ -282,6 +275,7 @@ internal class GroupCallController(
         // A picture is watched at arm's length, so the sound comes out of the speaker.
         if (filming && _current.value?.audioRoute == AudioRoute.EARPIECE) audio.select(AudioRoute.SPEAKER)
         change(call) { it.copy(cameraOn = filming, frontCamera = camera.front) }
+        showOngoing(call)
     }
 
     /** On the call's thread, so only one is ever made. */
@@ -330,6 +324,21 @@ internal class GroupCallController(
         audio.ring()
         put(call, card.title, card.startedBy, GroupCallPhase.RINGING)
         reflect(call, card, my)
+        call.scope.launch {
+            // Subscribe per ringing call so an app already in the background receives visible=false immediately.
+            var showedRinging = false
+            platform.visible.distinctUntilChanged().collect { visible ->
+                val state = _current.value
+                if (state?.id != call.id || state.phase != GroupCallPhase.RINGING) return@collect
+                if (!visible) {
+                    platform.showRinging(state)
+                    showedRinging = true
+                } else if (showedRinging) {
+                    platform.clear()
+                    showedRinging = false
+                }
+            }
+        }
         call.watching = call.scope.launch { watch(call) }
         call.scope.launch {
             // Nobody answered: the server marks it missed and sends the missed-call notice.
@@ -394,7 +403,9 @@ internal class GroupCallController(
             is AppResult.Failure -> {
                 // Offline: the connections themselves decide.
                 if (result.error == AppError.Offline) return
-                if (result.error == AppError.NotFound) finish(call, reason = "The call ended", tell = false, show = call.joined)
+                if (result.error == AppError.NotFound || result.error == AppError.PermissionDenied) {
+                    finish(call, reason = "The call ended", tell = false, show = call.joined)
+                }
             }
             is AppResult.Success -> {
                 val card = result.value

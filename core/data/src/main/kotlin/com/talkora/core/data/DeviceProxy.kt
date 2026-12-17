@@ -32,7 +32,7 @@ internal object ProxyRoute : ProxySelector() {
     @Volatile var current: ProxyConfig = ProxyConfig()
         private set
 
-    /** A proxy being checked: its sign-in is answered while the check runs. */
+    /** A proxy being checked: scoped strictly to the check's host to avoid leaking credentials to unrelated requests. */
     @Volatile var checking: ProxyConfig? = null
 
     @Volatile private var loaded = false
@@ -45,36 +45,54 @@ internal object ProxyRoute : ProxySelector() {
         setDefault(this)
         Authenticator.setDefault(object : Authenticator() {
             override fun getPasswordAuthentication(): PasswordAuthentication? {
-                val config = checking ?: current
-                if (config.username.isBlank()) return null
-                val forProxy = requestorType == Authenticator.RequestorType.PROXY ||
-                    requestingProtocol?.startsWith("SOCKS", ignoreCase = true) == true ||
-                    requestingHost.equals(config.host, ignoreCase = true)
-                return if (forProxy) PasswordAuthentication(config.username, config.password.toCharArray()) else null
+                val active = checking?.takeIf { requestingHost.equals(it.host.trim(), ignoreCase = true) } ?: current
+                if (active.username.isBlank()) return null
+                val forProxy = (requestorType == Authenticator.RequestorType.PROXY ||
+                    requestingProtocol?.startsWith("SOCKS", ignoreCase = true) == true) &&
+                    (active.host.isBlank() || requestingHost.equals(active.host.trim(), ignoreCase = true))
+                return if (forProxy) PasswordAuthentication(active.username, active.password.toCharArray()) else null
             }
         })
     }
 
     fun read(context: Context): ProxyConfig {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val secure = KeystoreSecureStore(context, "${PREFS}_secure")
+        // One-time migration of legacy plaintext proxy credentials to Keystore-backed SecureStore.
+        val legacyUser = p.getString("username", null)
+        val legacyPass = p.getString("password", null)
+        val (user, pass) = kotlinx.coroutines.runBlocking {
+            if (!legacyUser.isNullOrEmpty() || !legacyPass.isNullOrEmpty()) {
+                if (!legacyUser.isNullOrEmpty() && secure.get("username") == null) secure.put("username", legacyUser)
+                if (!legacyPass.isNullOrEmpty() && secure.get("password") == null) secure.put("password", legacyPass)
+                p.edit().remove("username").remove("password").apply()
+            }
+            secure.get("username").orEmpty() to secure.get("password").orEmpty()
+        }
         return ProxyConfig(
             on = p.getBoolean("on", false),
             type = runCatching { ProxyType.valueOf(p.getString("type", null) ?: "") }.getOrDefault(ProxyType.SOCKS5),
             host = p.getString("host", "").orEmpty(),
             port = p.getInt("port", 1080),
-            username = p.getString("username", "").orEmpty(),
-            password = p.getString("password", "").orEmpty(),
+            username = user,
+            password = pass,
         )
     }
 
     fun write(context: Context, config: ProxyConfig) {
+        val secure = KeystoreSecureStore(context, "${PREFS}_secure")
+        kotlinx.coroutines.runBlocking {
+            secure.clear()
+            if (config.username.isNotEmpty()) secure.put("username", config.username)
+            if (config.password.isNotEmpty()) secure.put("password", config.password)
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("on", config.on)
             .putString("type", config.type.name)
             .putString("host", config.host.trim())
             .putInt("port", config.port)
-            .putString("username", config.username)
-            .putString("password", config.password)
+            .remove("username")
+            .remove("password")
             .commit()
         current = config
     }

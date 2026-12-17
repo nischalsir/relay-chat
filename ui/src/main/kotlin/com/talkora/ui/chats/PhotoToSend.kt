@@ -123,7 +123,13 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onOpen: (ConversationI
     }
     taken?.let { item ->
         SendToChats(
-            chats = chats.filter { it.otherAccepted && it.accepted && it.otherUser?.isRelay != true },
+            chats = chats.filter {
+                it.otherAccepted &&
+                    it.accepted &&
+                    it.otherUser?.isRelay != true &&
+                    (it.channel == null || it.channel?.admin == true) &&
+                    it.group?.left != true
+            },
             video = item.kind == MessageKind.VIDEO,
             onBack = { taken = null },
             onSend = { picked, caption ->
@@ -134,8 +140,8 @@ fun rememberPhotoToSend(chats: List<ConversationSummary>, onOpen: (ConversationI
                     } else if (sent > 1) {
                         Toast.makeText(context, "Sent to $sent chats", Toast.LENGTH_SHORT).show()
                     }
+                    if (picked.size == 1 && sent > 0) onOpen(picked.single())
                 }
-                if (picked.size == 1) onOpen(picked.single())
             },
         )
     }

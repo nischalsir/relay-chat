@@ -90,6 +90,7 @@ fun GroupCallOverlay(
     onSwitchCamera: () -> Unit,
 ) {
     val ringing = call.phase == GroupCallPhase.RINGING
+    LightStatusIcons()
     BackHandler(enabled = !ringing) { onMinimize() }
     // Touches stop here, so the chats underneath can't be pressed by mistake.
     Box(Modifier.fillMaxSize().background(GPage).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {

@@ -10,15 +10,16 @@ type Amr = { method: string; timestamp: number }
 const fail = (status: number, error: string) => Response.json({ error }, { status })
 
 async function purgeFolder(
-  admin: { storage: { from: (bucket: string) => { list: (p: string, o?: { limit?: number }) => Promise<{ data: Array<{ name: string; id: string | null }> | null; error: unknown }>; remove: (paths: string[]) => Promise<{ error: unknown }> } } },
+  admin: { storage: { from: (bucket: string) => { list: (p: string, o?: { limit?: number; offset?: number }) => Promise<{ data: Array<{ name: string; id: string | null }> | null; error: unknown }>; remove: (paths: string[]) => Promise<{ error: unknown }> } } },
   bucket: string,
   prefix: string,
   depth = 0,
 ): Promise<boolean> {
-  if (depth > 4) return true
+  if (depth > 4) return false
   const seen = new Set<string>()
+  let offset = 0
   for (let rounds = 0; rounds < 50; rounds++) {
-    const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 100 })
+    const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 100, offset })
     if (error) return false
     if (!data || data.length === 0) return true
     const files: string[] = []
@@ -33,11 +34,18 @@ async function purgeFolder(
     for (const sub of folders) {
       if (!(await purgeFolder(admin, bucket, sub, depth + 1))) return false
     }
-    if (files.length === 0) return true
-    const { error: removeError } = await admin.storage.from(bucket).remove(files)
-    if (removeError) return false
+    if (files.length > 0) {
+      const { error: removeError } = await admin.storage.from(bucket).remove(files)
+      if (removeError) return false
+      // Removed files shift remaining items down; restart from offset 0 when files were deleted.
+      offset = 0
+    } else if (data.length < 100) {
+      return true
+    } else {
+      offset += data.length
+    }
   }
-  return true
+  return false
 }
 
 export default {
@@ -47,8 +55,12 @@ export default {
     if (!id) return fail(401, 'not_signed_in')
 
     const amr = (ctx.jwtClaims?.amr ?? []) as Amr[]
-    const newest = Math.max(0, ...amr.filter((a) => INTERACTIVE_METHODS.has(a?.method)).map((a) => a.timestamp))
-    if (Date.now() / 1000 - newest > RECENT_SECONDS) return fail(403, 'requires_recent_login')
+    const timestamps = amr
+      .filter((a) => INTERACTIVE_METHODS.has(a?.method) && typeof a?.timestamp === 'number' && Number.isFinite(a.timestamp))
+      .map((a) => a.timestamp)
+    const newest = timestamps.length > 0 ? Math.max(...timestamps) : 0
+    const age = Date.now() / 1000 - newest
+    if (!(age >= 0 && age <= RECENT_SECONDS)) return fail(403, 'requires_recent_login')
 
     // The session may already be revoked while its token is still valid.
     const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer /i, '')
@@ -56,15 +68,22 @@ export default {
     const { data: live, error: liveError } = await admin.auth.getUser(token)
     if (liveError || live.user?.id !== id) return fail(401, 'not_signed_in')
 
-    for (const bucket of USER_BUCKETS) {
-      const ok = await purgeFolder(admin, bucket, id)
-      if (!ok && bucket === 'avatars') return fail(500, 'storage_failed')
-    }
-
-    const { error: signOutError } = await admin.auth.admin.signOut(token, 'global')
-    if (signOutError) return fail(500, 'sign_out_failed')
+    // Delete the auth user first so transient failures never leave an active account with destroyed files.
     const { error: deleteError } = await admin.auth.admin.deleteUser(id)
     if (deleteError) return fail(500, 'delete_failed')
-    return Response.json({ ok: true })
+    await admin.auth.admin.signOut(token, 'global').catch(() => {})
+
+    // Purge all user-owned storage buckets (including sensitive receipts), retrying once per bucket on error.
+    let allClean = true
+    for (const bucket of USER_BUCKETS) {
+      let ok = await purgeFolder(admin, bucket, id)
+      if (!ok) ok = await purgeFolder(admin, bucket, id)
+      if (!ok) {
+        allClean = false
+        console.error('delete-account: storage purge failed', { bucket, userId: id })
+      }
+    }
+
+    return Response.json({ ok: true, storageClean: allClean })
   }),
 }
