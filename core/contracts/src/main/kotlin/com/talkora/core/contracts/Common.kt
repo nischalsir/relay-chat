@@ -53,6 +53,11 @@ value class CallId(val value: String)
 @JvmInline
 value class MediaRef(val path: String)
 
+/** The server's photo for an account deleted less than 15 days ago: drawn as a blank person, like Instagram. */
+const val DELETED_ACCOUNT_PHOTO = "relay:deactivated"
+
+val MediaRef.isDeletedAccount: Boolean get() = path == DELETED_ACCOUNT_PHOTO
+
 /** Where a notification tap should land. */
 sealed interface StartTarget {
     data class Conversation(val id: ConversationId, val message: MessageId?) : StartTarget

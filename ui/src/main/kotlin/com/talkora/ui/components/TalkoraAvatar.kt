@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.isDeletedAccount
+import androidx.compose.ui.semantics.contentDescription
 import com.talkora.ui.theme.TalkoraTheme
 import kotlin.math.abs
 
@@ -63,11 +65,15 @@ fun TalkoraAvatar(
         with(density) { (size * 0.36f).coerceIn(10.dp, 34.dp).toSp() }
     }
     // Relay's own account always shows the app's logo, which ships with the app.
+    val deleted = localUri == null && photo?.isDeletedAccount == true
     val model: Any? = localUri?.takeIf { it != Uri.EMPTY }
-        ?: if (photo?.path?.contains(com.talkora.core.contracts.RELAY_USER_ID + "/") == true) com.talkora.ui.R.drawable.relay_logo else photo
+        ?: if (photo?.path?.contains(com.talkora.core.contracts.RELAY_USER_ID + "/") == true) com.talkora.ui.R.drawable.relay_logo
+        else photo?.takeUnless { deleted }
 
     Box(modifier = modifier.size(size)) {
-        Box(
+        if (deleted) {
+            BlankPerson(Modifier.fillMaxSize().clip(CircleShape).then(ring), name)
+        } else Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
@@ -113,6 +119,20 @@ fun TalkoraAvatar(
                 )
             }
         }
+    }
+}
+
+/** A deleted account: a white head and shoulders on light grey, like Instagram's blank profile photo. */
+@Composable
+private fun BlankPerson(modifier: Modifier, name: String) {
+    androidx.compose.foundation.Canvas(
+        modifier.background(Color(0xFFDBDBDB)).clearAndSetSemantics {
+            contentDescription = "$name avatar"
+        },
+    ) {
+        val w = size.width
+        drawCircle(Color.White, radius = w * 0.2f, center = androidx.compose.ui.geometry.Offset(w / 2f, w * 0.38f))
+        drawCircle(Color.White, radius = w * 0.36f, center = androidx.compose.ui.geometry.Offset(w / 2f, w * 1.02f))
     }
 }
 

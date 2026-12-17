@@ -50,6 +50,7 @@ update public.profiles set username = 'deact_three', display_name = 'Chet' where
 select set_config('relay.badge', '', true);
 insert into private.friends (a, b) values (least(pg_temp.u('1'), pg_temp.u('2')), greatest(pg_temp.u('1'), pg_temp.u('2')));
 insert into private.devices (fid, user_id) values ('fid-for-d1-phone', pg_temp.u('1'));
+insert into private.last_seen (user_id, at, online_until) values (pg_temp.u('1'), now(), now() + interval '2 minutes');
 
 create temp table original as select * from public.profiles where id = pg_temp.u('1');
 grant select on original to public;
@@ -60,13 +61,14 @@ select lives_ok($$ select private.deactivate(pg_temp.u('1')) $$, 'the server can
 select results_eq(
   $$ select display_name, avatar_path, bio, cover_path, social_links, profile_song, name_style, verified_at, verified_until, card_public
        from public.profiles where id = pg_temp.u('1') $$,
-  $$ values ('deact_one'::text, null::text, ''::text, null::text, '[]'::jsonb, null::jsonb, null::text, null::timestamptz, null::timestamptz, false) $$,
+  $$ values ('deact_one'::text, 'relay:deactivated'::text, ''::text, null::text, '[]'::jsonb, null::jsonb, null::text, null::timestamptz, null::timestamptz, false) $$,
   'deactivate masks the profile');
 select is((select username from public.profiles where id = pg_temp.u('1')), 'deact_one', 'the username stays');
 
 select ok((select purge_at between now() + interval '15 days' - interval '1 minute' and now() + interval '15 days'
              from private.deactivations where user_id = pg_temp.u('1')), 'deactivate sets purge 15 days out');
 select is((select count(*)::int from private.devices where user_id = pg_temp.u('1')), 0, 'deactivate removes push devices');
+select is_empty($$ select 1 from private.last_seen where user_id = pg_temp.u('1') $$, 'deactivate clears the online status');
 select isnt_empty($$ select 1 from realtime.messages where topic = 'user:' || pg_temp.u('2') and event = 'friends' $$,
   'friends are told to refresh');
 
@@ -137,13 +139,12 @@ select private.deactivate(pg_temp.u('1'));
 select pg_temp.act_as('2');
 select is_empty($$ select 1 from search_users('deact_o') $$, 'search hides deactivated');
 select is_empty($$ select 1 from match_contacts(array[repeat('a', 64)]) $$, 'contacts hide deactivated');
-select throws_ok($$ select open_direct_conversation(pg_temp.u('1')) $$, 'P0001', 'account_deactivated', 'no new chat');
-select throws_ok($$ select send_message(gen_random_uuid(), (select id from dm), 'hi') $$, 'P0001', 'account_deactivated',
-  'no message');
-select throws_ok($$ select send_text(gen_random_uuid(), (select id from dm), 'hi', null, null) $$, 'P0001', 'account_deactivated',
-  'no text');
-select throws_ok($$ select send_encrypted(gen_random_uuid(), (select id from dm), 1, '[]'::jsonb, null, false, null) $$,
-  'P0001', 'account_deactivated', 'no encrypted message');
+select lives_ok($$ select open_direct_conversation(pg_temp.u('1')) $$, 'the chat still opens');
+select lives_ok($$ select send_message(gen_random_uuid(), (select id from dm), 'hi') $$, 'a message still sends');
+select lives_ok($$ select send_text(gen_random_uuid(), (select id from dm), 'hi', null, null) $$, 'a text still sends');
+select pg_temp.act_as('1');
+select throws_ok($$ select * from get_inbox_v2() $$, 'P0001', 'account_deactivated', 'but the deleted account cannot fetch it');
+select pg_temp.act_as('2');
 select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('1'), false, 'phone-b') $$, 'P0001', 'account_deactivated',
   'no call');
 select throws_ok($$ select send_star_gift_v2(pg_temp.u('1'), 'rose', 1, (select id from dm), null, gen_random_uuid()) $$,
@@ -152,16 +153,18 @@ select pg_temp.act_as('3');
 select throws_ok($$ select add_friend(pg_temp.u('1')) $$, 'P0001', 'account_deactivated', 'no friend request');
 select throws_ok($$ select claim_username('deact_one') $$, 'P0001', 'username_taken', 'the username stays reserved');
 select pg_temp.as_admin();
+insert into private.last_seen (user_id, at, online_until) values (pg_temp.u('1'), now(), now() + interval '2 minutes')
+  on conflict (user_id) do update set online_until = excluded.online_until;
 select set_config('request.jwt.claims', json_build_object('sub', pg_temp.u('2'))::text, true);
-select lives_ok($$ select private.refuse_deactivated_peer('00000000-0000-0000-0000-0000000000e1') $$, 'groups keep working');
-select throws_ok($$ select private.refuse_deactivated_peer((select id from dm)) $$, 'P0001', 'account_deactivated',
-  'the same check refuses the direct chat');
+select ok(not private.can_see_presence(pg_temp.u('2'), pg_temp.u('1')), 'nobody sees a deleted account online');
+select set_config('request.jwt.claims', json_build_object('sub', pg_temp.u('1'))::text, true);
+select ok(not private.may_send('presence:' || pg_temp.u('1'), 'presence'), 'a deleted account cannot announce itself online');
 
 select pg_temp.act_as('2');
 select results_eq($$ select display_name, avatar_path from get_friends() where user_id = pg_temp.u('1') $$,
-  $$ values ('deact_one'::text, null::text) $$, 'friends see username only');
+  $$ values ('deact_one'::text, 'relay:deactivated'::text) $$, 'friends see username only');
 select results_eq($$ select other_display_name, other_avatar_path from get_inbox_v2() where conversation_id = (select id from dm) $$,
-  $$ values ('deact_one'::text, null::text) $$, 'the chat list shows the username only');
+  $$ values ('deact_one'::text, 'relay:deactivated'::text) $$, 'the chat list shows the username only');
 
 select pg_temp.act_with_amr('1', 'otp', 5);
 select reactivate();
