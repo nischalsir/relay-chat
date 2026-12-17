@@ -160,6 +160,8 @@ select throws_ok($$ select private.refuse_deactivated_peer((select id from dm)) 
 select pg_temp.act_as('2');
 select results_eq($$ select display_name, avatar_path from get_friends() where user_id = pg_temp.u('1') $$,
   $$ values ('deact_one'::text, null::text) $$, 'friends see username only');
+select results_eq($$ select other_display_name, other_avatar_path from get_inbox_v2() where conversation_id = (select id from dm) $$,
+  $$ values ('deact_one'::text, null::text) $$, 'the chat list shows the username only');
 
 select pg_temp.act_with_amr('1', 'otp', 5);
 select reactivate();
