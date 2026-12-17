@@ -309,6 +309,58 @@ class AuthViewModel @Inject constructor(
     }
 
     /** Back to Sign in from the new-phone code screen. */
+    /** "Keep my account": reactivates at once after a fresh code sign-in, otherwise emails a code and asks for it. */
+    fun keepAccount() {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
+            _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
+            when (val res = authRepository.keepAccount()) {
+                is AppResult.Success -> _uiState.update { it.copy(loading = false) }
+                // The session moves to the code screen; nothing went wrong.
+                is AppResult.Failure -> if (res.error == AppError.CodeRequired) {
+                    _uiState.update { it.copy(loading = false) }
+                } else {
+                    _uiState.update { it.copy(loading = false, error = res.error.toUserMessage()) }
+                }
+            }
+        }
+    }
+
+    fun confirmKeepAccount(code: String) {
+        val clean = code.trim()
+        if (clean.length < 6) {
+            _uiState.update { it.copy(error = "Enter the 6-digit code.") }
+            return
+        }
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
+            _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
+            when (val res = authRepository.confirmKeepAccount(clean)) {
+                is AppResult.Success -> _uiState.update { it.copy(loading = false) }
+                is AppResult.Failure -> _uiState.update { it.copy(loading = false, error = res.error.toUserMessage()) }
+            }
+        }
+    }
+
+    fun resendKeepAccountCode(email: String, onDone: (sent: Boolean) -> Unit = {}) {
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
+            _uiState.update { it.copy(loading = true, error = null, infoMessage = null) }
+            var sent = false
+            try {
+                when (val res = authRepository.resendKeepAccountCode()) {
+                    is AppResult.Success -> {
+                        sent = true
+                        _uiState.update { it.copy(loading = false, infoMessage = "We sent a new code to $email.") }
+                    }
+                    is AppResult.Failure -> _uiState.update { it.copy(loading = false, error = res.error.toUserMessage()) }
+                }
+            } finally {
+                onDone(sent)
+            }
+        }
+    }
+
     fun cancelDeviceCode() {
         actionJob?.cancel()
         _uiState.update { it.copy(loading = false, error = null, infoMessage = null) }

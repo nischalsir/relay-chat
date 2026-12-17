@@ -1419,7 +1419,7 @@ fun AccountSecurityScreen(
                 SettingsRow(
                     icon = TalkoraIcons.Trash,
                     title = "Delete account",
-                    subtitle = "Permanently remove your profile and sign out",
+                    subtitle = "Deactivate now, deleted for good after 15 days",
                     destructive = true,
                     showChevron = false,
                     onClick = { showDeleteDialog = true },
@@ -1525,7 +1525,9 @@ fun AccountSecurityScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Enter your current password to confirm permanent account deletion.",
+                        text = "Your account will be deactivated now and deleted on " +
+                            "${com.talkora.ui.auth.deletionDate(java.time.Instant.now().plus(java.time.Duration.ofDays(15)))}. " +
+                            "Sign in before then to keep it. Enter your current password to confirm.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                     )

@@ -1113,7 +1113,7 @@ fun ProfileSetupScreen(
 }
 
 @Composable
-private fun FormMessage(
+internal fun FormMessage(
     error: String? = null,
     info: String? = null,
     onDismiss: (() -> Unit)? = null,

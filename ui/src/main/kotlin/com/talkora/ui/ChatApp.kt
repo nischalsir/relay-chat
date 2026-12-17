@@ -203,6 +203,7 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
                     is SessionState.Ready -> "Ready:${it.userId.value}"
                     is SessionState.NeedsEmailVerification -> "Verify:${it.email}"
                     is SessionState.NeedsDeviceCode -> "DeviceCode:${it.email}"
+                    is SessionState.Deactivated -> if (it.codeSentTo == null) "Deactivated" else "KeepCode:${it.codeSentTo}"
                     is SessionState.NeedsProfile -> "Profile:${it.userId.value}"
                     else -> it::class.simpleName
                 }
@@ -220,8 +221,34 @@ fun ChatApp(startTarget: StartTarget?, onTargetConsumed: () -> Unit) {
         ) { state ->
             when (state) {
                 SessionState.Loading -> SplashScreen()
-                // The reactivation screen comes in the next change.
-                is SessionState.Deactivated -> SplashScreen()
+                is SessionState.Deactivated -> {
+                    com.talkora.ui.components.ReadableColumn {
+                        val sentTo = state.codeSentTo
+                        if (sentTo == null) {
+                            com.talkora.ui.auth.ReactivationScreen(
+                                purgeAt = state.purgeAt,
+                                uiState = authUiState,
+                                onKeep = authViewModel::keepAccount,
+                                onNotNow = authViewModel::signOut,
+                                onDismissError = authViewModel::clearMessages,
+                            )
+                        } else {
+                            VerifyEmailScreen(
+                                email = sentTo,
+                                uiState = authUiState,
+                                onVerify = authViewModel::confirmKeepAccount,
+                                onResend = { onDone -> authViewModel.resendKeepAccountCode(sentTo, onDone) },
+                                onSignOut = authViewModel::signOut,
+                                onDismissError = authViewModel::clearMessages,
+                                title = "Keep your account",
+                                message = "Enter the 6-digit code we sent to $sentTo.",
+                                verifyLabel = "Keep my account",
+                                leaveLabel = "Not now",
+                                resendFlow = "device",
+                            )
+                        }
+                    }
+                }
 
                 SessionState.SignedOut -> {
                     SignedOutNavGraph(authViewModel = authViewModel, authUiState = authUiState)

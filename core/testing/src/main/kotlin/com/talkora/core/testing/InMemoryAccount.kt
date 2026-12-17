@@ -40,6 +40,8 @@ class InMemoryAuthRepository(private val b: InMemoryBackend) : AuthRepository {
 
     override suspend fun keepAccount(): AppResult<Unit> {
         val gone = b.session.value as? SessionState.Deactivated ?: return ok
+        // "recent" stands for a sign-in made with an emailed code a moment ago: no second code is needed.
+        if ("recent" in gone.email) return moveTo(SessionState.Ready(b.me.id))
         moveTo(gone.copy(codeSentTo = gone.email))
         return fail(AppError.CodeRequired)
     }
