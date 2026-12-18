@@ -1,24 +1,79 @@
 package com.talkora.core.data
 
+import android.net.Uri
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
+import com.talkora.core.contracts.ChannelAnnouncement
 import com.talkora.core.contracts.ChannelApplication
+import com.talkora.core.contracts.ChannelCountdown
 import com.talkora.core.contracts.ChannelInfo
+import com.talkora.core.contracts.ChannelPage
 import com.talkora.core.contracts.ChannelRepository
 import com.talkora.core.contracts.ChannelRequest
 import com.talkora.core.contracts.ChannelRequestStatus
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.MyChannel
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.UserId
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.storage.storage
+import io.ktor.http.ContentType
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.time.Duration
 import java.time.Instant
+import java.util.UUID
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+private fun JsonObject.flag(key: String): Boolean = text(key)?.toBooleanStrictOrNull() ?: false
+
+/** A channel page from get_channel_page. Photos live in avatars/, covers in covers/. */
+internal fun parseChannelPage(o: JsonObject): ChannelPage {
+    val photo = o.text("photo")?.let { MediaRef("avatars/$it") }
+    val info = ChannelInfo(
+        id = ConversationId(o.text("id").orEmpty()), title = o.text("title")?.ifBlank { null } ?: "Channel",
+        about = o.text("about"), followers = o.text("followers")?.toDoubleOrNull()?.toInt() ?: 0,
+        following = o.flag("following"), admin = o.flag("admin"), photo = photo,
+    )
+    val countdown = (o["countdown"] as? JsonObject)?.let { c ->
+        val title = c.text("title") ?: return@let null
+        val at = c.text("at")?.let { Instant.ofEpochMilli(millis(it)) } ?: return@let null
+        ChannelCountdown(title, at, c.flag("by_me"))
+    }
+    val announcement = (o["announcement"] as? JsonObject)?.let { a ->
+        a.text("id")?.let { ChannelAnnouncement(MessageId(it), a.text("text")) }
+    }
+    return ChannelPage(info, photo, o.text("cover")?.let { MediaRef("covers/$it") }, countdown, announcement)
+}
+
+internal fun channelTitleProblem(title: String): AppError? =
+    if (title.trim().length !in 1..ChannelRepository.NAME_MAX) AppError.InvalidInput("groupName") else null
+
+/** A null title removes the countdown; otherwise 1–60 characters and a time within the next 366 days. */
+internal fun countdownProblem(title: String?, at: Instant?, now: Instant): AppError? {
+    if (title == null) return null
+    val words = title.trim()
+    return if (words.length !in 1..ChannelRepository.COUNTDOWN_TITLE_MAX || at == null || !at.isAfter(now) ||
+        at.isAfter(now.plus(Duration.ofDays(366)))
+    ) AppError.InvalidInput("invalidInput") else null
+}
+
+/** The page, or just the info on a server without pages. */
+internal suspend fun pageOrInfo(page: suspend () -> JsonObject?, info: suspend () -> ChannelInfo?): ChannelPage? =
+    page()?.let(::parseChannelPage) ?: info()?.let { ChannelPage(it, null, null, null, null) }
 
 /** Channels on the server; after following or unfollowing the chat list is read again. */
 internal class SupabaseChannelRepository(
     private val remote: ChatRemote,
     private val engine: SyncEngine,
     private val account: Account,
+    private val client: SupabaseClient? = null,
+    private val photos: PhotoEncoder? = null,
+    private val covers: PhotoEncoder? = null,
 ) : ChannelRepository {
     override suspend fun apply(name: String, about: String?): AppResult<Unit> {
         val title = name.trim()
@@ -71,6 +126,54 @@ internal class SupabaseChannelRepository(
         return signedIn { remote.setChannelAbout(id.value, words) }
     }
 
+    override suspend fun page(id: ConversationId): AppResult<ChannelPage?> = signedIn {
+        pageOrInfo(page = { remote.channelPage(id.value) }, info = { remote.channel(id.value)?.toInfo() })
+    }
+
+    override suspend fun rename(id: ConversationId, title: String): AppResult<Unit> {
+        channelTitleProblem(title)?.let { return fail(it) }
+        return signedIn { remote.setChannelTitle(id.value, title.trim()); engine.refresh() }
+    }
+
+    override suspend fun setPhoto(id: ConversationId, source: Uri?): AppResult<Unit> =
+        setPicture(id, source, "avatars", photos) { path -> remote.setChannelPhoto(id.value, path) }
+
+    override suspend fun setCover(id: ConversationId, source: Uri?): AppResult<Unit> =
+        setPicture(id, source, "covers", covers) { path -> remote.setChannelCover(id.value, path) }
+
+    /** Encodes and uploads to channels/<id>/<uuid>.webp, then points the page at it; null removes it. */
+    private suspend fun setPicture(
+        id: ConversationId, source: Uri?, bucket: String, encoder: PhotoEncoder?, save: suspend (String?) -> Unit,
+    ): AppResult<Unit> {
+        if (source == null) return signedIn { save(null); engine.refresh() }
+        val storage = client ?: return fail(AppError.Unknown)
+        val bytes = when (val encoded = encoder?.encode(source) ?: return fail(AppError.Unknown)) {
+            is AppResult.Success -> encoded.value
+            is AppResult.Failure -> return encoded
+        }
+        return signedIn {
+            val path = "channels/${id.value}/${UUID.randomUUID()}.webp"
+            storage.storage.from(bucket).upload(path, bytes) { contentType = ContentType("image", "webp") }
+            save(path)
+            engine.refresh()
+        }
+    }
+
+    override suspend fun setCountdown(id: ConversationId, title: String?, at: Instant?): AppResult<Unit> {
+        countdownProblem(title, at, Instant.now())?.let { return fail(it) }
+        return signedIn { remote.setChannelCountdown(id.value, title?.trim(), if (title == null) null else at.toString()) }
+    }
+
+    override suspend fun announce(id: ConversationId, text: String): AppResult<Unit> {
+        val words = text.trim()
+        if (words.isEmpty() || words.length > 4000) return fail(AppError.InvalidInput("invalidInput"))
+        return signedIn {
+            val posted = remote.postText(UUID.randomUUID().toString(), id.value, words)
+            remote.pin(id.value, posted.id)
+            engine.refresh()
+        }
+    }
+
     override suspend fun applications(): AppResult<List<ChannelApplication>> = signedIn {
         remote.channelRequests("pending").map {
             ChannelApplication(
@@ -97,6 +200,6 @@ internal class SupabaseChannelRepository(
 
     private fun ChannelCard.toInfo() = ChannelInfo(
         id = ConversationId(id), title = title?.ifBlank { null } ?: "Channel", about = about,
-        followers = followers, following = following, admin = admin,
+        followers = followers, following = following, admin = admin, photo = photo?.let { MediaRef("avatars/$it") },
     )
 }

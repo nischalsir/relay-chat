@@ -1,5 +1,6 @@
 package com.talkora.core.contracts
 
+import android.net.Uri
 import java.time.Instant
 
 /** A channel as anyone can see it: for search, a shared link and its page. */
@@ -10,6 +11,22 @@ data class ChannelInfo(
     val followers: Int,
     val following: Boolean,
     val admin: Boolean = false,
+    val photo: MediaRef? = null,
+)
+
+/** A countdown on a channel's page: shown ticking until [at], then "Happening now" for a day. */
+data class ChannelCountdown(val title: String, val at: Instant, val byMe: Boolean)
+
+/** The channel's pinned post, shown on its page. */
+data class ChannelAnnouncement(val id: MessageId, val text: String?)
+
+/** Everything a channel's page header shows. */
+data class ChannelPage(
+    val info: ChannelInfo,
+    val photo: MediaRef?,
+    val cover: MediaRef?,
+    val countdown: ChannelCountdown?,
+    val announcement: ChannelAnnouncement?,
 )
 
 /** A channel I run, for the account switcher. */
@@ -54,6 +71,22 @@ interface ChannelRepository {
     /** The channels I'm an admin of. Empty when the server doesn't know this yet. */
     suspend fun mine(): AppResult<List<MyChannel>> = AppResult.Success(emptyList())
 
+    /** The page: photo, cover, countdown and announcement. Only the info when the server doesn't have pages yet. */
+    suspend fun page(id: ConversationId): AppResult<ChannelPage?> = when (val r = info(id)) {
+        is AppResult.Success -> AppResult.Success(r.value?.let { ChannelPage(it, null, null, null, null) })
+        is AppResult.Failure -> r
+    }
+    /** Admins only, from here down. */
+    suspend fun rename(id: ConversationId, title: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** A null source removes the photo. */
+    suspend fun setPhoto(id: ConversationId, source: Uri?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** A null source removes the cover. */
+    suspend fun setCover(id: ConversationId, source: Uri?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** A null title removes the countdown. */
+    suspend fun setCountdown(id: ConversationId, title: String?, at: Instant?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Posts [text] and pins it as the announcement. */
+    suspend fun announce(id: ConversationId, text: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+
     /** Relay admins only. */
     suspend fun applications(): AppResult<List<ChannelApplication>>
     suspend fun decide(application: String, approve: Boolean, reason: String?): AppResult<Unit>
@@ -61,5 +94,6 @@ interface ChannelRepository {
     companion object {
         const val NAME_MAX = 50
         const val ABOUT_MAX = 300
+        const val COUNTDOWN_TITLE_MAX = 60
     }
 }

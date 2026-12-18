@@ -8,6 +8,7 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.result.PostgrestResult
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -116,7 +117,7 @@ internal data class InboxCard(
         id = id,
         otherUserId = otherUserId,
         title = if (group) title?.ifBlank { null } ?: "Group" else if (channel) title?.ifBlank { null } ?: "Channel" else if (saved) "Saved messages" else nickname ?: ownName,
-        avatarPath = otherAvatarPath?.takeUnless { group || channel }?.let { "avatars/$it" },
+        avatarPath = otherAvatarPath?.takeUnless { group }?.let { "avatars/$it" },
         otherDelivered = otherDelivered,
         otherRead = otherRead,
         unread = unread,
@@ -173,6 +174,7 @@ internal data class ChannelCard(
     val followers: Int = 0,
     val following: Boolean = false,
     val admin: Boolean = false,
+    val photo: String? = null,
 )
 
 @Serializable
@@ -246,7 +248,44 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
 
     suspend fun myChannelRequest(): ChannelRequestCard? = rpc("my_channel_request").decodeList<ChannelRequestCard>().firstOrNull()
 
-    suspend fun searchChannels(words: String): List<ChannelCard> = rpc("search_channels") { put("words", words) }.decodeList()
+    /** With photos where the server has search_channels_v2. */
+    suspend fun searchChannels(words: String): List<ChannelCard> = try {
+        rpc("search_channels_v2") { put("words", words) }.decodeList()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "search_channels_v2")) throw e
+        rpc("search_channels") { put("words", words) }.decodeList()
+    }
+
+    /** Null when the server has no channel pages yet. */
+    suspend fun channelPage(id: String): JsonObject? = try {
+        rpc("get_channel_page") { put("conversation_id", id) }.decodeAs<JsonElement>() as? JsonObject
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "get_channel_page")) throw e
+        null
+    }
+
+    suspend fun setChannelTitle(id: String, title: String) {
+        rpc("set_channel_title") { put("conversation_id", id); put("title", title) }
+    }
+
+    suspend fun setChannelPhoto(id: String, path: String?) {
+        rpc("set_channel_photo") { put("conversation_id", id); put("path", path) }
+    }
+
+    suspend fun setChannelCover(id: String, path: String?) {
+        rpc("set_channel_cover") { put("conversation_id", id); put("path", path) }
+    }
+
+    suspend fun setChannelCountdown(id: String, title: String?, at: String?) {
+        rpc("set_channel_countdown") { put("conversation_id", id); put("title", title); put("at", at) }
+    }
+
+    /** A plain text post, sent straight away (not through the outbox), so it can be pinned at once. */
+    suspend fun postText(message: String, conversation: String, body: String): MessageCard = rpc("send_message") {
+        put("message_id", message)
+        put("conversation_id", conversation)
+        put("body", body)
+    }.decodeSingle()
 
     suspend fun channel(id: String): ChannelCard? = rpc("get_channel") { put("conversation_id", id) }.decodeList<ChannelCard>().firstOrNull()
 
