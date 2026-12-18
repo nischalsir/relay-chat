@@ -1,0 +1,32 @@
+package com.talkora.ui.profile
+
+import com.talkora.core.contracts.ConversationId
+import com.talkora.core.contracts.MyChannel
+
+/** The same sign-in, a different set of screens: like switching to a page you run. */
+sealed interface AppMode {
+    data object Account : AppMode
+    data class Channel(val id: ConversationId, val title: String, val followers: Int) : AppMode
+    data object Admin : AppMode
+}
+
+/** Empty for someone with no channel and no admin role, so their switcher stays exactly as it was. */
+fun switchModes(admin: Boolean, channels: List<MyChannel>): List<AppMode> =
+    if (!admin && channels.isEmpty()) emptyList()
+    else buildList {
+        add(AppMode.Account)
+        channels.forEach { add(AppMode.Channel(it.id, it.title, it.followers)) }
+        if (admin) add(AppMode.Admin)
+    }
+
+fun modeTitle(m: AppMode, myName: String): String = when (m) {
+    AppMode.Account -> myName
+    is AppMode.Channel -> m.title
+    AppMode.Admin -> "Relay admin"
+}
+
+fun modeSubtitle(m: AppMode): String = when (m) {
+    AppMode.Account -> "Your chats and profile"
+    is AppMode.Channel -> "Channel · ${m.followers} " + if (m.followers == 1) "follower" else "followers"
+    AppMode.Admin -> "Relay admin tools"
+}

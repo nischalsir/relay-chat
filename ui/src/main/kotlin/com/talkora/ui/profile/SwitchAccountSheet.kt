@@ -63,6 +63,12 @@ fun SwitchAccountSheet(
     onSwitchTo: (UserId) -> Unit,
     onAddAccount: () -> Unit,
     onDismiss: () -> Unit,
+    /** My account, my channels and Relay admin; empty for people with neither, who see the sheet as before. */
+    modes: List<AppMode> = emptyList(),
+    current: AppMode = AppMode.Account,
+    onMode: (AppMode) -> Unit = {},
+    /** False inside admin mode: only the modes. */
+    showAccounts: Boolean = true,
 ) {
     val colors = TalkoraTheme.colors
     ModalBottomSheet(
@@ -79,6 +85,35 @@ fun SwitchAccountSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
+            if (modes.isNotEmpty()) {
+                val me = accounts.firstOrNull { it.active }
+                Text(
+                    text = "Switch to",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                )
+                Spacer(Modifier.height(12.dp))
+                modes.forEachIndexed { idx, mode ->
+                    ModeRow(
+                        mode = mode,
+                        title = modeTitle(mode, me?.displayName ?: "My account"),
+                        photo = if (mode == AppMode.Account) me?.photo else null,
+                        chosen = mode == current,
+                        onClick = {
+                            onDismiss()
+                            if (mode != current) onMode(mode)
+                        },
+                    )
+                    if (idx < modes.lastIndex) Spacer(Modifier.height(8.dp))
+                }
+                if (showAccounts) {
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = colors.divider)
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+            if (showAccounts) {
             Text(
                 text = "Switch account",
                 style = MaterialTheme.typography.titleLarge,
@@ -200,7 +235,49 @@ fun SwitchAccountSheet(
                     )
                 }
             }
+            }
         }
     }
+    }
+}
+
+@Composable
+private fun ModeRow(mode: AppMode, title: String, photo: com.talkora.core.contracts.MediaRef?, chosen: Boolean, onClick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (chosen) colors.accentSoft else colors.surfaceSubtle.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mode == AppMode.Admin) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
+                Icon(TalkoraIcons.Shield, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(22.dp))
+            }
+        } else {
+            TalkoraAvatar(name = title, photo = photo, size = 44.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = modeSubtitle(mode),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (chosen) colors.accent else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (chosen) Icon(TalkoraIcons.Check, contentDescription = "Current", tint = colors.accent, modifier = Modifier.size(20.dp))
     }
 }
