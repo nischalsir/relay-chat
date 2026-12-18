@@ -580,6 +580,8 @@ private fun AuthenticatedAppShell(
     val badgeMap by relayVm.badgeMap.collectAsStateWithLifecycle()
     val badgeSource = remember(badgeMap) { com.talkora.ui.relay.BadgeSource(badgeMap, relayVm::want) }
     val relayInfo by relayVm.info.collectAsStateWithLifecycle()
+    val myChannelsVm: com.talkora.ui.profile.MyChannelsViewModel = hiltViewModel()
+    val myChannels by myChannelsVm.mine.collectAsStateWithLifecycle()
     val relayUiState by relayVm.state.collectAsStateWithLifecycle()
     val walletVm: com.talkora.ui.wallet.WalletViewModel = hiltViewModel()
     val walletSummary by walletVm.summary.collectAsStateWithLifecycle()
@@ -630,6 +632,19 @@ private fun AuthenticatedAppShell(
             navController.navigate(Routes.conversation(cid)) { launchSingleTop = true }
         } else {
             relayVm.refresh()
+        }
+    }
+
+    /** The switcher: My account is the app itself; a channel opens as it does today; Relay admin is its own space. */
+    fun openMode(mode: com.talkora.ui.profile.AppMode) {
+        val inAdmin = navController.currentDestination?.route == Routes.RELAY_ADMIN
+        when (mode) {
+            com.talkora.ui.profile.AppMode.Account -> if (inAdmin) navController.popBackStack()
+            is com.talkora.ui.profile.AppMode.Channel -> {
+                if (inAdmin) navController.popBackStack()
+                navController.navigate(Routes.conversation(mode.id.value)) { launchSingleTop = true }
+            }
+            com.talkora.ui.profile.AppMode.Admin -> navController.navigate(Routes.RELAY_ADMIN) { launchSingleTop = true }
         }
     }
 
@@ -965,7 +980,7 @@ private fun AuthenticatedAppShell(
                                     backupSubtitle = if (backupStatus.on) "On · " + com.talkora.ui.profile.backupSummary(backupStatus) else "Off",
                                     onDismissFeedback = profileVm::clearFeedback,
                                     savedAccountCount = savedAccounts.size.coerceAtLeast(1),
-                                    onSwitchAccountClick = { showSwitcher = true },
+                                    onSwitchAccountClick = { myChannelsVm.load(); showSwitcher = true },
                                     onLoadReferrals = profileVm::loadReferrals,
                                     onClaimReferral = { raw, cb ->
                                         profileVm.claimReferral(raw) { ok, text ->
@@ -977,7 +992,6 @@ private fun AuthenticatedAppShell(
                                         }
                                     },
                                     onLoadPasskeys = profileVm::loadPasskeys,
-                                    onRelayAdminClick = if (relayInfo?.admin == true) ({ navController.navigate(Routes.RELAY_ADMIN) }) else null,
                                 ) }
                                 if (showSwitcher) {
                                     com.talkora.ui.profile.SwitchAccountSheet(
@@ -986,6 +1000,8 @@ private fun AuthenticatedAppShell(
                                         onSwitchTo = switchVm::switchTo,
                                         onAddAccount = switchVm::addAccount,
                                         onDismiss = { showSwitcher = false },
+                                        modes = com.talkora.ui.profile.switchModes(relayInfo?.admin == true, myChannels),
+                                        onMode = { mode -> openMode(mode) },
                                     )
                                 }
                             }
@@ -1728,8 +1744,12 @@ private fun AuthenticatedAppShell(
 
             composable(Routes.RELAY_ADMIN) {
                 val adminVm: com.talkora.ui.relay.RelayAdminViewModel = hiltViewModel()
-                com.talkora.ui.relay.RelayAdminScreen(
+                LaunchedEffect(Unit) { myChannelsVm.load() }
+                com.talkora.ui.relay.AdminModeScreen(
                     vm = adminVm,
+                    modes = com.talkora.ui.profile.switchModes(relayInfo?.admin == true, myChannels),
+                    accounts = hiltViewModel<com.talkora.ui.profile.AccountSwitchViewModel>().accounts.collectAsStateWithLifecycle().value,
+                    onMode = { mode -> openMode(mode) },
                     onBack = { navController.popBackStack() },
                 )
             }

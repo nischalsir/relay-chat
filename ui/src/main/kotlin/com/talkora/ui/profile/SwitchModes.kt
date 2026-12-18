@@ -2,6 +2,8 @@ package com.talkora.ui.profile
 
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.MyChannel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 
 /** The same sign-in, a different set of screens: like switching to a page you run. */
 sealed interface AppMode {
@@ -29,4 +31,19 @@ fun modeSubtitle(m: AppMode): String = when (m) {
     AppMode.Account -> "Your chats and profile"
     is AppMode.Channel -> "Channel · ${m.followers} " + if (m.followers == 1) "follower" else "followers"
     AppMode.Admin -> "Relay admin tools"
+}
+
+/** The channels I run, for the switcher; loaded when it opens, empty on any failure. */
+@dagger.hilt.android.lifecycle.HiltViewModel
+class MyChannelsViewModel @javax.inject.Inject constructor(
+    private val channels: com.talkora.core.contracts.ChannelRepository,
+) : androidx.lifecycle.ViewModel() {
+    private val _mine = kotlinx.coroutines.flow.MutableStateFlow<List<MyChannel>>(emptyList())
+    val mine: kotlinx.coroutines.flow.StateFlow<List<MyChannel>> = _mine
+
+    fun load() {
+        viewModelScope.launch {
+            (channels.mine() as? com.talkora.core.contracts.AppResult.Success)?.let { _mine.value = it.value }
+        }
+    }
 }

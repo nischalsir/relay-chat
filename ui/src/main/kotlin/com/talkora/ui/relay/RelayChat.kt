@@ -255,6 +255,7 @@ class RelayViewModel @Inject constructor(private val relay: RelayService, privat
 
 fun AppError.relayMessage(upload: com.talkora.core.contracts.RelayUpload? = null): String = when (this) {
     is AppError.InvalidInput if field == "notAdmin" -> "Only the Relay team can do that."
+    is AppError.InvalidInput if field == "noSection" -> "You don't have access to this section."
     is AppError.InvalidInput if field == "alreadyVerified" -> "Your account is already verified."
     is AppError.InvalidInput if field == "trialAlreadyUsed" || field == "trialUnavailable" -> "The free trial has ended. Get Verified with a plan via Relay chat."
     is AppError.InvalidInput if field == "invalidKey" -> "That isn't a valid key. Paste only the key itself (for NVIDIA it starts with nvapi-)."

@@ -218,6 +218,7 @@ fun AppError.toUserMessage(): String = when (this) {
         "verifiedRequired" -> "That needs Relay Verified."
         "needsUpdate" -> "Someone you picked has an older version of Relay. They need to update before they can join a group."
         "notAdmin" -> "Only group admins can do that."
+        "noSection" -> "You don't have access to this section."
         "notMember" -> "You're no longer in this group."
         "groupFull" -> "A group can have up to 32 people."
         "groupName" -> "Give the group a name (up to 50 characters)."

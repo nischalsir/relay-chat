@@ -75,6 +75,7 @@ import coil3.compose.AsyncImage
 import com.talkora.core.contracts.AdminAnnouncement
 import com.talkora.core.contracts.AdminHistoryEntry
 import com.talkora.core.contracts.AdminMember
+import com.talkora.core.contracts.AdminSection
 import com.talkora.core.contracts.AdminOverview
 import com.talkora.core.contracts.AdminRequest
 import com.talkora.core.contracts.AdminThread
@@ -282,8 +283,19 @@ class RelayAdminViewModel @Inject constructor(
             }
         }
     }
-    fun setAdmin(username: String, role: String?, done: () -> Unit = {}) =
-        act(if (role == null) "Removed." else "Saved.", { refresh(AdminTab.ADMINS) }, done) { admin.setAdmin(username, role) }
+    /** [sections]: what a new admin can use; null or all of them means everything. Owners always have everything. */
+    fun setAdmin(username: String, role: String?, sections: Set<AdminSection>? = null, done: () -> Unit = {}) =
+        act(if (role == null) "Removed." else "Saved.", { refresh(AdminTab.ADMINS) }, done) {
+            val r = admin.setAdmin(username, role)
+            if (r is AppResult.Success && role == "admin" && sections != null && sections != AdminSection.entries.toSet()) {
+                admin.setSections(username, sections)
+            } else r
+        }
+
+    fun setSections(username: String, sections: Set<AdminSection>, done: () -> Unit = {}) =
+        act("Saved.", { refresh(AdminTab.ADMINS) }, done) {
+            admin.setSections(username, sections.takeUnless { it == AdminSection.entries.toSet() })
+        }
 
     fun open(ref: MediaRef, onUri: (Uri) -> Unit) = viewModelScope.launch {
         when (val r = media.download(ref)) {
@@ -311,56 +323,27 @@ private fun statusLabel(s: String) = when (s) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/** One section's screen, shared by admin mode's tabs. [go] jumps to another section (from Home's tiles). */
 @Composable
-fun RelayAdminScreen(vm: RelayAdminViewModel, onBack: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    val state by vm.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(AdminTab.OVERVIEW) }
-    val visible = AdminTab.entries.filter { it != AdminTab.ADMINS || state.overview?.owner == true }
-    LaunchedEffect(state.overview, visible, tab) {
-        if (state.overview != null && tab !in visible) tab = AdminTab.OVERVIEW
-    }
-    LaunchedEffect(tab) {
-        vm.refresh(tab)
-        // Keeps the counts on the pills fresh after work in another section.
-        if (tab != AdminTab.OVERVIEW) vm.refresh(AdminTab.OVERVIEW)
-    }
-    val context = LocalContext.current
-    LaunchedEffect(state.notice) {
-        state.notice?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); vm.dismiss() }
-    }
-    com.talkora.ui.components.GroupedPage {
-        Column(Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) { SubScreenTopBar(title = "Relay admin", onBack = onBack) }
-            val o = state.overview
-            AdminNav(
-                tabs = visible, current = tab,
-                badges = if (o == null) emptyMap() else mapOf(AdminTab.VERIFICATION to o.pending, AdminTab.INBOX to o.waiting, AdminTab.TICKETS to o.openTickets),
-                onPick = { tab = it },
-            )
-            AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            Box(Modifier.weight(1f)) {
-                when (tab) {
-                    AdminTab.OVERVIEW -> OverviewTab(state, vm) { tab = it }
-                    AdminTab.STARS -> com.talkora.ui.wallet.StarsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                    AdminTab.VERIFICATION -> VerificationTab(state, vm)
-                    AdminTab.INBOX -> InboxTab(state, vm)
-                    AdminTab.TICKETS -> TicketsTab(state, vm)
-                    AdminTab.CHANNELS -> com.talkora.ui.chats.ChannelReviewTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                    AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
-                    AdminTab.FAQ -> FaqTab(state, vm)
-                    AdminTab.FESTIVALS -> com.talkora.ui.packs.FestivalsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                    AdminTab.PACKS -> com.talkora.ui.packs.PacksAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
-                    AdminTab.SETTINGS -> SettingsTab(state, vm)
-                    AdminTab.ADMINS -> AdminsTab(state, vm)
-                }
-            }
-        }
+internal fun AdminTabContent(tab: AdminTab, state: AdminUiState, vm: RelayAdminViewModel, go: (AdminTab) -> Unit) {
+    when (tab) {
+        AdminTab.OVERVIEW -> OverviewTab(state, vm, go)
+        AdminTab.STARS -> com.talkora.ui.wallet.StarsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+        AdminTab.VERIFICATION -> VerificationTab(state, vm)
+        AdminTab.INBOX -> InboxTab(state, vm)
+        AdminTab.TICKETS -> TicketsTab(state, vm)
+        AdminTab.CHANNELS -> com.talkora.ui.chats.ChannelReviewTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+        AdminTab.ANNOUNCEMENTS -> AnnouncementsTab(state, vm)
+        AdminTab.FAQ -> FaqTab(state, vm)
+        AdminTab.FESTIVALS -> com.talkora.ui.packs.FestivalsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+        AdminTab.PACKS -> com.talkora.ui.packs.PacksAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
+        AdminTab.SETTINGS -> SettingsTab(state, vm)
+        AdminTab.ADMINS -> AdminsTab(state, vm)
     }
 }
 
 @Composable
-private fun AdminErrorBanner(error: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AdminErrorBanner(error: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     if (error == null) return
     val colors = TalkoraTheme.colors
     Surface(
@@ -423,14 +406,27 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
     val colors = TalkoraTheme.colors
     val o = state.overview ?: return Waiting(AdminTab.OVERVIEW.name in state.failed) { vm.refresh(AdminTab.OVERVIEW) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        val todo = (o.pending ?: 0) + (o.waiting ?: 0) + (o.openTickets ?: 0)
-        AdminSectionTitle(if (todo == 0) "All caught up" else "Needs you")
-        // All three the same height, however their words wrap.
-        Row(Modifier.padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val tile = Modifier.weight(1f).fillMaxHeight()
-            StatTile("Receipts to check", o.pending ?: 0, Tone.WARN, tile) { go(AdminTab.VERIFICATION) }
-            StatTile("Waiting for a person", o.waiting ?: 0, Tone.ACCENT, tile) { go(AdminTab.INBOX) }
-            StatTile("Open tickets", o.openTickets ?: 0, Tone.BAD, tile) { go(AdminTab.TICKETS) }
+        val space = adminSpace(o.sections, o.owner)
+        if (space.tiles.isNotEmpty()) {
+            val todo = space.tiles.sumOf { requestCount(o, it) ?: 0 }
+            AdminSectionTitle(if (todo == 0) "All caught up" else "Needs you")
+            // Three to a row, all the same height however their words wrap.
+            space.tiles.chunked(3).forEachIndexed { i, row ->
+                if (i > 0) Spacer(Modifier.height(8.dp))
+                Row(Modifier.padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { section ->
+                        val (label, tone) = when (section) {
+                            AdminSection.VERIFICATION -> "Receipts to check" to Tone.WARN
+                            AdminSection.INBOX -> "Waiting for a person" to Tone.ACCENT
+                            AdminSection.TICKETS -> "Open tickets" to Tone.BAD
+                            AdminSection.STARS -> "Star requests" to Tone.WARN
+                            else -> "Channel requests" to Tone.ACCENT
+                        }
+                        StatTile(label, requestCount(o, section) ?: 0, tone, Modifier.weight(1f).fillMaxHeight()) { go(AdminTab.valueOf(section.name)) }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
         AdminSectionTitle("People")
         AdminGroup {
@@ -443,10 +439,10 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
                 }
             }
         }
-        AdminSectionTitle("Recent announcements") {
+        if (AdminSection.ANNOUNCEMENTS in o.sections) AdminSectionTitle("Recent announcements") {
             TextButton(onClick = { go(AdminTab.ANNOUNCEMENTS) }) { Text("See all", color = colors.accent) }
         }
-        if (o.announcements.isEmpty()) AdminEmpty("None yet.") else AdminGroup {
+        if (AdminSection.ANNOUNCEMENTS !in o.sections) Unit else if (o.announcements.isEmpty()) AdminEmpty("None yet.") else AdminGroup {
             o.announcements.take(5).forEachIndexed { i, a ->
                 AdminRow(
                     a.title, "${a.detail.replaceFirstChar { it.uppercase() }} · ${a.at.short()}",
@@ -1233,13 +1229,17 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     var owner by remember { mutableStateOf(false) }
     var changingRole by remember { mutableStateOf<AdminMember?>(null) }
     var removing by remember { mutableStateOf<AdminMember?>(null) }
+    var editing by remember { mutableStateOf<AdminMember?>(null) }
+    var picked by remember { mutableStateOf(AdminSection.entries.toSet()) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp).imePadding()) {
         val list = state.admins ?: return@Column Waiting(AdminTab.ADMINS.name in state.failed) { vm.refresh(AdminTab.ADMINS) }
         list.forEach { a ->
             Card {
                 Text(a.name.ifBlank { a.username }, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("@${a.username} · ${if (a.owner) "owner" else "admin"}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                Text(sectionsLine(a), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                 Row {
+                    if (!a.owner) TextButton(onClick = { editing = a }, enabled = !state.busy) { Text("Permissions") }
                     TextButton(onClick = { changingRole = a }, enabled = !state.busy) { Text(if (a.owner) "Make admin" else "Make owner") }
                     TextButton(onClick = { removing = a }, enabled = !state.busy) { Text("Remove", color = colors.destructive) }
                 }
@@ -1252,8 +1252,12 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
             Text("Owner (can manage the team)", color = colors.textPrimary, modifier = Modifier.weight(1f))
             com.talkora.ui.components.IosSwitch(owner, { owner = it }, enabled = !state.busy)
         }
+        if (!owner) {
+            Text("They can use", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+            SectionChecks(picked, enabled = !state.busy) { picked = it }
+        }
         Button(
-            onClick = { vm.setAdmin(username, if (owner) "owner" else "admin") { username = "" } },
+            onClick = { vm.setAdmin(username, if (owner) "owner" else "admin", picked) { username = ""; picked = AdminSection.entries.toSet() } },
             enabled = username.isNotBlank() && !state.busy,
             modifier = Modifier.padding(16.dp),
         ) { Text("Add") }
@@ -1280,6 +1284,19 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
             dismissButton = { TextButton(onClick = { changingRole = null }) { Text("Cancel") } },
         )
     }
+    editing?.let { a ->
+        var chosen by remember(a) { mutableStateOf(a.sections ?: AdminSection.entries.toSet()) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("What can @${a.username} use?") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { SectionChecks(chosen, enabled = !state.busy) { chosen = it } } },
+            confirmButton = {
+                TextButton(enabled = !state.busy, onClick = { vm.setSections(a.username, chosen) { editing = null } }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+    }
     removing?.let { a ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -1289,5 +1306,31 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
             confirmButton = { TextButton(onClick = { vm.setAdmin(a.username, null); removing = null }) { Text("Remove", color = colors.destructive) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** "Everything", or the sections an admin has. */
+internal fun sectionsLine(a: AdminMember): String = when {
+    a.owner || a.sections == null -> "Can use everything"
+    a.sections!!.isEmpty() -> "Can use: Home only"
+    else -> "Can use: " + AdminSection.entries.filter { it in a.sections!! }.joinToString(", ") { it.label }
+}
+
+@Composable
+private fun SectionChecks(chosen: Set<AdminSection>, enabled: Boolean, onChange: (Set<AdminSection>) -> Unit) {
+    val colors = TalkoraTheme.colors
+    Column(Modifier.padding(horizontal = 8.dp)) {
+        AdminSection.entries.forEach { section ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(if (section in chosen) chosen - section else chosen + section) },
+            ) {
+                androidx.compose.material3.Checkbox(
+                    checked = section in chosen, enabled = enabled,
+                    onCheckedChange = { onChange(if (it) chosen + section else chosen - section) },
+                )
+                Text(section.label, color = colors.textPrimary)
+            }
+        }
     }
 }

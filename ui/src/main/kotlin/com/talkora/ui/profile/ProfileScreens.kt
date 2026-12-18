@@ -127,7 +127,6 @@ fun ProfileScreen(
     onClaimReferral: (String, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onLoadPasskeys: () -> Unit = {},
     /** Shown to the Relay team only; the server checks every admin action anyway. */
-    onRelayAdminClick: (() -> Unit)? = null,
     /** Takes the song off your profile, from the song sheet. */
     onRemoveSong: (() -> Unit)? = null,
     /** My phone number, written out; null when none is saved. */
@@ -499,16 +498,6 @@ fun ProfileScreen(
                 title = "Updates",
                 onClick = onUpdatesClick,
             )
-        }
-        if (onRelayAdminClick != null) {
-            SettingsSectionCard(title = "Relay team", modifier = groups) {
-                SettingsRow(
-                    icon = TalkoraIcons.Shield,
-                    title = "Relay admin",
-                    tone = SettingsTones.Amber,
-                    onClick = onRelayAdminClick,
-                )
-            }
         }
 
         Spacer(Modifier.height(22.dp))
