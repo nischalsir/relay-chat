@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { APP_GUIDE } from './guide.ts'
+import { guidesPrompt, pickGuide } from './guides.ts'
 
 // No daily limit: everyone can ask as much as they like (0 means none in relay_ai_context).
 const DAILY_LIMIT = 0
@@ -212,6 +213,8 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     known ? `\nRelay facts (live):\n${known}` : '',
     '',
     APP_GUIDE,
+    '',
+    guidesPrompt(),
     '',
     'Shortcuts the user can type here: "Invite & earn 50 ★", "Buy stars", "My star balance", "Withdraw stars", "Send gifts", "Get verified", "Verification status", "Check update", "My tickets", "App lock", "Chat backup", "Report a problem", "Send feedback", "Talk to a person", "menu", "new chat".',
     faqBlock ? `\nOfficial Relay FAQ:\n${faqBlock}` : '',
@@ -449,6 +452,8 @@ Deno.serve(async (req) => {
     return Response.json({ error: 'model_failed' }, { status: 502 })
   }
 
+  const picked = pickGuide(replyText)
+  replyText = picked.text
   if (!replyText) {
     replyText = "I couldn't come up with an answer for that. Could you say it another way?"
   }
@@ -460,6 +465,7 @@ Deno.serve(async (req) => {
     p_chips: chips,
     p_interaction_id: null,
     p_needs_admin: false,
+    p_steps: picked.steps,
   })
   if (replyErr) {
     console.error('relay_ai_reply failed', replyErr)
