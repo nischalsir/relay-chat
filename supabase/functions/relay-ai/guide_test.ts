@@ -3,7 +3,7 @@ import { APP_GUIDE } from './guide.ts'
 
 // Every question people really ask, and the words the guide must hold so Relay AI can answer it.
 const MUST_COVER: Record<string, string[]> = {
-  'start a channel': ['Start a channel', 'Relay reviews each channel'],
+  'start a channel': ['Apply for a channel', 'ID', 'Relay reviews each channel', 'deleted once', 'asks for more'],
   'follow a channel': ['Chats ⋯ → Channels', 'Unfollow'],
   'video message': ['hold the camera button', 'up to a minute'],
   'group video call': ['group voice or video call', 'up to 8 people'],

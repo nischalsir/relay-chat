@@ -37,3 +37,11 @@ Deno.test('the prompt lists every guide', () => {
   for (const [id, g] of Object.entries(GUIDES)) assert(prompt.includes(`${id}: ${g.title}`), id)
   assert(prompt.includes('[guide: '))
 })
+
+Deno.test('starting a channel is three steps: the channel, the ID, then send', () => {
+  assertEquals(GUIDES['start-channel'].steps.map((s) => s.caption), [
+    'Chats ⋯ → Channels → Apply for a channel',
+    "Fill in your channel: name, type, what you'll post and why",
+    'Add your ID, tick the box and tap Send',
+  ])
+})

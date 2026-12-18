@@ -9,8 +9,9 @@ function guide(id: string, title: string, captions: string[]): [string, Guide] {
 
 export const GUIDES: Record<string, Guide> = Object.fromEntries([
   guide('start-channel', 'Start your own channel', [
-    'Chats ⋯ → Channels',
-    'Type a name and what you\'ll post, then tap Apply',
+    'Chats ⋯ → Channels → Apply for a channel',
+    'Fill in your channel: name, type, what you\'ll post and why',
+    'Add your ID, tick the box and tap Send',
   ]),
   guide('delete-account', 'Delete your account', [
     'Settings → Account & security',
