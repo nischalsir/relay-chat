@@ -10,8 +10,7 @@ function guide(id: string, title: string, captions: string[]): [string, Guide] {
 export const GUIDES: Record<string, Guide> = Object.fromEntries([
   guide('start-channel', 'Start your own channel', [
     'Chats ⋯ → Channels',
-    'Tap Start a channel',
-    'Name it, say what it is about, then send it for review',
+    'Type a name and what you\'ll post, then tap Apply',
   ]),
   guide('delete-account', 'Delete your account', [
     'Settings → Account & security',
@@ -20,43 +19,49 @@ export const GUIDES: Record<string, Guide> = Object.fromEntries([
   ]),
   guide('buy-stars', 'Buy Relay Stars', [
     'Settings → Wallet',
-    'Tap Buy Stars and pick a pack',
+    'Tap Buy',
+    'Pick a pack, then pay in the Relay chat',
   ]),
   guide('withdraw-stars', 'Withdraw Stars to eSewa', [
     'Settings → Wallet',
     'Tap Withdraw',
+    'Pick Stars, upload your eSewa QR, then send',
   ]),
   guide('get-verified', 'Get Relay Verified', [
     'Settings → Relay Verified',
-    'Pick a plan and confirm with your Stars',
+    'Tap Subscribe',
+    'Pick a plan; it\'s paid with your Stars',
   ]),
   guide('chat-backup', 'Back up your chats', [
     'Settings → Chat backup',
-    'Set a 6-digit backup PIN, then Back up now',
+    'Tap Turn on backup',
+    'Choose a 6-digit PIN',
   ]),
   guide('add-friend', 'Add a friend', [
-    'Friends tab → Add friend',
-    'Search a username, scan a code or use your contacts',
+    'Friends tab → the add-friend button at the top',
+    'Type their username, or tap the camera to scan their code',
   ]),
   guide('hidden-chats', 'Hide locked chats with a secret code', [
     'Settings → Privacy',
-    'Hidden locked chats → set your secret code',
+    'Hidden locked chats',
+    'Choose a code and Save; type it in Chats search to see them',
   ]),
   guide('qr-card', 'Share your Relay card and QR code', [
-    'Settings → My QR code',
-    'Share card, Save image or Copy link',
+    'Settings → My code',
+    'Share card, Copy link or Save image',
   ]),
   guide('change-username', 'Change your username', [
     'Settings → Edit profile',
-    'Change Username, then save',
+    'Type your new username (once every 15 days)',
+    'Tap Save changes',
   ]),
   guide('video-message', 'Send a video message', [
     'In a chat, press and hold the camera button',
-    'Tap to record, tap again to send',
+    'Tap to record (up to a minute), tap again to send',
   ]),
   guide('chat-theme', 'Change a chat\'s theme or wallpaper', [
-    'In a chat, tap the name at the top',
-    'Theme & wallpaper → pick a bubble colour or wallpaper',
+    'In a chat, tap ⋯ → Theme & background',
+    'Pick a bubble colour or a wallpaper',
   ]),
 ])
 
