@@ -25,6 +25,7 @@ import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.Faq
 import com.talkora.core.contracts.FaqCategory
 import com.talkora.core.contracts.FaqEntry
+import com.talkora.core.contracts.GuideStep
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.OfficialKind
@@ -168,8 +169,19 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
         kind = kind, text = body, title = p.str("title"), chips = p.strings("chips").take(6),
         verification = verification, topup = topup, withdraw = withdraw, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
         phoneAsk = p.str("k") == "phone_ask",
+        steps = guideStepsOf(p),
     )
 }
+
+/** Only pictures from Relay's guides folder, as the server keeps them. */
+private val GUIDE_PICTURE = Regex("^guides/[a-z0-9-]+/[0-9]+\\.(png|webp|jpg)$")
+
+private fun guideStepsOf(p: JsonObject): List<GuideStep> =
+    (p["steps"] as? JsonArray).orEmpty().mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        val image = o.str("image")?.takeIf { GUIDE_PICTURE.matches(it) } ?: return@mapNotNull null
+        GuideStep(MediaRef("relay-files/$image"), o.str("caption").orEmpty())
+    }.take(8)
 
 private suspend fun SupabaseClient.call(name: String, arguments: JsonObjectBuilder.() -> Unit = {}): PostgrestResult {
     awaitSession()

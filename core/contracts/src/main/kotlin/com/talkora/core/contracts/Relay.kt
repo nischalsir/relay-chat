@@ -60,7 +60,12 @@ data class OfficialMessage(
     val ticket: Long? = null,
     /** Relay asks for a phone number: the app shows a box to type it in. */
     val phoneAsk: Boolean = false,
+    /** Screenshots of the steps Relay AI's answer talks about, in order. */
+    val steps: List<GuideStep> = emptyList(),
 )
+
+/** One screenshot of a how-to guide, with the words under it. */
+data class GuideStep(val image: MediaRef, val caption: String)
 
 data class WithdrawCard(
     val stage: VerificationStage,

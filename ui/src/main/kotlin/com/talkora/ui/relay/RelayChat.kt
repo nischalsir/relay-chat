@@ -431,6 +431,7 @@ fun OfficialBubble(
                     Spacer(Modifier.height(4.dp))
                 }
                 if (official.text.isNotBlank()) text(official.text)
+                GuideStepsPart(official.steps)
                 if (official.phoneAsk) {
                     // Relay asks for a phone number: type it here, or reply with it.
                     val phoneVm: com.talkora.ui.phone.PhoneViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()

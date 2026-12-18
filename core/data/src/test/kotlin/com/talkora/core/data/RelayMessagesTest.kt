@@ -1,5 +1,6 @@
 package com.talkora.core.data
 
+import com.talkora.core.contracts.GuideStep
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.OfficialKind
 import com.talkora.core.contracts.VerificationStage
@@ -93,5 +94,31 @@ class RelayMessagesTest {
     fun `at most six quick replies`() {
         val chips = (1..10).joinToString(",") { "\"c$it\"" }
         assertEquals(6, officialOf("x", """{"k":"auto","chips":[$chips]}""").chips.size)
+    }
+
+    @Test
+    fun `an AI reply carries its screenshot steps in order`() {
+        val m = officialOf(
+            "Start one like this",
+            """{"k":"ai","chips":[],"steps":[{"image":"guides/start-channel/1.png","caption":"Chats ⋯ → Channels"},{"image":"guides/start-channel/2.png","caption":"Start a channel"}]}""",
+        )
+        assertEquals(
+            listOf(
+                GuideStep(MediaRef("relay-files/guides/start-channel/1.png"), "Chats ⋯ → Channels"),
+                GuideStep(MediaRef("relay-files/guides/start-channel/2.png"), "Start a channel"),
+            ),
+            m.steps,
+        )
+    }
+
+    @Test
+    fun `steps outside the guides folder are dropped`() {
+        val m = officialOf("x", """{"k":"ai","steps":[{"image":"receipts/a.png","caption":"no"},{"image":"guides/ok/1.png"}]}""")
+        assertEquals(listOf(GuideStep(MediaRef("relay-files/guides/ok/1.png"), "")), m.steps)
+    }
+
+    @Test
+    fun `a reply without steps has none`() {
+        assertTrue(officialOf("x", """{"k":"ai","chips":["menu"]}""").steps.isEmpty())
     }
 }
