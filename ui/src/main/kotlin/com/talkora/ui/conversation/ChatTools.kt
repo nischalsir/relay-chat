@@ -441,6 +441,9 @@ fun MessageInfoDialog(info: com.talkora.core.contracts.MessageInfo, onDismiss: (
 fun ScheduleDialog(
     onDismiss: () -> Unit,
     busy: Boolean = false,
+    dateTitle: String = "Send on",
+    timeTitle: String = "Send at",
+    confirm: String = "Schedule",
     onSchedule: (java.time.Instant) -> Unit,
 ) {
     val colors = TalkoraTheme.colors
@@ -493,7 +496,7 @@ fun ScheduleDialog(
             androidx.compose.material3.DatePicker(
                 state = dateState,
                 colors = pickerColors,
-                title = { Text("Send on", color = colors.textPrimary, modifier = Modifier.padding(start = 24.dp, top = 16.dp)) },
+                title = { Text(dateTitle, color = colors.textPrimary, modifier = Modifier.padding(start = 24.dp, top = 16.dp)) },
             )
         }
     } else {
@@ -511,7 +514,7 @@ fun ScheduleDialog(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        "Send at",
+                        timeTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
@@ -569,7 +572,7 @@ fun ScheduleDialog(
                                 }
                             },
                         ) {
-                            Text("Schedule", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                            Text(confirm, color = colors.accent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

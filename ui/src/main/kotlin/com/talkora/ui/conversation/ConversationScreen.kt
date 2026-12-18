@@ -196,6 +196,10 @@ data class ConversationExtras(
     val onDismissTranslation: (MessageId) -> Unit = {},
     /** Opens the gift panel on this chat screen. Null where gifts can't be sent here. */
     val onOpenGifts: (() -> Unit)? = null,
+    /** A channel's page header, drawn above the posts in place of the pinned bar; told whether the posts were scrolled, and given a way to jump to a post. */
+    val channelHeader: (@Composable (scrolled: Boolean, jumpTo: (MessageId) -> Unit) -> Unit)? = null,
+    /** Channel mode: the title gets a ⌄ that opens the switcher. */
+    val onSwitchMode: (() -> Unit)? = null,
 )
 
 private val IDLE_PLAYBACK = com.talkora.core.contracts.PlaybackState(null, false, false, 0L, 0L, 1f, null)
@@ -872,6 +876,7 @@ fun ConversationScreen(
                     official = relay != null,
                     peer = uiState.summary?.otherUser,
                     channelLabel = if (channel != null) "Channel" else if (saved == true) "Notes to yourself" else null,
+                    onSwitch = extras.onSwitchMode,
                     onOpenTheme = onOpenTheme,
                     onOpenDetails = onOpenDetails,
                     onCameraCapture = { camera = false },
@@ -982,7 +987,11 @@ fun ConversationScreen(
             if (codeChanged && !search.open && !selectionMode) {
                 CodeChangedBar(peerName.ifBlank { "Their" }, onVerify = onVerifyCode, onOk = onCodeSeen)
             }
-            if (!search.open && !selectionMode) {
+            val channelHeader = extras.channelHeader
+            if (channelHeader != null && !search.open && !selectionMode) {
+                val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+                channelHeader(scrolled) { jumpTo = it }
+            } else if (!search.open && !selectionMode) {
                 val pinned = uiState.summary?.pinnedMessage
                 PinnedBar(
                     text = pinned?.let { id -> uiState.page.messages.firstOrNull { it.id == id }?.content?.previewSummary() ?: "Tap to see it" },

@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,9 @@ private fun followersText(n: Int) = if (n == 1) "1 follower" else "$n followers"
 class ChannelInfoViewModel @Inject constructor(private val channels: ChannelRepository) : ViewModel() {
     var info by mutableStateOf<ChannelInfo?>(null)
         private set
+    /** The page's photo and cover, when the server has them. */
+    var page by mutableStateOf<com.talkora.core.contracts.ChannelPage?>(null)
+        private set
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
         private set
@@ -72,8 +76,8 @@ class ChannelInfoViewModel @Inject constructor(private val channels: ChannelRepo
     fun load(channel: ConversationId) {
         id = channel
         viewModelScope.launch {
-            when (val r = channels.info(channel)) {
-                is AppResult.Success -> info = r.value
+            when (val r = channels.page(channel)) {
+                is AppResult.Success -> { page = r.value; info = r.value?.info }
                 is AppResult.Failure -> error = r.error.toUserMessage()
             }
         }
@@ -123,7 +127,12 @@ fun ChannelInfoScreen(
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     val title = info?.title ?: summary?.title.orEmpty()
-                    TalkoraAvatar(name = title, photo = null, size = 88.dp)
+                    val cover = vm.page?.cover
+                    if (cover != null) {
+                        CoverBand(cover, Modifier.fillMaxWidth().height(120.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)))
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    TalkoraAvatar(name = title, photo = vm.page?.photo ?: summary?.photo, size = 88.dp)
                     Spacer(Modifier.height(10.dp))
                     Text(title, style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, textAlign = TextAlign.Center)
                     if (info != null) {

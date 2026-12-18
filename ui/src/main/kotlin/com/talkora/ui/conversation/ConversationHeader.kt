@@ -87,6 +87,8 @@ internal fun ConversationHeader(
     peer: UserId? = null,
     /** Set for a channel: "Channel", shown in place of presence. */
     channelLabel: String? = null,
+    /** Channel mode: a ⌄ after the title, and tapping the title opens the switcher. */
+    onSwitch: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     val subtitle = when {
@@ -113,7 +115,7 @@ internal fun ConversationHeader(
                     .clip(CircleShape)
                     .background(colors.glass)
                     .border(0.5.dp, colors.glassBorder, CircleShape)
-                    .clickable(onClick = onTitleClick)
+                    .clickable(onClick = onSwitch ?: onTitleClick)
                     .defaultMinSize(minHeight = 44.dp)
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -135,6 +137,10 @@ internal fun ConversationHeader(
                         modifier = Modifier.padding(start = 4.dp),
                         name = title,
                         photo = photo,
+                    )
+                    if (onSwitch != null) Icon(
+                        TalkoraIcons.ChevronDown, contentDescription = "Switch",
+                        tint = colors.textSecondary, modifier = Modifier.padding(start = 2.dp).size(16.dp),
                     )
                 }
                 if (subtitle != null) {

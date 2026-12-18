@@ -120,6 +120,7 @@ private object Routes {
     const val CONVERSATION_SAFETY = "conversation_safety/{conversationId}"
     const val NEW_GROUP = "new_group"
     const val CHANNELS = "channels"
+    const val CHANNEL_EDIT = "channel_edit/{conversationId}"
     const val GROUP_ADD = "group_add/{conversationId}"
     const val NEW_CALL = "new_call"
     const val REQUESTS = "requests"
@@ -144,6 +145,7 @@ private object Routes {
     const val UPDATES = "updates"
 
     fun conversation(id: String) = "conversation/${Uri.encode(id)}"
+    fun channelEdit(id: String) = "channel_edit/${Uri.encode(id)}"
     fun chatAppearance(id: String) = "appearance/${Uri.encode(id)}"
     fun conversationDetails(id: String) = "conversation_details/${Uri.encode(id)}"
     fun conversationSafety(id: String) = "conversation_safety/${Uri.encode(id)}"
@@ -637,11 +639,12 @@ private fun AuthenticatedAppShell(
 
     /** The switcher: My account is the app itself; a channel opens as it does today; Relay admin is its own space. */
     fun openMode(mode: com.talkora.ui.profile.AppMode) {
-        val inAdmin = navController.currentDestination?.route == Routes.RELAY_ADMIN
+        // Admin mode and channel mode are screens over the account; leaving one goes back to where it was opened.
+        val inMode = navController.currentDestination?.route.let { it == Routes.RELAY_ADMIN || it == Routes.CONVERSATION }
         when (mode) {
-            com.talkora.ui.profile.AppMode.Account -> if (inAdmin) navController.popBackStack()
+            com.talkora.ui.profile.AppMode.Account -> if (inMode) navController.popBackStack()
             is com.talkora.ui.profile.AppMode.Channel -> {
-                if (inAdmin) navController.popBackStack()
+                if (inMode) navController.popBackStack()
                 navController.navigate(Routes.conversation(mode.id.value)) { launchSingleTop = true }
             }
             com.talkora.ui.profile.AppMode.Admin -> navController.navigate(Routes.RELAY_ADMIN) { launchSingleTop = true }
@@ -1250,6 +1253,15 @@ private fun AuthenticatedAppShell(
                     com.talkora.ui.chats.ChatUnreadMarks.clear(context, myUserId, vm.conversationId.value)
                 }
                 val relayState by relayVm.state.collectAsStateWithLifecycle()
+                // A channel: its page header, loaded again whenever the chat changes (a rename, a new pin, a countdown).
+                val channelPageVm: com.talkora.ui.chats.ChannelPageViewModel = hiltViewModel()
+                val isChannel = state.summary?.channel != null
+                val topEntry by navController.currentBackStackEntryAsState()
+                LaunchedEffect(isChannel, state.summary?.pinnedMessage, state.summary?.title, state.summary?.photo, topEntry?.id) {
+                    if (isChannel) channelPageVm.load(com.talkora.core.contracts.ConversationId(vm.conversationId.value))
+                }
+                val channelPage = if (isChannel) channelPageVm.page else null
+                var switchingMode by remember { mutableStateOf(false) }
                 var receiptFor by rememberSaveable { mutableStateOf<String?>(null) }
                 var topupReceiptFor by rememberSaveable { mutableStateOf<String?>(null) }
                 var pendingGiftId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1489,8 +1501,38 @@ private fun AuthenticatedAppShell(
                             pendingGiftId = ""
                         }) else null,
                         onSendLivePlace = vm::sendLivePlace,
+                        channelHeader = channelPage?.let { page ->
+                            { scrolled, jumpTo ->
+                                var open by rememberSaveable(vm.conversationId.value) { mutableStateOf(true) }
+                                LaunchedEffect(scrolled) { if (scrolled) open = false }
+                                com.talkora.ui.chats.ChannelHeader(
+                                    page = page, expanded = open, onToggle = { open = !open },
+                                    onOpenPage = { navController.navigate(Routes.conversationDetails(vm.conversationId.value)) },
+                                    onEdit = if (page.info.admin) ({ navController.navigate(Routes.channelEdit(vm.conversationId.value)) }) else null,
+                                    onOpenAnnouncement = jumpTo,
+                                )
+                            }
+                        },
+                        onSwitchMode = if (channelPage?.info?.admin == true || state.summary?.channel?.admin == true) ({
+                            myChannelsVm.load()
+                            switchingMode = true
+                        }) else null,
                     ),
                 ) } }
+                if (switchingMode) {
+                    com.talkora.ui.profile.SwitchAccountSheet(
+                        accounts = hiltViewModel<com.talkora.ui.profile.AccountSwitchViewModel>().accounts.collectAsStateWithLifecycle().value,
+                        canAddMore = false, onSwitchTo = {}, onAddAccount = {},
+                        onDismiss = { switchingMode = false },
+                        modes = com.talkora.ui.profile.switchModes(relayInfo?.admin == true, myChannels),
+                        current = com.talkora.ui.profile.AppMode.Channel(
+                            com.talkora.core.contracts.ConversationId(vm.conversationId.value),
+                            channelPage?.info?.title ?: state.summary?.title.orEmpty(), channelPage?.info?.followers ?: 0,
+                        ),
+                        onMode = { mode -> switchingMode = false; openMode(mode) },
+                        showAccounts = false,
+                    )
+                }
             }
 
             composable(
@@ -1625,6 +1667,16 @@ private fun AuthenticatedAppShell(
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
                 )
+            }
+
+            composable(
+                route = Routes.CHANNEL_EDIT,
+                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+            ) { entry ->
+                val editVm: com.talkora.ui.chats.ChannelPageViewModel = hiltViewModel()
+                val cid = entry.arguments?.getString("conversationId").orEmpty()
+                LaunchedEffect(cid) { editVm.load(com.talkora.core.contracts.ConversationId(cid)) }
+                com.talkora.ui.chats.EditChannelPageScreen(vm = editVm, onBack = { navController.popBackStack() })
             }
 
             composable(Routes.CHANNELS) {
