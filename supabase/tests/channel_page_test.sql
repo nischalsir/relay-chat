@@ -42,8 +42,13 @@ grant execute on function pg_temp.u(text), pg_temp.act_as(text), pg_temp.channel
 insert into private.relay_admins (user_id, role) values (pg_temp.u('1'), 'owner');
 
 -- A channel run by 2, followed by 3.
+insert into storage.objects (bucket_id, name, owner_id, metadata) values ('relay-ids',
+  pg_temp.u('2')::text || '/11111111-1111-1111-1111-111111111111.webp', pg_temp.u('2')::text,
+  '{"mimetype": "image/webp", "size": 1000}');
 select pg_temp.act_as('2');
-select apply_channel('Book club', 'Books every month');
+select apply_channel_v2('Book club', 'club', 'Books every month, meetups and short reviews.',
+  'Our club outgrew a group chat and needs one place for news.', null, 'Test Person', 'passport',
+  pg_temp.u('2')::text || '/11111111-1111-1111-1111-111111111111.webp', null);
 reset role;
 select pg_temp.act_as('1');
 select relay_admin_decide_channel(pg_temp.channel_request('2'), true, null);

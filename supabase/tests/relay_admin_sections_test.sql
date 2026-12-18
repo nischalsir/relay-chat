@@ -113,7 +113,14 @@ reset role;
 -- My channels ----------------------------------------------------------------------------------------------------
 select pg_temp.act_as('3');
 select is((select count(*)::int from my_channels()), 0, 'no channel: none listed');
-select apply_channel('Book club', 'Books every month');
+reset role;
+insert into storage.objects (bucket_id, name, owner_id, metadata) values ('relay-ids',
+  pg_temp.u('3')::text || '/11111111-1111-1111-1111-111111111111.webp', pg_temp.u('3')::text,
+  '{"mimetype": "image/webp", "size": 1000}');
+select pg_temp.act_as('3');
+select apply_channel_v2('Book club', 'club', 'Books every month, meetups and short reviews.',
+  'Our club outgrew a group chat and needs one place for news.', null, 'Test Person', 'passport',
+  pg_temp.u('3')::text || '/11111111-1111-1111-1111-111111111111.webp', null);
 reset role;
 select pg_temp.act_as('1');
 select relay_admin_decide_channel(pg_temp.channel_request('3'), true, null);
