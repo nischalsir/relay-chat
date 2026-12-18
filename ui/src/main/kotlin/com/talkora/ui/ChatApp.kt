@@ -120,6 +120,7 @@ private object Routes {
     const val CONVERSATION_SAFETY = "conversation_safety/{conversationId}"
     const val NEW_GROUP = "new_group"
     const val CHANNELS = "channels"
+    const val CHANNEL_APPLY = "channel_apply"
     const val CHANNEL_EDIT = "channel_edit/{conversationId}"
     const val GROUP_ADD = "group_add/{conversationId}"
     const val NEW_CALL = "new_call"
@@ -1684,6 +1685,15 @@ private fun AuthenticatedAppShell(
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
                     onOpenChannel = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
+                    onApply = { navController.navigate(Routes.CHANNEL_APPLY) },
+                )
+            }
+
+            composable(Routes.CHANNEL_APPLY) {
+                com.talkora.ui.chats.ChannelApplyScreen(
+                    vm = hiltViewModel(),
+                    onBack = { navController.popBackStack() },
+                    onSent = { navController.popBackStack() },
                 )
             }
 

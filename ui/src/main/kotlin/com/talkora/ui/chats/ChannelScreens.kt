@@ -1,5 +1,8 @@
 package com.talkora.ui.chats
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -261,26 +264,12 @@ class ChannelsViewModel @Inject constructor(private val channels: ChannelReposit
             busy = false
         }
     }
-
-    fun apply(name: String, about: String) {
-        if (busy) return
-        busy = true
-        viewModelScope.launch {
-            when (val r = channels.apply(com.talkora.core.contracts.ChannelForm(name = name, about = about))) {
-                is AppResult.Success -> refresh()
-                is AppResult.Failure -> error = r.error.toUserMessage()
-            }
-            busy = false
-        }
-    }
 }
 
 @Composable
-fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (ConversationId) -> Unit) {
+fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (ConversationId) -> Unit, onApply: () -> Unit) {
     val colors = TalkoraTheme.colors
     LaunchedEffect(Unit) { vm.refresh() }
-    var name by remember { mutableStateOf("") }
-    var about by remember { mutableStateOf("") }
 
     com.talkora.ui.components.GroupedPage {
         LazyColumn(
@@ -341,30 +330,24 @@ fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (Co
                     r?.status == ChannelRequestStatus.APPROVED && r.channel != null -> SettingsSectionCard(title = "Your channel") {
                         SettingsRow(TalkoraIcons.ChatBubble, r.name, subtitle = "Open your channel", onClick = { r.channel?.let(onOpenChannel) })
                     }
+                    r?.status == ChannelRequestStatus.NEEDS_MORE -> SettingsSectionCard(title = "Your channel") {
+                        SettingsRow(
+                            TalkoraIcons.Info, "Relay asked for more about \"${r.name}\"",
+                            subtitle = r.reason ?: "Open it to see what's needed.", onClick = onApply,
+                        )
+                    }
                     else -> SettingsSectionCard(
                         title = "Start a channel",
-                        footer = "Relay reviews each channel. Once it's approved, your friends follow it and anyone can find it.",
+                        footer = "Relay reviews each channel and asks for your ID. Once it's approved, your friends follow it and anyone can find it.",
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (r?.status == ChannelRequestStatus.REJECTED) {
-                                Text(
-                                    "\"${r.name}\" wasn't approved" + (r.reason?.let { ": $it" } ?: "."),
-                                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-                                )
-                            }
-                            SoftPillTextField(
-                                value = name, onValueChange = { name = it.take(ChannelRepository.NAME_MAX) },
-                                placeholder = "Channel name, like your shop or school",
-                            )
-                            SoftPillTextField(
-                                value = about, onValueChange = { about = it.take(ChannelRepository.ABOUT_MAX) },
-                                placeholder = "What you'll post (optional)", singleLine = false,
-                            )
-                            PrimaryPillButton(
-                                "Apply", onClick = { vm.apply(name, about) },
-                                enabled = name.isNotBlank(), loading = vm.busy, modifier = Modifier.fillMaxWidth(),
+                        if (r?.status == ChannelRequestStatus.REJECTED) {
+                            Text(
+                                "\"${r.name}\" wasn't approved" + (r.reason?.let { ": $it" } ?: "."),
+                                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
                             )
                         }
+                        SettingsRow(TalkoraIcons.ChatBubble, if (r?.status == ChannelRequestStatus.REJECTED) "Apply again" else "Apply for a channel", onClick = onApply)
                     }
                 }
             }
@@ -390,6 +373,18 @@ class ChannelReviewViewModel @Inject constructor(private val channels: ChannelRe
         }
     }
 
+    fun askForMore(application: ChannelApplication, reason: String) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            when (val r = channels.askForMore(application.id, reason)) {
+                is AppResult.Success -> list = list?.filterNot { it.id == application.id }
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+            busy = false
+        }
+    }
+
     fun decide(application: ChannelApplication, approve: Boolean, reason: String?) {
         if (busy) return
         busy = true
@@ -409,6 +404,8 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
     val colors = TalkoraTheme.colors
     LaunchedEffect(Unit) { vm.refresh() }
     var rejecting by remember { mutableStateOf<ChannelApplication?>(null) }
+    var asking by remember { mutableStateOf<ChannelApplication?>(null) }
+    var viewing by remember { mutableStateOf<com.talkora.core.contracts.MediaRef?>(null) }
     var reason by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -425,15 +422,36 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
                 SettingsSectionCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(a.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                        a.about?.takeIf { it.isNotBlank() }?.let { Text(it, color = colors.textPrimary) }
+                        a.kind?.let { Text(it.label, style = MaterialTheme.typography.labelMedium, color = colors.accent) }
                         val who = a.applicant.displayName.ifBlank { a.applicant.username }
                         Text(
                             "From $who" + (if (a.applicant.username.isNotEmpty()) " (@${a.applicant.username})" else "") +
-                                ". ${a.friends} friends would follow it.",
+                                ". ${a.friends} friends would follow it." +
+                                (a.joinedAt?.let { " On Relay since ${joinedText(it)}." } ?: ""),
                             style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReviewLine("What they'll post", a.about)
+                        ReviewLine("Why", a.why)
+                        ReviewLine("Link", a.link)
+                        ReviewLine(
+                            "ID" + (a.idType?.let { " · ${it.label}" } ?: ""),
+                            a.idName?.let { "$it (profile name: $who)" },
+                        )
+                        val photos = listOfNotNull(a.idFront, a.idBack)
+                        if (photos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            photos.forEach { ref ->
+                                coil3.compose.AsyncImage(
+                                    model = ref, contentDescription = "ID photo",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.weight(1f).aspectRatio(1.6f)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                        .background(colors.surfaceSubtle).clickable { viewing = ref },
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = !vm.busy, onClick = { vm.decide(a, true, null) }) { Text("Approve", color = colors.accent) }
+                            TextButton(enabled = !vm.busy, onClick = { reason = ""; asking = a }) { Text("Ask for more", color = colors.textPrimary) }
                             TextButton(enabled = !vm.busy, onClick = { reason = ""; rejecting = a }) { Text("Turn down", color = colors.destructive) }
                         }
                     }
@@ -454,4 +472,49 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
             dismissButton = { TextButton(onClick = { rejecting = null }) { Text("Cancel", color = colors.textSecondary) } },
         )
     }
+
+    asking?.let { a ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Ask for more about \"${a.name}\"", color = colors.textPrimary) },
+            text = {
+                SoftPillTextField(
+                    value = reason, onValueChange = { reason = it.take(300) },
+                    placeholder = "What's needed, like a clearer photo of the front", singleLine = false,
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = reason.isNotBlank(), onClick = { vm.askForMore(a, reason); asking = null }) { Text("Send", color = colors.accent) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
+    }
+
+    viewing?.let { ref ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { viewing = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).clickable { viewing = null }, contentAlignment = Alignment.Center) {
+                coil3.compose.AsyncImage(
+                    model = ref, contentDescription = "ID photo", contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
 }
+
+@Composable
+private fun ReviewLine(label: String, value: String?) {
+    if (value.isNullOrBlank()) return
+    val colors = TalkoraTheme.colors
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+    }
+}
+
+private fun joinedText(at: java.time.Instant): String =
+    java.time.format.DateTimeFormatter.ofPattern("MMM yyyy").format(at.atZone(java.time.ZoneId.systemDefault()))
