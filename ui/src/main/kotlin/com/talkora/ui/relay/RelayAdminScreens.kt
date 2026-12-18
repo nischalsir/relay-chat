@@ -423,19 +423,19 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
     val colors = TalkoraTheme.colors
     val o = state.overview ?: return Waiting(AdminTab.OVERVIEW.name in state.failed) { vm.refresh(AdminTab.OVERVIEW) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        val todo = o.pending + o.waiting + o.openTickets
+        val todo = (o.pending ?: 0) + (o.waiting ?: 0) + (o.openTickets ?: 0)
         AdminSectionTitle(if (todo == 0) "All caught up" else "Needs you")
         // All three the same height, however their words wrap.
         Row(Modifier.padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val tile = Modifier.weight(1f).fillMaxHeight()
-            StatTile("Receipts to check", o.pending, Tone.WARN, tile) { go(AdminTab.VERIFICATION) }
-            StatTile("Waiting for a person", o.waiting, Tone.ACCENT, tile) { go(AdminTab.INBOX) }
-            StatTile("Open tickets", o.openTickets, Tone.BAD, tile) { go(AdminTab.TICKETS) }
+            StatTile("Receipts to check", o.pending ?: 0, Tone.WARN, tile) { go(AdminTab.VERIFICATION) }
+            StatTile("Waiting for a person", o.waiting ?: 0, Tone.ACCENT, tile) { go(AdminTab.INBOX) }
+            StatTile("Open tickets", o.openTickets ?: 0, Tone.BAD, tile) { go(AdminTab.TICKETS) }
         }
         AdminSectionTitle("People")
         AdminGroup {
             Row(Modifier.padding(vertical = 14.dp)) {
-                listOf("On Relay" to o.users, "Verified" to o.verified, "Not paid" to o.awaitingPayment, "Rejected" to o.rejected).forEach { (label, n) ->
+                listOf("On Relay" to o.users, "Verified" to o.verified, "Not paid" to o.awaitingPayment, "Rejected" to o.rejected).mapNotNull { (l, n) -> n?.let { l to it } }.forEach { (label, n) ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(n.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                         Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1)

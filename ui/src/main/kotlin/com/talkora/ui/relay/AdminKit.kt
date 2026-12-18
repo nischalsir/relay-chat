@@ -59,7 +59,7 @@ internal fun AdminTab.icon(): ImageVector = when (this) {
 
 /** The sections as pills, each with how many things wait in it. The chosen one scrolls into view. */
 @Composable
-internal fun AdminNav(tabs: List<AdminTab>, current: AdminTab, badges: Map<AdminTab, Int>, onPick: (AdminTab) -> Unit) {
+internal fun AdminNav(tabs: List<AdminTab>, current: AdminTab, badges: Map<AdminTab, Int?>, onPick: (AdminTab) -> Unit) {
     val colors = TalkoraTheme.colors
     val list = rememberLazyListState()
     LaunchedEffect(current, tabs) {

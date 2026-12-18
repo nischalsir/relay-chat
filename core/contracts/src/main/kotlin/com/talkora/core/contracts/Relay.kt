@@ -162,17 +162,33 @@ interface RelayService {
 
 // Admin -------------------------------------------------------------------------------------------------
 
+/** A part of Relay admin an owner can give or take away; [key] is the server's name for it. */
+enum class AdminSection(val key: String, val label: String) {
+    STARS("stars", "Stars"), VERIFICATION("verification", "Verification"), INBOX("inbox", "Inbox"),
+    TICKETS("tickets", "Tickets"), CHANNELS("channels", "Channels"), ANNOUNCEMENTS("announcements", "Announcements"),
+    FESTIVALS("festivals", "Festivals"), PACKS("packs", "Packs"), FAQ("faq", "FAQ"), SETTINGS("settings", "Settings");
+
+    companion object {
+        /** Null stays null (everything); keys this app doesn't know are dropped. */
+        fun parse(keys: List<String>?): Set<AdminSection>? = keys?.mapNotNull { k -> entries.firstOrNull { it.key == k } }?.toSet()
+    }
+}
+
+/** Counts are null for sections the admin can't use. */
 data class AdminOverview(
     val users: Int,
     val verified: Int,
-    val pending: Int,
-    val awaitingPayment: Int,
-    val rejected: Int,
-    val waiting: Int,
-    val openTickets: Int,
+    val pending: Int?,
+    val awaitingPayment: Int?,
+    val rejected: Int?,
+    val waiting: Int?,
+    val openTickets: Int?,
     val owner: Boolean,
     val announcements: List<AdminActivity>,
     val activity: List<AdminActivity>,
+    val starRequests: Int? = null,
+    val channelRequests: Int? = null,
+    val sections: Set<AdminSection> = AdminSection.entries.toSet(),
 )
 
 data class AdminActivity(val at: Instant?, val title: String, val detail: String)
@@ -283,7 +299,8 @@ data class RelaySettings(
     }
 }
 
-data class AdminMember(val id: UserId, val username: String, val name: String, val owner: Boolean)
+/** [sections] null means everything (always so for owners). */
+data class AdminMember(val id: UserId, val username: String, val name: String, val owner: Boolean, val sections: Set<AdminSection>? = null)
 
 enum class RelayUpload { QR, ANNOUNCEMENT, AVATAR }
 
@@ -331,6 +348,8 @@ interface RelayAdmin {
     suspend fun admins(): AppResult<List<AdminMember>>
     /** [role]: owner, admin, or null to remove. Owners only. */
     suspend fun setAdmin(username: String, role: String?): AppResult<Unit>
+    /** Owners only. Null gives everything. */
+    suspend fun setSections(username: String, sections: Set<AdminSection>?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
 
     suspend fun aiSettings(): AppResult<AiSettings> = AppResult.Failure(AppError.Unknown)
     /** Owners only. A null or blank [key] keeps the current key. */

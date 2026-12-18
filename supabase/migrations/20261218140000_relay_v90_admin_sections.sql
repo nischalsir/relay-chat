@@ -1,6 +1,6 @@
 -- Admin sections. An owner chooses, per admin, which parts of Relay admin they can use; the server enforces it.
 -- No list (null) means everything, so existing admins keep what they have. Owners always have everything, and
--- managing the team stays owner-only. A refused section raises not_allowed. No existing signature changes.
+-- managing the team stays owner-only. A refused section raises no_section. No existing signature changes.
 
 create function private.admin_section_keys() returns text[]
 language sql immutable set search_path = '' as $$
@@ -30,7 +30,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare
   uid uuid := private.require_relay_admin();
 begin
-  if not private.relay_admin_can(uid, section) then raise exception 'not_allowed'; end if;
+  if not private.relay_admin_can(uid, section) then raise exception 'no_section'; end if;
   return uid;
 end $$;
 

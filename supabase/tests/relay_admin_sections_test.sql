@@ -19,7 +19,10 @@ begin
   execute 'set local role authenticated';
 end $$;
 create function pg_temp.keys() returns text[] language sql stable security definer as $$ select private.admin_section_keys() $$;
-grant execute on function pg_temp.u(text), pg_temp.act_as(text), pg_temp.keys() to public;
+create function pg_temp.channel_request(who text) returns uuid language sql stable security definer as $$
+  select r.id from private.channel_requests r where r.user_id = pg_temp.u(who) order by r.created_at desc limit 1
+$$;
+grant execute on function pg_temp.u(text), pg_temp.act_as(text), pg_temp.keys(), pg_temp.channel_request(text) to public;
 
 insert into private.relay_admins (user_id, role) values (pg_temp.u('1'), 'owner'), (pg_temp.u('2'), 'admin');
 
@@ -63,9 +66,9 @@ reset role;
 -- The server refuses the rest ------------------------------------------------------------------------------------
 select pg_temp.act_as('2');
 select lives_ok($$ select pg_temp.call('inbox') $$, 'inbox allowed');
-select throws_ok(format($$ select pg_temp.call(%L) $$, s), 'P0001', 'not_allowed', 'refused: ' || s)
+select throws_ok(format($$ select pg_temp.call(%L) $$, s), 'P0001', 'no_section', 'refused: ' || s)
   from unnest(pg_temp.keys()) s where s <> 'inbox';
-select throws_ok($$ select relay_admin_save_settings('{"fee": 1}') $$, 'P0001', 'not_allowed', 'writes are refused too');
+select throws_ok($$ select relay_admin_save_settings('{"fee": 1}') $$, 'P0001', 'no_section', 'writes are refused too');
 select is(relay_admin_overview() -> 'sections', '["inbox"]'::jsonb, 'overview says which sections');
 select ok(relay_admin_overview() -> 'waiting' <> 'null'::jsonb, 'inbox count shown');
 select is(relay_admin_overview() -> 'openTickets', 'null'::jsonb, 'tickets count hidden');
@@ -87,7 +90,7 @@ reset role;
 select pg_temp.act_as('2');
 select lives_ok($$ select relay_admin_overview() $$, 'still opens admin mode');
 select is(relay_admin_overview() -> 'sections', '[]'::jsonb, 'with no sections');
-select throws_ok($$ select pg_temp.call('inbox') $$, 'P0001', 'not_allowed', 'and no inbox');
+select throws_ok($$ select pg_temp.call('inbox') $$, 'P0001', 'no_section', 'and no inbox');
 reset role;
 
 -- An owner with a list stored still has everything -------------------------------------------------------------
@@ -105,6 +108,22 @@ select is((select x -> 'sections' from jsonb_array_elements(relay_admin_admins()
 reset role;
 select pg_temp.act_as('2');
 select lives_ok(format($$ select pg_temp.call(%L) $$, s), 'admin again: ' || s) from unnest(pg_temp.keys()) s;
+reset role;
+
+-- My channels ----------------------------------------------------------------------------------------------------
+select pg_temp.act_as('3');
+select is((select count(*)::int from my_channels()), 0, 'no channel: none listed');
+select apply_channel('Book club', 'Books every month');
+reset role;
+select pg_temp.act_as('1');
+select relay_admin_decide_channel(pg_temp.channel_request('3'), true, null);
+reset role;
+select pg_temp.act_as('3');
+select is((select title from my_channels()), 'Book club', 'my channel is listed');
+select ok((select followers from my_channels()) >= 1, 'with its followers');
+reset role;
+select pg_temp.act_as('2');
+select is((select count(*)::int from my_channels()), 0, 'someone else''s channel is not mine');
 reset role;
 
 select * from finish();

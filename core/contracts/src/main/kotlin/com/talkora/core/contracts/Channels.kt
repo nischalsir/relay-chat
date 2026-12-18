@@ -12,6 +12,9 @@ data class ChannelInfo(
     val admin: Boolean = false,
 )
 
+/** A channel I run, for the account switcher. */
+data class MyChannel(val id: ConversationId, val title: String, val followers: Int)
+
 enum class ChannelRequestStatus { PENDING, APPROVED, REJECTED }
 
 /** My application for a channel. */
@@ -48,6 +51,8 @@ interface ChannelRepository {
     suspend fun follow(id: ConversationId): AppResult<Unit>
     suspend fun unfollow(id: ConversationId): AppResult<Unit>
     suspend fun setAbout(id: ConversationId, about: String?): AppResult<Unit>
+    /** The channels I'm an admin of. Empty when the server doesn't know this yet. */
+    suspend fun mine(): AppResult<List<MyChannel>> = AppResult.Success(emptyList())
 
     /** Relay admins only. */
     suspend fun applications(): AppResult<List<ChannelApplication>>

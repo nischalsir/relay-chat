@@ -236,6 +236,14 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
         put("about", about)
     }.decodeAs()
 
+    /** Empty on a server without my_channels yet. */
+    suspend fun myChannels(): List<ChannelCard> = try {
+        rpc("my_channels").decodeList()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "my_channels")) throw e
+        emptyList()
+    }
+
     suspend fun myChannelRequest(): ChannelRequestCard? = rpc("my_channel_request").decodeList<ChannelRequestCard>().firstOrNull()
 
     suspend fun searchChannels(words: String): List<ChannelCard> = rpc("search_channels") { put("words", words) }.decodeList()

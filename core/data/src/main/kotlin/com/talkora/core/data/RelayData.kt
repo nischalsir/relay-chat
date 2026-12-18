@@ -10,6 +10,7 @@ import com.talkora.core.contracts.AdminMember
 import com.talkora.core.contracts.AdminOverview
 import com.talkora.core.contracts.AdminPerson
 import com.talkora.core.contracts.AdminReceipt
+import com.talkora.core.contracts.AdminSection
 import com.talkora.core.contracts.AdminRequest
 import com.talkora.core.contracts.AdminThread
 import com.talkora.core.contracts.AdminThreadMessage
@@ -79,6 +80,22 @@ import java.time.OffsetDateTime
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
 private fun JsonObject.bool(key: String): Boolean = str(key)?.toBooleanStrictOrNull() ?: false
 private fun JsonObject.int(key: String): Int = str(key)?.toDoubleOrNull()?.toInt() ?: 0
+private fun JsonObject.intOrNull(key: String): Int? = str(key)?.toDoubleOrNull()?.toInt()
+
+/** Counts the admin can't see come back null; an older server sends no "sections", which means every one. */
+internal fun parseOverview(o: JsonObject): AdminOverview = AdminOverview(
+    users = o.int("users"), verified = o.int("verified"), pending = o.intOrNull("pending"),
+    awaitingPayment = o.intOrNull("awaitingPayment"), rejected = o.intOrNull("rejected"), waiting = o.intOrNull("waiting"),
+    openTickets = o.intOrNull("openTickets"), owner = o.str("role") == "owner",
+    announcements = o.list("announcements").mapNotNull { it as? JsonObject }.map {
+        AdminActivity(it.time("at"), it.str("title").orEmpty(), it.str("status").orEmpty())
+    },
+    activity = o.list("activity").mapNotNull { it as? JsonObject }.map {
+        AdminActivity(it.time("at"), it.str("action").orEmpty(), listOfNotNull(it.str("by"), it.str("who")).joinToString(" → "))
+    },
+    starRequests = o.intOrNull("starRequests"), channelRequests = o.intOrNull("channelRequests"),
+    sections = if (o["sections"] is JsonArray) AdminSection.parse(o.strings("sections")).orEmpty() else AdminSection.entries.toSet(),
+)
 private fun JsonObject.num(key: String): Double? = str(key)?.toDoubleOrNull()
 private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 private fun JsonObject.list(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()
@@ -485,20 +502,7 @@ internal class SupabaseRelay(
 
     // Admin --------------------------------------------------------------------------------------------------
 
-    override suspend fun overview(): AppResult<AdminOverview> = attempt {
-        val o = client.call("relay_admin_overview").obj()
-        AdminOverview(
-            users = o.int("users"), verified = o.int("verified"), pending = o.int("pending"),
-            awaitingPayment = o.int("awaitingPayment"), rejected = o.int("rejected"), waiting = o.int("waiting"),
-            openTickets = o.int("openTickets"), owner = o.str("role") == "owner",
-            announcements = o.list("announcements").mapNotNull { it as? JsonObject }.map {
-                AdminActivity(it.time("at"), it.str("title").orEmpty(), it.str("status").orEmpty())
-            },
-            activity = o.list("activity").mapNotNull { it as? JsonObject }.map {
-                AdminActivity(it.time("at"), it.str("action").orEmpty(), listOfNotNull(it.str("by"), it.str("who")).joinToString(" → "))
-            },
-        )
-    }
+    override suspend fun overview(): AppResult<AdminOverview> = attempt { parseOverview(client.call("relay_admin_overview").obj()) }
 
     override suspend fun requests(status: String?): AppResult<List<AdminRequest>> = attempt {
         client.call("relay_admin_verifications") { putOrNull("status", status) }.objects().map { o ->
@@ -730,7 +734,10 @@ internal class SupabaseRelay(
 
     override suspend fun admins(): AppResult<List<AdminMember>> = attempt {
         client.call("relay_admin_admins").objects().map { o ->
-            AdminMember(UserId(o.str("user").orEmpty()), o.str("username").orEmpty(), o.str("name").orEmpty(), o.str("role") == "owner")
+            AdminMember(
+                UserId(o.str("user").orEmpty()), o.str("username").orEmpty(), o.str("name").orEmpty(), o.str("role") == "owner",
+                sections = if (o["sections"] is JsonArray) AdminSection.parse(o.strings("sections")) else null,
+            )
         }
     }
 
@@ -753,6 +760,14 @@ internal class SupabaseRelay(
 
     override suspend fun setAdmin(username: String, role: String?): AppResult<Unit> = attempt {
         client.call("relay_admin_set_admin") { put("username", username.trim().removePrefix("@").lowercase()); putOrNull("role", role) }
+    }
+
+    override suspend fun setSections(username: String, sections: Set<AdminSection>?): AppResult<Unit> = attempt {
+        client.call("relay_admin_set_sections") {
+            put("username", username.trim().removePrefix("@").lowercase())
+            if (sections == null) put("sections", JsonNull)
+            else put("sections", JsonArray(AdminSection.entries.filter { it in sections }.map { JsonPrimitive(it.key) }))
+        }
     }
 
     private companion object {

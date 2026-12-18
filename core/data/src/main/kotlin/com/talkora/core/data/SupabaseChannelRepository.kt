@@ -9,6 +9,7 @@ import com.talkora.core.contracts.ChannelRequest
 import com.talkora.core.contracts.ChannelRequestStatus
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.MediaRef
+import com.talkora.core.contracts.MyChannel
 import com.talkora.core.contracts.Profile
 import com.talkora.core.contracts.UserId
 import java.time.Instant
@@ -58,6 +59,10 @@ internal class SupabaseChannelRepository(
     override suspend fun unfollow(id: ConversationId): AppResult<Unit> = signedIn {
         remote.unfollowChannel(id.value)
         engine.refresh()
+    }
+
+    override suspend fun mine(): AppResult<List<MyChannel>> = signedIn {
+        remote.myChannels().map { MyChannel(ConversationId(it.id), it.title.orEmpty(), it.followers) }
     }
 
     override suspend fun setAbout(id: ConversationId, about: String?): AppResult<Unit> {

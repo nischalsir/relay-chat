@@ -62,7 +62,7 @@ private val functionError = Regex("^\\s*\\{\\s*\"error\"\\s*:\\s*\"([a-z_]+)\"\\
 private fun bodyCode(body: String): String? = functionError.find(body)?.groupValues?.get(1)
 
 /** Codes raised by our database and Edge Functions. */
-private fun serverCode(code: String): AppError = when (code) {
+internal fun serverCode(code: String): AppError = when (code) {
     "not_signed_in" -> AppError.NotSignedIn
     "email_not_verified" -> AppError.EmailNotVerified
     "rate_limited" -> AppError.RateLimited(null)
@@ -88,6 +88,7 @@ private fun serverCode(code: String): AppError = when (code) {
     "invalid_reason" -> AppError.InvalidInput("reason")
     "needs_update" -> AppError.InvalidInput("needsUpdate")
     "not_admin" -> AppError.InvalidInput("notAdmin")
+    "no_section" -> AppError.InvalidInput("noSection")
     "not_member" -> AppError.InvalidInput("notMember")
     "group_full" -> AppError.InvalidInput("groupFull")
     "invalid_name" -> AppError.InvalidInput("groupName")

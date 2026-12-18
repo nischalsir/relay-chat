@@ -21,7 +21,7 @@ patch every admin function to check its own section, and add `my_channels()`. Th
 - Labels (exact, same words as chips): Stars, Verification, Inbox, Tickets, Channels, Announcements, Festivals, Packs, FAQ, Settings.
 - `sections is null` = everything. Owners always have everything. Team management (`relay_admin_set_admin`, new
   `relay_admin_set_sections`) is owner-only.
-- A refused section raises `not_allowed`; the app shows "You don't have access to this section."
+- A refused section raises `no_section`; the app shows "You don't have access to this section."
 - Old app versions keep working: no signature changes, overview keeps every existing key (some may be null).
 - Normal users (no admin, no channel) see the switcher exactly as today: no "Switch to" block.
 - Live Supabase changes only after the owner says yes; local DB first. Commit by path (`git add -- <paths>`), never push.
