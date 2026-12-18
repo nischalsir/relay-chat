@@ -266,7 +266,7 @@ class ChannelsViewModel @Inject constructor(private val channels: ChannelReposit
         if (busy) return
         busy = true
         viewModelScope.launch {
-            when (val r = channels.apply(name.trim(), about.trim().ifBlank { null })) {
+            when (val r = channels.apply(com.talkora.core.contracts.ChannelForm(name = name, about = about))) {
                 is AppResult.Success -> refresh()
                 is AppResult.Failure -> error = r.error.toUserMessage()
             }

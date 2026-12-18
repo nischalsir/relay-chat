@@ -25,6 +25,7 @@ suspend fun <T> attempt(block: suspend () -> T): AppResult<T> = try {
 
 internal fun Throwable.toAppError(): AppError = when (this) {
     is ServerCodeException -> serverCode(code)
+    is EncodeFailed -> error
     is AuthWeakPasswordException -> AppError.WeakPassword
     // The sign-up check (signup-check function) refused or could not ask Cloudflare.
     is AuthRestException if listOfNotNull(message, error, description).any { "human_check" in it } -> AppError.InvalidInput("humanCheck")
@@ -111,7 +112,7 @@ internal fun serverCode(code: String): AppError = when (code) {
     // Profile extras & settings.
     "too_many_links", "invalid_link", "invalid_links", "limit_reached", "not_verified", "settings_too_large",
     // Channels.
-    "already_applied", "channel_full", "last_admin",
+    "already_applied", "channel_full", "last_admin", "update_required", "own_application",
     // Phone numbers.
     "invalid_phone", "phone_taken", "no_phone",
     // Group calls.

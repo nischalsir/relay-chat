@@ -17,8 +17,11 @@ class InMemoryChannels : ChannelRepository {
     )
     private var request: ChannelRequest? = null
 
-    override suspend fun apply(name: String, about: String?): AppResult<Unit> {
-        request = ChannelRequest("req-1", name.trim(), about, ChannelRequestStatus.PENDING, null, null, Instant.now())
+    override suspend fun apply(form: com.talkora.core.contracts.ChannelForm): AppResult<Unit> {
+        request = ChannelRequest(
+            "req-1", form.name.trim(), form.about.trim(), ChannelRequestStatus.PENDING, null, null, Instant.now(),
+            kind = form.kind, why = form.why.trim(), idName = form.idName.trim(), idType = form.idType,
+        )
         return AppResult.Success(Unit)
     }
 

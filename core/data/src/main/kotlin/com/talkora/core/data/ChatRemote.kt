@@ -186,6 +186,11 @@ internal data class ChannelRequestCard(
     val reason: String? = null,
     @SerialName("channel_id") val channelId: String? = null,
     @SerialName("created_at") val createdAt: String,
+    val kind: String? = null,
+    val why: String? = null,
+    val link: String? = null,
+    @SerialName("id_name") val idName: String? = null,
+    @SerialName("id_type") val idType: String? = null,
 )
 
 @Serializable
@@ -201,7 +206,26 @@ internal data class ChannelRequestAdminCard(
     val status: String,
     val reason: String? = null,
     @SerialName("created_at") val createdAt: String,
+    @SerialName("joined_at") val joinedAt: String? = null,
+    val kind: String? = null,
+    val why: String? = null,
+    val link: String? = null,
+    @SerialName("id_name") val idName: String? = null,
+    @SerialName("id_type") val idType: String? = null,
+    @SerialName("id_front") val idFront: String? = null,
+    @SerialName("id_back") val idBack: String? = null,
 )
+
+/** The written parts of a channel application, trimmed, as the server names them. */
+internal data class ApplicationFields(
+    val name: String, val kind: String, val about: String, val why: String, val link: String?,
+    val idName: String, val idType: String,
+) {
+    fun putInto(b: JsonObjectBuilder) {
+        b.put("name", name); b.put("kind", kind); b.put("about", about); b.put("why", why); b.put("link", link)
+        b.put("id_name", idName); b.put("id_type", idType)
+    }
+}
 
 /** The server doesn't have [function] yet (its migration isn't applied). */
 internal fun missingFunction(e: Throwable, function: String): Boolean {
@@ -233,10 +257,25 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
         return rpc("get_inbox").decodeList()
     }
 
-    suspend fun applyChannel(name: String, about: String?): String = rpc("apply_channel") {
-        put("name", name)
-        put("about", about)
+    suspend fun applyChannel(f: ApplicationFields, front: String, back: String?): String = rpc("apply_channel_v2") {
+        f.putInto(this)
+        put("id_front", front)
+        put("id_back", back)
     }.decodeAs()
+
+    /** Null photos keep what was sent; an empty back removes it. */
+    suspend fun resubmitChannel(request: String, f: ApplicationFields, front: String?, back: String?) {
+        rpc("resubmit_channel") {
+            put("request_id", request)
+            f.putInto(this)
+            put("id_front", front)
+            put("id_back", back)
+        }
+    }
+
+    suspend fun askChannelMore(request: String, why: String) {
+        rpc("relay_admin_channel_more") { put("request_id", request); put("why", why) }
+    }
 
     /** Empty on a server without my_channels yet. */
     suspend fun myChannels(): List<ChannelCard> = try {
@@ -246,7 +285,12 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
         emptyList()
     }
 
-    suspend fun myChannelRequest(): ChannelRequestCard? = rpc("my_channel_request").decodeList<ChannelRequestCard>().firstOrNull()
+    suspend fun myChannelRequest(): ChannelRequestCard? = try {
+        rpc("my_channel_request_v2").decodeList<ChannelRequestCard>().firstOrNull()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "my_channel_request_v2")) throw e
+        rpc("my_channel_request").decodeList<ChannelRequestCard>().firstOrNull()
+    }
 
     /** With photos where the server has search_channels_v2. */
     suspend fun searchChannels(words: String): List<ChannelCard> = try {
@@ -301,7 +345,12 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
     }
 
     suspend fun channelRequests(status: String): List<ChannelRequestAdminCard> =
-        rpc("relay_admin_channel_requests") { put("wanted", status) }.decodeList()
+        try {
+            rpc("relay_admin_channel_requests_v2") { put("wanted", status) }.decodeList()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "relay_admin_channel_requests_v2")) throw e
+            rpc("relay_admin_channel_requests") { put("wanted", status) }.decodeList()
+        }
 
     suspend fun decideChannel(requestId: String, approve: Boolean, reason: String?) {
         rpc("relay_admin_decide_channel") {

@@ -250,7 +250,9 @@ internal object DataModule {
     fun channels(
         remote: ChatRemote, engine: SyncEngine, account: Account, client: SupabaseClient, @ApplicationContext context: Context,
     ): com.talkora.core.contracts.ChannelRepository =
-        SupabaseChannelRepository(remote, engine, account, client, BitmapPhotoEncoder(context), CoverPhotoEncoder(context))
+        SupabaseChannelRepository(
+            remote, engine, account, client, BitmapPhotoEncoder(context), CoverPhotoEncoder(context), CoverPhotoEncoder(context, maxDim = 1600),
+        )
 
     @Provides @Singleton
     fun stories(

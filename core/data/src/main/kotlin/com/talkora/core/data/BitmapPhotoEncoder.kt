@@ -69,8 +69,8 @@ internal class BitmapPhotoEncoder(private val context: Context) : PhotoEncoder {
     }
 }
 
-/** Landscape cover photo up to 1280 px wide, EXIF-rotated and compressed to WebP. */
-internal class CoverPhotoEncoder(private val context: Context) : PhotoEncoder {
+/** A photo up to [maxDim] px on its long side (covers 1920, ID cards 1600), EXIF-rotated and compressed to WebP. */
+internal class CoverPhotoEncoder(private val context: Context, private val maxDim: Int = MAX_DIM) : PhotoEncoder {
     override suspend fun encode(source: Uri): AppResult<ByteArray> = withContext(Dispatchers.IO) {
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -78,12 +78,12 @@ internal class CoverPhotoEncoder(private val context: Context) : PhotoEncoder {
             if (bounds.outWidth <= 0) return@withContext unsupported(source)
             val options = BitmapFactory.Options().apply {
                 inSampleSize = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= MAX_DIM) inSampleSize *= 2
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= maxDim) inSampleSize *= 2
             }
             val bitmap = open(source).use { BitmapFactory.decodeStream(it, null, options) }
                 ?: return@withContext unsupported(source)
             val rotation = open(source).use { degrees(ExifInterface(it)) }
-            val scale = minOf(1f, MAX_DIM.toFloat() / maxOf(bitmap.width, bitmap.height))
+            val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height))
             val matrix = Matrix().apply {
                 postScale(scale, scale)
                 postRotate(rotation)

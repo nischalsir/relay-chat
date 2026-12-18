@@ -6,6 +6,10 @@ import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ChannelAnnouncement
 import com.talkora.core.contracts.ChannelApplication
 import com.talkora.core.contracts.ChannelCountdown
+import com.talkora.core.contracts.ChannelForm
+import com.talkora.core.contracts.ChannelKind
+import com.talkora.core.contracts.IdType
+import com.talkora.core.contracts.channelFormProblem
 import com.talkora.core.contracts.ChannelInfo
 import com.talkora.core.contracts.ChannelPage
 import com.talkora.core.contracts.ChannelRepository
@@ -66,6 +70,35 @@ internal fun countdownProblem(title: String?, at: Instant?, now: Instant): AppEr
 internal suspend fun pageOrInfo(page: suspend () -> JsonObject?, info: suspend () -> ChannelInfo?): ChannelPage? =
     page()?.let(::parseChannelPage) ?: info()?.let { ChannelPage(it, null, null, null, null) }
 
+/** A photo that couldn't be read or encoded; carries the reason out of an upload. */
+internal class EncodeFailed(val error: AppError) : Exception()
+
+internal fun requestStatus(wire: String): ChannelRequestStatus = when (wire) {
+    "approved" -> ChannelRequestStatus.APPROVED
+    "rejected" -> ChannelRequestStatus.REJECTED
+    "needs_more" -> ChannelRequestStatus.NEEDS_MORE
+    else -> ChannelRequestStatus.PENDING
+}
+
+/** A review card. ID photos live in relay-ids/, avatars in avatars/. */
+internal fun ChannelRequestAdminCard.toApplication() = ChannelApplication(
+    id = id,
+    applicant = Profile(
+        id = UserId(userId), username = username.orEmpty(),
+        displayName = displayName?.ifBlank { null } ?: username.orEmpty(), bio = "",
+        photo = avatarPath?.let { MediaRef("avatars/$it") },
+    ),
+    friends = friends, name = name, about = about, createdAt = Instant.ofEpochMilli(millis(createdAt)),
+    kind = ChannelKind.of(kind), why = why, link = link, idName = idName, idType = IdType.of(idType),
+    idFront = idFront?.let { MediaRef("relay-ids/$it") }, idBack = idBack?.let { MediaRef("relay-ids/$it") },
+    joinedAt = joinedAt?.let { Instant.ofEpochMilli(millis(it)) },
+)
+
+private fun ChannelForm.fields() = ApplicationFields(
+    name = name.trim(), kind = kind?.wire.orEmpty(), about = about.trim(), why = why.trim(),
+    link = link.trim().ifEmpty { null }, idName = idName.trim(), idType = idType?.wire.orEmpty(),
+)
+
 /** Channels on the server; after following or unfollowing the chat list is read again. */
 internal class SupabaseChannelRepository(
     private val remote: ChatRemote,
@@ -74,26 +107,49 @@ internal class SupabaseChannelRepository(
     private val client: SupabaseClient? = null,
     private val photos: PhotoEncoder? = null,
     private val covers: PhotoEncoder? = null,
+    private val idPhotos: PhotoEncoder? = null,
 ) : ChannelRepository {
-    override suspend fun apply(name: String, about: String?): AppResult<Unit> {
-        val title = name.trim()
-        val words = about?.trim()?.ifEmpty { null }
-        if (title.isEmpty() || title.length > ChannelRepository.NAME_MAX) return fail(AppError.InvalidInput("groupName"))
-        if ((words?.length ?: 0) > ChannelRepository.ABOUT_MAX) return fail(AppError.InvalidInput("invalidInput"))
-        return signedIn { remote.applyChannel(title, words) }
+    override suspend fun apply(form: ChannelForm): AppResult<Unit> {
+        if (channelFormProblem(form, hasFront = form.idFront != null) != null) return fail(AppError.InvalidInput("invalidInput"))
+        val front = form.idFront ?: return fail(AppError.InvalidInput("invalidInput"))
+        return signedIn {
+            val frontPath = uploadId(front)
+            val backPath = form.idBack?.let { uploadId(it) }
+            remote.applyChannel(form.fields(), frontPath, backPath)
+            Unit
+        }
+    }
+
+    override suspend fun resubmit(request: String, form: ChannelForm): AppResult<Unit> {
+        if (channelFormProblem(form, hasFront = true) != null) return fail(AppError.InvalidInput("invalidInput"))
+        return signedIn {
+            val frontPath = form.idFront?.let { uploadId(it) }
+            val backPath = form.idBack?.let { uploadId(it) }
+            remote.resubmitChannel(request, form.fields(), frontPath, backPath)
+        }
+    }
+
+    /** relay-ids/<my id>/<uuid>.webp; only channel reviewers can open it. Throws on failure (signedIn maps it). */
+    private suspend fun uploadId(source: Uri): String {
+        val me = account.userId ?: throw IllegalStateException("signed out")
+        val storage = client ?: throw IllegalStateException("no client")
+        val bytes = when (val encoded = idPhotos?.encode(source) ?: throw IllegalStateException("no encoder")) {
+            is AppResult.Success -> encoded.value
+            is AppResult.Failure -> throw EncodeFailed(encoded.error)
+        }
+        val path = "$me/${UUID.randomUUID()}.webp"
+        storage.storage.from("relay-ids").upload(path, bytes) { contentType = ContentType("image", "webp") }
+        return path
     }
 
     override suspend fun myRequest(): AppResult<ChannelRequest?> = signedIn {
         remote.myChannelRequest()?.let {
             ChannelRequest(
                 id = it.id, name = it.name, about = it.about,
-                status = when (it.status) {
-                    "approved" -> ChannelRequestStatus.APPROVED
-                    "rejected" -> ChannelRequestStatus.REJECTED
-                    else -> ChannelRequestStatus.PENDING
-                },
+                status = requestStatus(it.status),
                 reason = it.reason, channel = it.channelId?.let(::ConversationId),
                 createdAt = Instant.ofEpochMilli(millis(it.createdAt)),
+                kind = ChannelKind.of(it.kind), why = it.why, link = it.link, idName = it.idName, idType = IdType.of(it.idType),
             )
         }
     }
@@ -175,22 +231,17 @@ internal class SupabaseChannelRepository(
     }
 
     override suspend fun applications(): AppResult<List<ChannelApplication>> = signedIn {
-        remote.channelRequests("pending").map {
-            ChannelApplication(
-                id = it.id,
-                applicant = Profile(
-                    id = UserId(it.userId), username = it.username.orEmpty(),
-                    displayName = it.displayName?.ifBlank { null } ?: it.username.orEmpty(), bio = "",
-                    photo = it.avatarPath?.let { p -> MediaRef("avatars/$p") },
-                ),
-                friends = it.friends, name = it.name, about = it.about,
-                createdAt = Instant.ofEpochMilli(millis(it.createdAt)),
-            )
-        }
+        remote.channelRequests("pending").map { it.toApplication() }
     }
 
     override suspend fun decide(application: String, approve: Boolean, reason: String?): AppResult<Unit> = signedIn {
         remote.decideChannel(application, approve, reason?.trim()?.ifEmpty { null })
+    }
+
+    override suspend fun askForMore(application: String, reason: String): AppResult<Unit> {
+        val words = reason.trim()
+        if (words.isEmpty() || words.length > ChannelForm.TEXT_MAX) return fail(AppError.InvalidInput("invalidInput"))
+        return signedIn { remote.askChannelMore(application, words) }
     }
 
     private suspend fun <T> signedIn(block: suspend () -> T): AppResult<T> {

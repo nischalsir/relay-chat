@@ -32,7 +32,8 @@ data class ChannelPage(
 /** A channel I run, for the account switcher. */
 data class MyChannel(val id: ConversationId, val title: String, val followers: Int)
 
-enum class ChannelRequestStatus { PENDING, APPROVED, REJECTED }
+/** NEEDS_MORE: Relay asked the applicant for more ([ChannelRequest.reason] says what). */
+enum class ChannelRequestStatus { PENDING, NEEDS_MORE, APPROVED, REJECTED }
 
 /** My application for a channel. */
 data class ChannelRequest(
@@ -43,6 +44,11 @@ data class ChannelRequest(
     val reason: String?,
     val channel: ConversationId?,
     val createdAt: Instant,
+    val kind: ChannelKind? = null,
+    val why: String? = null,
+    val link: String? = null,
+    val idName: String? = null,
+    val idType: IdType? = null,
 )
 
 /** An application, as a Relay admin sees it. */
@@ -53,6 +59,16 @@ data class ChannelApplication(
     val name: String,
     val about: String?,
     val createdAt: Instant,
+    val kind: ChannelKind? = null,
+    val why: String? = null,
+    val link: String? = null,
+    val idName: String? = null,
+    val idType: IdType? = null,
+    /** The ID photos, while the application is open. */
+    val idFront: MediaRef? = null,
+    val idBack: MediaRef? = null,
+    /** When the applicant's account was made. */
+    val joinedAt: Instant? = null,
 )
 
 /**
@@ -60,7 +76,10 @@ data class ChannelApplication(
  * follow it. Anyone can find a channel by name and follow or unfollow it. Posts are not end-to-end encrypted.
  */
 interface ChannelRepository {
-    suspend fun apply(name: String, about: String?): AppResult<Unit>
+    /** Uploads the ID photos and sends the application. */
+    suspend fun apply(form: ChannelForm): AppResult<Unit>
+    /** After Relay asked for more: sends it again; a null photo keeps the one sent before. */
+    suspend fun resubmit(request: String, form: ChannelForm): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** My latest application, if any. */
     suspend fun myRequest(): AppResult<ChannelRequest?>
     suspend fun search(words: String): AppResult<List<ChannelInfo>>
@@ -90,6 +109,8 @@ interface ChannelRepository {
     /** Relay admins only. */
     suspend fun applications(): AppResult<List<ChannelApplication>>
     suspend fun decide(application: String, approve: Boolean, reason: String?): AppResult<Unit>
+    /** Sends the application back to the applicant, saying what is needed. */
+    suspend fun askForMore(application: String, reason: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
 
     companion object {
         const val NAME_MAX = 50

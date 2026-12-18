@@ -44,7 +44,7 @@ private class FakeChannels : ChannelRepository {
         if (failAnnounce) AppResult.Failure(AppError.Unknown) else AppResult.Success(Unit)
     override suspend fun setPhoto(id: ConversationId, source: Uri?): AppResult<Unit> = AppResult.Success(Unit)
 
-    override suspend fun apply(name: String, about: String?) = AppResult.Success(Unit)
+    override suspend fun apply(form: com.talkora.core.contracts.ChannelForm) = AppResult.Success(Unit)
     override suspend fun myRequest(): AppResult<ChannelRequest?> = AppResult.Success(null)
     override suspend fun search(words: String): AppResult<List<ChannelInfo>> = AppResult.Success(emptyList())
     override suspend fun info(id: ConversationId): AppResult<ChannelInfo?> = AppResult.Success(null)
