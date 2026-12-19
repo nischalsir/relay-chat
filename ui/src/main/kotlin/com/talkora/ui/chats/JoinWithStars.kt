@@ -178,7 +178,8 @@ fun JoinPriceDialog(current: Int, group: Boolean, onSave: (Int) -> Unit, onDismi
             }
         },
         confirmButton = {
-            TextButton(enabled = price != null && price != current, onClick = { price?.let(onSave) }) { Text("Save", color = colors.accent) }
+            val ready = price != null && price != current
+            TextButton(enabled = ready, onClick = { price?.let(onSave) }) { Text("Save", color = if (ready) colors.accent else colors.textMuted) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textSecondary) } },
     )

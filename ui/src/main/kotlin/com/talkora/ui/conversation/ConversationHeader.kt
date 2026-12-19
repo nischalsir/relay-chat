@@ -95,7 +95,7 @@ internal fun ConversationHeader(
         official -> "Official account"
         channelLabel != null -> channelLabel
         isTyping -> "Typing..."
-        members != null -> "$members members"
+        members != null -> if (members == 1) "1 member" else "$members members"
         else -> presence.formatLabel()
     }
     val isOnline = !official && (isTyping || presence is Presence.Online)

@@ -344,7 +344,7 @@ fun GroupInfoScreen(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 Text(
-                    if (group?.left == true) "You're no longer in this group" else "${group?.members?.size ?: 0} members",
+                    if (group?.left == true) "You're no longer in this group" else (group?.members?.size ?: 0).let { if (it == 1) "1 member" else "$it members" },
                     style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                 )
             }
