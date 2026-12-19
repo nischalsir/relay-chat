@@ -27,6 +27,21 @@ data class ChannelPage(
     val cover: MediaRef?,
     val countdown: ChannelCountdown?,
     val announcement: ChannelAnnouncement?,
+    /** Its owner asked to delete it and Relay hasn't decided: it shows as deleted and nothing new goes in. */
+    val held: Boolean = false,
+    /** I started this channel: only I can ask to delete it. */
+    val owner: Boolean = false,
+)
+
+/** A request to delete a channel, as a Relay admin sees it. [owner] is null when their account is gone. */
+data class ChannelDeletion(
+    val id: String,
+    val title: String,
+    val owner: Profile?,
+    val followers: Int,
+    val posts: Int,
+    val reason: String?,
+    val createdAt: Instant,
 )
 
 /** A channel I run, for the account switcher. */
@@ -105,12 +120,20 @@ interface ChannelRepository {
     suspend fun setCountdown(id: ConversationId, title: String?, at: Instant?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** Posts [text] and pins it as the announcement. */
     suspend fun announce(id: ConversationId, text: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** The owner only: the channel is on hold until a Relay admin decides. */
+    suspend fun requestDeletion(id: ConversationId, reason: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** The owner only: keeps the channel after all. */
+    suspend fun cancelDeletion(id: ConversationId): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
 
     /** Relay admins only. */
     suspend fun applications(): AppResult<List<ChannelApplication>>
     suspend fun decide(application: String, approve: Boolean, reason: String?): AppResult<Unit>
     /** Sends the application back to the applicant, saying what is needed. */
     suspend fun askForMore(application: String, reason: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** Channels waiting to be deleted. Empty when the server doesn't know this yet. */
+    suspend fun deletions(): AppResult<List<ChannelDeletion>> = AppResult.Success(emptyList())
+    /** Approving deletes the channel for good; turning it down puts it back to normal. */
+    suspend fun decideDeletion(request: String, approve: Boolean, reason: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
 
     companion object {
         const val NAME_MAX = 50

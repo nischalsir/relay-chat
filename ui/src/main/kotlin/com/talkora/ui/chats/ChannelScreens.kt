@@ -38,6 +38,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ChannelApplication
+import com.talkora.core.contracts.ChannelDeletion
 import com.talkora.core.contracts.ChannelInfo
 import com.talkora.core.contracts.ChannelRepository
 import com.talkora.core.contracts.ChannelRequest
@@ -116,6 +117,7 @@ fun ChannelInfoScreen(
     val colors = TalkoraTheme.colors
     val info = vm.info
     val admin = info?.admin == true || summary?.channel?.admin == true
+    val held = vm.page?.held == true
     val muted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     var editingAbout by remember { mutableStateOf<String?>(null) }
     var confirmUnfollow by remember { mutableStateOf(false) }
@@ -141,6 +143,10 @@ fun ChannelInfoScreen(
                     if (info != null) {
                         Text(followersText(info.followers), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                     }
+                    if (held) Text(
+                        if (admin) "Waiting for Relay to delete this channel" else "This channel was deleted",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.destructive,
+                    )
                     info?.about?.takeIf { it.isNotBlank() }?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, textAlign = TextAlign.Center)
@@ -150,7 +156,7 @@ fun ChannelInfoScreen(
             vm.error?.let { item { TalkoraErrorBanner(it, onDismiss = { vm.error = null }) } }
             item {
                 SettingsSectionCard {
-                    if (admin) {
+                    if (admin && !held) {
                         SettingsRow(TalkoraIcons.Edit, "Change description", onClick = { editingAbout = info?.about.orEmpty() }, showDivider = true)
                     }
                     SettingsRow(
@@ -167,7 +173,7 @@ fun ChannelInfoScreen(
                     )
                 }
             }
-            item {
+            if (!held || info?.following != false) item {
                 SettingsSectionCard {
                     if (info != null && !info.following) {
                         SettingsRow(TalkoraIcons.PersonAdd, "Follow", onClick = { vm.follow() }, showChevron = false)
@@ -199,7 +205,7 @@ fun ChannelInfoScreen(
             onDismissRequest = { confirmUnfollow = false },
             containerColor = colors.surfaceElevated,
             title = { Text("Unfollow ${info?.title ?: summary?.title.orEmpty()}?", color = colors.textPrimary) },
-            text = { Text("Its posts leave your chats. You can follow it again from Channels.", color = colors.textSecondary) },
+            text = { Text(if (held) "It leaves your chats. You can't follow it again while it's deleted." else "Its posts leave your chats. You can follow it again from Channels.", color = colors.textSecondary) },
             confirmButton = {
                 TextButton(onClick = { confirmUnfollow = false; vm.unfollow(onUnfollowed) }) { Text("Unfollow", color = colors.destructive) }
             },
@@ -360,6 +366,9 @@ fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (Co
 class ChannelReviewViewModel @Inject constructor(private val channels: ChannelRepository) : ViewModel() {
     var list by mutableStateOf<List<ChannelApplication>?>(null)
         private set
+    /** Channels whose owners asked to delete them. */
+    var deletions by mutableStateOf<List<ChannelDeletion>>(emptyList())
+        private set
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -370,6 +379,24 @@ class ChannelReviewViewModel @Inject constructor(private val channels: ChannelRe
                 is AppResult.Success -> list = r.value
                 is AppResult.Failure -> error = r.error.toUserMessage()
             }
+        }
+        viewModelScope.launch {
+            when (val r = channels.deletions()) {
+                is AppResult.Success -> deletions = r.value
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+        }
+    }
+
+    fun decideDeletion(request: ChannelDeletion, approve: Boolean, reason: String?) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            when (val r = channels.decideDeletion(request.id, approve, reason?.trim()?.ifBlank { null })) {
+                is AppResult.Success -> deletions = deletions.filterNot { it.id == request.id }
+                is AppResult.Failure -> error = r.error.toUserMessage()
+            }
+            busy = false
         }
     }
 
@@ -406,6 +433,8 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
     var rejecting by remember { mutableStateOf<ChannelApplication?>(null) }
     var asking by remember { mutableStateOf<ChannelApplication?>(null) }
     var viewing by remember { mutableStateOf<com.talkora.core.contracts.MediaRef?>(null) }
+    /** The deletion being decided, and whether it is being approved. */
+    var deciding by remember { mutableStateOf<Pair<ChannelDeletion, Boolean>?>(null) }
     var reason by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -415,9 +444,27 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
     ) {
         vm.error?.let { item { TalkoraErrorBanner(it, onDismiss = { vm.error = null }) } }
         val list = vm.list
+        items(vm.deletions, key = { "delete-${it.id}" }) { d ->
+            SettingsSectionCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Delete \"${d.title}\"?", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    val who = d.owner?.let { it.displayName.ifBlank { it.username } } ?: "an account that is gone"
+                    val handle = d.owner?.username?.takeIf { it.isNotEmpty() }?.let { " (@$it)" }.orEmpty()
+                    Text(
+                        "From $who$handle. ${followersText(d.followers)}, ${if (d.posts == 1) "1 post" else "${d.posts} posts"}.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    )
+                    ReviewLine("Why", d.reason)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(enabled = !vm.busy, onClick = { reason = ""; deciding = d to true }) { Text("Delete for good", color = colors.destructive) }
+                        TextButton(enabled = !vm.busy, onClick = { reason = ""; deciding = d to false }) { Text("Turn down", color = colors.textPrimary) }
+                    }
+                }
+            }
+        }
         when {
             list == null -> item { Text("Loading...", color = colors.textSecondary) }
-            list.isEmpty() -> item { Text("No channel applications waiting.", color = colors.textSecondary, modifier = Modifier.padding(8.dp)) }
+            list.isEmpty() -> if (vm.deletions.isEmpty()) item { Text("No channel applications waiting.", color = colors.textSecondary, modifier = Modifier.padding(8.dp)) }
             else -> items(list, key = { it.id }) { a ->
                 SettingsSectionCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -458,6 +505,24 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
                 }
             }
         }
+    }
+
+    deciding?.let { (d, approve) ->
+        AlertDialog(
+            onDismissRequest = { deciding = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text(if (approve) "Delete \"${d.title}\" for good?" else "Keep \"${d.title}\"?", color = colors.textPrimary) },
+            text = {
+                if (approve) Text("The channel, its posts and its followers are deleted. This can't be undone.", color = colors.textSecondary)
+                else SoftPillTextField(value = reason, onValueChange = { reason = it.take(300) }, placeholder = "Reason (the owner will see it)", singleLine = false)
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.decideDeletion(d, approve, if (approve) null else reason); deciding = null }) {
+                    Text(if (approve) "Delete for good" else "Turn down", color = if (approve) colors.destructive else colors.accent)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deciding = null }) { Text("Cancel", color = colors.textSecondary) } },
+        )
     }
 
     rejecting?.let { a ->

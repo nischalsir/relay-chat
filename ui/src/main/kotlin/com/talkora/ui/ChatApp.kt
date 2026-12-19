@@ -1518,6 +1518,7 @@ private fun AuthenticatedAppShell(
                             myChannelsVm.load()
                             switchingMode = true
                         }) else null,
+                        channelHeld = channelPage?.held == true,
                     ),
                 ) } }
                 if (switchingMode) {

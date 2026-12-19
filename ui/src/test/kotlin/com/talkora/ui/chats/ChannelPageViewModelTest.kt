@@ -29,11 +29,13 @@ private class FakeChannels : ChannelRepository {
     var title = "Book club"
     var failCountdown = false
     var failAnnounce = false
+    var failDeletion = false
+    var held = false
     val calls = mutableListOf<String>()
 
     override suspend fun page(id: ConversationId): AppResult<ChannelPage?> {
         calls += "page"
-        return AppResult.Success(ChannelPage(ChannelInfo(id, title, null, 3, true, admin = true), null, null, null, null))
+        return AppResult.Success(ChannelPage(ChannelInfo(id, title, null, 3, true, admin = true), null, null, null, null, held = held, owner = true))
     }
     override suspend fun rename(id: ConversationId, title: String): AppResult<Unit> {
         calls += "rename:$title"; this.title = title; return AppResult.Success(Unit)
@@ -42,6 +44,15 @@ private class FakeChannels : ChannelRepository {
         if (failCountdown) AppResult.Failure(AppError.InvalidInput("invalidInput")) else AppResult.Success(Unit)
     override suspend fun announce(id: ConversationId, text: String): AppResult<Unit> =
         if (failAnnounce) AppResult.Failure(AppError.Unknown) else AppResult.Success(Unit)
+    override suspend fun requestDeletion(id: ConversationId, reason: String?): AppResult<Unit> {
+        calls += "delete:$reason"
+        if (failDeletion) return AppResult.Failure(AppError.InvalidInput("notOwner"))
+        held = true
+        return AppResult.Success(Unit)
+    }
+    override suspend fun cancelDeletion(id: ConversationId): AppResult<Unit> {
+        calls += "keep"; held = false; return AppResult.Success(Unit)
+    }
     override suspend fun setPhoto(id: ConversationId, source: Uri?): AppResult<Unit> = AppResult.Success(Unit)
 
     override suspend fun apply(form: com.talkora.core.contracts.ChannelForm) = AppResult.Success(Unit)
@@ -105,5 +116,32 @@ class ChannelPageViewModelTest {
         advanceUntilIdle()
         assertEquals(1, done)
         assertTrue(vm.error != null)
+    }
+
+    @Test fun askingToDeletePutsTheChannelOnHoldAndKeepingItTakesItOff() = runTest(dispatcher) {
+        val repo = FakeChannels()
+        val vm = ChannelPageViewModel(repo)
+        vm.load(id)
+        advanceUntilIdle()
+        assertFalse(vm.page!!.held)
+        vm.requestDeletion("  We closed  ")
+        advanceUntilIdle()
+        assertTrue(vm.page!!.held)
+        vm.keepChannel()
+        advanceUntilIdle()
+        assertFalse(vm.page!!.held)
+        assertEquals(listOf("page", "delete:We closed", "page", "keep", "page"), repo.calls)
+    }
+
+    @Test fun aRefusedDeletionShowsAnErrorAndABlankReasonIsNone() = runTest(dispatcher) {
+        val repo = FakeChannels().apply { failDeletion = true }
+        val vm = ChannelPageViewModel(repo)
+        vm.load(id)
+        advanceUntilIdle()
+        vm.requestDeletion("  ")
+        advanceUntilIdle()
+        assertNotNull(vm.error)
+        assertFalse(vm.page!!.held)
+        assertEquals("delete:null", repo.calls.last())
     }
 }

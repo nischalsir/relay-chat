@@ -200,6 +200,8 @@ data class ConversationExtras(
     val channelHeader: (@Composable (scrolled: Boolean, jumpTo: (MessageId) -> Unit) -> Unit)? = null,
     /** Channel mode: the title gets a ⌄ that opens the switcher. */
     val onSwitchMode: (() -> Unit)? = null,
+    /** A channel waiting to be deleted: read only, for its admins too. */
+    val channelHeld: Boolean = false,
 )
 
 private val IDLE_PLAYBACK = com.talkora.core.contracts.PlaybackState(null, false, false, 0L, 0L, 1f, null)
@@ -346,9 +348,9 @@ fun ConversationScreen(
     val channel = uiState.summary?.channel
     // Saved messages: my own chat, nobody else in it.
     val saved = uiState.summary?.saved
-    val canCompose = !uiState.isBlocked && group?.left != true && channel?.admin != false &&
+    val canCompose = !uiState.isBlocked && group?.left != true && channel?.admin != false && !extras.channelHeld &&
         (group != null || channel != null || isOutgoingRequest || !friendKnown || friendState == com.talkora.core.contracts.FriendState.FRIEND)
-    val canReact = canCompose || (channel != null && !uiState.isBlocked)
+    val canReact = canCompose || (channel != null && !uiState.isBlocked && !extras.channelHeld)
     val peerName = uiState.summary?.title?.ifBlank { null } ?: uiState.peerProfile?.displayName.orEmpty()
     val peerPhoto = uiState.peerProfile?.photo ?: uiState.summary?.photo
     val myName = uiState.myProfile?.displayName ?: "You"
@@ -1288,14 +1290,18 @@ fun ConversationScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             )
                         }
-                    } else if (channel != null && !channel.admin) {
+                    } else if (channel != null && (!channel.admin || extras.channelHeld)) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = colors.surfaceSubtle,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = "Only the channel's admins post here. You can react to posts.",
+                                text = when {
+                                    !extras.channelHeld -> "Only the channel's admins post here. You can react to posts."
+                                    channel.admin -> "Nobody can post while Relay checks the request to delete this channel."
+                                    else -> "This channel was deleted. You can still read it."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

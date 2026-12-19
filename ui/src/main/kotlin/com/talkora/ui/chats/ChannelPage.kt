@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +115,8 @@ class ChannelPageViewModel @Inject constructor(private val channels: ChannelRepo
     fun setCover(source: Uri?) = run { channels.setCover(it, source) }
     fun setCountdown(title: String, at: Instant) = run { channels.setCountdown(it, title, at) }
     fun removeCountdown() = run { channels.setCountdown(it, null, null) }
+    fun requestDeletion(reason: String) = run { channels.requestDeletion(it, reason.trim().ifBlank { null }) }
+    fun keepChannel() = run { channels.cancelDeletion(it) }
     fun announce(text: String, done: () -> Unit) = run(after = done) { channels.announce(it, text) }
 }
 
@@ -158,6 +161,23 @@ private fun AnnouncementLine(text: String?, onClick: () -> Unit, modifier: Modif
     }
 }
 
+/** Says that a channel waiting to be deleted is deleted, or on hold to its admins. */
+@Composable
+private fun HeldLine(admin: Boolean, modifier: Modifier = Modifier) {
+    val colors = TalkoraTheme.colors
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp)).background(colors.surfaceSubtle).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(TalkoraIcons.Trash, contentDescription = null, tint = colors.destructive, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (admin) "Waiting for Relay to delete this channel" else "This channel was deleted",
+            style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary,
+        )
+    }
+}
+
 /** A cover picture, or a soft accent band when there is none. */
 @Composable
 internal fun CoverBand(cover: MediaRef?, modifier: Modifier = Modifier) {
@@ -184,9 +204,10 @@ fun ChannelHeader(
     onOpenAnnouncement: (MessageId) -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val countdown = page.countdown?.takeIf { countdownText(it.at, Instant.now()) != null }
+    val countdown = page.countdown?.takeIf { !page.held && countdownText(it.at, Instant.now()) != null }
     val announcement = page.announcement
     Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        if (page.held) HeldLine(page.info.admin, Modifier.fillMaxWidth().padding(bottom = 4.dp))
         if (!expanded) {
             if (countdown == null && announcement == null) {
                 Text(
@@ -253,6 +274,8 @@ fun EditChannelPageScreen(vm: ChannelPageViewModel, onBack: () -> Unit) {
     var countdownTitle by remember { mutableStateOf("") }
     var pickingTime by remember { mutableStateOf(false) }
     var announcement by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteReason by remember { mutableStateOf("") }
 
     com.talkora.ui.components.GroupedPage {
         LazyColumn(
@@ -270,6 +293,20 @@ fun EditChannelPageScreen(vm: ChannelPageViewModel, onBack: () -> Unit) {
                         TalkoraAvatar(name = page.info.title, photo = page.photo, size = 80.dp)
                     }
                 }
+            }
+            if (page.held) {
+                item {
+                    SettingsSectionCard(
+                        footer = "Followers see the channel as deleted and nobody can post. If Relay approves, the channel and its posts are deleted for good.",
+                    ) {
+                        SettingsRow(
+                            TalkoraIcons.Clock, "Waiting to be deleted", onClick = null, showChevron = false, showDivider = page.owner,
+                            subtitle = "Relay is checking the request. You'll get a message when it's decided.",
+                        )
+                        if (page.owner) SettingsRow(TalkoraIcons.Undo, "Keep channel", onClick = { vm.keepChannel() }, showChevron = false)
+                    }
+                }
+                return@LazyColumn
             }
             item {
                 SettingsSectionCard {
@@ -321,7 +358,32 @@ fun EditChannelPageScreen(vm: ChannelPageViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
             }
+            if (page.owner) item {
+                SettingsSectionCard(footer = "A Relay admin has to approve it. Until then the channel shows as deleted to its followers.") {
+                    SettingsRow(TalkoraIcons.Trash, "Delete channel", onClick = { if (!vm.busy) deleting = true }, destructive = true, showChevron = false)
+                }
+            }
         }
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Delete \"${page?.info?.title.orEmpty()}\"?", color = colors.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Followers will see it as deleted right away, and nobody can post. Once a Relay admin approves, the channel and its posts are deleted for good.",
+                        color = colors.textSecondary,
+                    )
+                    SoftPillTextField(value = deleteReason, onValueChange = { deleteReason = it.take(300) }, placeholder = "Why? (optional)", singleLine = false)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { deleting = false; vm.requestDeletion(deleteReason); deleteReason = "" }) { Text("Delete", color = colors.destructive) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel", color = colors.textSecondary) } },
+        )
     }
     if (pickingTime) {
         com.talkora.ui.conversation.ScheduleDialog(

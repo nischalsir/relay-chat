@@ -216,6 +216,20 @@ internal data class ChannelRequestAdminCard(
     @SerialName("id_back") val idBack: String? = null,
 )
 
+@Serializable
+internal data class ChannelDeletionCard(
+    val id: String,
+    val title: String,
+    @SerialName("user_id") val userId: String? = null,
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_path") val avatarPath: String? = null,
+    val followers: Int = 0,
+    val posts: Int = 0,
+    val reason: String? = null,
+    @SerialName("created_at") val createdAt: String,
+)
+
 /** The written parts of a channel application, trimmed, as the server names them. */
 internal data class ApplicationFields(
     val name: String, val kind: String, val about: String, val why: String, val link: String?,
@@ -354,6 +368,28 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
 
     suspend fun decideChannel(requestId: String, approve: Boolean, reason: String?) {
         rpc("relay_admin_decide_channel") {
+            put("request_id", requestId)
+            put("approve", approve)
+            put("reason", reason)
+        }
+    }
+
+    suspend fun requestChannelDeletion(id: String, reason: String?) {
+        rpc("request_channel_deletion") { put("conversation_id", id); put("reason", reason) }
+    }
+
+    suspend fun cancelChannelDeletion(id: String) { rpc("cancel_channel_deletion") { put("conversation_id", id) } }
+
+    /** Empty on a server without channel deletion yet. */
+    suspend fun channelDeletions(): List<ChannelDeletionCard> = try {
+        rpc("relay_admin_channel_deletions").decodeList()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "relay_admin_channel_deletions")) throw e
+        emptyList()
+    }
+
+    suspend fun decideChannelDeletion(requestId: String, approve: Boolean, reason: String?) {
+        rpc("relay_admin_decide_channel_deletion") {
             put("request_id", requestId)
             put("approve", approve)
             put("reason", reason)

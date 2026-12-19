@@ -11,6 +11,7 @@ import com.talkora.core.contracts.ChannelKind
 import com.talkora.core.contracts.IdType
 import com.talkora.core.contracts.channelFormProblem
 import com.talkora.core.contracts.ChannelInfo
+import com.talkora.core.contracts.ChannelDeletion
 import com.talkora.core.contracts.ChannelPage
 import com.talkora.core.contracts.ChannelRepository
 import com.talkora.core.contracts.ChannelRequest
@@ -51,7 +52,10 @@ internal fun parseChannelPage(o: JsonObject): ChannelPage {
     val announcement = (o["announcement"] as? JsonObject)?.let { a ->
         a.text("id")?.let { ChannelAnnouncement(MessageId(it), a.text("text")) }
     }
-    return ChannelPage(info, photo, o.text("cover")?.let { MediaRef("covers/$it") }, countdown, announcement)
+    return ChannelPage(
+        info, photo, o.text("cover")?.let { MediaRef("covers/$it") }, countdown, announcement,
+        held = o.flag("held"), owner = o.flag("owner"),
+    )
 }
 
 internal fun channelTitleProblem(title: String): AppError? =
@@ -92,6 +96,18 @@ internal fun ChannelRequestAdminCard.toApplication() = ChannelApplication(
     kind = ChannelKind.of(kind), why = why, link = link, idName = idName, idType = IdType.of(idType),
     idFront = idFront?.let { MediaRef("relay-ids/$it") }, idBack = idBack?.let { MediaRef("relay-ids/$it") },
     joinedAt = joinedAt?.let { Instant.ofEpochMilli(millis(it)) },
+)
+
+internal fun ChannelDeletionCard.toDeletion() = ChannelDeletion(
+    id = id, title = title,
+    owner = userId?.let {
+        Profile(
+            id = UserId(it), username = username.orEmpty(),
+            displayName = displayName?.ifBlank { null } ?: username.orEmpty(), bio = "",
+            photo = avatarPath?.let { path -> MediaRef("avatars/$path") },
+        )
+    },
+    followers = followers, posts = posts, reason = reason, createdAt = Instant.ofEpochMilli(millis(createdAt)),
 )
 
 private fun ChannelForm.fields() = ApplicationFields(
@@ -242,6 +258,24 @@ internal class SupabaseChannelRepository(
         val words = reason.trim()
         if (words.isEmpty() || words.length > ChannelForm.TEXT_MAX) return fail(AppError.InvalidInput("invalidInput"))
         return signedIn { remote.askChannelMore(application, words) }
+    }
+
+    override suspend fun requestDeletion(id: ConversationId, reason: String?): AppResult<Unit> {
+        val words = reason?.trim()?.ifEmpty { null }
+        if ((words?.length ?: 0) > ChannelForm.TEXT_MAX) return fail(AppError.InvalidInput("invalidInput"))
+        return signedIn { remote.requestChannelDeletion(id.value, words); engine.refresh() }
+    }
+
+    override suspend fun cancelDeletion(id: ConversationId): AppResult<Unit> =
+        signedIn { remote.cancelChannelDeletion(id.value); engine.refresh() }
+
+    override suspend fun deletions(): AppResult<List<ChannelDeletion>> = signedIn {
+        remote.channelDeletions().map { it.toDeletion() }
+    }
+
+    override suspend fun decideDeletion(request: String, approve: Boolean, reason: String?): AppResult<Unit> = signedIn {
+        remote.decideChannelDeletion(request, approve, reason?.trim()?.ifEmpty { null })
+        engine.refresh()
     }
 
     private suspend fun <T> signedIn(block: suspend () -> T): AppResult<T> {

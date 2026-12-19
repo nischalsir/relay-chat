@@ -113,6 +113,7 @@ internal fun serverCode(code: String): AppError = when (code) {
     "too_many_links", "invalid_link", "invalid_links", "limit_reached", "not_verified", "settings_too_large",
     // Channels.
     "already_applied", "channel_full", "last_admin", "update_required", "own_application",
+    "channel_deleted", "not_owner", "already_asked",
     // Phone numbers.
     "invalid_phone", "phone_taken", "no_phone",
     // Group calls.
