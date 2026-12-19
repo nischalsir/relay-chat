@@ -174,6 +174,8 @@ declare
   theirs private.star_wallets;
   chat_title text;
 begin
+  -- The chat first, then the wallets, as joining does: two at once wait instead of blocking each other.
+  perform 1 from private.conversations c where c.id = chat for update;
   select p.* into paid from private.join_payments p where p.conversation_id = chat and p.user_id = person
     and p.refunded_at is null and p.created_at > now() - interval '24 hours' for update;
   if not found or paid.owner_id is null then return; end if;
@@ -183,7 +185,8 @@ begin
   if coalesce(theirs.balance, 0) < paid.stars then raise exception 'refund_short'; end if;
   select c.title into chat_title from private.conversations c where c.id = chat;
   update private.join_payments p set refunded_at = now() where p.id = paid.id;
-  update private.star_wallets w set balance = w.balance - paid.stars, bonus_balance = greatest(w.bonus_balance - paid.bonus_stars, 0),
+  update private.star_wallets w set balance = w.balance - paid.stars,
+      bonus_balance = least(greatest(w.bonus_balance - paid.bonus_stars, 0), w.balance - paid.stars),
       total_earned = greatest(w.total_earned - paid.stars, 0), updated_at = now() where w.user_id = paid.owner_id;
   update private.star_wallets w set balance = w.balance + paid.stars, bonus_balance = w.bonus_balance + paid.bonus_stars,
       total_spent = greatest(w.total_spent - paid.stars, 0), updated_at = now() where w.user_id = person;

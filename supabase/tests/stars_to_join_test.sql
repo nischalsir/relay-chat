@@ -187,6 +187,15 @@ select add_group_members(pg_temp.g(), array[pg_temp.u('b')]);
 reset role;
 select ok(pg_temp.isin(pg_temp.g(), 'b'), 'and whoever paid comes back straight in');
 
+-- The owner spent what came in and has only bonus Stars left: a refund can't leave more bonus than Stars.
+update private.join_payments set created_at = now(), refunded_at = null, stars = 20, bonus_stars = 0
+  where id = (select p.id from private.join_payments p where p.conversation_id = pg_temp.g() and p.user_id = pg_temp.u('b') and p.refunded_at is null);
+update private.star_wallets set balance = 30, bonus_balance = 30 where user_id = pg_temp.u('a');
+select pg_temp.act_as('d');
+select lives_ok($$ select remove_group_member(pg_temp.g(), pg_temp.u('b')) $$, 'removed again');
+reset role;
+select is(pg_temp.bal('a'), '10/10', 'bonus Stars never outnumber Stars');
+
 -- Free again, full, and no owner -------------------------------------------------------------------------------------------------
 select pg_temp.act_as('d');
 select add_group_members(pg_temp.g(), array[pg_temp.u('c')]);
