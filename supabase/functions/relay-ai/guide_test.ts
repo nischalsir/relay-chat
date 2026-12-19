@@ -5,6 +5,7 @@ import { APP_GUIDE } from './guide.ts'
 const MUST_COVER: Record<string, string[]> = {
   'start a channel': ['Apply for a channel', 'ID', 'Relay reviews each channel', 'deleted once', 'asks for more'],
   'follow a channel': ['Chats ⋯ → Channels', 'Unfollow'],
+  'delete a channel': ['Delete channel', 'Keep channel', 'shows as deleted'],
   'video message': ['hold the camera button', 'up to a minute'],
   'group video call': ['group voice or video call', 'up to 8 people'],
   'delete account': ['Delete account', '15 days', 'Keep my account'],

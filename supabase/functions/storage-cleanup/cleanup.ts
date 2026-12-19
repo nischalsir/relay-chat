@@ -15,3 +15,12 @@ const ID_PHOTO = new RegExp(`^${UUID}/${UUID}\\.webp$`)
 export function idPaths(rows: { path: string }[]): string[] {
   return rows.map((r) => r.path).filter((p) => typeof p === 'string' && ID_PHOTO.test(p))
 }
+
+const CHANNEL_FILE = new RegExp(`^channels/${UUID}/${UUID}\\.webp$`)
+
+/** Channel photos and covers to remove, by bucket: only paths shaped channels/<channel id>/<uuid>.webp. */
+export function channelFiles(rows: { bucket: string; path: string }[]): { avatars: string[]; covers: string[] } {
+  const of = (bucket: string) =>
+    rows.filter((r) => r.bucket === bucket && typeof r.path === 'string' && CHANNEL_FILE.test(r.path)).map((r) => r.path)
+  return { avatars: of('avatars'), covers: of('covers') }
+}

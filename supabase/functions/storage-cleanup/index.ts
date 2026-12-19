@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { AwsClient } from 'npm:aws4fetch@1'
 import { sameSecret } from '../push-dispatch/fcm.ts'
 import { objectUrl } from '../media-link/r2.ts'
-import { idPaths, type Queued, split } from './cleanup.ts'
+import { channelFiles, idPaths, type Queued, split } from './cleanup.ts'
 
 // Removes files that are no longer wanted: delivered, unsent, 30 days old, or uploaded and never sent. New files are
 // in Cloudflare R2; older ones in Supabase Storage. Called by the database on a schedule.
@@ -63,6 +63,8 @@ Deno.serve(async (req) => {
 
   // Channel applicants' ID photos: queued once an application is decided, or unused for a day.
   const idsRemoved = await removeIdPhotos(db)
+  // Photos and covers of deleted channels, or replaced ones.
+  const channelsRemoved = await removeChannelFiles(db)
 
   if (removed.length > 0) {
     const { error: markError } = await db.rpc('files_removed', { paths: removed })
@@ -72,7 +74,7 @@ Deno.serve(async (req) => {
     }
   }
   if (hadError && removed.length === 0) return Response.json({ error: 'remove_failed' }, { status: 500 })
-  return Response.json({ removed: removed.length, ids: idsRemoved, partial: hadError })
+  return Response.json({ removed: removed.length, ids: idsRemoved, channels: channelsRemoved, partial: hadError })
 })
 
 // Errors are logged and leave the queue as it is, to try again next time.
@@ -93,4 +95,21 @@ async function removeIdPhotos(db: any): Promise<number> {
   const { error: markError } = await db.rpc('id_files_removed', { paths })
   if (markError) console.error('storage-cleanup id_files_removed failed', markError)
   return paths.length
+}
+
+// deno-lint-ignore no-explicit-any
+async function removeChannelFiles(db: any): Promise<number> {
+  const { data, error } = await db.rpc('channel_files_to_remove', { batch: 200 })
+  if (error) {
+    console.error('storage-cleanup channel list failed', error)
+    return 0
+  }
+  let removed = 0
+  for (const [bucket, paths] of Object.entries(channelFiles((data ?? []) as { bucket: string; path: string }[]))) {
+    if (paths.length === 0) continue
+    const { error: removeError } = await db.storage.from(bucket).remove(paths)
+    if (removeError) console.error('storage-cleanup channel remove failed', { bucket, removeError })
+    else removed += paths.length
+  }
+  return removed
 }
