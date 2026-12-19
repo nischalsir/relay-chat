@@ -6,6 +6,8 @@ const MUST_COVER: Record<string, string[]> = {
   'start a channel': ['Apply for a channel', 'ID', 'Relay reviews each channel', 'deleted once', 'asks for more'],
   'follow a channel': ['Chats ⋯ → Channels', 'Unfollow'],
   'delete a channel': ['Delete channel', 'Keep channel', 'shows as deleted'],
+  'charge stars to join': ['Stars to join', 'Edit page', 'Group info', '10,000', '24 hours', "aren't given back"],
+  'run your channel': ['Edit page', 'Countdown', 'Announcement', 'tap your name'],
   'video message': ['hold the camera button', 'up to a minute'],
   'group video call': ['group voice or video call', 'up to 8 people'],
   'delete account': ['Delete account', '15 days', 'Keep my account'],
