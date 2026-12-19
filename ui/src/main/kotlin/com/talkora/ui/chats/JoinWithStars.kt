@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,6 +13,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,9 +51,9 @@ internal fun starsText(n: Int) = when (n) {
     else -> "$n Stars"
 }
 
-/** What the owner typed as a price: nothing is free; null when it's over the limit. */
-internal fun typedPrice(text: String): Int? =
-    if (text.isBlank()) 0 else text.trim().toIntOrNull()?.takeIf { it in 0..ChannelRepository.JOIN_STARS_MAX }
+/** The price the owner chose: 0 for free, or the Stars typed; null while that isn't 1 to the limit. */
+internal fun chosenPrice(paid: Boolean, text: String): Int? =
+    if (!paid) 0 else text.trim().toIntOrNull()?.takeIf { it in 1..ChannelRepository.JOIN_STARS_MAX }
 
 internal fun AppError.isPriceChange() = this == AppError.InvalidInput("priceChanged")
 
@@ -142,27 +146,34 @@ fun JoinWithStarsDialog(
     )
 }
 
-/** The owner sets what joining costs; empty or 0 is free. */
+/** The owner picks free or Stars, and how many. */
 @Composable
 fun JoinPriceDialog(current: Int, group: Boolean, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
     val colors = TalkoraTheme.colors
     var text by remember { mutableStateOf(if (current > 0) current.toString() else "") }
-    val price = typedPrice(text)
+    var paid by remember { mutableStateOf(current > 0) }
+    val price = chosenPrice(paid, text)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surfaceElevated,
-        title = { Text("Stars to join", color = colors.textPrimary) },
+        title = { Text(if (group) "Joining this group" else "Following this channel", color = colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column {
+                    PriceChoice("Free", selected = !paid) { paid = false }
+                    PriceChoice("Stars", selected = paid) { paid = true }
+                }
+                if (paid) SoftPillTextField(
+                    value = text, onValueChange = { new -> text = new.filter { it in '0'..'9' }.take(5) }, placeholder = "How many Stars",
+                    isError = text.isNotEmpty() && price == null,
+                    errorText = if (text.isNotEmpty() && price == null) "From 1 to ${ChannelRepository.JOIN_STARS_MAX} Stars." else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
                 Text(
-                    if (group) "New people get an invite and are in once they pay. The Stars go to your wallet. People already in don't pay."
+                    if (!paid) (if (group) "Admins add people straight away." else "Anyone can follow.")
+                    else if (group) "New people get an invite and are in once they pay. The Stars go to your wallet. People already in don't pay."
                     else "New followers pay once, and only then see the posts. The Stars go to your wallet. People already following don't pay.",
                     color = colors.textSecondary,
-                )
-                SoftPillTextField(
-                    value = text, onValueChange = { new -> text = new.filter { it in '0'..'9' }.take(5) }, placeholder = "0 is free",
-                    isError = price == null, errorText = if (price == null) "Up to ${ChannelRepository.JOIN_STARS_MAX} Stars." else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
             }
         },
@@ -171,6 +182,18 @@ fun JoinPriceDialog(current: Int, group: Boolean, onSave: (Int) -> Unit, onDismi
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textSecondary) } },
     )
+}
+
+@Composable
+private fun PriceChoice(label: String, selected: Boolean, onPick: () -> Unit) {
+    val colors = TalkoraTheme.colors
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onPick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.accent, unselectedColor = colors.textSecondary))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+    }
 }
 
 /** Over my chats: each paid group I'm invited to, with Join and Decline. */

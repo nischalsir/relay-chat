@@ -67,11 +67,17 @@ class JoinWithStarsTest {
         assertEquals("50 Stars", starsText(50))
     }
 
-    @Test fun theTypedPriceIsANumberWithinTheLimit() {
-        assertEquals(0, typedPrice(""))
-        assertEquals(50, typedPrice("050"))
-        assertEquals(10_000, typedPrice("10000"))
-        assertNull(typedPrice("10001"))
+    @Test fun freeIsFreeWhateverWasTyped() {
+        assertEquals(0, chosenPrice(paid = false, text = ""))
+        assertEquals(0, chosenPrice(paid = false, text = "50"))
+    }
+
+    @Test fun starsNeedAnAmountWithinTheLimit() {
+        assertEquals(50, chosenPrice(paid = true, text = "050"))
+        assertEquals(10_000, chosenPrice(paid = true, text = "10000"))
+        assertNull(chosenPrice(paid = true, text = "10001"))
+        assertNull(chosenPrice(paid = true, text = "0"))
+        assertNull(chosenPrice(paid = true, text = ""))
     }
 
     @Test fun aPaidResultAsksBeforePaying() = runTest(dispatcher) {
