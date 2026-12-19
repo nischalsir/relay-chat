@@ -175,6 +175,17 @@ internal data class ChannelCard(
     val following: Boolean = false,
     val admin: Boolean = false,
     val photo: String? = null,
+    val price: Int = 0,
+)
+
+/** A paid group waiting for me to join. */
+@Serializable
+internal data class GroupInviteCard(
+    @SerialName("conversation_id") val conversationId: String,
+    val title: String? = null,
+    val members: Int = 0,
+    val price: Int = 0,
+    @SerialName("invited_by") val invitedBy: String? = null,
 )
 
 @Serializable
@@ -228,6 +239,7 @@ internal data class ChannelDeletionCard(
     val posts: Int = 0,
     val reason: String? = null,
     @SerialName("created_at") val createdAt: String,
+    val paid: Int = 0,
 )
 
 /** The written parts of a channel application, trimmed, as the server names them. */
@@ -306,8 +318,16 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
         rpc("my_channel_request").decodeList<ChannelRequestCard>().firstOrNull()
     }
 
-    /** With photos where the server has search_channels_v2. */
+    /** With prices where the server has search_channels_v3. */
     suspend fun searchChannels(words: String): List<ChannelCard> = try {
+        rpc("search_channels_v3") { put("words", words) }.decodeList()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "search_channels_v3")) throw e
+        searchChannelsV2(words)
+    }
+
+    /** With photos where the server has search_channels_v2. */
+    private suspend fun searchChannelsV2(words: String): List<ChannelCard> = try {
         rpc("search_channels_v2") { put("words", words) }.decodeList()
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "search_channels_v2")) throw e
@@ -320,6 +340,36 @@ internal class ChatRemote(private val client: SupabaseClient, private val r2: R2
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "get_channel_page")) throw e
         null
+    }
+
+    suspend fun setJoinStars(id: String, stars: Int) {
+        rpc("set_join_stars") { put("conversation_id", id); put("stars", stars) }
+    }
+
+    /** The server pays once per person and chat, so a retry needs no id of its own. */
+    suspend fun joinWithStars(id: String, expected: Int) {
+        rpc("join_with_stars") { put("conversation_id", id); put("expected", expected); put("tx_id", java.util.UUID.randomUUID().toString()) }
+    }
+
+    /** Null when the server has no prices yet. */
+    suspend fun joinSettings(id: String): JsonObject? = try {
+        rpc("get_join_settings") { put("conversation_id", id) }.decodeAs<JsonElement>() as? JsonObject
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "get_join_settings")) throw e
+        null
+    }
+
+    /** Empty when the server has no invites yet. */
+    suspend fun groupInvites(): List<GroupInviteCard> = try {
+        rpc("my_group_invites").decodeList()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !missingFunction(e, "my_group_invites")) throw e
+        emptyList()
+    }
+
+    /** Mine when [user] is null. */
+    suspend fun removeGroupInvite(id: String, user: String?) {
+        rpc("remove_group_invite") { put("conversation_id", id); put("user_id", user) }
     }
 
     suspend fun setChannelTitle(id: String, title: String) {

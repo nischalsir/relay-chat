@@ -522,17 +522,7 @@ internal class SupabaseWalletRepository(
             )
         }
         val history = o.list("history").mapNotNull { it as? JsonObject }.mapNotNull { tx ->
-            val kind = when (tx.str("kind")) {
-                "topup" -> StarTxKind.TOPUP
-                "verified" -> StarTxKind.VERIFIED
-                "gift_sent" -> StarTxKind.GIFT_SENT
-                "gift_received" -> StarTxKind.GIFT_RECEIVED
-                "admin_grant" -> StarTxKind.ADMIN_GRANT
-                "withdraw" -> StarTxKind.WITHDRAW
-                "withdraw_refund" -> StarTxKind.WITHDRAW_REFUND
-                "referral_bonus" -> StarTxKind.REFERRAL_BONUS
-                else -> return@mapNotNull null
-            }
+            val kind = starTxKind(tx.str("kind")) ?: return@mapNotNull null
             val cp = tx.obj("counterparty")?.let { c ->
                 StarCounterparty(
                     id = UserId(c.str("id").orEmpty()),
@@ -634,4 +624,20 @@ internal class SupabaseWalletRepository(
         val QR_IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp")
         val UUID_SHAPE = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
+}
+
+/** Null for a kind this version doesn't know: the row is left out. */
+internal fun starTxKind(wire: String?): StarTxKind? = when (wire) {
+    "topup" -> StarTxKind.TOPUP
+    "verified" -> StarTxKind.VERIFIED
+    "gift_sent" -> StarTxKind.GIFT_SENT
+    "gift_received" -> StarTxKind.GIFT_RECEIVED
+    "admin_grant" -> StarTxKind.ADMIN_GRANT
+    "withdraw" -> StarTxKind.WITHDRAW
+    "withdraw_refund" -> StarTxKind.WITHDRAW_REFUND
+    "referral_bonus" -> StarTxKind.REFERRAL_BONUS
+    "join_paid" -> StarTxKind.JOIN_PAID
+    "join_earned" -> StarTxKind.JOIN_EARNED
+    "join_refund" -> StarTxKind.JOIN_REFUND
+    else -> null
 }

@@ -862,6 +862,20 @@ private fun AuthenticatedAppShell(
                                     updateProgress = updateProgress,
                                     onUpdateLater = updateVm::later,
                                     extraCard = {
+                                        val invitesVm: com.talkora.ui.chats.GroupInvitesViewModel = hiltViewModel()
+                                        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                                            invitesVm.refresh()
+                                            onPauseOrDispose {}
+                                        }
+                                        com.talkora.ui.chats.GroupInviteCards(
+                                            vm = invitesVm,
+                                            balance = walletSummary?.balance,
+                                            onJoined = { cid ->
+                                                walletVm.refresh()
+                                                navController.navigate(Routes.conversation(cid.value))
+                                            },
+                                            onBuyStars = { navController.navigate(Routes.WALLET) },
+                                        )
                                         com.talkora.ui.profile.RestoreCard(
                                             offer = backupOffer,
                                             busy = backupBusy,
@@ -1585,6 +1599,9 @@ private fun AuthenticatedAppShell(
                         onToggleMute = vm::toggleMute,
                         onOpenTheme = { navController.navigate(Routes.chatAppearance(vm.conversationId.value)) },
                         onUnfollowed = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                        balance = walletSummary?.balance,
+                        onBuyStars = { navController.navigate(Routes.WALLET) },
+                        onPaid = walletVm::refresh,
                     )
                     return@composable
                 }
@@ -1687,6 +1704,9 @@ private fun AuthenticatedAppShell(
                     onBack = { navController.popBackStack() },
                     onOpenChannel = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
                     onApply = { navController.navigate(Routes.CHANNEL_APPLY) },
+                    balance = walletSummary?.balance,
+                    onBuyStars = { navController.navigate(Routes.WALLET) },
+                    onPaid = walletVm::refresh,
                 )
             }
 
@@ -1725,6 +1745,7 @@ private fun AuthenticatedAppShell(
                     onCreated = {},
                     adding = id,
                     already = summary?.group?.members.orEmpty().toSet(),
+                    price = info.join?.price ?: 0,
                 )
             }
 

@@ -80,6 +80,10 @@ enum class StarTxKind {
     WITHDRAW,
     WITHDRAW_REFUND,
     REFERRAL_BONUS,
+    /** Joining a channel or group: paid by me, earned as its owner, or given back (the note is its name). */
+    JOIN_PAID,
+    JOIN_EARNED,
+    JOIN_REFUND,
 }
 
 data class StarCounterparty(

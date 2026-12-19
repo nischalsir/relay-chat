@@ -33,8 +33,8 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
-private fun JsonObject.flag(key: String): Boolean = text(key)?.toBooleanStrictOrNull() ?: false
+internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+internal fun JsonObject.flag(key: String): Boolean = text(key)?.toBooleanStrictOrNull() ?: false
 
 /** A channel page from get_channel_page. Photos live in avatars/, covers in covers/. */
 internal fun parseChannelPage(o: JsonObject): ChannelPage {
@@ -43,6 +43,7 @@ internal fun parseChannelPage(o: JsonObject): ChannelPage {
         id = ConversationId(o.text("id").orEmpty()), title = o.text("title")?.ifBlank { null } ?: "Channel",
         about = o.text("about"), followers = o.text("followers")?.toDoubleOrNull()?.toInt() ?: 0,
         following = o.flag("following"), admin = o.flag("admin"), photo = photo,
+        price = o.text("price")?.toIntOrNull() ?: 0,
     )
     val countdown = (o["countdown"] as? JsonObject)?.let { c ->
         val title = c.text("title") ?: return@let null
@@ -54,7 +55,7 @@ internal fun parseChannelPage(o: JsonObject): ChannelPage {
     }
     return ChannelPage(
         info, photo, o.text("cover")?.let { MediaRef("covers/$it") }, countdown, announcement,
-        held = o.flag("held"), owner = o.flag("owner"),
+        held = o.flag("held"), owner = o.flag("owner"), joinStars = o.text("join_stars")?.toIntOrNull(),
     )
 }
 
@@ -107,7 +108,7 @@ internal fun ChannelDeletionCard.toDeletion() = ChannelDeletion(
             photo = avatarPath?.let { path -> MediaRef("avatars/$path") },
         )
     },
-    followers = followers, posts = posts, reason = reason, createdAt = Instant.ofEpochMilli(millis(createdAt)),
+    followers = followers, posts = posts, reason = reason, createdAt = Instant.ofEpochMilli(millis(createdAt)), paid = paid,
 )
 
 private fun ChannelForm.fields() = ApplicationFields(
@@ -181,6 +182,16 @@ internal class SupabaseChannelRepository(
     override suspend fun follow(id: ConversationId): AppResult<Unit> = signedIn {
         remote.followChannel(id.value)
         engine.refresh()
+    }
+
+    override suspend fun join(id: ConversationId, price: Int): AppResult<Unit> = signedIn {
+        remote.joinWithStars(id.value, price)
+        engine.refresh()
+    }
+
+    override suspend fun setJoinStars(id: ConversationId, stars: Int): AppResult<Unit> {
+        if (stars !in 0..ChannelRepository.JOIN_STARS_MAX) return fail(AppError.InvalidInput("invalidAmount"))
+        return signedIn { remote.setJoinStars(id.value, stars) }
     }
 
     override suspend fun unfollow(id: ConversationId): AppResult<Unit> = signedIn {
@@ -285,6 +296,6 @@ internal class SupabaseChannelRepository(
 
     private fun ChannelCard.toInfo() = ChannelInfo(
         id = ConversationId(id), title = title?.ifBlank { null } ?: "Channel", about = about,
-        followers = followers, following = following, admin = admin, photo = photo?.let { MediaRef("avatars/$it") },
+        followers = followers, following = following, admin = admin, photo = photo?.let { MediaRef("avatars/$it") }, price = price,
     )
 }

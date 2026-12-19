@@ -12,6 +12,8 @@ data class ChannelInfo(
     val following: Boolean,
     val admin: Boolean = false,
     val photo: MediaRef? = null,
+    /** Stars I'd pay to follow it now; 0 when it's free, I'm in, or I paid before. */
+    val price: Int = 0,
 )
 
 /** A countdown on a channel's page: shown ticking until [at], then "Happening now" for a day. */
@@ -31,6 +33,8 @@ data class ChannelPage(
     val held: Boolean = false,
     /** I started this channel: only I can ask to delete it. */
     val owner: Boolean = false,
+    /** The price its owner set, 0 for free. Null when the server doesn't have prices yet. */
+    val joinStars: Int? = null,
 )
 
 /** A request to delete a channel, as a Relay admin sees it. [owner] is null when their account is gone. */
@@ -42,6 +46,8 @@ data class ChannelDeletion(
     val posts: Int,
     val reason: String?,
     val createdAt: Instant,
+    /** How many people paid Stars to join it. */
+    val paid: Int = 0,
 )
 
 /** A channel I run, for the account switcher. */
@@ -100,6 +106,8 @@ interface ChannelRepository {
     suspend fun search(words: String): AppResult<List<ChannelInfo>>
     suspend fun info(id: ConversationId): AppResult<ChannelInfo?>
     suspend fun follow(id: ConversationId): AppResult<Unit>
+    /** Follows it, paying [price] Stars; trying again never pays twice. Nothing is taken when the price is now another one ("priceChanged"). */
+    suspend fun join(id: ConversationId, price: Int): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     suspend fun unfollow(id: ConversationId): AppResult<Unit>
     suspend fun setAbout(id: ConversationId, about: String?): AppResult<Unit>
     /** The channels I'm an admin of. Empty when the server doesn't know this yet. */
@@ -120,6 +128,8 @@ interface ChannelRepository {
     suspend fun setCountdown(id: ConversationId, title: String?, at: Instant?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** Posts [text] and pins it as the announcement. */
     suspend fun announce(id: ConversationId, text: String): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
+    /** The owner only: what following costs, 0 to [JOIN_STARS_MAX]; 0 makes it free. */
+    suspend fun setJoinStars(id: ConversationId, stars: Int): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** The owner only: the channel is on hold until a Relay admin decides. */
     suspend fun requestDeletion(id: ConversationId, reason: String?): AppResult<Unit> = AppResult.Failure(AppError.Unknown)
     /** The owner only: keeps the channel after all. */
@@ -139,5 +149,6 @@ interface ChannelRepository {
         const val NAME_MAX = 50
         const val ABOUT_MAX = 300
         const val COUNTDOWN_TITLE_MAX = 60
+        const val JOIN_STARS_MAX = 10_000
     }
 }

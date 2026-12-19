@@ -101,6 +101,25 @@ class ChannelInfoViewModel @Inject constructor(private val channels: ChannelRepo
     }
 
     fun follow() = run { channels.follow(it) }
+
+    /** Pays [price] and follows. If the price changed meanwhile, nothing is taken and the page shows the new one. */
+    fun join(price: Int, onDone: () -> Unit) {
+        val channel = id ?: return
+        if (busy) return
+        busy = true
+        error = null
+        viewModelScope.launch {
+            when (val r = channels.join(channel, price)) {
+                is AppResult.Success -> { load(channel); onDone() }
+                is AppResult.Failure -> {
+                    error = r.error.toUserMessage()
+                    if (r.error.isPriceChange()) load(channel)
+                }
+            }
+            busy = false
+        }
+    }
+
     fun unfollow(onDone: () -> Unit) = run(after = onDone) { channels.unfollow(it) }
     fun setAbout(about: String) = run { channels.setAbout(it, about.trim().ifBlank { null }) }
 }
@@ -113,6 +132,9 @@ fun ChannelInfoScreen(
     onToggleMute: () -> Unit,
     onOpenTheme: () -> Unit,
     onUnfollowed: () -> Unit,
+    balance: Long? = null,
+    onBuyStars: () -> Unit = {},
+    onPaid: () -> Unit = {},
 ) {
     val colors = TalkoraTheme.colors
     val info = vm.info
@@ -121,6 +143,7 @@ fun ChannelInfoScreen(
     val muted = summary?.mutedUntil?.isAfter(Instant.now()) == true
     var editingAbout by remember { mutableStateOf<String?>(null) }
     var confirmUnfollow by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf(false) }
 
     com.talkora.ui.components.GroupedPage {
         LazyColumn(
@@ -176,7 +199,10 @@ fun ChannelInfoScreen(
             if (!held || info?.following != false) item {
                 SettingsSectionCard {
                     if (info != null && !info.following) {
-                        SettingsRow(TalkoraIcons.PersonAdd, "Follow", onClick = { vm.follow() }, showChevron = false)
+                        SettingsRow(
+                            TalkoraIcons.PersonAdd, if (info.price > 0) "Join for ${info.price} ★" else "Follow",
+                            onClick = { if (info.price > 0) { vm.error = null; joining = true } else vm.follow() }, showChevron = false,
+                        )
                     } else {
                         SettingsRow(TalkoraIcons.SignOut, "Unfollow", onClick = { confirmUnfollow = true }, destructive = true, showChevron = false)
                     }
@@ -200,12 +226,29 @@ fun ChannelInfoScreen(
             dismissButton = { TextButton(onClick = { editingAbout = null }) { Text("Cancel", color = colors.textSecondary) } },
         )
     }
+    if (joining && info != null && !info.following) {
+        JoinWithStarsDialog(
+            title = info.title, price = info.price, balance = balance, busy = vm.busy, error = vm.error,
+            onPay = { vm.join(info.price) { joining = false; onPaid() } },
+            onBuyStars = { joining = false; onBuyStars() },
+            onDismiss = { joining = false; vm.error = null },
+        )
+    }
     if (confirmUnfollow) {
         AlertDialog(
             onDismissRequest = { confirmUnfollow = false },
             containerColor = colors.surfaceElevated,
             title = { Text("Unfollow ${info?.title ?: summary?.title.orEmpty()}?", color = colors.textPrimary) },
-            text = { Text(if (held) "It leaves your chats. You can't follow it again while it's deleted." else "Its posts leave your chats. You can follow it again from Channels.", color = colors.textSecondary) },
+            text = {
+                Text(
+                    when {
+                        held -> "It leaves your chats. You can't follow it again while it's deleted."
+                        (vm.page?.joinStars ?: 0) > 0 -> "Its posts leave your chats. If you paid to join, the Stars aren't given back, but coming back is free."
+                        else -> "Its posts leave your chats. You can follow it again from Channels."
+                    },
+                    color = colors.textSecondary,
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { confirmUnfollow = false; vm.unfollow(onUnfollowed) }) { Text("Unfollow", color = colors.destructive) }
             },
@@ -230,6 +273,8 @@ class ChannelsViewModel @Inject constructor(private val channels: ChannelReposit
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
+    /** A paid channel I tapped: asks before any Stars are taken. */
+    var joining by mutableStateOf<ChannelInfo?>(null)
     private var searchJob: Job? = null
 
     fun refresh() {
@@ -256,13 +301,47 @@ class ChannelsViewModel @Inject constructor(private val channels: ChannelReposit
         }
     }
 
+    /** Pays the price shown. If it changed meanwhile, nothing is taken and the new one is shown. */
+    fun confirmJoin(onOpen: (ConversationId) -> Unit) {
+        val channel = joining ?: return
+        if (busy) return
+        busy = true
+        error = null
+        viewModelScope.launch {
+            when (val r = channels.join(channel.id, channel.price)) {
+                is AppResult.Success -> {
+                    joining = null
+                    followed(channel.id)
+                    onOpen(channel.id)
+                }
+                is AppResult.Failure -> {
+                    error = r.error.toUserMessage()
+                    if (r.error.isPriceChange()) (channels.page(channel.id) as? AppResult.Success)?.value?.info?.let { now ->
+                        joining = now
+                        results = results.map { if (it.id == now.id) it.copy(price = now.price) else it }
+                    }
+                }
+            }
+            busy = false
+        }
+    }
+
+    private fun followed(id: ConversationId) {
+        results = results.map { if (it.id == id) it.copy(following = true, followers = it.followers + 1, price = 0) else it }
+    }
+
     fun follow(channel: ChannelInfo, onOpen: (ConversationId) -> Unit) {
         if (busy) return
+        if (channel.price > 0) {
+            error = null
+            joining = channel
+            return
+        }
         busy = true
         viewModelScope.launch {
             when (val r = channels.follow(channel.id)) {
                 is AppResult.Success -> {
-                    results = results.map { if (it.id == channel.id) it.copy(following = true, followers = it.followers + 1) else it }
+                    followed(channel.id)
                     onOpen(channel.id)
                 }
                 is AppResult.Failure -> error = r.error.toUserMessage()
@@ -273,9 +352,26 @@ class ChannelsViewModel @Inject constructor(private val channels: ChannelReposit
 }
 
 @Composable
-fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (ConversationId) -> Unit, onApply: () -> Unit) {
+fun ChannelsScreen(
+    vm: ChannelsViewModel,
+    onBack: () -> Unit,
+    onOpenChannel: (ConversationId) -> Unit,
+    onApply: () -> Unit,
+    balance: Long? = null,
+    onBuyStars: () -> Unit = {},
+    onPaid: () -> Unit = {},
+) {
     val colors = TalkoraTheme.colors
     LaunchedEffect(Unit) { vm.refresh() }
+
+    vm.joining?.let { c ->
+        JoinWithStarsDialog(
+            title = c.title, price = c.price, balance = balance, busy = vm.busy, about = c.about, error = vm.error,
+            onPay = { vm.confirmJoin { onPaid(); onOpenChannel(it) } },
+            onBuyStars = { vm.joining = null; onBuyStars() },
+            onDismiss = { vm.joining = null; vm.error = null },
+        )
+    }
 
     com.talkora.ui.components.GroupedPage {
         LazyColumn(
@@ -318,7 +414,7 @@ fun ChannelsScreen(vm: ChannelsViewModel, onBack: () -> Unit, onOpenChannel: (Co
                         if (c.following) {
                             TextButton(onClick = { onOpenChannel(c.id) }) { Text("Open", color = colors.accent) }
                         } else {
-                            TextButton(enabled = !vm.busy, onClick = { vm.follow(c, onOpenChannel) }) { Text("Follow", color = colors.accent) }
+                            TextButton(enabled = !vm.busy, onClick = { vm.follow(c, onOpenChannel) }) { Text(if (c.price > 0) "Join for ${c.price} ★" else "Follow", color = colors.accent) }
                         }
                     }
                 }
@@ -453,6 +549,10 @@ fun ChannelReviewTab(vm: ChannelReviewViewModel) {
                     Text(
                         "From $who$handle. ${followersText(d.followers)}, ${if (d.posts == 1) "1 post" else "${d.posts} posts"}.",
                         style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    )
+                    if (d.paid > 0) Text(
+                        if (d.paid == 1) "1 person paid Stars to join and won't get them back." else "${d.paid} people paid Stars to join and won't get them back.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.destructive,
                     )
                     ReviewLine("Why", d.reason)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

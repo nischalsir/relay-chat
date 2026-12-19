@@ -114,6 +114,8 @@ internal fun serverCode(code: String): AppError = when (code) {
     // Channels.
     "already_applied", "channel_full", "last_admin", "update_required", "own_application",
     "channel_deleted", "not_owner", "already_asked",
+    // Stars to join.
+    "stars_needed", "price_changed", "owner_away", "refund_short",
     // Phone numbers.
     "invalid_phone", "phone_taken", "no_phone",
     // Group calls.

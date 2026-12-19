@@ -661,6 +661,9 @@ private fun WalletTransactionRow(
         }
         StarTxKind.WITHDRAW_REFUND -> "Withdrawal refunded"
         StarTxKind.REFERRAL_BONUS -> "Invite bonus"
+        StarTxKind.JOIN_PAID -> "Joined ${tx.note ?: "a channel"}"
+        StarTxKind.JOIN_EARNED -> "${cpLabel ?: "Someone"} joined ${tx.note ?: "your channel"}"
+        StarTxKind.JOIN_REFUND -> "Join refund, ${tx.note ?: "a group"}"
     }
     val subtitle = tx.createdAt.formatChatListTime()
 
@@ -690,7 +693,8 @@ private fun WalletTransactionRow(
                             StarTxKind.GIFT_RECEIVED -> StarEmerald.copy(alpha = 0.15f)
                             StarTxKind.WITHDRAW -> Color(0xFF60BB46).copy(alpha = 0.16f)
                             StarTxKind.WITHDRAW_REFUND -> StarGold.copy(alpha = 0.16f)
-                            StarTxKind.REFERRAL_BONUS -> StarEmerald.copy(alpha = 0.16f)
+                            StarTxKind.REFERRAL_BONUS, StarTxKind.JOIN_EARNED -> StarEmerald.copy(alpha = 0.16f)
+                            StarTxKind.JOIN_PAID, StarTxKind.JOIN_REFUND -> StarGold.copy(alpha = 0.16f)
                         },
                     ),
                 contentAlignment = Alignment.Center,
@@ -701,6 +705,8 @@ private fun WalletTransactionRow(
                     StarTxKind.TOPUP, StarTxKind.ADMIN_GRANT -> Icon(TalkoraIcons.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(20.dp))
                     StarTxKind.WITHDRAW -> Icon(TalkoraIcons.Document, contentDescription = null, tint = Color(0xFF60BB46), modifier = Modifier.size(20.dp))
                     StarTxKind.WITHDRAW_REFUND -> Icon(TalkoraIcons.Refresh, contentDescription = null, tint = StarGoldDeep, modifier = Modifier.size(20.dp))
+                    StarTxKind.JOIN_PAID, StarTxKind.JOIN_EARNED -> Icon(TalkoraIcons.Friends, contentDescription = null, tint = if (positive) StarEmerald else StarGoldDeep, modifier = Modifier.size(20.dp))
+                    StarTxKind.JOIN_REFUND -> Icon(TalkoraIcons.Refresh, contentDescription = null, tint = StarGoldDeep, modifier = Modifier.size(20.dp))
                     StarTxKind.REFERRAL_BONUS -> Icon(TalkoraIcons.PersonAdd, contentDescription = null, tint = StarEmerald, modifier = Modifier.size(20.dp))
                 }
             }
