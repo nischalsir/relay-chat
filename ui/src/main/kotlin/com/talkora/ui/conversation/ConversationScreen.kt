@@ -1019,8 +1019,13 @@ fun ConversationScreen(
                 } else if (uiState.page.messages.isEmpty() && !uiState.page.loadingMore && uiState.loaded) {
                     TalkoraEmptyState(
                         icon = TalkoraIcons.ChatBubble,
-                        title = "Start the conversation",
-                        subtitle = "Say hello to $peerName.",
+                        title = if (channel != null) "No posts yet" else "Start the conversation",
+                        subtitle = when {
+                            channel == null -> "Say hello to $peerName."
+                            extras.channelHeld -> "Nothing was posted here."
+                            channel.admin -> "Your first post goes to everyone who follows the channel."
+                            else -> "New posts show up here."
+                        },
                     )
                 } else androidx.compose.runtime.CompositionLocalProvider(
                     LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale),

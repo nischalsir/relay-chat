@@ -239,7 +239,7 @@ fun AppError.toUserMessage(): String = when (this) {
         "channelDeleted" -> "This channel was deleted."
         "notOwner" -> "Only the person who started the channel can delete it."
         "alreadyAsked" -> "Relay is already checking your request to delete this channel."
-        "ownApplication" -> "You can't review your own application. Someone else on the team has to."
+        "ownApplication" -> "You can't decide your own request. Someone else on the team has to."
         "reasonNeeded" -> "Write a reason the person will see."
         "noReceipt" -> "There's no receipt to check yet."
         "invalidFee" -> "Set a fee above zero."
