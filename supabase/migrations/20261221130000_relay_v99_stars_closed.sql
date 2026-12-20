@@ -137,3 +137,31 @@ update private.relay_faq set answer = 'The blue badge means the account has Rela
   '60-second video stories.' where question = 'What does the verified badge mean?';
 update private.relay_faq set answer = 'Share your invite link from Settings → Invite friends. When a new friend opens your link and joins '
   'Relay, you both get 3 days of Relay Verified.' where question = 'How do invite rewards work?';
+
+-- 6. A button to the ads page, instead of a payment QR code ----------------------------------------------------------
+-- Whatever Relay writes (Relay AI, ready answers, help answers), words about the Free Verified page bring a button to it.
+-- Older apps don't know 'open' and show the words alone.
+create or replace function private.relay_say(uid uuid, words text, payload jsonb) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  chat uuid := private.relay_chat(uid);
+  change bigint;
+  msg uuid := gen_random_uuid();
+  at timestamptz;
+begin
+  if payload is null or payload ->> 'k' is null then raise exception 'invalid_message'; end if;
+  if words ilike '%free verified%' then payload := payload || jsonb_build_object('open', 'free_verified'); end if;
+  -- Someone who deleted the chat gets it back with the new message.
+  update private.conversation_members m set removed = false where m.conversation_id = chat and m.user_id = uid and m.removed;
+  change := private.next_change(chat);
+  insert into private.messages (id, conversation_id, seq, change_seq, sender_id, type, text, media)
+    values (msg, chat, change, change, private.relay_id(), 'relay', left(words, 4000), payload)
+    returning sent_at into at;
+  update private.conversations c set last_message_at = at where c.id = chat;
+  perform private.hint(chat, 'message', change);
+  return msg;
+end $$;
+
+-- Payment requests still open are closed, so nobody is asked to pay again.
+update private.relay_verifications set status = 'cancelled', decided_at = now()
+  where status in ('awaiting_payment', 'needs_more');

@@ -24,6 +24,9 @@ create function pg_temp.days(who text) returns numeric language sql stable secur
   select round(extract(epoch from p.verified_until - now()) / 86400.0) from public.profiles p where p.id = pg_temp.u(who) $$;
 create function pg_temp.stars() returns bigint language sql stable security definer as $$
   select coalesce(sum(w.balance), 0)::bigint from private.star_wallets w where w.user_id in (pg_temp.u('1'), pg_temp.u('2')) $$;
+create function pg_temp.opens(who text) returns text language sql stable security definer as $$
+  select m.media::jsonb ->> 'open' from private.messages m join private.relay_threads t on t.conversation_id = m.conversation_id
+   where t.user_id = pg_temp.u(who) and m.sender_id = private.relay_id() order by m.seq desc limit 1 $$;
 grant execute on all functions in schema pg_temp to public;
 
 select pg_temp.act_as('1');
@@ -47,15 +50,22 @@ select throws_ok($$ select public.claim_referral('closed_1') $$, 'P0001', 'alrea
 reset role;
 
 select alike(pg_temp.ask('1', 'Get verified'), '%Watch short ads in Settings → Free Verified%', 'how to get Verified');
+select is(pg_temp.opens('1'), 'free_verified', 'with a button to the ads page');
 select alike(pg_temp.ask('1', 'buy stars'), '%no longer part of Relay%', 'Stars are gone');
 select alike(pg_temp.ask('1', 'withdraw'), '%no longer part of Relay%', 'so is eSewa');
 select alike(pg_temp.ask('1', 'send gift'), '%no longer part of Relay%', 'and gifts');
 select alike(pg_temp.ask('1', 'Invite friends'), '%/u/closed_1?ref=closed_1%', 'the invite link');
 select unalike(pg_temp.ask('1', 'menu'), '%Star%', 'the menu doesn''t mention Stars');
+select is(pg_temp.opens('1'), null, 'and has no button of its own');
 select lives_ok($$ select private.relay_start_paid_verification_plan(pg_temp.u('1'), 3) $$, 'an older app''s plan button');
 select alike(pg_temp.said('1'), '%Watch short ads%', 'gets the new answer');
 
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select lives_ok($$ select public.relay_ai_reply(pg_temp.u('1'), 'Open Settings → Free Verified and watch short ads.') $$, 'Relay AI explains Verified');
+select is(pg_temp.opens('1'), 'free_verified', 'and its answer has the button too');
+select public.relay_ai_reply(pg_temp.u('1'), 'You can change it in Settings → Privacy.');
+select is(pg_temp.opens('1'), null, 'other answers have none');
+select is((select count(*)::int from private.messages m where m.media::jsonb ? 'qr'), 0, 'no answer carries a payment QR code');
 select ok(not (public.relay_ai_facts(pg_temp.u('1'))::text ~* 'star|esewa|npr'), 'Relay AI hears nothing about Stars');
 select is((public.relay_ai_facts(pg_temp.u('1')) ->> 'inviteRewardDays')::int, 3, 'and knows the invite reward');
 select is((select count(*)::int from private.relay_faq f where f.answer ~* '★|esewa|star gift'), 0, 'the help answers are clean');

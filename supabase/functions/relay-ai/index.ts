@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { askWithBackup, type ChatMessage, historyMessages, type RecentTurn } from './chat.ts'
 import { APP_GUIDE } from './guide.ts'
 import { guidesPrompt, pickGuide } from './guides.ts'
 
@@ -7,16 +8,12 @@ const DAILY_LIMIT = 0
 // Any OpenAI-compatible chat API. The owner sets the key (and can change model/URL) in the app: Relay admin → AI.
 const DEFAULT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b'
 const DEFAULT_BASE_URL = 'https://integrate.api.nvidia.com/v1'
-const REQUEST_TIMEOUT_MS = 45_000
+// Answers when the chosen model is down or too slow; used only with NVIDIA's address, where it lives.
+const BACKUP_MODEL = 'qwen/qwen4-35b-a3b'
+// Together under the 55 seconds the database waits for this function.
+const REQUEST_TIMEOUT_MS = 25_000
 
 type AiConfig = { key?: string | null; model?: string | null; base_url?: string | null }
-type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
-
-type RecentTurn = {
-  role: 'user' | 'model'
-  text: string
-  sent_at: string
-}
 
 type FaqItem = {
   q: string
@@ -138,7 +135,11 @@ function buildSystemInstruction(ctx: AiContext, facts: AiFacts): string {
     '- When the guide and the FAQ disagree, the guide is right.',
     '- Use only the facts below, the app guide and the FAQ. Never invent features, prices, versions or dates. Relay Verified is free: never give a price or a way to pay for it. If the FAQ or an earlier message mentions Stars, a wallet, payments or gifts, that is out of date. Never ask anyone to watch ads to support Relay or its developer; say only what they get for it. If you are not sure, say so and suggest "Talk to a person".',
     "- Questions about the user's own account (days left on Verified, when it ends, when they joined) are answered from \"Relay facts (live)\" exactly.",
-    '- Remember the earlier messages in this chat and follow on from them; do not repeat yourself or ask again for something already said.',
+    '- Read the earlier messages first. A short message ("how?", "and then?", "where is it", "it did not work", "what about groups") continues the last topic: work out what it refers to and answer that. Never call such a follow-up off-topic.',
+    '- Use what the user already told you (their phone, what they tried, what went wrong). Do not ask for it again, do not repeat an answer you already gave, and do not greet again in the middle of a talk.',
+    '- If they say your last answer did not work, do not send it again: give the next thing to check, and after two tries offer "Report a problem" or "Talk to a person".',
+    '- If a message has two questions, answer both. If it is truly unclear, ask one short question instead of guessing.',
+    '- "(3 days later)" before a message marks a break in the chat; never write such marks yourself.',
     '- You cannot change accounts, give Verified or read other chats. Point to the right button or shortcut instead.',
     '',
     'Current user:',
@@ -179,19 +180,6 @@ function pickChips(userText: string, replyText: string, ctx: AiContext): string[
     chips.push('Talk to a person')
   }
   return [...new Set(chips)].slice(0, 3)
-}
-
-/** The last few turns as chat messages; only drop the newest turn if it matches the incoming user message. */
-function historyMessages(recent: RecentTurn[], userText: string): ChatMessage[] {
-  const trimmedUser = userText.trim()
-  const last = recent[recent.length - 1]
-  const base = last && last.role !== 'model' && last.text?.trim() === trimmedUser
-    ? recent.slice(0, -1)
-    : recent
-  return base
-    .slice(-30)
-    .filter((t) => t.text?.trim())
-    .map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.text.slice(0, 2000) }))
 }
 
 /** Some models think out loud in <think> tags (sometimes truncated before </think>); only the answer goes to the chat. */
@@ -362,8 +350,12 @@ Deno.serve(async (req) => {
   ]
 
   let replyText = ''
+  let answeredBy = model
   try {
-    replyText = await askModel(baseUrl, apiKey, model, messages)
+    const onNvidia = new URL(baseUrl).hostname === 'integrate.api.nvidia.com'
+    const answer = await askWithBackup(onNvidia ? [model, BACKUP_MODEL] : [model], (m) => askModel(baseUrl, apiKey, m, messages))
+    replyText = answer.text
+    answeredBy = answer.model
   } catch (err) {
     console.error('relay-ai: model error', err)
     const { error: repErr } = await db.rpc('relay_ai_reply', {
@@ -397,5 +389,5 @@ Deno.serve(async (req) => {
     return Response.json({ error: 'reply_save_failed' }, { status: 500 })
   }
 
-  return Response.json({ ok: true, model })
+  return Response.json({ ok: true, model: answeredBy })
 })
