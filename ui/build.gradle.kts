@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.play.services.ads)
     api(project(":core:contracts"))
     api(platform(libs.compose.bom))
     api(libs.compose.ui)

@@ -35,6 +35,7 @@ minSdk = "26"
 [libraries]
 # Cuts the person or thing out of a photo for stickers. The model comes from Google Play services.
 mlkit-subject-segmentation = { module = "com.google.android.gms:play-services-mlkit-subject-segmentation", version = "16.0.0-beta1" }
+play-services-ads = { module = "com.google.android.gms:play-services-ads", version = "25.6.0" }
 libphonenumber = { module = "com.googlecode.libphonenumber:libphonenumber", version = "9.0.45" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }

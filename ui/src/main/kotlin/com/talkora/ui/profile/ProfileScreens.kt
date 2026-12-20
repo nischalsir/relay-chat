@@ -415,10 +415,13 @@ fun ProfileScreen(
                 showDivider = true,
                 tone = com.talkora.ui.relay.VerifiedAccent,
             )
+            val adsCtx = com.talkora.ui.ads.LocalAds.current
             SettingsRow(
-                icon = TalkoraIcons.Wallet,
-                title = "Wallet",
-                value = starBalance?.let { "$it ★" },
+                icon = TalkoraIcons.Verified,
+                title = "Free Verified",
+                value = if (adsCtx.status.settings.adsEnabled && adsCtx.status.settings.rewardedVerifiedEnabled) {
+                    "${adsCtx.status.adsDone}/${adsCtx.status.adsNeeded} ads"
+                } else null,
                 onClick = onWalletClick,
                 tone = SettingsTones.Amber,
             )

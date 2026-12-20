@@ -192,4 +192,10 @@ object PreviewModule {
 
     @Provides
     fun wallet(w: InMemoryWallet): WalletRepository = w
+
+    @Provides @Singleton
+    fun ads(): AdsRepository = InMemoryAds()
+
+    @Provides
+    fun adUnits() = AdUnitIds(enabledInBuild = false)
 }

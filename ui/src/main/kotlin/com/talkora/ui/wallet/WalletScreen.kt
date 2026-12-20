@@ -317,14 +317,6 @@ fun AppError.walletMessage(): String = when (this) {
     else -> toUserMessage()
 }
 
-private enum class HistoryFilter(val label: String) {
-    ALL("All"),
-    ADDED("Added"),
-    GIFTS("Gifts"),
-    PAYOUTS("Payouts"),
-    SPENT("Spent"),
-}
-
 @Composable
 fun WalletScreen(
     vm: WalletViewModel,
@@ -332,409 +324,319 @@ fun WalletScreen(
     onOpenRelayChat: (ConversationId) -> Unit,
     onOpenVerified: () -> Unit,
     relayConversationId: ConversationId? = null,
+    adsVm: com.talkora.ui.ads.AdsViewModel? = null,
+    myUserId: String? = null,
 ) {
     val colors = TalkoraTheme.colors
     val verified = LocalVerified.current
-    val summary by vm.summary.collectAsStateWithLifecycle()
-    val state by vm.state.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
-    var showBuySheet by rememberSaveable { mutableStateOf(false) }
-    var showWithdrawSheet by rememberSaveable { mutableStateOf(false) }
-    var viewingBill by remember { mutableStateOf<WithdrawalBill?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val adStatus = adsVm?.status?.collectAsStateWithLifecycle()?.value ?: com.talkora.ui.ads.LocalAds.current.status
+    val rewardUi = adsVm?.rewardUi?.collectAsStateWithLifecycle()?.value ?: com.talkora.ui.ads.RewardedAdUiState()
+    val loadStates = adsVm?.loadStates?.collectAsStateWithLifecycle()?.value ?: emptyMap()
+    val loadState = loadStates[com.talkora.core.contracts.AdRewardKind.VERIFIED] ?: com.talkora.ui.ads.RewardedLoadState.IDLE
 
-    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(Unit) {
+        adsVm?.refresh()
+        adsVm?.preloadForUser()
+    }
 
-    if (showBuySheet && summary != null) {
-        BuyStarsSheet(
-            packs = summary!!.packs,
-            busy = state.busy,
-            error = state.error,
-            onDismiss = { showBuySheet = false; vm.dismissFeedback() },
-            onSelectPack = { pack ->
-                vm.startTopup(pack.id) { cid ->
-                    showBuySheet = false
-                    onOpenRelayChat(cid)
-                }
-            },
-        )
-    }
-    if (showWithdrawSheet && summary != null) {
-        WithdrawStarsSheet(
-            balance = summary!!.balance,
-            config = summary!!.withdrawConfig,
-            currency = summary!!.currency,
-            busy = state.busy,
-            securingText = state.securingText,
-            error = state.error,
-            onDismiss = { showWithdrawSheet = false; vm.dismissFeedback() },
-            onSubmit = { stars, qrUri, note ->
-                vm.requestWithdrawal(stars, qrUri, note) { cid ->
-                    showWithdrawSheet = false
-                    onOpenRelayChat(cid)
-                }
-            },
-        )
-    }
-    viewingBill?.let { bill ->
-        WithdrawalBillSheet(
-            bill = bill,
-            onDismiss = { viewingBill = null },
-            config = summary?.withdrawConfig,
-        )
+    val adsEnabled = adStatus.settings.adsEnabled && adStatus.settings.rewardedVerifiedEnabled
+    val isOffline = rewardUi.offline || loadState == com.talkora.ui.ads.RewardedLoadState.OFFLINE
+    val isLoadingAd = rewardUi.busy || loadState == com.talkora.ui.ads.RewardedLoadState.LOADING
+    val noAd = rewardUi.noAdAvailable || loadState == com.talkora.ui.ads.RewardedLoadState.NO_AD
+    val verifiedUntil = adStatus.verifiedUntil ?: verified.info?.verifiedUntil
+    val verifiedUntilText = remember(verifiedUntil, verified.isVerified) {
+        when {
+            verifiedUntil != null -> {
+                val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
+                "Until ${fmt.format(verifiedUntil.atZone(java.time.ZoneId.systemDefault()))}"
+            }
+            verified.isVerified -> "Active"
+            else -> "Not active"
+        }
     }
 
     com.talkora.ui.components.GroupedPage {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.groupedBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) {
-            com.talkora.ui.profile.SubScreenTopBar(title = "Wallet", onBack = onBack, trailing = {
-                Box(contentAlignment = Alignment.Center) {
-                    com.talkora.ui.components.SoftCircleIconButton(
-                        icon = TalkoraIcons.Refresh, contentDescription = "Refresh wallet",
-                        onClick = { if (!state.refreshing) vm.refresh() },
-                    )
-                    if (state.refreshing) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(44.dp))
-                }
-            })
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.groupedBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)) {
+                com.talkora.ui.profile.SubScreenTopBar(title = "Free Verified", onBack = onBack, trailing = {
+                    Box(contentAlignment = Alignment.Center) {
+                        com.talkora.ui.components.SoftCircleIconButton(
+                            icon = TalkoraIcons.Refresh,
+                            contentDescription = "Refresh",
+                            onClick = { if (!rewardUi.refreshing) adsVm?.refresh() },
+                        )
+                        if (rewardUi.refreshing) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(44.dp))
+                        }
+                    }
+                })
+            }
 
-        val data = summary
-        if (data == null) {
-            if (state.error != null && !state.refreshing) {
-                Column(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    TalkoraErrorBanner(message = state.error!!, onDismiss = vm::dismissFeedback)
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = { vm.dismissFeedback(); vm.refresh() },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-                    ) {
-                        Text("Try again", fontWeight = FontWeight.SemiBold)
+            if (!adStatus.loaded && rewardUi.refreshing) {
+                WalletSkeleton(Modifier.fillMaxSize())
+                return@Column
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "hero") {
+                    FreeVerifiedHeroCard(
+                        status = adStatus,
+                        adsEnabled = adsEnabled,
+                        isOffline = isOffline,
+                        isLoadingAd = isLoadingAd,
+                        isVerifying = rewardUi.verifying,
+                        noAd = noAd,
+                        onWatchAd = {
+                            val act = com.talkora.ui.ads.findActivity(context)
+                            val uid = myUserId ?: verified.myUserId
+                            if (act != null && !uid.isNullOrBlank()) {
+                                adsVm?.watchRewardedAd(act, com.talkora.core.contracts.AdRewardKind.VERIFIED, uid)
+                            }
+                        },
+                        onRetry = {
+                            adsVm?.dismissFeedback()
+                            adsVm?.refresh()
+                        },
+                    )
+                }
+
+                if (rewardUi.error != null) {
+                    item(key = "err") {
+                        TalkoraErrorBanner(
+                            message = rewardUi.error,
+                            onDismiss = { adsVm?.dismissFeedback() },
+                        )
                     }
                 }
-            } else {
-                WalletSkeleton(Modifier.fillMaxSize())
-            }
-            return@Column
-        }
-
-        val filteredHistory = remember(data.history, filter) {
-            when (filter) {
-                HistoryFilter.ALL -> data.history
-                HistoryFilter.ADDED -> data.history.filter { it.delta > 0 }
-                HistoryFilter.GIFTS -> data.history.filter { it.kind == StarTxKind.GIFT_SENT || it.kind == StarTxKind.GIFT_RECEIVED }
-                HistoryFilter.PAYOUTS -> data.history.filter { it.kind == StarTxKind.WITHDRAW || it.kind == StarTxKind.WITHDRAW_REFUND }
-                HistoryFilter.SPENT -> data.history.filter { it.delta < 0 }
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item(key = "hero") {
-                WalletBalanceCard(
-                    summary = data,
-                    isVerified = verified.isVerified,
-                    onBuyStars = { showBuySheet = true },
-                    onWithdraw = { showWithdrawSheet = true },
-                    onOpenVerified = onOpenVerified,
-                )
-            }
-
-            if (state.error != null) {
-                item(key = "err") {
-                    TalkoraErrorBanner(message = state.error!!, onDismiss = vm::dismissFeedback)
+                if (rewardUi.message != null) {
+                    item(key = "notice") {
+                        Surface(
+                            onClick = { adsVm?.dismissFeedback() },
+                            shape = com.talkora.ui.components.GroupedCardShape,
+                            color = colors.accentSoft,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = rewardUi.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.accent,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
                 }
-            }
-            if (state.notice != null) {
-                item(key = "notice") {
-                    Surface(
-                        onClick = vm::dismissFeedback,
-                        shape = com.talkora.ui.components.GroupedCardShape,
-                        color = colors.accentSoft,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = state.notice!!,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.accent,
-                            modifier = Modifier.padding(16.dp),
+
+                item(key = "details") {
+                    com.talkora.ui.components.SettingsSectionCard(title = "Status") {
+                        com.talkora.ui.components.KitInfoRow(
+                            "Progress",
+                            "${adStatus.adsDone} of ${adStatus.adsNeeded} ads watched",
+                            bold = true,
+                        )
+                        com.talkora.ui.components.KitInfoRow(
+                            "Ads left today",
+                            "${adStatus.adsLeftToday} of ${adStatus.settings.dailyVerifiedAdCap}",
+                        )
+                        com.talkora.ui.components.KitInfoRow(
+                            "Reward",
+                            "${adStatus.verifiedDays} days of Verified",
+                        )
+                        com.talkora.ui.components.KitInfoRow(
+                            "Verified ends",
+                            verifiedUntilText,
+                            valueColor = if (verifiedUntil != null || verified.isVerified) StarEmerald else colors.textSecondary,
+                            showDivider = false,
+                        )
+                    }
+                }
+
+                item(key = "perks_link") {
+                    com.talkora.ui.components.SettingsSectionCard {
+                        com.talkora.ui.components.SettingsRow(
+                            icon = TalkoraIcons.Verified,
+                            title = "See Relay Verified perks",
+                            value = if (verified.isVerified) "Active" else null,
+                            onClick = onOpenVerified,
+                            tone = com.talkora.ui.relay.VerifiedAccent,
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            if (data.openTopup != null || data.openWithdrawal != null) {
-                item(key = "open") {
-                    com.talkora.ui.components.SettingsSectionCard(title = "In progress") {
-                        data.openTopup?.let { topup ->
-                            OpenTopupBanner(
-                                topup = topup,
-                                showDivider = data.openWithdrawal != null,
-                                onOpenChat = {
-                                    if (relayConversationId != null) {
-                                        onOpenRelayChat(relayConversationId)
-                                    } else {
-                                        vm.startTopup(topup.packId, onOpenRelayChat)
-                                    }
-                                },
-                            )
-                        }
-                        data.openWithdrawal?.let { wd ->
-                            OpenWithdrawalBanner(bill = wd, onViewBill = { viewingBill = wd })
-                        }
-                    }
-                }
-            }
+@Composable
+private fun FreeVerifiedHeroCard(
+    status: com.talkora.core.contracts.AdStatus,
+    adsEnabled: Boolean,
+    isOffline: Boolean,
+    isLoadingAd: Boolean,
+    isVerifying: Boolean,
+    noAd: Boolean,
+    onWatchAd: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val colors = TalkoraTheme.colors
+    val needed = status.adsNeeded.coerceAtLeast(1)
+    val done = status.adsDone.coerceIn(0, needed)
+    val fraction = (done.toFloat() / needed.toFloat()).coerceIn(0f, 1f)
 
-            item(key = "totals") {
-                com.talkora.ui.components.SettingsSectionCard(title = "Summary") {
-                    com.talkora.ui.components.KitInfoRow("Balance", "${data.balance} ★", bold = true)
-                    com.talkora.ui.components.KitInfoRow("Added & received", "+${data.totalEarned} ★", valueColor = StarEmerald)
-                    com.talkora.ui.components.KitInfoRow("Spent & gifted", "-${data.totalSpent} ★", showDivider = false)
-                }
-            }
-
-            item(key = "historyHeader") {
-                Column(Modifier.fillMaxWidth()) {
-                    com.talkora.ui.components.SettingsHeading("Transactions")
-                    com.talkora.ui.components.GlassFolderTabs(
-                        tabs = HistoryFilter.entries.map { com.talkora.ui.components.FolderTab(it.name, it.label) },
-                        selectedKey = filter.name,
-                        onSelect = { tab -> filter = HistoryFilter.valueOf(tab.key) },
+    Surface(
+        shape = com.talkora.ui.components.GroupedCardShape,
+        color = colors.groupedCard,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VerifiedMark(size = 32.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Get Relay Verified free",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "Watch $needed short ads to get ${status.verifiedDays} days of Verified.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
                     )
                 }
             }
 
-            item(key = "history") {
-                if (filteredHistory.isEmpty()) {
-                    Surface(
-                        shape = com.talkora.ui.components.GroupedCardShape,
-                        color = colors.groupedCard,
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "$done of $needed ads watched",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "${status.adsLeftToday} left today",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceBorder),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(colors.accent, StarEmerald))),
+                    )
+                }
+            }
+
+            when {
+                isOffline -> {
+                    Text(
+                        text = "You're offline. Connect to the internet to watch ads.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    OutlinedButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text("★", fontSize = 30.sp, color = StarGold)
-                            Spacer(Modifier.height(8.dp))
+                        Text("Retry", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                !status.loaded -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Loading progress…", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                    }
+                }
+                !adsEnabled -> {
+                    Text(
+                        text = "Rewarded ads are currently off.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+                status.adsLeftToday <= 0 -> {
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Daily limit reached — come back tomorrow", fontWeight = FontWeight.Medium)
+                    }
+                }
+                noAd && !isLoadingAd -> {
+                    Text(
+                        text = "No ad is available right now.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Button(
+                        onClick = onWatchAd,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Try again", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onWatchAd,
+                        enabled = !isLoadingAd,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (isLoadingAd) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = colors.onAccent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "No transactions yet",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = if (isVerifying) "Verifying reward…" else "Loading ad…",
                                 fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Star purchases, Verified plans, and gifts sent or received appear here.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                } else {
-                    com.talkora.ui.components.SettingsSectionCard {
-                        filteredHistory.forEachIndexed { i, tx ->
-                            WalletTransactionRow(
-                                tx = tx,
-                                showDivider = i < filteredHistory.lastIndex,
-                                onOpenBill = tx.bill?.let { bill -> { viewingBill = bill } },
-                            )
+                        } else {
+                            Text("Watch ad", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-            }
-        }
-    }
-    }
-}
-
-/** The kit's gift-info hero, in gold: the Star, the balance, and Buy / Withdraw as glass tiles. */
-@Composable
-private fun WalletBalanceCard(
-    summary: WalletSummary,
-    isVerified: Boolean,
-    onBuyStars: () -> Unit,
-    onWithdraw: () -> Unit,
-    onOpenVerified: () -> Unit,
-) {
-    com.talkora.ui.components.KitHeroCard(colors = listOf(Color(0xFFFFC53D), Color(0xFFFF9F1C), Color(0xFFF2711C))) {
-        com.talkora.ui.components.HeroArt {
-            Icon(TalkoraIcons.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
-        }
-        com.talkora.ui.components.HeroTitle(title = "${summary.balance}", subtitle = "Relay Stars", big = true)
-        Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.talkora.ui.components.HeroActionTile(TalkoraIcons.Plus, "Buy", onBuyStars, Modifier.weight(1f))
-            com.talkora.ui.components.HeroActionTile(TalkoraIcons.Download, "Withdraw", onWithdraw, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun StatChip(label: String, value: String, tint: Color, modifier: Modifier = Modifier) {
-    val colors = TalkoraTheme.colors
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colors.background.copy(alpha = if (colors.isDark) 0.5f else 0.78f),
-        border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.7f)),
-        modifier = modifier,
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = tint)
-        }
-    }
-}
-
-@Composable
-private fun OpenTopupBanner(topup: StarTopupSummary, showDivider: Boolean, onOpenChat: () -> Unit) {
-    val label = when (topup.status) {
-        "pending" -> "Receipt under review"
-        "needs_more" -> "Relay asked for another receipt"
-        else -> "Waiting for your receipt"
-    }
-    com.talkora.ui.components.SettingsRow(
-        icon = TalkoraIcons.Clock,
-        title = "$label · ${topup.stars} ★",
-        subtitle = "Opens the official Relay chat",
-        onClick = onOpenChat,
-        showDivider = showDivider,
-        tone = com.talkora.ui.components.SettingsTones.Blue,
-    )
-}
-
-@Composable
-private fun OpenWithdrawalBanner(bill: WithdrawalBill, onViewBill: () -> Unit) {
-    com.talkora.ui.components.SettingsRow(
-        icon = TalkoraIcons.Document,
-        title = "eSewa payout pending · ${bill.stars} ★",
-        subtitle = "Net ${formatMoney(bill.currency, bill.netAmount)} · View the bill",
-        onClick = onViewBill,
-        tone = Color(0xFF60BB46),
-    )
-}
-
-@Composable
-private fun WalletTransactionRow(
-    tx: StarTransaction,
-    showDivider: Boolean,
-    onOpenBill: (() -> Unit)? = null,
-) {
-    val colors = TalkoraTheme.colors
-    val line = colors.surfaceBorder
-    val positive = tx.delta > 0
-    val cpLabel = tx.counterparty?.let { cp ->
-        if (cp.username.isNotBlank()) "@${cp.username}" else cp.name
-    }
-    // Kept short: what happened, with whom, and when. The amount is on the right; the rest is one tap away.
-    val title = when (tx.kind) {
-        StarTxKind.TOPUP -> "Stars added"
-        StarTxKind.ADMIN_GRANT -> "From Relay"
-        StarTxKind.VERIFIED -> "Verified"
-        StarTxKind.GIFT_SENT -> buildString {
-            append(tx.giftName ?: "Gift")
-            if (!cpLabel.isNullOrBlank()) append(" to $cpLabel")
-        }
-        StarTxKind.GIFT_RECEIVED -> buildString {
-            append(tx.giftName ?: "Gift")
-            if (!cpLabel.isNullOrBlank()) append(" from $cpLabel")
-        }
-        StarTxKind.WITHDRAW -> when (tx.bill?.status) {
-            "completed" -> "Withdrawal paid"
-            "rejected" -> "Withdrawal rejected"
-            else -> "Withdrawal pending"
-        }
-        StarTxKind.WITHDRAW_REFUND -> "Withdrawal refunded"
-        StarTxKind.REFERRAL_BONUS -> "Invite bonus"
-        StarTxKind.JOIN_PAID -> "Joined ${tx.note ?: "a channel"}"
-        StarTxKind.JOIN_EARNED -> "${cpLabel ?: "Someone"} joined ${tx.note ?: "your channel"}"
-        StarTxKind.JOIN_REFUND -> "Join refund, ${tx.note ?: "a group"}"
-    }
-    val subtitle = tx.createdAt.formatChatListTime()
-
-    // One row of the kit's list: a round mark, the words, the amount on the right, a hairline from the words.
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onOpenBill != null) Modifier.clickable(onClick = onOpenBill) else Modifier)
-            .then(if (showDivider) Modifier.drawBehind {
-                drawLine(line, androidx.compose.ui.geometry.Offset(68.dp.toPx(), size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 0.5.dp.toPx())
-            } else Modifier),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when (tx.kind) {
-                            StarTxKind.TOPUP, StarTxKind.ADMIN_GRANT -> StarGold.copy(alpha = 0.16f)
-                            StarTxKind.VERIFIED -> Color(0xFF0095F6).copy(alpha = 0.15f)
-                            StarTxKind.GIFT_SENT -> Color(0xFFE11D48).copy(alpha = 0.14f)
-                            StarTxKind.GIFT_RECEIVED -> StarEmerald.copy(alpha = 0.15f)
-                            StarTxKind.WITHDRAW -> Color(0xFF60BB46).copy(alpha = 0.16f)
-                            StarTxKind.WITHDRAW_REFUND -> StarGold.copy(alpha = 0.16f)
-                            StarTxKind.REFERRAL_BONUS, StarTxKind.JOIN_EARNED -> StarEmerald.copy(alpha = 0.16f)
-                            StarTxKind.JOIN_PAID, StarTxKind.JOIN_REFUND -> StarGold.copy(alpha = 0.16f)
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                when (tx.kind) {
-                    StarTxKind.VERIFIED -> VerifiedMark(size = 20.dp)
-                    StarTxKind.GIFT_SENT, StarTxKind.GIFT_RECEIVED -> Text(tx.giftEmoji ?: "🎁", fontSize = 20.sp)
-                    StarTxKind.TOPUP, StarTxKind.ADMIN_GRANT -> Icon(TalkoraIcons.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(20.dp))
-                    StarTxKind.WITHDRAW -> Icon(TalkoraIcons.Document, contentDescription = null, tint = Color(0xFF60BB46), modifier = Modifier.size(20.dp))
-                    StarTxKind.WITHDRAW_REFUND -> Icon(TalkoraIcons.Refresh, contentDescription = null, tint = StarGoldDeep, modifier = Modifier.size(20.dp))
-                    StarTxKind.JOIN_PAID, StarTxKind.JOIN_EARNED -> Icon(TalkoraIcons.Friends, contentDescription = null, tint = if (positive) StarEmerald else StarGoldDeep, modifier = Modifier.size(20.dp))
-                    StarTxKind.JOIN_REFUND -> Icon(TalkoraIcons.Refresh, contentDescription = null, tint = StarGoldDeep, modifier = Modifier.size(20.dp))
-                    StarTxKind.REFERRAL_BONUS -> Icon(TalkoraIcons.PersonAdd, contentDescription = null, tint = StarEmerald, modifier = Modifier.size(20.dp))
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                text = "${if (positive) "+" else ""}${tx.delta} ★",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (positive) StarEmerald else colors.destructive,
-            )
-            if (onOpenBill != null) {
-                Icon(TalkoraIcons.ChevronRight, contentDescription = "View payout bill", tint = colors.textMuted, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -746,13 +648,8 @@ private fun WalletSkeleton(modifier: Modifier = Modifier) {
         modifier = modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        SkeletonBox(Modifier.fillMaxWidth().height(260.dp), shape = RoundedCornerShape(26.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            repeat(4) { SkeletonBox(Modifier.width(68.dp).height(32.dp), shape = CircleShape) }
-        }
-        repeat(4) {
-            SkeletonBox(Modifier.fillMaxWidth().height(68.dp), shape = RoundedCornerShape(18.dp))
-        }
+        SkeletonBox(Modifier.fillMaxWidth().height(210.dp), shape = RoundedCornerShape(26.dp))
+        SkeletonBox(Modifier.fillMaxWidth().height(150.dp), shape = RoundedCornerShape(20.dp))
     }
 }
 

@@ -30,6 +30,15 @@ android {
         buildConfigField("String", "MEDIA_URL", "\"${localProperties.getProperty("talkora.mediaUrl", "https://relay-media.nischalpandey-dev.workers.dev")}\"")
         // KLIPY wants each phone to ask it directly, so its key is in the app. Without one, GIFs say they are not set up.
         buildConfigField("String", "KLIPY_KEY", "\"${localProperties.getProperty("talkora.klipyKey", "")}\"")
+        // Google AdMob IDs come strictly from local.properties for release builds (never fall back to test units in release).
+        val admobAppIdProp = localProperties.getProperty("talkora.admobAppId")?.trim().orEmpty()
+        val releaseHasRealAdmob = admobAppIdProp.isNotBlank() && !admobAppIdProp.contains("3940256099942544")
+        manifestPlaceholders["admobAppId"] = admobAppIdProp.ifBlank { "ca-app-pub-3940256099942544~3347511713" }
+        buildConfigField("boolean", "ADMOB_ENABLED_IN_BUILD", releaseHasRealAdmob.toString())
+        buildConfigField("String", "ADMOB_REWARDED_VERIFIED_ID", "\"${localProperties.getProperty("talkora.admobRewardedVerifiedId")?.trim().orEmpty()}\"")
+        buildConfigField("String", "ADMOB_REWARDED_AI_ID", "\"${localProperties.getProperty("talkora.admobRewardedAiId")?.trim().orEmpty()}\"")
+        buildConfigField("String", "ADMOB_NATIVE_STORIES_ID", "\"${localProperties.getProperty("talkora.admobNativeStoriesId")?.trim().orEmpty()}\"")
+        buildConfigField("String", "ADMOB_NATIVE_CHANNELS_ID", "\"${localProperties.getProperty("talkora.admobNativeChannelsId")?.trim().orEmpty()}\"")
     }
     // The signing key lives outside the project. Losing it means nobody can update the app.
     val signing = Properties().apply {
@@ -44,6 +53,15 @@ android {
         }
     }
     buildTypes {
+        getByName("debug") {
+            // Debug builds always use Google's official test ad IDs so testing never triggers invalid traffic.
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            buildConfigField("boolean", "ADMOB_ENABLED_IN_BUILD", "true")
+            buildConfigField("String", "ADMOB_REWARDED_VERIFIED_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
+            buildConfigField("String", "ADMOB_REWARDED_AI_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
+            buildConfigField("String", "ADMOB_NATIVE_STORIES_ID", "\"ca-app-pub-3940256099942544/2247696110\"")
+            buildConfigField("String", "ADMOB_NATIVE_CHANNELS_ID", "\"ca-app-pub-3940256099942544/2247696110\"")
+        }
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
             // R8 shrinks and optimises the code: without it Compose runs unoptimised and every screen lags.
@@ -105,6 +123,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.play.services.ads)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     debugImplementation(project(":core:data"))

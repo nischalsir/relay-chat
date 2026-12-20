@@ -24,4 +24,14 @@ object LiveModule {
     fun push() = PushConfig(
         BuildConfig.FCM_APP_ID, BuildConfig.FCM_API_KEY, BuildConfig.FCM_PROJECT, BuildConfig.FCM_SENDER, BuildConfig.VERSION_NAME,
     )
+
+    @Provides
+    fun adUnits() = com.talkora.core.contracts.AdUnitIds(
+        rewardedVerified = BuildConfig.ADMOB_REWARDED_VERIFIED_ID,
+        rewardedAi = BuildConfig.ADMOB_REWARDED_AI_ID,
+        nativeStories = BuildConfig.ADMOB_NATIVE_STORIES_ID,
+        nativeChannels = BuildConfig.ADMOB_NATIVE_CHANNELS_ID,
+        enabledInBuild = BuildConfig.ADMOB_ENABLED_IN_BUILD,
+        isDebug = BuildConfig.DEBUG,
+    )
 }

@@ -1055,6 +1055,12 @@ fun ConversationScreen(
                             key = { _, m -> m.id.value },
                             contentType = { _, m -> m.content::class.simpleName },
                         ) { index, message ->
+                            val adsCtx = com.talkora.ui.ads.LocalAds.current
+                            val channelAdInterval = adsCtx.status.settings.channelAdInterval.coerceAtLeast(2)
+                            val showChannelAd = channel != null &&
+                                adsCtx.status.nativeEnabled(com.talkora.core.contracts.NativeAdPlacement.CHANNELS) &&
+                                index > 0 &&
+                                index % channelAdInterval == 0
                             // Because reverseLayout = true, index 0 is the NEWEST message (bottom),
                             // and index + 1 is OLDER (above).
                             val newer = msgs.getOrNull(index - 1)
@@ -1161,6 +1167,9 @@ fun ConversationScreen(
                                 )
                                 }
                                 }
+                                }
+                                if (showChannelAd) {
+                                    com.talkora.ui.ads.ChannelNativeAdCard(slot = ((index / channelAdInterval) - 1) % 3)
                                 }
                             }
                         }

@@ -684,12 +684,75 @@ private fun AuthenticatedAppShell(
         )
     }
 
+    val adsVm: com.talkora.ui.ads.AdsViewModel = hiltViewModel()
+    val adStatus by adsVm.status.collectAsStateWithLifecycle()
+    var openedFromNotification by rememberSaveable { mutableStateOf(false) }
+    if (startTarget != null) openedFromNotification = true
+    var showVerifiedAdPopup by remember { mutableStateOf(false) }
+    var popupEvaluated by remember(myUserId) { mutableStateOf(false) }
+    LaunchedEffect(myUserId) {
+        if (myUserId.isNotBlank()) {
+            adsVm.refresh()
+            adsVm.preloadForUser()
+        }
+    }
+    LaunchedEffect(adStatus.settings.adsEnabled, adStatus.canWatchVerifiedAd, adStatus.canWatchAiAd) {
+        if (myUserId.isNotBlank()) adsVm.preloadForUser()
+    }
+    LaunchedEffect(myUserId, adStatus.loaded, appLocked, activeCall, groupCall, openedFromNotification) {
+        if (popupEvaluated || !adStatus.loaded || myUserId.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(1_500L)
+        if (popupEvaluated) return@LaunchedEffect
+        val shouldShow = com.talkora.ui.ads.shouldShowVerifiedAdPopup(
+            status = adStatus,
+            now = java.time.Instant.now(),
+            today = java.time.LocalDate.now(),
+            lastShownDay = com.talkora.ui.ads.VerifiedAdPopupPrefs.lastShownDay(context, myUserId),
+            openedFromNotification = openedFromNotification,
+            inCall = activeCall != null || groupCall != null,
+            appLocked = appLocked,
+        )
+        popupEvaluated = true
+        if (shouldShow) {
+            com.talkora.ui.ads.VerifiedAdPopupPrefs.markShownToday(context, myUserId)
+            showVerifiedAdPopup = true
+        }
+    }
+    if (showVerifiedAdPopup) {
+        com.talkora.ui.ads.VerifiedAdPopupDialog(
+            status = adStatus,
+            onDismiss = { showVerifiedAdPopup = false },
+            onContinue = {
+                showVerifiedAdPopup = false
+                navController.navigate(Routes.WALLET) { launchSingleTop = true }
+            },
+        )
+    }
+    val adsContext = remember(adStatus, adsVm.engine, myUserId) {
+        com.talkora.ui.ads.AdsUiContext(
+            status = adStatus,
+            engine = adsVm.engine,
+            myUserId = myUserId,
+            onWatchAiAd = {
+                val act = com.talkora.ui.ads.findActivity(context)
+                val uid = myUserId
+                if (act != null && uid.isNotBlank()) {
+                    adsVm.watchRewardedAd(act, com.talkora.core.contracts.AdRewardKind.AI, uid) { msg, err ->
+                        val toast = msg ?: err
+                        if (!toast.isNullOrBlank()) Toast.makeText(context, toast, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+        )
+    }
+
     // On a tablet the sides around the app's column are the app's own background.
     Box(modifier = Modifier.fillMaxSize().background(com.talkora.ui.components.wideBackdrop())) {
       androidx.compose.runtime.CompositionLocalProvider(
           com.talkora.ui.calls.LocalActiveCall provides activeCall,
           com.talkora.ui.relay.LocalBadges provides badgeSource,
           com.talkora.ui.relay.LocalVerified provides verifiedContext,
+          com.talkora.ui.ads.LocalAds provides adsContext,
       ) {
       androidx.compose.foundation.layout.Column(
           Modifier.fillMaxSize().then(if (behindCall || groupShown || appLocked) Modifier.clearAndSetSemantics {} else Modifier),
@@ -1290,7 +1353,22 @@ private fun AuthenticatedAppShell(
                 var playingVideo by remember { mutableStateOf<Uri?>(null) }
                 val relayHooks = if (peer?.isRelay == true) com.talkora.ui.relay.RelayChatHooks(relayInfo, loadingVideo = loadingVideo) { action ->
                     when (action) {
-                        is com.talkora.ui.relay.RelayAction.Say -> vm.sendQuick(action.text)
+                        is com.talkora.ui.relay.RelayAction.Say -> {
+                            if (action.text.startsWith("Watch ad for +", ignoreCase = true)) {
+                                val act = com.talkora.ui.ads.findActivity(context)
+                                val uid = myUserId
+                                if (act != null && uid != null) {
+                                    adsVm.watchRewardedAd(act, com.talkora.core.contracts.AdRewardKind.AI, uid) { msg, err ->
+                                        val toast = msg ?: err
+                                        if (!toast.isNullOrBlank()) Toast.makeText(context, toast, Toast.LENGTH_LONG).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Could not open ad right now.", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                vm.sendQuick(action.text)
+                            }
+                        }
                         com.talkora.ui.relay.RelayAction.StartVerification -> relayVm.startVerification()
                         is com.talkora.ui.relay.RelayAction.UploadReceipt -> { relayVm.dismiss(); receiptFor = action.request }
                         is com.talkora.ui.relay.RelayAction.Cancel -> relayVm.cancel(action.request)
@@ -1864,6 +1942,8 @@ private fun AuthenticatedAppShell(
                         walletVm.refresh()
                     },
                     relayConversationId = relayInfo?.conversation,
+                    adsVm = adsVm,
+                    myUserId = myUserId,
                 )
             }
 
