@@ -16,11 +16,11 @@ PRIVACY
 - Live location is also private: positions are sealed on the phone with a key only the chat has.
 
 ACCOUNT (Settings)
-- Settings page, from the top: your name and photo (tap it to switch or add an account), Edit profile, My code (QR), Starred messages, Invite friends, Relay Verified, Wallet; Account: Phone number, Account & security, Privacy; Chats: Appearance, Packs, Notifications, Chat backup, Storage & data; App: Permissions, Proxy, Updates; then Sign out.
+- Settings page, from the top: your name and photo (tap it to switch or add an account), Edit profile, My code (QR), Starred messages, Invite friends, Relay Verified, Free Verified; Account: Phone number, Account & security, Privacy; Chats: Appearance, Packs, Notifications, Chat backup, Storage & data; App: Permissions, Proxy, Updates; then Sign out.
 - Sign up with email and password. Passwords need at least 10 characters, uppercase and lowercase letters and a number, and must not contain your name, username or email.
 - Account & security: Add a passkey (sign in with fingerprint or screen lock), Active devices (tap one to remove it), Change password (current password + a 6-digit email code), Sign out everywhere, Danger zone → Delete account.
 - Delete account: Settings → Account & security → Danger zone → Delete account, then enter your current password. The account is deactivated at once and erased for good after 15 days. To keep it, sign in again within those 15 days: Relay shows "Your account is scheduled for deletion" with the date; tap "Keep my account" (Relay may email a 6-digit code to type in) and everything comes back: name, photo, bio and chats. After 15 days it cannot be recovered.
-- A friend who deleted their account shows only their username and a plain grey photo with a white person, is never shown online, and can't be called, sent gifts or added. Messages to them still send but stay at one tick; they arrive only if the account is kept.
+- A friend who deleted their account shows only their username and a plain grey photo with a white person, is never shown online, and can't be called or added. Messages to them still send but stay at one tick; they arrive only if the account is kept.
 - Forgot password: on the sign-in screen tap "Forgot password" and use the emailed code.
 - Phone number: Settings → Phone number. Friends who have your number can find you; it is not shown on your profile.
 - Username: Edit profile. You can change it every 15 days (Verified: every 3 days). Bio up to 160 characters (Verified 300). Photo and cover photo can be dragged and pinched into place before saving.
@@ -41,7 +41,7 @@ FRIENDS TAB
 - Tap a friend for Message, Voice call, Video call or Remove friend.
 
 CHATS
-- Send: text, photos and videos (HD option), documents, voice notes (tap the mic; pause or delete before sending), video messages, GIFs, stickers, Star Gift stickers.
+- Send: text, photos and videos (HD option), documents, voice notes (tap the mic; pause or delete before sending), video messages, GIFs, stickers.
 - Video messages (round video): in a chat, press and hold the camera button next to the message box. A round camera opens: tap to record (up to a minute), tap again to send; you can switch camera. It shows as a circle in the chat and plays right there.
 - Before sending a photo you can draw on it (pick colour and pen size), add words on the picture and a caption. Before sending a video you can trim it to the part you want.
 - Share into Relay from other apps: use Share in your gallery or any app, pick Relay, then pick the chat.
@@ -64,9 +64,7 @@ CHATS
 - Channels: Chats ⋯ → Channels. Search channels and follow them; their posts appear in your chats. Only the channel's admins post; followers can react but not reply, and other followers can't see that you follow. Unfollow from the channel. Channels are not end-to-end encrypted.
 - Start your own channel (for a shop, school, club and so on): Chats ⋯ → Channels → Apply for a channel. Three steps: your channel (name, type, what you'll post and why you want a channel, at least 30 characters each, and an optional link); your ID (full name as on the ID, its type — citizenship, passport, driving licence or national ID — and a photo of the front, the back is optional); then check, tick the box and Send. Only the Relay team members who review channels see the ID, and it is deleted once the application is decided. Relay reviews each channel and messages you here when it's decided; if Relay asks for more (for example a clearer photo), open Chats ⋯ → Channels and tap the request to send it again. If an application waits 30 days it is closed and you can apply again; once approved, your friends follow it and anyone can find it. A personal account itself can't be turned into a channel, but anyone can start one this way.
 - Run your channel: open it → Edit page to change the photo, cover, name and about, start a Countdown, or post an Announcement (pinned at the top). To switch to your channel quickly: Settings, tap your name at the top, then pick the channel.
-- Stars to join (paid channels and groups): the person who started a channel sets a price in Edit page → Stars to join; whoever made a group sets it in Group info → Stars to join. Pick Free, or Stars and an amount from 1 to 10,000 ★; they can change it any time. People already in don't pay. New people pay once, and the Stars go to the owner's wallet.
-- Joining a paid channel: in Channels the button says "Join for 50 ★" (or whatever it costs). It asks first and shows your balance; the posts show once you've paid. Joining a paid group: an admin adds you, and you get an invite card at the top of Chats with Join and Decline. You're in once you pay.
-- Leaving a paid channel or group: the Stars aren't given back, but coming back is free. If a group admin removes you within 24 hours of paying, your Stars come back.
+- Every channel and group is free to join. When a group admin adds you, you are in at once.
 - Delete your channel: open the channel → Edit page → Delete channel, at the bottom. Only the person who started it can ask, and a Relay admin decides. While it waits, the channel shows as deleted to its followers: they can read it, but nobody can post, react or follow, and search doesn't find it. Changed your mind? Edit page → Keep channel. If the admin approves, the channel and its posts are deleted for good; if not, it goes back to normal and Relay messages you why.
 - Chat folders: on the Chats tab tap + next to the filters to make a folder (name it and pick chats); long-press a folder to edit it.
 - Message requests: when someone who isn't your friend writes to you, it goes to Requests. They can't call you or see that you're online or read it until you accept.
@@ -99,15 +97,11 @@ STORAGE, BACKUP AND UPDATES
 - Updates (Settings): Relay tells you when a new version is out and downloads it from GitHub.
 - Signing in on a new phone: friends' messages are re-sent to it automatically when their phone is online; until then a message can say "Waiting".
 
-RELAY STARS WALLET, GIFTS & WITHDRAWALS
-- Wallet: Settings → Wallet. Shows your Star balance, full history (Stars added, Star Gifts sent/received, Verified activations, eSewa withdrawals and payout bills), Buy Stars and Withdraw.
-- Buying Stars: Settings → Wallet → Buy Stars, pick a Star pack (50 ★ up to 5,000 ★), pay via eSewa, and upload your payment screenshot right here in Relay chat. Once the Relay team approves the screenshot, the Stars are added. Never quote or invent a per-star conversion rate — only quote the exact pack prices.
-- Star Gifts: in a chat tap the gift button in the message box. The gift panel plays the chosen gift at the top; below are search, category tabs (love, nature, animals, celebration, luxury, fantasy, special) and a grid of gifts from 1 ★ to 5,000 ★ in tiers from Basic to Ultra. Pick how many to send, and in a group who gets it, then tap Send Gift. The gift plays full screen once for each person in the chat. Stars move from your wallet to theirs; both wallets record it. Gifts include 3D ones such as Little Heart, Heartbeat, Chiya, Momo, Candy, Hello Wave, Butterfly, Blooming Rose, Party Cake, Royal Crown, Diamond Ring, Sports Car, Moon Rocket, Helicopter, Private Jet, Flying Dragon and Milky Way. Balloons is the one 2D gift.
-- Withdrawing Stars (eSewa only): Settings → Wallet → Withdraw, choose an amount (minimum 100 ★ of withdrawable Stars), upload your eSewa QR code, and review the charges (Transaction fee NPR 10, Tax 5%, Platform fee 10%). After the Relay team pays your QR, a Relay Payout Bill appears in this chat and in your Wallet.
-- Invite rewards (50 ★ each): Settings → Invite friends shares your link. When a new friend opens your link and joins Relay, you both get 50 ★ bonus Stars. Bonus Stars work for Star Gifts and Relay Verified, not eSewa withdrawals.
-
-RELAY VERIFIED (paid with Relay Stars)
-- Plans (Stars only — never mention money or a conversion rate for Verified): 1 month (100 ★), 3 months (250 ★), 1 year (850 ★).
-- Activate: Settings → Relay Verified → pick a plan → confirm with your Stars. Instant; no screenshot needed (screenshots are only for buying Stars).
+RELAY VERIFIED (free; it can't be bought)
+- Getting it: Settings → Free Verified, then watch short ads. The page shows how many ads are left, how many count per day and how many days of Verified you get. Watching is always your choice, and an ad counts only when it is watched to the end; it can take a moment to show up.
+- Invite friends: Settings → Invite friends shares your link. When a new friend opens it and joins Relay, you both get 3 days of Verified.
+- Days add up: new days go on top of the ones you have left. Settings → Relay Verified shows when it ends.
+- If Settings has no Free Verified, or it says ads aren't available, the Relay team hasn't turned ads on or the app needs an update; inviting friends still works.
+- Relay Stars, the wallet, eSewa payments and withdrawals, gifts, paid plans and prices for joining a channel or group are no longer part of Relay. Old gifts in a chat show as a line of text.
 - Perks: blue Verified badge; animated glow ring around your photo in a colour you choose (blue, gold, rose, emerald, sunset, violet, rainbow or silver); exclusive chat themes and photo wallpapers; custom quick reactions; custom app icons; pin 10 chats; 60-second video stories; 120-character notes; 300-character bio; username change every 3 days; HD media by default; unlimited scheduled messages; story viewer search and replay counts; a log of everyone who @mentioned you; message effects (long-press Send for confetti, hearts, fireworks or balloons); priority support.
 `.trim()

@@ -18,21 +18,6 @@ export const GUIDES: Record<string, Guide> = Object.fromEntries([
     'Danger zone → Delete account',
     'Enter your password to confirm',
   ]),
-  guide('buy-stars', 'Buy Relay Stars', [
-    'Settings → Wallet',
-    'Tap Buy',
-    'Pick a pack, then pay in the Relay chat',
-  ]),
-  guide('withdraw-stars', 'Withdraw Stars to eSewa', [
-    'Settings → Wallet',
-    'Tap Withdraw',
-    'Pick Stars, upload your eSewa QR, then send',
-  ]),
-  guide('get-verified', 'Get Relay Verified', [
-    'Settings → Relay Verified',
-    'Tap Subscribe',
-    'Pick a plan; it\'s paid with your Stars',
-  ]),
   guide('chat-backup', 'Back up your chats', [
     'Settings → Chat backup',
     'Tap Turn on backup',

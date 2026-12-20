@@ -27,10 +27,7 @@ create function pg_temp.member(who text) returns jsonb language sql stable secur
   select jsonb_build_object('admin', m.admin, 'left', m.left_seq is not null, 'joined', m.joined_at)
     from private.conversation_members m where m.conversation_id = pg_temp.channel() and m.user_id = pg_temp.u(who)
 $$;
-create function pg_temp.payments() returns integer language sql stable security definer as $$
-  select count(*)::int from private.join_payments p where p.conversation_id = pg_temp.channel()
-$$;
-grant execute on function pg_temp.u(text), pg_temp.act_as(text), pg_temp.channel(), pg_temp.listed(), pg_temp.member(text), pg_temp.payments() to public;
+grant execute on function pg_temp.u(text), pg_temp.act_as(text), pg_temp.channel(), pg_temp.listed(), pg_temp.member(text) to public;
 
 insert into private.conversations (id, type, title, created_by) values (pg_temp.channel(), 'channel', 'Reopen me', pg_temp.u('1'));
 insert into private.conversation_members (conversation_id, user_id, accepted, admin, joined_at) values
@@ -48,19 +45,17 @@ select lives_ok($$ select public.follow_channel(pg_temp.channel()) $$, 'opening 
 select ok(pg_temp.listed(), 'and the channel is back in the list');
 select is(pg_temp.member('1'), (select row from before_owner), 'the owner is still an admin, in since the same day');
 
--- A follower of a paid channel gets it back without paying.
-select lives_ok($$ select public.set_join_stars(pg_temp.channel(), 5) $$, 'the owner sets a price');
+-- A follower gets it back the same way.
 select pg_temp.act_as('2');
 select public.clear_chat(pg_temp.channel(), true);
 select ok(not pg_temp.listed(), 'the follower deleted it from their list');
-select lives_ok($$ select public.follow_channel(pg_temp.channel()) $$, 'someone already in is not asked for Stars');
+select lives_ok($$ select public.follow_channel(pg_temp.channel()) $$, 'opening it again works for them too');
 select ok(pg_temp.listed(), 'the follower has it back');
-select is(pg_temp.payments(), 0, 'and paid nothing');
 
--- Someone who isn't in still has to pay.
+-- Someone who isn't in follows it for free.
 select pg_temp.act_as('3');
-select throws_ok($$ select public.follow_channel(pg_temp.channel()) $$, 'P0001', 'stars_needed', 'a newcomer still has to pay');
-select ok(not pg_temp.listed(), 'and is not in');
+select lives_ok($$ select public.follow_channel(pg_temp.channel()) $$, 'a newcomer follows');
+select ok(pg_temp.listed(), 'and is in');
 
 select * from finish();
 rollback;

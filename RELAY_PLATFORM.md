@@ -1,5 +1,9 @@
 # Relay official account — plan
 
+> **Changed on 20 December 2026:** Verified is no longer paid. People get it by watching ads or inviting friends, or a
+> Relay admin gives it. Stars, the wallet, eSewa, receipts, gifts and prices to join are closed (v99). Parts below that
+> describe payments are history. See `docs/superpowers/specs/2026-12-20-verified-by-ads-design.md`.
+
 Relay is the app's own account: announcements, support, FAQ answers and paid account verification, inside the
 normal chat screen. This file is the plan and the record of how it is built.
 

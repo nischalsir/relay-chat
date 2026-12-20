@@ -147,8 +147,6 @@ select throws_ok($$ select * from get_inbox_v2() $$, 'P0001', 'account_deactivat
 select pg_temp.act_as('2');
 select throws_ok($$ select start_call(gen_random_uuid(), pg_temp.u('1'), false, 'phone-b') $$, 'P0001', 'account_deactivated',
   'no call');
-select throws_ok($$ select send_star_gift_v2(pg_temp.u('1'), 'rose', 1, (select id from dm), null, gen_random_uuid()) $$,
-  'P0001', 'account_deactivated', 'no gift');
 select pg_temp.act_as('3');
 select throws_ok($$ select add_friend(pg_temp.u('1')) $$, 'P0001', 'account_deactivated', 'no friend request');
 select throws_ok($$ select claim_username('deact_one') $$, 'P0001', 'username_taken', 'the username stays reserved');

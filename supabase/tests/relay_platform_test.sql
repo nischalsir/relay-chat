@@ -64,11 +64,6 @@ select throws_ok($$ select relay_admin_set_verified(pg_temp.u('2'), true) $$, 'P
 select throws_ok($$ select relay_admin_thread(pg_temp.u('3')) $$, 'P0001', 'not_admin', 'no reading others'' Relay chats');
 select is((relay_info() ->> 'admin')::boolean, false, 'the app is told: not an admin');
 
--- Verification is closed until an admin sets a fee and a QR -------------------------------------------
-select send_message('00000000-0000-0000-0000-0000000061b1', pg_temp.chat('2'), 'I want to get verified');
-select is(pg_temp.last('2'), 'auto//Verification isn''t open yet. We''ll announce it here when it is.', 'closed: Relay says so');
-select is(pg_temp.request('2'), null, 'and no request is made');
-
 select pg_temp.act_as('1');
 select is((relay_info() ->> 'admin')::boolean, true, 'the owner is an admin');
 select throws_ok($$ select relay_admin_save_settings('{"fee": -5}') $$, 'P0001', 'invalid_fee', 'fees are checked');
@@ -78,83 +73,14 @@ select lives_ok($$ select relay_admin_save_settings('{"fee": 499, "qr_path": "se
   'the owner opens verification');
 select is((relay_admin_settings() -> 'features' ->> 'faq')::boolean, true, 'other switches stay as they were');
 
--- Asking ---------------------------------------------------------------------------------------------
+-- Asking: Verified is free now, so nobody is sent to pay -------------------------------------------------
 select pg_temp.act_as('2');
-select is((relay_info() ->> 'verificationOpen')::boolean, true, 'now open');
 select send_message('00000000-0000-0000-0000-0000000061b2', pg_temp.chat('2'), 'how do i get verified?');
-select ok(pg_temp.last('2') like 'verification/payment/Welcome to account verification!%Fee: NPR 499%', 'Relay explains, with the fee');
-select is(pg_temp.status('2'), 'awaiting_payment', 'a request waits for payment');
-reset role;
-select is((select media ->> 'qr' from private.messages where conversation_id = pg_temp.chat('2') order by seq desc limit 1),
-  'settings/esewa.png', 'the card carries the configured QR');
-select is((select (media ->> 'fee')::numeric from private.messages where conversation_id = pg_temp.chat('2') order by seq desc limit 1),
-  499::numeric, 'and the configured fee');
-select pg_temp.act_as('2');
+select ok(pg_temp.last('2') like 'auto//Relay Verified is free:%Free Verified%', 'Relay explains the free way');
 select relay_verify();
-reset role;
-select is((select count(*) from private.relay_verifications where user_id = pg_temp.u('2')), 1::bigint, 'asking again makes no second request');
-
--- Receipts -------------------------------------------------------------------------------------------
-reset role;
-select pg_temp.receipt('2', 'one.jpg', 'etag-one');
-select pg_temp.receipt('3', 'stolen.jpg', 'etag-three');
-select pg_temp.act_as('2');
-select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, pg_temp.request('2'), pg_temp.u('3') || '/x/stolen.jpg'),
-  'P0001', 'invalid_file', 'someone else''s file can''t be used');
-select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, pg_temp.request('2'), pg_temp.u('2') || '/' || pg_temp.request('2') || '/missing.jpg'),
-  'P0001', 'invalid_file', 'nor a file that isn''t there');
-select lives_ok(format($$ select relay_submit_receipt(%L, %L, 'tx 123 abc', 499, 'paid by eSewa') $$, pg_temp.request('2'),
-  pg_temp.u('2') || '/' || pg_temp.request('2') || '/one.jpg'), 'a receipt goes in');
-select is(pg_temp.status('2'), 'pending', 'and the request waits for review');
-select ok(pg_temp.last('2') like 'verification/received/Your verification request has been received successfully!%up to 1 hour%', 'Relay says it''s received');
-select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, pg_temp.request('2'), pg_temp.u('2') || '/' || pg_temp.request('2') || '/one.jpg'),
-  'P0001', 'not_open', 'no second receipt while one is being reviewed');
-select throws_ok($$ select relay_admin_decide(pg_temp.request('2'), 'approve') $$, 'P0001', 'not_admin', 'nobody approves themselves');
-select is((select verified_at from profiles where id = pg_temp.u('2')), null, 'not verified yet');
-
--- Waiting longer than promised
-reset role;
-update private.relay_verifications set submitted_at = now() - interval '2 hours' where id = pg_temp.request('2');
-select is(private.relay_waiting_notices(), 1, 'a waiting message goes out');
-select is(private.relay_waiting_notices(), 0, 'once per waiting period');
-select ok(pg_temp.last('2') like 'verification/pending/Your verification request is still being reviewed%', 'saying it''s still being reviewed');
-
--- Review -----------------------------------------------------------------------------------------------
-select pg_temp.act_as('1');
-select is(jsonb_array_length(relay_admin_verifications('pending')), 1, 'the admin sees the pending request');
-select is(relay_admin_verifications('pending') -> 0 -> 'receipts' -> 0 ->> 'transaction', 'TX123ABC', 'with its receipt');
-select lives_ok($$ select relay_admin_note(pg_temp.request('2'), null, 'Amount matches') $$, 'notes can be added');
-select throws_ok($$ select relay_admin_decide(pg_temp.request('2'), 'reject') $$, 'P0001', 'reason_needed', 'a rejection needs a reason');
-select lives_ok($$ select relay_admin_decide(pg_temp.request('2'), 'approve') $$, 'approved');
-select throws_ok($$ select relay_admin_decide(pg_temp.request('2'), 'approve') $$, 'P0001', 'already_decided', 'never twice');
-select throws_ok($$ select relay_admin_decide(pg_temp.request('2'), 'reject', 'oops') $$, 'P0001', 'already_decided', 'and not undone by a reject');
-reset role;
-select isnt((select verified_at from profiles where id = pg_temp.u('2')), null, 'the badge is on');
-select pg_temp.act_as('1');
-select is((select verified from get_badges(array[pg_temp.u('2')])), true, 'and shows to others');
-select ok(pg_temp.last('2') like 'verification/approved/Congratulations!%', 'Relay congratulates');
-select ok((select count(*) from jsonb_array_elements(relay_admin_history(pg_temp.u('2')))) >= 4, 'the history has every step');
-select ok(exists (select 1 from jsonb_array_elements(relay_admin_history(pg_temp.u('2'))) e where e ->> 'action' = 'note'), 'including the note');
-
--- The same receipt or payment can't be used again --------------------------------------------------------
-select pg_temp.act_as('3');
-select send_message('00000000-0000-0000-0000-0000000061c1', pg_temp.chat('3'), 'verify');
-reset role;
-select pg_temp.receipt('3', 'copy.jpg', 'etag-one');
-select pg_temp.receipt('3', 'other.jpg', 'etag-other');
-select pg_temp.act_as('3');
-select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, pg_temp.request('3'), pg_temp.u('3') || '/' || pg_temp.request('3') || '/copy.jpg'),
-  'P0001', 'duplicate_receipt', 'the same picture twice is refused');
-select throws_ok(format($$ select relay_submit_receipt(%L, %L, 'TX123ABC') $$, pg_temp.request('3'), pg_temp.u('3') || '/' || pg_temp.request('3') || '/other.jpg'),
-  'P0001', 'duplicate_transaction', 'so is the same transaction');
-select lives_ok(format($$ select relay_submit_receipt(%L, %L, 'TX999') $$, pg_temp.request('3'), pg_temp.u('3') || '/' || pg_temp.request('3') || '/other.jpg'),
-  'a new one goes in');
-select pg_temp.act_as('1');
-select lives_ok($$ select relay_admin_decide(pg_temp.request('3'), 'more', 'The amount is cut off') $$, 'the admin asks for more');
-select ok(pg_temp.last('3') like 'verification/more/We need a little more%The amount is cut off%', 'Relay asks');
-select lives_ok($$ select relay_admin_decide(pg_temp.request('3'), 'reject', 'Payment not found') $$, 'then rejects');
-select ok(pg_temp.last('3') like 'verification/rejected/%Payment not found%apply again%', 'with the reason, and a way back');
-select is((select verified_at from profiles where id = pg_temp.u('3')), null, 'no badge');
+select is(pg_temp.request('2'), null, 'and no payment request is made');
+select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, gen_random_uuid(), pg_temp.u('2') || '/x/one.jpg'),
+  'P0001', 'stars_closed', 'receipts aren''t taken any more');
 
 -- FAQ ------------------------------------------------------------------------------------------------
 select lives_ok($$ select relay_admin_save_faq(null, null, 'How do I send photos?', 'Tap the + next to the message box, then Photos.',

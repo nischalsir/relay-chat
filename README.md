@@ -53,7 +53,7 @@ Relay needs Android 8.0 or newer.
 
 **Relay account and Verified**
 - The official **Relay** account is in everyone's friends list. It shares app news and answers to common questions, and it has Relay AI for help with the app.
-- **Relay Verified** adds a blue badge, a profile ring colour, unlimited Relay AI and other extras. You pay with eSewa and send the receipt in the Relay chat.
+- **Relay Verified** adds a blue badge, a profile ring colour, unlimited Relay AI and other extras. It is free: watch short ads in Settings > Free Verified, or invite a friend and you both get 3 days. It can't be bought.
 
 ## Privacy, honestly
 

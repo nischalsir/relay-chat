@@ -45,3 +45,7 @@ Deno.test('starting a channel is three steps: the channel, the ID, then send', (
     'Add your ID, tick the box and tap Send',
   ])
 })
+
+Deno.test('no guide shows a page that was removed', () => {
+  for (const id of ['buy-stars', 'withdraw-stars', 'get-verified']) assert(!(id in GUIDES), id)
+})
