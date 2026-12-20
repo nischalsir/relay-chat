@@ -31,8 +31,6 @@ import com.talkora.core.contracts.Message
 import com.talkora.core.contracts.MessageContent
 import com.talkora.ui.R
 import com.talkora.ui.theme.TalkoraTheme
-import com.talkora.ui.wallet.RelayGiftMessage
-import com.talkora.ui.wallet.RelayStarSticker
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -260,8 +258,7 @@ class ReminderReceiver : BroadcastReceiver() {
 internal fun reminderPreview(message: Message): String = when (val c = message.content) {
     is MessageContent.Text -> {
         val clean = MessageEffect.strip(c.text)
-        RelayGiftMessage.previewSummary(clean)
-            ?: RelayStarSticker.previewSummary(clean)
+        com.talkora.core.contracts.GiftText.line(clean)
             ?: RelayPoll.summaryOf(clean)
             ?: StoryReplyCodec.previewSummary(clean)
             ?: clean

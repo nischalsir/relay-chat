@@ -149,7 +149,6 @@ fun NewGroupScreen(
     adding: ConversationId? = null,
     already: Set<UserId> = emptySet(),
     /** What joining [adding] costs: above 0, whoever hasn't paid gets an invite. */
-    price: Int = 0,
 ) {
     val colors = TalkoraTheme.colors
     val all by vm.friends.collectAsStateWithLifecycle()
@@ -160,13 +159,6 @@ fun NewGroupScreen(
     ) {
         Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             SubScreenTopBar(if (adding != null) "Add people" else "New group", onBack)
-        }
-        if (adding != null && price > 0) {
-            Text(
-                "They get an invite and are in once they pay ${starsText(price)}. Whoever paid before is added right away.",
-                style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
         }
         if (adding == null) {
             SoftPillTextField(
@@ -220,7 +212,7 @@ fun NewGroupScreen(
             }
         }
         PrimaryPillButton(
-            text = if (adding == null) "Create group" else if (price > 0) "Send invites" else "Add",
+            text = if (adding == null) "Create group" else "Add",
             onClick = { if (adding != null) vm.add(adding, onBack) else vm.create(onCreated) },
             enabled = vm.picked.isNotEmpty() && (adding != null || vm.name.isNotBlank()),
             loading = vm.busy,
@@ -248,9 +240,6 @@ class GroupInfoViewModel @Inject constructor(
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
         private set
-    /** What joining costs and who is invited; null while loading or on a server without prices. */
-    var join by mutableStateOf<com.talkora.core.contracts.JoinSettings?>(null)
-        private set
     private var lastLoadedKey: Pair<ConversationId, List<UserId>>? = null
 
     fun load(group: ConversationId) {
@@ -264,7 +253,6 @@ class GroupInfoViewModel @Inject constructor(
     private suspend fun reload() {
         val group = id.value ?: return
         if (summary.value?.group?.left == true) return
-        (groups.joinSettings(group) as? AppResult.Success)?.let { join = it.value }
         val key = group to summary.value?.group?.members.orEmpty()
         if (lastLoadedKey == key && members != null) return
         lastLoadedKey = key
@@ -293,8 +281,6 @@ class GroupInfoViewModel @Inject constructor(
     fun rename(name: String) = run { groups.rename(it, name) }
     fun remove(user: UserId) = run { lastLoadedKey = null; groups.remove(it, user) }
     fun setAdmin(user: UserId, admin: Boolean) = run { lastLoadedKey = null; groups.setAdmin(it, user, admin) }
-    fun setJoinStars(stars: Int) = run { groups.setJoinStars(it, stars) }
-    fun takeBackInvite(user: UserId) = run { groups.removeInvite(it, user) }
     fun leave(onDone: () -> Unit) = run(after = onDone, reloadAfter = false) { groups.leave(it) }
     fun refresh() = viewModelScope.launch { reload() }
 
@@ -324,7 +310,6 @@ fun GroupInfoScreen(
     val admin = group?.admin == true && !group.left
     var renaming by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
-    var pricing by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<UserId?>(null) }
     LaunchedEffect(group?.members) { vm.refresh() }
 
@@ -358,12 +343,6 @@ fun GroupInfoScreen(
                         SettingsRow(
                             TalkoraIcons.PersonAdd, "Add people", subtitle = "Up to ${GroupRepository.MAX} in a group",
                             onClick = { onAddPeople(group.members.toSet()) }, showDivider = true,
-                        )
-                    }
-                    vm.join?.let { j ->
-                        if (j.owner || j.price > 0) SettingsRow(
-                            TalkoraIcons.Star, "Stars to join", subtitle = if (j.price > 0) "${starsText(j.price)}, paid once to its owner" else "Free",
-                            onClick = if (j.owner) ({ pricing = true }) else null, showChevron = j.owner, showDivider = true,
                         )
                     }
                     SettingsRow(TalkoraIcons.Lock, "Encrypted", subtitle = "Messages in this group are end-to-end encrypted.", onClick = null, showChevron = false)
@@ -418,23 +397,6 @@ fun GroupInfoScreen(
                     }
                 }
             }
-            val invited = vm.join?.invited.orEmpty()
-            if (admin && invited.isNotEmpty()) {
-                item {
-                    Text("Invited, not joined yet", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary, modifier = Modifier.padding(start = 4.dp))
-                }
-                items(invited, key = { "invited-${it.id.value}" }) { p ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TalkoraAvatar(name = p.displayName, photo = p.photo, size = 44.dp)
-                        Text(p.displayName, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        TextButton(enabled = !vm.busy, onClick = { vm.takeBackInvite(p.id) }) { Text("Take back", color = colors.destructive) }
-                    }
-                }
-            }
             item {
                 SettingsSectionCard {
                     SettingsRow(TalkoraIcons.SignOut, "Leave group", onClick = { confirmLeave = true }, destructive = true, showChevron = false)
@@ -458,12 +420,6 @@ fun GroupInfoScreen(
             dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel", color = colors.textSecondary) } },
         )
     }
-    if (pricing) {
-        JoinPriceDialog(
-            current = vm.join?.price ?: 0, group = true,
-            onSave = { pricing = false; vm.setJoinStars(it) }, onDismiss = { pricing = false },
-        )
-    }
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
@@ -471,8 +427,7 @@ fun GroupInfoScreen(
             title = { Text("Leave this group?", color = colors.textPrimary) },
             text = {
                 Text(
-                    "You'll keep what was sent before, but won't get new messages. Only an admin can add you back." +
-                        if ((vm.join?.price ?: 0) > 0) " If you paid to join, the Stars aren't given back." else "",
+                    "You'll keep what was sent before, but won't get new messages. Only an admin can add you back.",
                     color = colors.textSecondary,
                 )
             },

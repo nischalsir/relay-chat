@@ -9,7 +9,6 @@ import com.talkora.core.contracts.AdminSection.FESTIVALS
 import com.talkora.core.contracts.AdminSection.INBOX
 import com.talkora.core.contracts.AdminSection.PACKS
 import com.talkora.core.contracts.AdminSection.SETTINGS
-import com.talkora.core.contracts.AdminSection.STARS
 import com.talkora.core.contracts.AdminSection.TICKETS
 import com.talkora.core.contracts.AdminSection.VERIFICATION
 import org.junit.Assert.assertEquals
@@ -21,9 +20,9 @@ class AdminSpaceTest {
     @Test fun anOwnerGetsEverything() {
         val s = adminSpace(all, owner = true)
         assertEquals(AdminBottom.entries, s.bottoms)
-        assertEquals(listOf(VERIFICATION, STARS, INBOX, TICKETS, CHANNELS), s.requests)
+        assertEquals(listOf(VERIFICATION, INBOX, TICKETS, CHANNELS), s.requests)
         assertEquals(listOf(ANNOUNCEMENTS, FESTIVALS, PACKS, FAQ), s.content)
-        assertEquals(listOf(VERIFICATION, INBOX, TICKETS, STARS, CHANNELS), s.tiles)
+        assertEquals(listOf(VERIFICATION, INBOX, TICKETS, CHANNELS), s.tiles)
     }
 
     @Test fun inboxOnly() {
@@ -53,10 +52,9 @@ class AdminSpaceTest {
     @Test fun countsForEachRequestChip() {
         val o = AdminOverview(
             users = 1, verified = 0, pending = 2, awaitingPayment = 0, rejected = 0, waiting = 5, openTickets = 7, owner = true,
-            announcements = emptyList(), activity = emptyList(), starRequests = 3, channelRequests = 4,
+            announcements = emptyList(), activity = emptyList(), channelRequests = 4,
         )
         assertEquals(2, requestCount(o, VERIFICATION))
-        assertEquals(3, requestCount(o, STARS))
         assertEquals(5, requestCount(o, INBOX))
         assertEquals(7, requestCount(o, TICKETS))
         assertEquals(4, requestCount(o, CHANNELS))

@@ -100,8 +100,7 @@ fun Presence.formatLabel(now: Instant = Instant.now()): String? = when (this) {
 }
 
 fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (kind) {
-    MessageKind.TEXT -> com.talkora.ui.wallet.RelayGiftMessage.previewSummary(text)
-        ?: com.talkora.ui.wallet.RelayStarSticker.previewSummary(text)
+    MessageKind.TEXT -> com.talkora.core.contracts.GiftText.line(text)
         ?: com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
         ?: com.talkora.ui.conversation.RelayPoll.summaryOf(text)
         ?: text.ifBlank { "Message deleted" }
@@ -120,8 +119,7 @@ fun formatLastMessagePreview(kind: MessageKind, text: String): String = when (ki
 }
 
 fun MessageContent.previewSummary(): String = when (this) {
-    is MessageContent.Text -> com.talkora.ui.wallet.RelayGiftMessage.previewSummary(text)
-        ?: com.talkora.ui.wallet.RelayStarSticker.previewSummary(text)
+    is MessageContent.Text -> com.talkora.core.contracts.GiftText.line(text)
         ?: com.talkora.ui.conversation.StoryReplyCodec.previewSummary(text)
         ?: com.talkora.ui.conversation.RelayPoll.summaryOf(text)
         ?: text
@@ -185,12 +183,9 @@ fun AppError.toUserMessage(): String = when (this) {
         "username" -> "Username must be 3–20 lowercase letters, numbers, or underscores."
         "alreadyClaimed" -> "You've already linked who invited you."
         "inviteWindowExpired" -> "Invite rewards can only be claimed within 7 days of joining Relay."
-        "bonusStarsNotWithdrawable" -> "Invite bonus Stars can be used for gifts and Relay Verified, but can't be withdrawn to eSewa."
-        "insufficientStars" -> "Not enough Stars. Buy more Stars to continue."
         "slowDown" -> "Please wait a moment and try again."
         "tooShort" -> "Recording is too short. Hold a little longer to send."
         "replyTo" -> "That message can't be replied to anymore."
-        "invalidPlan" -> "That plan isn't available."
         "invalidInput" -> "Something didn't look right. Check your details and try again."
         "invalidKey" -> "Check the API key and try again."
         "invalidModel" -> "Check the model name and try again."
@@ -238,10 +233,6 @@ fun AppError.toUserMessage(): String = when (this) {
         "updateRequired" -> "Update Relay to apply for a channel."
         "channelDeleted" -> "This channel was deleted."
         "notOwner" -> "Only the person who started it can do that."
-        "starsNeeded" -> "Joining this costs Stars. Open it again to see the price."
-        "priceChanged" -> "The price to join just changed, so nothing was taken. Check the new price."
-        "ownerAway" -> "You can't join this right now. Try again later."
-        "refundShort" -> "They paid to join less than a day ago, so their Stars go back first. The owner doesn't have enough Stars right now."
         "channelFull" -> "This channel can't take more followers."
         "alreadyAsked" -> "Relay is already checking your request to delete this channel."
         "ownApplication" -> "You can't decide your own request. Someone else on the team has to."

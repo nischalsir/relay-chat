@@ -117,7 +117,6 @@ class ChannelPageViewModel @Inject constructor(private val channels: ChannelRepo
     fun removeCountdown() = run { channels.setCountdown(it, null, null) }
     fun requestDeletion(reason: String) = run { channels.requestDeletion(it, reason.trim().ifBlank { null }) }
     fun keepChannel() = run { channels.cancelDeletion(it) }
-    fun setJoinStars(stars: Int) = run { channels.setJoinStars(it, stars) }
     fun announce(text: String, done: () -> Unit) = run(after = done) { channels.announce(it, text) }
 }
 
@@ -276,7 +275,6 @@ fun EditChannelPageScreen(vm: ChannelPageViewModel, onBack: () -> Unit) {
     var pickingTime by remember { mutableStateOf(false) }
     var announcement by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
-    var pricing by remember { mutableStateOf(false) }
     var deleteReason by remember { mutableStateOf("") }
 
     com.talkora.ui.components.GroupedPage {
@@ -360,25 +358,12 @@ fun EditChannelPageScreen(vm: ChannelPageViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
             }
-            page.joinStars?.takeIf { page.owner }?.let { stars ->
-                item {
-                    SettingsSectionCard(footer = "New followers pay this once, into your wallet. People already following don't pay.") {
-                        SettingsRow(TalkoraIcons.Star, "Stars to join", subtitle = starsText(stars), onClick = { if (!vm.busy) pricing = true })
-                    }
-                }
-            }
             if (page.owner) item {
                 SettingsSectionCard(footer = "A Relay admin has to approve it. Until then the channel shows as deleted to its followers.") {
                     SettingsRow(TalkoraIcons.Trash, "Delete channel", onClick = { if (!vm.busy) deleting = true }, destructive = true, showChevron = false)
                 }
             }
         }
-    }
-    if (pricing) {
-        JoinPriceDialog(
-            current = page?.joinStars ?: 0, group = false,
-            onSave = { pricing = false; vm.setJoinStars(it) }, onDismiss = { pricing = false },
-        )
     }
     if (deleting) {
         AlertDialog(

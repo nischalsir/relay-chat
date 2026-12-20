@@ -37,12 +37,8 @@ import com.talkora.core.contracts.RelayInfo
 import com.talkora.core.contracts.RelayService
 import com.talkora.core.contracts.RelaySettings
 import com.talkora.core.contracts.RelayUpload
-import com.talkora.core.contracts.StarTopupSummary
-import com.talkora.core.contracts.TopupCard
 import com.talkora.core.contracts.UserId
-import com.talkora.core.contracts.WithdrawCard
 import com.talkora.core.contracts.VerificationCard
-import com.talkora.core.contracts.VerificationRequest
 import com.talkora.core.contracts.VerificationStage
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
@@ -93,7 +89,7 @@ internal fun parseOverview(o: JsonObject): AdminOverview = AdminOverview(
     activity = o.list("activity").mapNotNull { it as? JsonObject }.map {
         AdminActivity(it.time("at"), it.str("action").orEmpty(), listOfNotNull(it.str("by"), it.str("who")).joinToString(" → "))
     },
-    starRequests = o.intOrNull("starRequests"), channelRequests = o.intOrNull("channelRequests"),
+    channelRequests = o.intOrNull("channelRequests"),
     sections = if (o["sections"] is JsonArray) AdminSection.parse(o.strings("sections")).orEmpty() else AdminSection.entries.toSet(),
 )
 private fun JsonObject.num(key: String): Double? = str(key)?.toDoubleOrNull()
@@ -113,62 +109,13 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
         "admin" -> OfficialKind.ADMIN
         "announcement" -> OfficialKind.ANNOUNCEMENT
         "verification" -> OfficialKind.VERIFICATION
-        "topup" -> OfficialKind.TOPUP
-        "withdraw" -> OfficialKind.WITHDRAW
-        "system", "phone_ask", "phone_saved" -> OfficialKind.SYSTEM
+        // Stars and eSewa are gone; their old messages keep their words.
+        "topup", "withdraw", "system", "phone_ask", "phone_saved" -> OfficialKind.SYSTEM
         else -> OfficialKind.AUTO
     }
     val verification = if (kind == OfficialKind.VERIFICATION) {
         val stage = VerificationStage.entries.firstOrNull { it.name.equals(p.str("stage"), ignoreCase = true) } ?: VerificationStage.PENDING
-        VerificationCard(
-            stage = stage,
-            request = p.str("request"),
-            fee = p.str("fee")?.let { f -> f.toDoubleOrNull()?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: f },
-            currency = p.str("currency"),
-            method = p.str("method"),
-            note = p.str("note")?.takeIf { it.isNotBlank() },
-            qr = p.str("qr")?.let { MediaRef("relay-files/$it") },
-            requirements = p.strings("requirements"),
-            receipt = p.str("receipt")?.let { MediaRef("relay-receipts/$it") },
-            reason = p.str("reason"),
-        )
-    } else null
-    val topup = if (kind == OfficialKind.TOPUP) {
-        val stage = VerificationStage.entries.firstOrNull { it.name.equals(p.str("stage"), ignoreCase = true) } ?: VerificationStage.PENDING
-        TopupCard(
-            stage = stage,
-            request = p.str("request"),
-            stars = p.str("stars")?.toLongOrNull() ?: p.num("stars")?.toLong() ?: 0L,
-            fee = p.str("fee")?.let { f -> f.toDoubleOrNull()?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: f },
-            currency = p.str("currency"),
-            method = p.str("method"),
-            note = p.str("note")?.takeIf { it.isNotBlank() },
-            qr = p.str("qr")?.let { MediaRef("relay-files/$it") },
-            requirements = p.strings("requirements"),
-            receipt = p.str("receipt")?.let { MediaRef("relay-receipts/$it") },
-            reason = p.str("reason"),
-        )
-    } else null
-    val withdraw = if (kind == OfficialKind.WITHDRAW) {
-        val stage = VerificationStage.entries.firstOrNull { it.name.equals(p.str("stage"), ignoreCase = true) } ?: VerificationStage.PENDING
-        WithdrawCard(
-            stage = stage,
-            request = p.str("request"),
-            billNo = p.str("billNo"),
-            stars = p.str("stars")?.toLongOrNull() ?: p.num("stars")?.toLong() ?: 0L,
-            method = p.str("method") ?: "eSewa",
-            currency = p.str("currency") ?: "NPR",
-            gross = p.num("gross") ?: 0.0,
-            txFee = p.num("txFee") ?: 0.0,
-            taxAmount = p.num("taxAmount") ?: 0.0,
-            platformFee = p.num("platformFee") ?: 0.0,
-            netAmount = p.num("netAmount") ?: 0.0,
-            qr = p.str("qr")?.let { MediaRef("relay-receipts/$it") },
-            esewaRef = p.str("esewaRef"),
-            esewaNote = p.str("esewaNote"),
-            reason = p.str("reason"),
-            paidAt = p.time("paidAt"),
-        )
+        VerificationCard(stage, p.str("request"), p.str("reason"))
     } else null
     val announcement = if (kind == OfficialKind.ANNOUNCEMENT) {
         AnnouncementCard(
@@ -184,9 +131,10 @@ internal fun officialOf(text: String?, payload: String?): OfficialMessage {
     val body = if (kind == OfficialKind.ANNOUNCEMENT) p.str("body") ?: text.orEmpty() else text.orEmpty()
     return OfficialMessage(
         kind = kind, text = body, title = p.str("title"), chips = p.strings("chips").take(6),
-        verification = verification, topup = topup, withdraw = withdraw, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
+        verification = verification, announcement = announcement, ticket = p.str("ticket")?.toLongOrNull(),
         phoneAsk = p.str("k") == "phone_ask",
         steps = guideStepsOf(p),
+        opensFreeVerified = p.str("open") == "free_verified",
     )
 }
 
@@ -355,53 +303,15 @@ internal class SupabaseRelay(
                 conversation = o.str("conversation")?.let(::ConversationId),
                 verified = o.bool("verified"),
                 admin = o.bool("admin"),
-                verificationOpen = o.bool("verificationOpen"),
-                request = o.obj("request")?.let { VerificationRequest(it.str("id").orEmpty(), it.str("status").orEmpty(), it.str("reason")) },
                 pinned = o.str("pinned")?.let(::MessageId),
                 announcementPushes = o.obj("prefs")?.str("announcements")?.toBooleanStrictOrNull() ?: true,
                 updatePushes = o.obj("prefs")?.str("updates")?.toBooleanStrictOrNull() ?: true,
                 verifiedAt = o.time("verifiedAt"),
                 verifiedUntil = o.time("verifiedUntil"),
-                planMonths = o.num("planMonths")?.toInt(),
-                trialEligible = false, // The free month is gone (v60); the server refuses a claim too.
-                trialUsed = o.bool("trialUsed"),
-                fee = o.num("fee"),
-                currency = o.str("currency") ?: "NPR",
-                stars = o.str("stars")?.toLongOrNull() ?: o.num("stars")?.toLong() ?: 0L,
-                openTopup = o.obj("openTopup")?.let { t ->
-                    StarTopupSummary(
-                        id = t.str("id").orEmpty(),
-                        packId = t.str("packId").orEmpty(),
-                        stars = t.str("stars")?.toLongOrNull() ?: t.num("stars")?.toLong() ?: 0L,
-                        amount = t.num("amount") ?: 0.0,
-                        currency = t.str("currency") ?: "NPR",
-                        status = t.str("status").orEmpty(),
-                        reason = t.str("reason"),
-                    )
-                },
             ).also {
                 if (account.userId == who) _info.value = it
             }
         }
-    }
-
-    override suspend fun claimTrial(): AppResult<Unit> = attempt {
-        val me = account.userId ?: throw ServerCodeException("not_signed_in")
-        client.call("relay_claim_trial")
-        refresh()
-        badges.refresh(listOf(UserId(me)))
-    }
-
-    override suspend fun startVerification(): AppResult<Unit> = attempt {
-        client.call("relay_verify")
-        refresh()
-    }
-
-    override suspend fun startVerificationPlan(months: Int): AppResult<Unit> = attempt {
-        // The server falls back to 1 month for anything else; refuse it here so the price shown is the price asked.
-        if (months !in setOf(1, 3, 12)) throw ServerCodeException("invalid_plan")
-        client.call("relay_verify_plan") { put("p_months", months) }
-        refresh()
     }
 
     private suspend fun readBounded(file: Uri, maxBytes: Long): AppResult<ByteArray> = withContext(Dispatchers.IO) {
@@ -425,71 +335,6 @@ internal class SupabaseRelay(
         } catch (_: Exception) {
             fail(AppError.NotFound)
         }
-    }
-
-    override suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit> {
-        val me = account.userId ?: return fail(AppError.NotSignedIn)
-        var mime = context.contentResolver.getType(file) ?: "image/jpeg"
-        val readLimit = if (mime == "application/pdf") RECEIPT_MAX.toLong() else RECEIPT_READ_MAX
-        val rawBytes = when (val read = readBounded(file, readLimit)) {
-            is AppResult.Success -> read.value
-            is AppResult.Failure -> return read
-        }
-
-        // Automatically compress oversized screenshots (> 4 MB) or non-standard image formats (e.g. HEIC) into JPEG so uploads never fail.
-        val bytes: ByteArray = if (mime != "application/pdf" && (mime !in RECEIPT_TYPES || rawBytes.size > 4_000_000)) {
-            val reencoded = withContext(Dispatchers.Default) {
-                runCatching {
-                    val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@runCatching null
-                    val maxSide = 2048
-                    val scaled = if (decoded.width > maxSide || decoded.height > maxSide) {
-                        val scale = maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
-                        android.graphics.Bitmap.createScaledBitmap(
-                            decoded,
-                            (decoded.width * scale).toInt().coerceAtLeast(1),
-                            (decoded.height * scale).toInt().coerceAtLeast(1),
-                            true,
-                        ).also { if (it !== decoded) decoded.recycle() }
-                    } else {
-                        decoded
-                    }
-                    val out = java.io.ByteArrayOutputStream()
-                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
-                    scaled.recycle()
-                    out.toByteArray()
-                }.getOrNull()
-            }
-            if (reencoded != null) {
-                mime = "image/jpeg"
-                reencoded
-            } else {
-                rawBytes
-            }
-        } else {
-            rawBytes
-        }
-
-        if (mime !in RECEIPT_TYPES) return fail(AppError.UnsupportedType(mime))
-        if (bytes.size > RECEIPT_MAX) return fail(AppError.TooLarge(RECEIPT_MAX.toLong()))
-        val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "application/pdf" -> "pdf"; else -> "jpg" }
-        val path = "$me/$request/${newMessageId()}.$ext"
-        return attempt {
-            client.awaitSession()
-            client.storage.from("relay-receipts").upload(path, bytes) { contentType = ContentType.parse(mime) }
-            client.call("relay_submit_receipt") {
-                put("request_id", request)
-                put("file_path", path)
-                putOrNull("transaction_id", transactionId?.trim()?.ifBlank { null })
-                if (amount != null) put("amount", amount) else put("amount", JsonNull)
-                putOrNull("note", note?.trim()?.ifBlank { null })
-            }
-            refresh()
-        }
-    }
-
-    override suspend fun cancelVerification(request: String): AppResult<Unit> = attempt {
-        client.call("relay_cancel_verification") { put("request_id", request) }
-        refresh()
     }
 
     override suspend fun setPushes(announcements: Boolean?, updates: Boolean?): AppResult<Unit> = attempt {
@@ -771,9 +616,6 @@ internal class SupabaseRelay(
     }
 
     private companion object {
-        val RECEIPT_TYPES = setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
-        const val RECEIPT_MAX = 5 * 1024 * 1024
-        const val RECEIPT_READ_MAX = 25L * 1024 * 1024
         val UPLOAD_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
     }
 }

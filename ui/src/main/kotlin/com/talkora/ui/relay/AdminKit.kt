@@ -44,7 +44,6 @@ import com.talkora.ui.theme.TalkoraTheme
 
 internal fun AdminTab.icon(): ImageVector = when (this) {
     AdminTab.OVERVIEW -> TalkoraIcons.Info
-    AdminTab.STARS -> TalkoraIcons.Star
     AdminTab.VERIFICATION -> TalkoraIcons.Shield
     AdminTab.INBOX -> TalkoraIcons.ChatBubble
     AdminTab.TICKETS -> TalkoraIcons.Flag

@@ -41,8 +41,6 @@ enum class OfficialKind {
     ANNOUNCEMENT,
     SYSTEM,
     VERIFICATION,
-    TOPUP,
-    WITHDRAW,
 }
 
 enum class VerificationStage { PAYMENT, MORE, RECEIVED, PENDING, APPROVED, REJECTED, CANCELLED, REMOVED }
@@ -54,64 +52,21 @@ data class OfficialMessage(
     /** Quick replies: tapping one sends its words. */
     val chips: List<String> = emptyList(),
     val verification: VerificationCard? = null,
-    val topup: TopupCard? = null,
-    val withdraw: WithdrawCard? = null,
     val announcement: AnnouncementCard? = null,
     val ticket: Long? = null,
     /** Relay asks for a phone number: the app shows a box to type it in. */
     val phoneAsk: Boolean = false,
     /** Screenshots of the steps Relay AI's answer talks about, in order. */
     val steps: List<GuideStep> = emptyList(),
+    /** Shows a button to the Free Verified page. */
+    val opensFreeVerified: Boolean = false,
 )
 
 /** One screenshot of a how-to guide, with the words under it. */
 data class GuideStep(val image: MediaRef, val caption: String)
 
-data class WithdrawCard(
-    val stage: VerificationStage,
-    val request: String?,
-    val billNo: String? = null,
-    val stars: Long = 0L,
-    val method: String = "eSewa",
-    val currency: String = "NPR",
-    val gross: Double = 0.0,
-    val txFee: Double = 0.0,
-    val taxAmount: Double = 0.0,
-    val platformFee: Double = 0.0,
-    val netAmount: Double = 0.0,
-    val qr: MediaRef? = null,
-    val esewaRef: String? = null,
-    val esewaNote: String? = null,
-    val reason: String? = null,
-    val paidAt: Instant? = null,
-)
-
-data class TopupCard(
-    val stage: VerificationStage,
-    val request: String?,
-    val stars: Long = 0L,
-    val fee: String? = null,
-    val currency: String? = null,
-    val method: String? = null,
-    val note: String? = null,
-    val qr: MediaRef? = null,
-    val requirements: List<String> = emptyList(),
-    val receipt: MediaRef? = null,
-    val reason: String? = null,
-)
-
-data class VerificationCard(
-    val stage: VerificationStage,
-    val request: String?,
-    val fee: String? = null,
-    val currency: String? = null,
-    val method: String? = null,
-    val note: String? = null,
-    val qr: MediaRef? = null,
-    val requirements: List<String> = emptyList(),
-    val receipt: MediaRef? = null,
-    val reason: String? = null,
-)
+/** Where someone's Verified badge stands. Older chats still hold requests from when it was paid for. */
+data class VerificationCard(val stage: VerificationStage, val request: String?, val reason: String? = null)
 
 data class AnnouncementCard(
     val id: String,
@@ -122,41 +77,22 @@ data class AnnouncementCard(
     val pinned: Boolean = false,
 )
 
-data class VerificationRequest(val id: String, val status: String, val reason: String?)
-
 data class RelayInfo(
     val conversation: ConversationId?,
     val verified: Boolean,
     val admin: Boolean,
-    val verificationOpen: Boolean,
-    val request: VerificationRequest?,
     /** The pinned announcement in my Relay chat. */
     val pinned: MessageId?,
     val announcementPushes: Boolean,
     val updatePushes: Boolean,
     val verifiedAt: Instant? = null,
     val verifiedUntil: Instant? = null,
-    /** The paid plan (1, 3 or 12 months) behind an active badge; null for a free trial or a granted badge. */
-    val planMonths: Int? = null,
-    val trialEligible: Boolean = false,
-    val trialUsed: Boolean = false,
-    val fee: Double? = null,
-    val currency: String = "NPR",
-    val stars: Long = 0L,
-    val openTopup: StarTopupSummary? = null,
 )
 
 /** What a person does with Relay besides writing to it. */
 interface RelayService {
     val info: StateFlow<RelayInfo?>
     suspend fun refresh(): AppResult<RelayInfo>
-    suspend fun claimTrial(): AppResult<Unit> = AppResult.Success(Unit)
-    suspend fun startVerification(): AppResult<Unit>
-    /** Starts a paid Relay Verified plan: 1, 3 or 12 months, paid in Relay chat. */
-    suspend fun startVerificationPlan(months: Int): AppResult<Unit> = startVerification()
-    /** Uploads the receipt privately (only the Relay team can see it) and hands it in. */
-    suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit>
-    suspend fun cancelVerification(request: String): AppResult<Unit>
     suspend fun setPushes(announcements: Boolean? = null, updates: Boolean? = null): AppResult<Unit>
 }
 
@@ -164,7 +100,7 @@ interface RelayService {
 
 /** A part of Relay admin an owner can give or take away; [key] is the server's name for it. */
 enum class AdminSection(val key: String, val label: String) {
-    STARS("stars", "Stars"), VERIFICATION("verification", "Verification"), INBOX("inbox", "Inbox"),
+    VERIFICATION("verification", "Verification"), INBOX("inbox", "Inbox"),
     TICKETS("tickets", "Tickets"), CHANNELS("channels", "Channels"), ANNOUNCEMENTS("announcements", "Announcements"),
     FESTIVALS("festivals", "Festivals"), PACKS("packs", "Packs"), FAQ("faq", "FAQ"), SETTINGS("settings", "Settings");
 
@@ -186,7 +122,6 @@ data class AdminOverview(
     val owner: Boolean,
     val announcements: List<AdminActivity>,
     val activity: List<AdminActivity>,
-    val starRequests: Int? = null,
     val channelRequests: Int? = null,
     val sections: Set<AdminSection> = AdminSection.entries.toSet(),
 )

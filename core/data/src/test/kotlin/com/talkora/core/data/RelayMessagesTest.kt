@@ -5,6 +5,7 @@ import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.OfficialKind
 import com.talkora.core.contracts.VerificationStage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,25 +25,23 @@ class RelayMessagesTest {
     }
 
     @Test
-    fun `the payment card shows the fee, QR code and requirements`() {
-        val m = officialOf(
-            "Welcome to account verification!",
-            """{"k":"verification","stage":"payment","request":"r1","fee":500,"currency":"NPR","method":"eSewa","note":"",
-               "qr":"settings/qr.png","requirements":["A real photo"]}""",
-        )
-        val card = m.verification!!
-        assertEquals(VerificationStage.PAYMENT, card.stage)
-        assertEquals("r1", card.request)
-        assertEquals("500", card.fee)
-        assertEquals("NPR", card.currency)
-        assertNull("an empty note isn't shown", card.note)
-        assertEquals(MediaRef("relay-files/settings/qr.png"), card.qr)
-        assertEquals(listOf("A real photo"), card.requirements)
+    fun `an answer about Verified opens the ads page`() {
+        val m = officialOf("Open Settings → Free Verified.", """{"k":"ai","chips":[],"open":"free_verified"}""")
+        assertTrue(m.opensFreeVerified)
+        assertFalse(officialOf("Hi", """{"k":"ai","open":"something_new"}""").opensFreeVerified)
+        assertFalse(officialOf("Hi", """{"k":"ai"}""").opensFreeVerified)
     }
 
     @Test
-    fun `a fee with cents keeps them`() {
-        assertEquals("499.5", officialOf("", """{"k":"verification","stage":"payment","fee":499.5}""").verification!!.fee)
+    fun `old payment messages keep only their words`() {
+        val pay = officialOf("Pay the fee", """{"k":"verification","stage":"payment","request":"r1","fee":500,"qr":"settings/qr.png"}""")
+        assertEquals(VerificationStage.PAYMENT, pay.verification!!.stage)
+        for (k in listOf("topup", "withdraw")) {
+            val m = officialOf("Your Stars", """{"k":"$k","stage":"pending","request":"t1","stars":50,"qr":"x.png"}""")
+            assertEquals(OfficialKind.SYSTEM, m.kind)
+            assertEquals("Your Stars", m.text)
+            assertNull(m.verification)
+        }
     }
 
     @Test

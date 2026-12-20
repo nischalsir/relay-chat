@@ -306,28 +306,6 @@ internal object DataModule {
     }
 
     @Provides @Singleton
-    fun walletRepo(
-        @ApplicationContext context: Context,
-        client: SupabaseClient,
-        account: Account,
-        relay: SupabaseRelay,
-        badges: com.talkora.core.contracts.Badges,
-    ) = SupabaseWalletRepository(context, client, account, relay, badges)
-
-    @Provides
-    fun walletRepository(repo: SupabaseWalletRepository): com.talkora.core.contracts.WalletRepository = repo
-
-    @Provides @IntoSet
-    fun walletStartup(repo: SupabaseWalletRepository, account: Account) = AppStartup {
-        scope.launch {
-            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
-                repo.clear()
-                if (user != null) repo.refresh()
-            }
-        }
-    }
-
-    @Provides @Singleton
     fun preparer(@ApplicationContext context: Context, vault: AccountVault) =
         MediaPreparer(context, File(vault.scopedDir(context.filesDir), "outbox"))
 

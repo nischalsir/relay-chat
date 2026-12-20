@@ -89,8 +89,6 @@ internal fun TextComposerRow(
     onSchedule: (() -> Unit)? = null,
     onSendWithEffect: ((MessageEffect) -> Unit)? = null,
     onFocus: (Boolean) -> Unit = {},
-    /** Opens the gift panel over this chat. Null where gifts can't be sent. */
-    onGift: (() -> Unit)? = null,
 ) {
     val colors = TalkoraTheme.colors
     var sendOptions by remember { mutableStateOf(false) }
@@ -181,15 +179,6 @@ internal fun TextComposerRow(
                     ComposerIcon(
                         TalkoraIcons.Sticker, "Stickers", panel == ComposerPanel.STICKERS, compact = true, ring = true,
                     ) { toggle(ComposerPanel.STICKERS) }
-                    if (onGift != null) {
-                        ComposerIcon(TalkoraIcons.Gift, "Send a gift", false, compact = true, tint = Color(0xFFFF4D7D)) {
-                            // The gift panel takes the keyboard's place, like the sticker panel does.
-                            focusManager.clearFocus()
-                            keyboard?.hide()
-                            onPanel(ComposerPanel.NONE)
-                            onGift()
-                        }
-                    }
                     AnimatedVisibility(
                         draftText.isEmpty(),
                         enter = expandHorizontally(Bounce.soft()) + fadeIn(),

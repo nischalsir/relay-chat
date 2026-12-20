@@ -194,8 +194,6 @@ data class ConversationExtras(
     val relay: com.talkora.ui.relay.RelayChatHooks? = null,
     val onTranslateMessage: (MessageId, String, String) -> Unit = { _, _, _ -> },
     val onDismissTranslation: (MessageId) -> Unit = {},
-    /** Opens the gift panel on this chat screen. Null where gifts can't be sent here. */
-    val onOpenGifts: (() -> Unit)? = null,
     /** A channel's page header, drawn above the posts in place of the pinned bar; told whether the posts were scrolled, and given a way to jump to a post. */
     val channelHeader: (@Composable (scrolled: Boolean, jumpTo: (MessageId) -> Unit) -> Unit)? = null,
     /** Channel mode: the title gets a ⌄ that opens the switcher. */
@@ -397,8 +395,6 @@ fun ConversationScreen(
         }
     }
     val stickersVm: StickersViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
-    // Full-screen gift moments for this chat; kept across rotation.
-    val giftsVm: GiftPlaybackViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val tools: ChatToolsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val search by tools.search.collectAsStateWithLifecycle()
     BackHandler(enabled = selectionMode) { onClearSelection() }
@@ -697,12 +693,10 @@ fun ConversationScreen(
     fun translatableText(m: Message): String? = when (val c = m.content) {
         is MessageContent.Text -> {
             val clean = MessageEffect.strip(c.text)
-            val gift = com.talkora.ui.wallet.RelayGiftMessage.parse(clean)
             when {
                 RelayPoll.parse(clean) != null -> null
                 RelayProfileCard.parse(clean) != null -> null
-                com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null -> null
-                gift != null -> gift.note?.takeIf { it.isNotBlank() }
+                com.talkora.core.contracts.GiftText.line(clean) != null -> null
                 else -> StoryReplyCodec.displayBody(clean).trim().takeIf { it.isNotEmpty() }
             }
         }
@@ -826,8 +820,7 @@ fun ConversationScreen(
                                 val clean = MessageEffect.strip(t.text)
                                 StoryReplyCodec.parse(clean) == null &&
                                     RelayPoll.parse(clean) == null &&
-                                    com.talkora.ui.wallet.RelayGiftMessage.parse(clean) == null &&
-                                    com.talkora.ui.wallet.RelayStarSticker.parse(clean) == null &&
+                                    com.talkora.core.contracts.GiftText.line(clean) == null &&
                                     RelayProfileCard.parse(clean) == null
                             } == true
                     }?.let { m -> { onClearSelection(); onStartEdit(m) } },
@@ -1332,43 +1325,6 @@ fun ConversationScreen(
                             )
                         }
                     } else {
-                        // Only while verifying: Relay's latest message is the payment request for this open request.
-                        val latestRelayCard = uiState.page.messages.firstOrNull { !it.fromMe }
-                            ?.let { (it.content as? com.talkora.core.contracts.MessageContent.Official)?.message?.verification }
-                        val openReceiptReq = relay?.info?.request?.takeIf {
-                            it.status in setOf("awaiting_payment", "needs_more") &&
-                                latestRelayCard?.request == it.id &&
-                                latestRelayCard.stage in setOf(
-                                    com.talkora.core.contracts.VerificationStage.PAYMENT,
-                                    com.talkora.core.contracts.VerificationStage.MORE,
-                                )
-                        }
-                        if (openReceiptReq != null) {
-                            Surface(
-                                onClick = { relay.onAction(com.talkora.ui.relay.RelayAction.UploadReceipt(openReceiptReq.id)) },
-                                shape = RoundedCornerShape(16.dp),
-                                color = colors.accentSoft,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(TalkoraIcons.Image, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = "Upload payment screenshot / receipt",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.accent,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Icon(TalkoraIcons.ChevronRight, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
                         if (scheduledItems.isNotEmpty()) {
                             Surface(
                                 onClick = { showScheduled = true },
@@ -1449,7 +1405,6 @@ fun ConversationScreen(
                                         onPanel = { panel = it },
                                         onCamera = { camera = false },
                                         onFocus = { composerFocused = it },
-                                        onGift = if (relay == null && canAttach) extras.onOpenGifts else null,
                                         onMic = if (relay == null && features.voice && canAttach) ({ requestVoiceRecord() }) else null,
                                         onVideoNote = if (relay == null && features.voice && canAttach) ({ videoNote = true }) else null,
                                         onSchedule = if (relay == null && canAttach) ({
@@ -1510,13 +1465,6 @@ fun ConversationScreen(
             }
         }
         MessageEffectPlayer(uiState.page.messages.firstOrNull())
-        GiftEffectPlayer(
-            vm = giftsVm,
-            messages = uiState.page.messages,
-            peerName = peerName,
-            inGroup = group != null,
-            me = uiState.myUserId?.value,
-        )
     }
     if (dockShown || attachOpen) {
         com.talkora.ui.capture.AttachDock(
@@ -1971,15 +1919,7 @@ private sealed interface PendingPermission {
 private fun MessageContent.copyableText(): String? = when (this) {
     is MessageContent.Text -> {
         val clean = MessageEffect.strip(text)
-        val gift = com.talkora.ui.wallet.RelayGiftMessage.parse(clean)
-        when {
-            gift != null -> listOfNotNull(
-                "${gift.emoji} ${gift.name} · ${gift.stars} ${if (gift.stars == 1L) "Star" else "Stars"}",
-                gift.note?.takeIf { it.isNotBlank() },
-            ).joinToString("\n")
-            com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null -> null
-            else -> StoryReplyCodec.displayBody(clean).takeIf { it.isNotBlank() }
-        }
+        com.talkora.core.contracts.GiftText.line(clean) ?: StoryReplyCodec.displayBody(clean).takeIf { it.isNotBlank() }
     }
     is MessageContent.Image -> StoryReplyCodec.displayBody(caption).takeIf { it.isNotBlank() }
     is MessageContent.Video -> caption.takeIf { it.isNotBlank() }

@@ -186,10 +186,4 @@ object PreviewModule {
 
     @Provides
     fun relayAdmin(r: InMemoryRelay): RelayAdmin = r
-
-    @Provides @Singleton
-    fun previewWallet() = InMemoryWallet()
-
-    @Provides
-    fun wallet(w: InMemoryWallet): WalletRepository = w
 }

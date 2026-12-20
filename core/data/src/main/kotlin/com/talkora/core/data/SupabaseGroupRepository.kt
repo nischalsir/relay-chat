@@ -4,10 +4,8 @@ import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ChannelRepository
 import com.talkora.core.contracts.ConversationId
-import com.talkora.core.contracts.GroupInvite
 import com.talkora.core.contracts.GroupMember
 import com.talkora.core.contracts.GroupRepository
-import com.talkora.core.contracts.JoinSettings
 import com.talkora.core.contracts.MediaRef
 import com.talkora.core.contracts.MessageId
 import com.talkora.core.contracts.Profile
@@ -18,20 +16,8 @@ import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.util.UUID
 
-internal fun parseJoinSettings(o: JsonObject) = JoinSettings(
-    price = o.text("price")?.toIntOrNull() ?: 0,
-    owner = o.flag("owner"),
-    invited = (o["invites"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { p ->
-        val username = p.text("username").orEmpty()
-        Profile(
-            id = UserId(p.text("id").orEmpty()), username = username, displayName = p.text("name")?.ifBlank { null } ?: username,
-            bio = "", photo = p.text("avatar")?.let { MediaRef("avatars/$it") },
-        )
-    },
-)
 
-internal fun GroupInviteCard.toInvite() =
-    GroupInvite(ConversationId(conversationId), title?.ifBlank { null } ?: "Group", members, price, invitedBy?.ifBlank { null })
+
 
 /** Group chats on the server; after each change the chat list is read again so the phone shows it at once. */
 internal class SupabaseGroupRepository(
@@ -75,21 +61,6 @@ internal class SupabaseGroupRepository(
     override suspend fun remove(id: ConversationId, member: UserId) = changed { remote.removeGroupMember(id.value, member.value) }
 
     override suspend fun leave(id: ConversationId) = changed { remote.leaveGroup(id.value) }
-
-    override suspend fun joinSettings(id: ConversationId): AppResult<JoinSettings?> =
-        attempt { remote.joinSettings(id.value)?.let(::parseJoinSettings) }
-
-    override suspend fun setJoinStars(id: ConversationId, stars: Int): AppResult<Unit> {
-        if (stars !in 0..ChannelRepository.JOIN_STARS_MAX) return fail(AppError.InvalidInput("invalidAmount"))
-        return attempt { remote.setJoinStars(id.value, stars) }
-    }
-
-    override suspend fun invites(): AppResult<List<GroupInvite>> = attempt { remote.groupInvites().map { it.toInvite() } }
-
-    override suspend fun join(id: ConversationId, price: Int) = changed { remote.joinWithStars(id.value, price) }
-
-    override suspend fun removeInvite(id: ConversationId, user: UserId?): AppResult<Unit> =
-        attempt { remote.removeGroupInvite(id.value, user?.value) }
 
     override suspend fun rename(id: ConversationId, name: String): AppResult<Unit> {
         val title = name.trim()

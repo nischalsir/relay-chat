@@ -104,18 +104,15 @@ internal fun serverCode(code: String): AppError = when (code) {
     "duplicate_transaction", "invalid_file", "invalid_transaction", "invalid_amount", "already_decided", "reason_needed",
     "no_receipt", "invalid_fee", "invalid_faq", "name_taken", "last_owner", "invalid_role", "invalid_audience",
     "invalid_time", "invalid_status", "invalid_mode", "invalid_decision", "too_many",
-    "already_verified", "trial_already_used", "trial_unavailable", "invalid_key", "invalid_model", "invalid_url",
-    "invalid_card", "verified_required", "invalid_input", "invalid_plan",
-    // Stars Wallet, Gifts & Referrals.
-    "insufficient_stars", "slow_down", "invalid_pack", "invalid_gift", "invalid_quantity", "withdrawal_pending", "already_claimed",
-    "bonus_stars_not_withdrawable", "invite_window_expired",
+    "already_verified", "invalid_key", "invalid_model", "invalid_url",
+    "invalid_card", "verified_required", "invalid_input",
+    // Invites.
+    "slow_down", "already_claimed", "invite_window_expired",
     // Profile extras & settings.
     "too_many_links", "invalid_link", "invalid_links", "limit_reached", "not_verified", "settings_too_large",
     // Channels.
     "already_applied", "channel_full", "last_admin", "update_required", "own_application",
     "channel_deleted", "not_owner", "already_asked",
-    // Stars to join.
-    "stars_needed", "price_changed", "owner_away", "refund_short",
     // Phone numbers.
     "invalid_phone", "phone_taken", "no_phone",
     // Group calls.

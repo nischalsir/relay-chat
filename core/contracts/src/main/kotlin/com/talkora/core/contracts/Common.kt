@@ -71,7 +71,7 @@ sealed interface StartTarget {
     data class Friends(val requests: Boolean = false) : StartTarget
     /** A new version was announced: the Updates page. */
     data object Updates : StartTarget
-    /** Stars, gifts, invite rewards, or eSewa payout update: the Wallet page. */
+    /** Days of Relay Verified someone earned: the Free Verified page. */
     data object Wallet : StartTarget
     /** Relay Verified status or expiry reminder. */
     data object Verified : StartTarget

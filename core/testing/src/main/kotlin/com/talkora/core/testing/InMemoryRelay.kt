@@ -28,15 +28,9 @@ class InMemoryRelay(private val b: InMemoryBackend, private val badges: InMemory
             conversation = chat,
             verified = false,
             admin = true,
-            verificationOpen = true,
-            request = null,
             pinned = null,
             announcementPushes = true,
             updatePushes = true,
-            trialEligible = true,
-            trialUsed = false,
-            fee = 500.0,
-            currency = "NPR",
         ),
     )
     override val info: StateFlow<RelayInfo?> = _info.asStateFlow()
@@ -79,39 +73,6 @@ class InMemoryRelay(private val b: InMemoryBackend, private val badges: InMemory
     )
 
     override suspend fun refresh(): AppResult<RelayInfo> = AppResult.Success(_info.value!!)
-
-    override suspend fun claimTrial(): AppResult<Unit> {
-        val current = _info.value
-        if (current?.verified == true) return AppResult.Failure(AppError.InvalidInput("alreadyVerified"))
-        if (current?.trialUsed == true) return AppResult.Failure(AppError.InvalidInput("trialAlreadyUsed"))
-        val now = Instant.now()
-        val until = now.plusSeconds(30L * 86_400L)
-        _info.update { it?.copy(verified = true, verifiedAt = now, verifiedUntil = until, trialEligible = false, trialUsed = true) }
-        badges.set(b.me.id, true)
-        say(OfficialMessage(OfficialKind.VERIFICATION, "Welcome to Relay Verified! Your 1-month free trial is active.", verification = VerificationCard(VerificationStage.APPROVED, null)))
-        return ok
-    }
-
-    override suspend fun startVerification(): AppResult<Unit> {
-        val id = UUID.randomUUID().toString()
-        _info.update { it?.copy(request = VerificationRequest(id, "awaiting_payment", null)) }
-        say(OfficialMessage(OfficialKind.VERIFICATION, "To get verified, pay the fee and send the receipt here.",
-            verification = VerificationCard(VerificationStage.PAYMENT, id, "500", "NPR", "eSewa", settings.note, null, settings.requirements)))
-        return ok
-    }
-
-    override suspend fun submitReceipt(request: String, file: Uri, transactionId: String?, amount: Double?, note: String?): AppResult<Unit> {
-        _info.update { it?.copy(request = VerificationRequest(request, "pending", null)) }
-        say(OfficialMessage(OfficialKind.VERIFICATION, "Thanks! The Relay team will check your receipt, usually within an hour.",
-            verification = VerificationCard(VerificationStage.RECEIVED, request)))
-        return ok
-    }
-
-    override suspend fun cancelVerification(request: String): AppResult<Unit> {
-        _info.update { it?.copy(request = null) }
-        say(OfficialMessage(OfficialKind.VERIFICATION, "Your verification request was cancelled.", verification = VerificationCard(VerificationStage.CANCELLED, request)))
-        return ok
-    }
 
     override suspend fun setPushes(announcements: Boolean?, updates: Boolean?): AppResult<Unit> {
         _info.update { it?.copy(announcementPushes = announcements ?: it.announcementPushes, updatePushes = updates ?: it.updatePushes) }

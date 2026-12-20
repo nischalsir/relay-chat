@@ -30,19 +30,18 @@ class MessageNotificationsDescribeTest {
     fun describe_turnsGiftCodeIntoWords() {
         val raw = "[[RELAY_GIFT]]{\"id\":\"fireworks\",\"name\":\"Fireworks\",\"emoji\":\"🎆\",\"stars\":999,\"accent\":\"#6366F1\",\"tx\":\"b42016e1-1234\"}"
         val words = MessageNotifications.describe("text", raw)
-        assertEquals("Sent you Fireworks 🎆 · 999 Stars", words)
+        assertEquals("Sent you Fireworks 🎆", words)
         assertEquals(false, words.contains("tx") || words.contains("{"))
-        assertEquals("Sent you Rose 🌹 · 1 Star: for you", MessageNotifications.describe("encrypted", "[[RELAY_GIFT]]{\"name\":\"Rose\",\"emoji\":\"🌹\",\"stars\":1,\"note\":\"for you\"}"))
+        assertEquals("Sent you Rose 🌹: for you", MessageNotifications.describe("encrypted", "[[RELAY_GIFT]]{\"name\":\"Rose\",\"emoji\":\"🌹\",\"stars\":1,\"note\":\"for you\"}"))
         assertEquals("🎁 Sent you a gift", MessageNotifications.describe("text", "[[RELAY_GIFT]]{broken"))
         assertEquals("✨ Sent you a sticker", MessageNotifications.describe("text", "[[RELAY_STAR_STICKER:golden_star]]"))
-        assertEquals("5,000 Stars", com.talkora.core.contracts.GiftText.stars(5000))
     }
 
     @Test
     fun describe_showsQuantityAndGroupRecipient() {
         val many = "[[RELAY_GIFT]]{\"id\":\"blooming_rose\",\"name\":\"Blooming Rose\",\"emoji\":\"🌹\",\"stars\":150,\"qty\":3,\"unit\":50,\"tx\":\"x\"}"
-        assertEquals("Sent you Blooming Rose ×3 🌹 · 150 Stars", MessageNotifications.describe("text", many))
+        assertEquals("Sent you Blooming Rose ×3 🌹", MessageNotifications.describe("text", many))
         val group = "[[RELAY_GIFT]]{\"id\":\"momo\",\"name\":\"Momo\",\"emoji\":\"🥟\",\"stars\":20,\"to\":\"u1\",\"toName\":\"Asha\",\"tx\":\"x\"}"
-        assertEquals("Sent Momo 🥟 to Asha · 20 Stars", MessageNotifications.describe("text", group))
+        assertEquals("Sent Momo 🥟 to Asha", MessageNotifications.describe("text", group))
     }
 }

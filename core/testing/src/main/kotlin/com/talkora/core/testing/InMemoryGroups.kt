@@ -3,7 +3,6 @@ package com.talkora.core.testing
 import com.talkora.core.contracts.AppError
 import com.talkora.core.contracts.AppResult
 import com.talkora.core.contracts.ConversationId
-import com.talkora.core.contracts.GroupInvite
 import com.talkora.core.contracts.GroupMember
 import com.talkora.core.contracts.GroupRepository
 import com.talkora.core.contracts.MessageId
@@ -48,26 +47,6 @@ class InMemoryGroups(private val me: UserId = UserId("me"), private val profiles
     }
 
     override suspend fun receipts(message: MessageId): AppResult<List<Receipt>> = AppResult.Success(emptyList())
-
-    /** Paid groups I'm invited to, at their price now, and what I paid so far. */
-    val invited = mutableListOf<GroupInvite>()
-    var paid = 0
-        private set
-
-    override suspend fun invites(): AppResult<List<GroupInvite>> = AppResult.Success(invited.toList())
-
-    override suspend fun join(id: ConversationId, price: Int): AppResult<Unit> {
-        val invite = invited.firstOrNull { it.id == id } ?: return AppResult.Failure(AppError.NotFound)
-        if (invite.price != price) return AppResult.Failure(AppError.InvalidInput("priceChanged"))
-        paid += price
-        invited.remove(invite)
-        return AppResult.Success(Unit)
-    }
-
-    override suspend fun removeInvite(id: ConversationId, user: UserId?): AppResult<Unit> {
-        invited.removeAll { it.id == id }
-        return AppResult.Success(Unit)
-    }
 
     fun nameOf(id: ConversationId) = groups[id]?.name
 }

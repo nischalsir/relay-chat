@@ -15,9 +15,9 @@ data class AdminSpace(
     val tiles: List<AdminSection>,
 )
 
-private val REQUESTS = listOf(AdminSection.VERIFICATION, AdminSection.STARS, AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS)
+private val REQUESTS = listOf(AdminSection.VERIFICATION, AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS)
 private val CONTENT = listOf(AdminSection.ANNOUNCEMENTS, AdminSection.FESTIVALS, AdminSection.PACKS, AdminSection.FAQ)
-private val TILES = listOf(AdminSection.VERIFICATION, AdminSection.INBOX, AdminSection.TICKETS, AdminSection.STARS, AdminSection.CHANNELS)
+private val TILES = listOf(AdminSection.VERIFICATION, AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS)
 
 fun adminSpace(sections: Set<AdminSection>, owner: Boolean): AdminSpace {
     val requests = REQUESTS.filter { it in sections }
@@ -38,7 +38,6 @@ fun adminSpace(sections: Set<AdminSection>, owner: Boolean): AdminSpace {
 /** How many wait in a request section; null for sections that aren't requests or that the admin can't see. */
 fun requestCount(o: AdminOverview, s: AdminSection): Int? = when (s) {
     AdminSection.VERIFICATION -> o.pending
-    AdminSection.STARS -> o.starRequests
     AdminSection.INBOX -> o.waiting
     AdminSection.TICKETS -> o.openTickets
     AdminSection.CHANNELS -> o.channelRequests

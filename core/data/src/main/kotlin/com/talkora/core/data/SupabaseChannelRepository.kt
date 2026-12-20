@@ -43,7 +43,6 @@ internal fun parseChannelPage(o: JsonObject): ChannelPage {
         id = ConversationId(o.text("id").orEmpty()), title = o.text("title")?.ifBlank { null } ?: "Channel",
         about = o.text("about"), followers = o.text("followers")?.toDoubleOrNull()?.toInt() ?: 0,
         following = o.flag("following"), admin = o.flag("admin"), photo = photo,
-        price = o.text("price")?.toIntOrNull() ?: 0,
     )
     val countdown = (o["countdown"] as? JsonObject)?.let { c ->
         val title = c.text("title") ?: return@let null
@@ -55,7 +54,7 @@ internal fun parseChannelPage(o: JsonObject): ChannelPage {
     }
     return ChannelPage(
         info, photo, o.text("cover")?.let { MediaRef("covers/$it") }, countdown, announcement,
-        held = o.flag("held"), owner = o.flag("owner"), joinStars = o.text("join_stars")?.toIntOrNull(),
+        held = o.flag("held"), owner = o.flag("owner"),
     )
 }
 
@@ -108,7 +107,7 @@ internal fun ChannelDeletionCard.toDeletion() = ChannelDeletion(
             photo = avatarPath?.let { path -> MediaRef("avatars/$path") },
         )
     },
-    followers = followers, posts = posts, reason = reason, createdAt = Instant.ofEpochMilli(millis(createdAt)), paid = paid,
+    followers = followers, posts = posts, reason = reason, createdAt = Instant.ofEpochMilli(millis(createdAt)),
 )
 
 private fun ChannelForm.fields() = ApplicationFields(
@@ -182,16 +181,6 @@ internal class SupabaseChannelRepository(
     override suspend fun follow(id: ConversationId): AppResult<Unit> = signedIn {
         remote.followChannel(id.value)
         engine.refresh()
-    }
-
-    override suspend fun join(id: ConversationId, price: Int): AppResult<Unit> = signedIn {
-        remote.joinWithStars(id.value, price)
-        engine.refresh()
-    }
-
-    override suspend fun setJoinStars(id: ConversationId, stars: Int): AppResult<Unit> {
-        if (stars !in 0..ChannelRepository.JOIN_STARS_MAX) return fail(AppError.InvalidInput("invalidAmount"))
-        return signedIn { remote.setJoinStars(id.value, stars) }
     }
 
     override suspend fun unfollow(id: ConversationId): AppResult<Unit> = signedIn {
@@ -296,6 +285,6 @@ internal class SupabaseChannelRepository(
 
     private fun ChannelCard.toInfo() = ChannelInfo(
         id = ConversationId(id), title = title?.ifBlank { null } ?: "Channel", about = about,
-        followers = followers, following = following, admin = admin, photo = photo?.let { MediaRef("avatars/$it") }, price = price,
+        followers = followers, following = following, admin = admin, photo = photo?.let { MediaRef("avatars/$it") },
     )
 }

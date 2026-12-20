@@ -132,15 +132,10 @@ fun RelayDetailsScreen(
             }
             Spacer(Modifier.height(14.dp))
             SettingsSectionCard(title = "Verification") {
-                val request = info?.request
                 when {
                     info == null -> SettingsRow(TalkoraIcons.Shield, "Checking…", onClick = null, showChevron = false)
                     info.verified -> SettingsRow(TalkoraIcons.Shield, "Your account is verified", "The blue tick shows next to your name.", onClick = null, showChevron = false)
-                    request?.status == "pending" -> SettingsRow(TalkoraIcons.Clock, "Your receipt is being checked", "The Relay team will message you in this chat.", onClick = null, showChevron = false)
-                    request?.status == "awaiting_payment" -> SettingsRow(TalkoraIcons.Clock, "Waiting for your receipt", "Pay, then tap Upload receipt in the chat.", onClick = onOpenChat)
-                    request?.status == "needs_more" -> SettingsRow(TalkoraIcons.AlertCircle, "The Relay team needs more", "Open the chat to see what they asked for.", onClick = onOpenChat)
-                    info.verificationOpen -> SettingsRow(TalkoraIcons.Shield, if (busy) "Starting…" else "Get verified", "Shows the fee and how to pay, in the chat.", onClick = { if (!busy) onGetVerified() })
-                    else -> SettingsRow(TalkoraIcons.Shield, "Verification isn't open right now", onClick = null, showChevron = false)
+                    else -> SettingsRow(TalkoraIcons.Shield, "Get verified", "Free: watch ads or invite friends.", onClick = onGetVerified)
                 }
             }
             Spacer(Modifier.height(14.dp))

@@ -106,29 +106,7 @@ class ExtrasAndPerksTest {
     }
 
     @Test
-    fun `verified free trial lasts 1 month and story trim enforces free vs verified caps`() = runTest(dispatcher) {
-        val backend = InMemoryBackend(backgroundScope)
-        val badges = com.talkora.core.testing.InMemoryBadges()
-        val relay = com.talkora.core.testing.InMemoryRelay(backend, badges)
-        relay.refresh()
-        val before = relay.info.value!!
-        assertFalse(before.verified)
-        assertTrue(before.trialEligible)
-        assertFalse(before.trialUsed)
-
-        // First-time claim activates 1-month verified pass immediately
-        val firstClaim = relay.claimTrial()
-        assertTrue(firstClaim is com.talkora.core.contracts.AppResult.Success)
-        val after = relay.info.value!!
-        assertTrue(after.verified)
-        assertFalse(after.trialEligible)
-        assertTrue(after.trialUsed)
-        assertTrue(after.verifiedUntil != null && after.verifiedUntil!!.isAfter(java.time.Instant.now()))
-
-        // Second trial claim is rejected
-        val secondClaim = relay.claimTrial()
-        assertTrue(secondClaim is com.talkora.core.contracts.AppResult.Failure)
-
+    fun `story trim enforces free vs verified caps`() = runTest(dispatcher) {
         // Video story trim cap: 30s free vs 60s verified
         val freeTrim = com.talkora.ui.stories.StoryArt.trim(
             old = 0L..com.talkora.ui.stories.StoryArt.FREE_MAX_VIDEO_MS,

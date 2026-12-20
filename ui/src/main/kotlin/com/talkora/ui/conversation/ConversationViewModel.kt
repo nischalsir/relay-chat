@@ -752,8 +752,7 @@ class ConversationViewModel @Inject constructor(
         if (
             StoryReplyCodec.parse(clean) != null ||
             RelayPoll.parse(clean) != null ||
-            com.talkora.ui.wallet.RelayGiftMessage.parse(clean) != null ||
-            com.talkora.ui.wallet.RelayStarSticker.parse(clean) != null ||
+            com.talkora.core.contracts.GiftText.line(clean) != null ||
             RelayProfileCard.parse(clean) != null
         ) return
         localState.update {

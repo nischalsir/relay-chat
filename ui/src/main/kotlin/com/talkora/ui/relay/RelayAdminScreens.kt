@@ -110,7 +110,7 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 enum class AdminTab(val label: String) {
-    OVERVIEW("Overview"), STARS("Stars"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"), CHANNELS("Channels"),
+    OVERVIEW("Overview"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"), CHANNELS("Channels"),
     ANNOUNCEMENTS("Announcements"), FESTIVALS("Festivals"), PACKS("Packs"), FAQ("FAQ"), SETTINGS("Settings"), ADMINS("Team"),
 }
 
@@ -188,8 +188,8 @@ class RelayAdminViewModel @Inject constructor(
                 viewModelScope.launch { (admin.aiSettings() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } } }
             }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
-            // Stars, festivals, packs and channels load through their own view models.
-            AdminTab.STARS, AdminTab.FESTIVALS, AdminTab.PACKS, AdminTab.CHANNELS -> Unit
+            // Festivals, packs and channels load through their own view models.
+            AdminTab.FESTIVALS, AdminTab.PACKS, AdminTab.CHANNELS -> Unit
         }
     }
 
@@ -328,7 +328,6 @@ private fun statusLabel(s: String) = when (s) {
 internal fun AdminTabContent(tab: AdminTab, state: AdminUiState, vm: RelayAdminViewModel, go: (AdminTab) -> Unit) {
     when (tab) {
         AdminTab.OVERVIEW -> OverviewTab(state, vm, go)
-        AdminTab.STARS -> com.talkora.ui.wallet.StarsAdminTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
         AdminTab.VERIFICATION -> VerificationTab(state, vm)
         AdminTab.INBOX -> InboxTab(state, vm)
         AdminTab.TICKETS -> TicketsTab(state, vm)
@@ -419,7 +418,6 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
                             AdminSection.VERIFICATION -> "Receipts to check" to Tone.WARN
                             AdminSection.INBOX -> "Waiting for a person" to Tone.ACCENT
                             AdminSection.TICKETS -> "Open tickets" to Tone.BAD
-                            AdminSection.STARS -> "Star requests" to Tone.WARN
                             else -> "Channel requests" to Tone.ACCENT
                         }
                         StatTile(label, requestCount(o, section) ?: 0, tone, Modifier.weight(1f).fillMaxHeight()) { go(AdminTab.valueOf(section.name)) }
@@ -1052,12 +1050,10 @@ private fun FaqTab(state: AdminUiState, vm: RelayAdminViewModel) {
 // Settings -------------------------------------------------------------------------------------------------------------------
 
 private val featureNames = mapOf(
-    "auto_replies" to "Automatic replies", "faq" to "Answer from the FAQ", "verification" to "Verification open",
+    "auto_replies" to "Automatic replies", "faq" to "Answer from the FAQ",
     "tickets" to "Reports and feedback", "welcome" to "Welcome new people", "github" to "Announce GitHub releases",
 )
 private val textNames = mapOf(
-    "verify_intro" to "Verification: how it works", "received" to "Receipt received ({wait} = waiting time)", "still_waiting" to "Still waiting",
-    "approved" to "Approved", "rejected" to "Rejected ({reason})", "more_info" to "Asked for more ({reason})", "not_open" to "Verification closed",
     "unknown" to "No answer found", "human" to "Talk to a person", "menu" to "Help menu",
 )
 
@@ -1080,47 +1076,10 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     val colors = TalkoraTheme.colors
     val loaded = state.settings ?: return Waiting(AdminTab.SETTINGS.name in state.failed) { vm.refresh(AdminTab.SETTINGS) }
     var s by remember(loaded) { mutableStateOf(loaded) }
-    var fee by remember(loaded) { mutableStateOf(loaded.fee?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
-    var wait by remember(loaded) { mutableStateOf(loaded.waitMinutes.toString()) }
-    var reqs by remember(loaded) { mutableStateOf(loaded.requirements.joinToString("\n")) }
-    val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.QR, it) { path -> s = s.copy(qr = path) } } }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.upload(RelayUpload.AVATAR, it) {} } }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         AiSection(state, vm)
         Spacer(Modifier.height(18.dp))
-        Text("Verification payment", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-        Text("Verification opens only once the fee and the QR code are set and it's switched on below.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(fee, { fee = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, label = { Text("Fee") }, singleLine = true, enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-            OutlinedTextField(s.currency, { s = s.copy(currency = it.uppercase().take(3)) }, label = { Text("Currency") }, singleLine = true, enabled = !state.busy, modifier = Modifier.weight(1f))
-        }
-        OutlinedTextField(s.method, { s = s.copy(method = it.take(40)) }, label = { Text("Payment method") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(s.note, { s = s.copy(note = it.take(500)) }, label = { Text("Payment note shown to people") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            if (s.qr != null) AsyncImage(model = MediaRef("relay-files/${s.qr}"), contentDescription = "Payment QR code", modifier = Modifier.size(96.dp))
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !state.busy) {
-                        Text(if (s.qr == null) "Upload QR code" else "Change QR code")
-                    }
-                    if (state.busy) CircularProgressIndicator(strokeWidth = 2.dp, color = colors.accent, modifier = Modifier.size(18.dp))
-                }
-                if (s.qr != null) {
-                    TextButton(onClick = { s = s.copy(qr = null) }, enabled = !state.busy) { Text("Remove QR code", color = colors.destructive) }
-                }
-            }
-        }
-        if (s.qr != loaded.qr) {
-            Text("Tap Save settings below to apply the QR code change.", style = MaterialTheme.typography.labelSmall, color = colors.accent, modifier = Modifier.padding(top = 4.dp))
-        }
-        OutlinedTextField(reqs, { reqs = it.take(2000) }, label = { Text("Requirements, one per line") }, minLines = 2, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(wait, { wait = it.filter(Char::isDigit).take(5) }, label = { Text("Usual waiting time (minutes)") }, singleLine = true, enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Allow sending another receipt", color = colors.textPrimary, modifier = Modifier.weight(1f))
-            com.talkora.ui.components.IosSwitch(s.allowResubmit, { s = s.copy(allowResubmit = it) }, enabled = !state.busy)
-        }
-        Spacer(Modifier.height(14.dp))
         Text("Features", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         RelaySettings.FEATURES.forEach { key ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1143,16 +1102,10 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
             Text("Saves right away", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
         }
         Spacer(Modifier.height(16.dp))
-        val parsedWait = wait.toIntOrNull()
-        val toSave = s.copy(fee = fee.toDoubleOrNull(), waitMinutes = parsedWait ?: s.waitMinutes, requirements = reqs.lines().map { it.trim() }.filter { it.isNotEmpty() })
-        val problems = buildList {
-            if (fee.isNotBlank() && fee.toDoubleOrNull() == null) add("Write the fee as a number, like 100.")
-            if (parsedWait == null) add("Write the waiting time in minutes (5 to 10080).")
-            addAll(settingsProblems(toSave))
-        }
+        val problems = settingsProblems(s)
         problems.forEach { Text("• $it", color = colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 2.dp)) }
         Button(
-            onClick = { vm.saveSettings(toSave) },
+            onClick = { vm.saveSettings(s) },
             enabled = !state.busy && problems.isEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         ) { Text("Save settings") }
         Spacer(Modifier.height(24.dp))
@@ -1246,7 +1199,7 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
             }
         }
         Text("Add someone to the Relay team", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
-        Text("They see every verification receipt and every message sent to Relay.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 20.dp))
+        Text("They see every message sent to Relay.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 20.dp))
         OutlinedTextField(username, { username = it.take(30) }, label = { Text("Username") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
             Text("Owner (can manage the team)", color = colors.textPrimary, modifier = Modifier.weight(1f))
@@ -1302,7 +1255,7 @@ private fun AdminsTab(state: AdminUiState, vm: RelayAdminViewModel) {
             onDismissRequest = { removing = null },
             containerColor = colors.surfaceElevated,
             title = { Text("Remove @${a.username} from the Relay team?") },
-            text = { Text("They can no longer see receipts or the inbox, or use any admin tool. You can add them again later.") },
+            text = { Text("They can no longer see the inbox, or use any admin tool. You can add them again later.") },
             confirmButton = { TextButton(onClick = { vm.setAdmin(a.username, null); removing = null }) { Text("Remove", color = colors.destructive) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
