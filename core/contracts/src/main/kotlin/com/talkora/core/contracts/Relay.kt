@@ -100,7 +100,7 @@ interface RelayService {
 
 /** A part of Relay admin an owner can give or take away; [key] is the server's name for it. */
 enum class AdminSection(val key: String, val label: String) {
-    VERIFICATION("verification", "Verification"), INBOX("inbox", "Inbox"),
+    VERIFICATION("verification", "Verified badges"), INBOX("inbox", "Inbox"),
     TICKETS("tickets", "Tickets"), CHANNELS("channels", "Channels"), ANNOUNCEMENTS("announcements", "Announcements"),
     FESTIVALS("festivals", "Festivals"), PACKS("packs", "Packs"), FAQ("faq", "FAQ"), SETTINGS("settings", "Settings");
 

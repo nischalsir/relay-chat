@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { askWithBackup, type ChatMessage, historyMessages, type RecentTurn } from './chat.ts'
+import { adsLine, askWithBackup, type ChatMessage, historyMessages, type RecentTurn } from './chat.ts'
 import { APP_GUIDE } from './guide.ts'
 import { guidesPrompt, pickGuide } from './guides.ts'
 
@@ -23,6 +23,7 @@ type FaqItem = {
 /** Real Relay facts about the person asking (relay_ai_facts). */
 type AiFacts = {
   inviteRewardDays?: number
+  adsOpen?: boolean
   latestVersion?: string | null
   latestUrl?: string | null
   latestAt?: string | null
@@ -95,6 +96,8 @@ function factsBlock(ctx: AiContext, facts: AiFacts): string {
   if (facts.inviteRewardDays) {
     lines.push(`- Invite reward: ${facts.inviteRewardDays} days of Relay Verified for both people.`)
   }
+  const ads = adsLine(facts.adsOpen)
+  if (ads) lines.push(ads)
   if (facts.latestVersion) {
     lines.push(`- Newest Relay version: ${facts.latestVersion}${facts.latestAt ? ` (released ${facts.latestAt.slice(0, 10)})` : ''}. Download: ${facts.latestUrl ?? 'the Relay GitHub releases page'}.`)
   }

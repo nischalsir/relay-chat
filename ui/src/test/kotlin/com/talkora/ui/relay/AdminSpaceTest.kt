@@ -20,9 +20,10 @@ class AdminSpaceTest {
     @Test fun anOwnerGetsEverything() {
         val s = adminSpace(all, owner = true)
         assertEquals(AdminBottom.entries, s.bottoms)
-        assertEquals(listOf(VERIFICATION, INBOX, TICKETS, CHANNELS), s.requests)
+        assertEquals(listOf(INBOX, TICKETS, CHANNELS, VERIFICATION), s.requests)
         assertEquals(listOf(ANNOUNCEMENTS, FESTIVALS, PACKS, FAQ), s.content)
-        assertEquals(listOf(VERIFICATION, INBOX, TICKETS, CHANNELS), s.tiles)
+        // Badges are given by hand: nothing waits there, so Home has no tile for it.
+        assertEquals(listOf(INBOX, TICKETS, CHANNELS), s.tiles)
     }
 
     @Test fun inboxOnly() {
@@ -49,12 +50,23 @@ class AdminSpaceTest {
         assertEquals(AdminBottom.REQUESTS, keepBottom(AdminBottom.REQUESTS, s))
     }
 
+    @Test fun aBadgeSearchFindsMeToo() {
+        fun person(id: String, username: String) =
+            com.talkora.core.contracts.Profile(com.talkora.core.contracts.UserId(id), username, username, "", null)
+        val me = person("me", "relay_demo")
+        val other = person("o", "relay_fan")
+        assertEquals(listOf(me, other), withMe("Relay", me, listOf(other)))
+        assertEquals(listOf(other), withMe("relay_f", me, listOf(other)))
+        assertEquals(listOf(me), withMe("relay", me, listOf(me)))
+        assertEquals(listOf(other), withMe("relay", null, listOf(other)))
+    }
+
     @Test fun countsForEachRequestChip() {
         val o = AdminOverview(
             users = 1, verified = 0, pending = 2, awaitingPayment = 0, rejected = 0, waiting = 5, openTickets = 7, owner = true,
             announcements = emptyList(), activity = emptyList(), channelRequests = 4,
         )
-        assertEquals(2, requestCount(o, VERIFICATION))
+        assertEquals(null, requestCount(o, VERIFICATION))
         assertEquals(5, requestCount(o, INBOX))
         assertEquals(7, requestCount(o, TICKETS))
         assertEquals(4, requestCount(o, CHANNELS))

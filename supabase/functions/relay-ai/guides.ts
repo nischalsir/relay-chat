@@ -13,6 +13,10 @@ export const GUIDES: Record<string, Guide> = Object.fromEntries([
     'Fill in your channel: name, type, what you\'ll post and why',
     'Add your ID, tick the box and tap Send',
   ]),
+  guide('get-verified', 'Get Relay Verified free', [
+    'Settings → Free Verified',
+    'Watch ads here, or tap Invite a friend: you both get days',
+  ]),
   guide('delete-account', 'Delete your account', [
     'Settings → Account & security',
     'Danger zone → Delete account',

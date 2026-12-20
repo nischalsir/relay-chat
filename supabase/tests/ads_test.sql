@@ -4,37 +4,7 @@ set local search_path = public, extensions;
 
 select no_plan();
 
--- Local in-transaction stub for v97's private.grant_verified_days when running before v97 is merged.
--- Never defined in v98 migration; rolled back cleanly when this test ends.
-do $$
-begin
-  if to_regprocedure('private.grant_verified_days(uuid,integer,text)') is null then
-    execute $stub$
-      create function private.grant_verified_days(p_user uuid, p_days int, p_reason text)
-      returns timestamptz
-      language plpgsql
-      security definer
-      set search_path = ''
-      as $fn$
-      declare
-        base timestamptz;
-        until_ts timestamptz;
-      begin
-        select greatest(coalesce(p.verified_until, now()), now()) into base
-          from public.profiles p where p.id = p_user;
-        until_ts := base + make_interval(days => p_days);
-        perform set_config('relay.badge', 'on', true);
-        update public.profiles
-           set verified_at = coalesce(verified_at, now()),
-               verified_until = until_ts
-         where id = p_user;
-        perform set_config('relay.badge', 'off', true);
-        return until_ts;
-      end $fn$;
-    $stub$;
-  end if;
-end $$;
-
+select has_function('private', 'grant_verified_days', array['uuid', 'integer', 'text'], 'v97 gives the days');
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-0000000000f1', 'ads_owner@example.com', now()),
   ('00000000-0000-0000-0000-0000000000f2', 'ads_user@example.com', now());

@@ -1,6 +1,5 @@
 package com.talkora.ui.relay
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -62,8 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,11 +70,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.talkora.core.contracts.AdminAnnouncement
-import com.talkora.core.contracts.AdminHistoryEntry
 import com.talkora.core.contracts.AdminMember
 import com.talkora.core.contracts.AdminSection
 import com.talkora.core.contracts.AdminOverview
-import com.talkora.core.contracts.AdminRequest
 import com.talkora.core.contracts.AdminThread
 import com.talkora.core.contracts.AdminThreadMessage
 import com.talkora.core.contracts.AdminTicket
@@ -102,6 +97,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -110,7 +106,7 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 enum class AdminTab(val label: String) {
-    OVERVIEW("Overview"), VERIFICATION("Verification"), INBOX("Inbox"), TICKETS("Tickets"), CHANNELS("Channels"),
+    OVERVIEW("Overview"), VERIFICATION("Badges"), INBOX("Inbox"), TICKETS("Tickets"), CHANNELS("Channels"),
     ANNOUNCEMENTS("Announcements"), FESTIVALS("Festivals"), PACKS("Packs"), FAQ("FAQ"), SETTINGS("Settings"), ADMINS("Team"),
 }
 
@@ -119,9 +115,8 @@ data class AdminUiState(
     val error: String? = null,
     val notice: String? = null,
     val overview: AdminOverview? = null,
-    val requestFilter: String = "pending",
-    val requests: List<AdminRequest>? = null,
-    val history: List<AdminHistoryEntry>? = null,
+    /** People found by username, to give or take the Verified badge; null before a search. */
+    val found: List<com.talkora.core.contracts.Profile>? = null,
     val inboxFilter: String = "waiting",
     val threads: List<AdminThread>? = null,
     val thread: List<AdminThreadMessage>? = null,
@@ -133,7 +128,7 @@ data class AdminUiState(
     val ai: com.talkora.core.contracts.AiSettings? = null,
     val ads: com.talkora.core.contracts.AdSettings? = null,
     val admins: List<AdminMember>? = null,
-    /** What failed to load (a tab's name, "history" or "thread"), so it offers to try again instead of spinning. */
+    /** What failed to load (a tab's name, "found" or "thread"), so it offers to try again instead of spinning. */
     val failed: Set<String> = emptySet(),
 )
 
@@ -145,6 +140,7 @@ class RelayAdminViewModel @Inject constructor(
     private val auth: com.talkora.core.contracts.AuthRepository,
     private val badges: com.talkora.core.contracts.Badges,
     private val adsRepo: com.talkora.core.contracts.AdsRepository,
+    private val profiles: com.talkora.core.contracts.ProfileRepository,
 ) : ViewModel() {
     private val me: UserId? get() = (auth.session.value as? com.talkora.core.contracts.SessionState.Ready)?.userId
 
@@ -179,7 +175,6 @@ class RelayAdminViewModel @Inject constructor(
     fun refresh(tab: AdminTab) {
         when (tab) {
             AdminTab.OVERVIEW -> load(AdminTab.OVERVIEW.name, { admin.overview() }) { s, v -> s.copy(overview = v) }
-            AdminTab.VERIFICATION -> load(AdminTab.VERIFICATION.name, { admin.requests(_state.value.requestFilter.takeIf { it != "all" }) }) { s, v -> s.copy(requests = v) }
             AdminTab.INBOX -> load(AdminTab.INBOX.name, { admin.inbox(_state.value.inboxFilter) }) { s, v -> s.copy(threads = v) }
             AdminTab.TICKETS -> load(AdminTab.TICKETS.name, { admin.tickets(_state.value.ticketFilter.takeIf { it != "all" }) }) { s, v -> s.copy(tickets = v) }
             AdminTab.ANNOUNCEMENTS -> load(AdminTab.ANNOUNCEMENTS.name, { admin.announcements() }) { s, v -> s.copy(announcements = v) }
@@ -191,28 +186,34 @@ class RelayAdminViewModel @Inject constructor(
                 viewModelScope.launch { (adsRepo.refresh() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ads = v.settings) } } }
             }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
-            // Festivals, packs and channels load through their own view models.
-            AdminTab.FESTIVALS, AdminTab.PACKS, AdminTab.CHANNELS -> Unit
+            // Festivals, packs and channels load through their own view models; badges start from a search.
+            AdminTab.VERIFICATION, AdminTab.FESTIVALS, AdminTab.PACKS, AdminTab.CHANNELS -> Unit
         }
     }
 
     fun dismiss() = _state.update { it.copy(error = null, notice = null) }
 
-    fun filterRequests(f: String) { _state.update { it.copy(requestFilter = f, requests = null) }; refresh(AdminTab.VERIFICATION) }
     fun filterInbox(f: String) { _state.update { it.copy(inboxFilter = f, threads = null) }; refresh(AdminTab.INBOX) }
     fun filterTickets(f: String) { _state.update { it.copy(ticketFilter = f, tickets = null) }; refresh(AdminTab.TICKETS) }
 
-    fun loadHistory(user: UserId) { _state.update { it.copy(history = null) }; load("history", { admin.history(user) }) { s, v -> s.copy(history = v) } }
-    fun decide(request: String, user: UserId, decision: String, reason: String?, done: () -> Unit) =
-        act(when (decision) { "approve" -> "Approved. They're verified now."; "reject" -> "Rejected."; else -> "Asked for more." }, { refresh(AdminTab.VERIFICATION) }, done) {
-            admin.decide(request, decision, reason).also { res ->
-                if (res is AppResult.Success && decision == "approve") badges.refresh(listOf(user))
+    val allBadges get() = badges.all
+    fun findPeople(username: String) {
+        val query = username.trim().removePrefix("@")
+        load("found", {
+            when (val r = profiles.search(query)) {
+                is AppResult.Success -> {
+                    val people = withMe(query, profiles.observeMe().first(), r.value)
+                    if (people.isNotEmpty()) badges.refresh(people.map { it.id })
+                    AppResult.Success(people)
+                }
+                is AppResult.Failure -> r
             }
+        }) { s, v -> s.copy(found = v) }
+    }
+    fun setVerified(user: UserId, username: String, verified: Boolean, reason: String?, done: () -> Unit = {}) =
+        act(if (verified) "Badge given for a month." else "Badge removed.", { findPeople(username) }, done) {
+            admin.setVerified(user, verified, reason).also { if (it is AppResult.Success) badges.refresh(listOf(user)) }
         }
-    fun note(request: String, user: UserId, text: String, done: () -> Unit = {}) =
-        act("Note saved.", { loadHistory(user) }, done) { admin.note(request, user, text) }
-    fun setVerified(user: UserId, verified: Boolean, reason: String?, done: () -> Unit = {}) =
-        act(if (verified) "Badge given." else "Badge removed.", { refresh(AdminTab.VERIFICATION) }, done) { admin.setVerified(user, verified, reason) }
 
     fun openThread(user: UserId) { _state.update { it.copy(thread = null) }; load("thread", { admin.thread(user) }) { s, v -> s.copy(thread = v) } }
     fun reply(user: UserId, text: String, sent: () -> Unit) = act(null, { openThread(user); refresh(AdminTab.INBOX) }, sent) { admin.reply(user, text) }
@@ -328,7 +329,6 @@ private fun ticketKind(k: String) = when (k) {
 }
 
 private fun statusLabel(s: String) = when (s) {
-    "awaiting_payment" -> "Waiting for payment"
     "pending" -> "Waiting"
     "needs_more" -> "Asked for more"
     "approved" -> "Approved"
@@ -343,7 +343,7 @@ private fun statusLabel(s: String) = when (s) {
 internal fun AdminTabContent(tab: AdminTab, state: AdminUiState, vm: RelayAdminViewModel, go: (AdminTab) -> Unit) {
     when (tab) {
         AdminTab.OVERVIEW -> OverviewTab(state, vm, go)
-        AdminTab.VERIFICATION -> VerificationTab(state, vm)
+        AdminTab.VERIFICATION -> BadgesTab(state, vm)
         AdminTab.INBOX -> InboxTab(state, vm)
         AdminTab.TICKETS -> TicketsTab(state, vm)
         AdminTab.CHANNELS -> com.talkora.ui.chats.ChannelReviewTab(androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel())
@@ -430,7 +430,6 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
                 Row(Modifier.padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { section ->
                         val (label, tone) = when (section) {
-                            AdminSection.VERIFICATION -> "Old requests" to Tone.WARN
                             AdminSection.INBOX -> "Waiting for a person" to Tone.ACCENT
                             AdminSection.TICKETS -> "Open tickets" to Tone.BAD
                             else -> "Channel requests" to Tone.ACCENT
@@ -444,7 +443,7 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
         AdminSectionTitle("People")
         AdminGroup {
             Row(Modifier.padding(vertical = 14.dp)) {
-                listOf("On Relay" to o.users, "Verified" to o.verified, "Not paid" to o.awaitingPayment, "Rejected" to o.rejected).mapNotNull { (l, n) -> n?.let { l to it } }.forEach { (label, n) ->
+                listOf("On Relay" to o.users, "Verified" to o.verified).mapNotNull { (l, n) -> n?.let { l to it } }.forEach { (label, n) ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(n.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                         Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1)
@@ -477,175 +476,83 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
     }
 }
 
-// Verification -----------------------------------------------------------------------------------------------------------
+// Verified badges ---------------------------------------------------------------------------------------------------------
 
+/** Give a month of Verified to someone, or take it away. Everyone else earns it with ads or invites. */
 @Composable
-private fun VerificationTab(state: AdminUiState, vm: RelayAdminViewModel) {
-    var open by remember { mutableStateOf<AdminRequest?>(null) }
-    Column {
-        Filters(
-            listOf("pending" to "To check", "needs_more" to "Asked for more", "awaiting_payment" to "Not paid", "approved" to "Approved", "rejected" to "Rejected", "all" to "All"),
-            state.requestFilter, vm::filterRequests,
+private fun BadgesTab(state: AdminUiState, vm: RelayAdminViewModel) {
+    val colors = TalkoraTheme.colors
+    var username by rememberSaveable { mutableStateOf("") }
+    var giving by remember { mutableStateOf<com.talkora.core.contracts.Profile?>(null) }
+    var removing by remember { mutableStateOf<com.talkora.core.contracts.Profile?>(null) }
+    val query = username.trim().removePrefix("@")
+    LaunchedEffect(query) {
+        if (query.length >= 3) { kotlinx.coroutines.delay(350); vm.findPeople(query) }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp).imePadding()) {
+        Text(
+            "Give someone a month of Verified, or take the badge away.",
+            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 20.dp),
         )
-        val list = state.requests ?: return@Column Waiting(AdminTab.VERIFICATION.name in state.failed) { vm.refresh(AdminTab.VERIFICATION) }
-        if (list.isEmpty()) AdminEmpty("No requests here.")
-        else LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
-            item(key = "group") {
-                AdminGroup {
-                    list.forEachIndexed { i, r -> RequestRow(r, divider = i < list.lastIndex) { open = r; vm.loadHistory(r.person.id) } }
+        OutlinedTextField(
+            username, { username = it.take(31) }, label = { Text("Username") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        val found = state.found
+        val badges by vm.allBadges.collectAsStateWithLifecycle()
+        when {
+            query.length < 3 -> AdminEmpty("Type at least 3 letters.")
+            found == null -> Waiting("found" in state.failed) { vm.findPeople(query) }
+            found.isEmpty() -> AdminEmpty("Nobody found.")
+            else -> AdminGroup {
+                found.forEachIndexed { i, p ->
+                    AdminRow(
+                        title = p.displayName, subtitle = "@${p.username}",
+                        leading = { TalkoraAvatar(name = p.displayName, photo = p.photo, size = 40.dp) },
+                        trailing = {
+                            if (badges[p.id]?.verified == true) TextButton(onClick = { removing = p }, enabled = !state.busy) { Text("Remove badge", color = colors.destructive) }
+                            else TextButton(onClick = { giving = p }, enabled = !state.busy) { Text("Give badge", color = colors.accent) }
+                        },
+                        divider = i < found.lastIndex, subtitleLines = 1,
+                    )
                 }
             }
         }
     }
-    open?.let { r -> RequestSheet(state.requests?.firstOrNull { it.id == r.id } ?: r, state, vm) { open = null } }
-}
-
-@Composable
-private fun RequestRow(r: AdminRequest, divider: Boolean, onClick: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    AdminRow(
-        title = r.person.name,
-        subtitle = "@${r.person.username} · ${(r.submitted ?: r.created).short()}",
-        leading = { TalkoraAvatar(name = r.person.name, photo = r.person.photo, size = 40.dp) },
-        trailing = {
-            StatusPill(
-                statusLabel(r.status),
-                when (r.status) { "pending" -> Tone.WARN; "approved" -> Tone.GOOD; "rejected" -> Tone.BAD; "needs_more" -> Tone.ACCENT; else -> Tone.MUTED },
-            )
-        },
-        divider = divider, subtitleLines = 1, onClick = onClick,
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun RequestSheet(r: AdminRequest, state: AdminUiState, vm: RelayAdminViewModel, onClose: () -> Unit) {
-    val colors = TalkoraTheme.colors
-    val context = LocalContext.current
-    var deciding by remember { mutableStateOf<String?>(null) }
-    // Each dialog starts empty: a reason written for a rejection mustn't turn up when asking for more.
-    var reason by remember(deciding) { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    fun openReceipt(ref: MediaRef, mime: String) {
-        vm.open(ref) { uri ->
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-            }.onFailure {
-                android.widget.Toast.makeText(context, "No app found to open this receipt.", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupedBackground, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
-        androidx.compose.runtime.CompositionLocalProvider(com.talkora.ui.components.LocalGroupedPage provides true) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding()
-                .imePadding(),
-        ) {
-            AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(bottom = 10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TalkoraAvatar(name = r.person.name, photo = r.person.photo, size = 52.dp)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.person.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                        if (r.person.verified) VerifiedMark(16.dp, Modifier.padding(start = 6.dp))
-                    }
-                    Text("@${r.person.username} · joined ${r.joined.short()}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("${statusLabel(r.status)} · fee ${r.currency.orEmpty()} ${r.fee?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "—"}", color = colors.textPrimary)
-            Text("Asked ${r.created.short()} · receipt ${r.submitted.short()}" + (r.decided?.let { " · decided ${it.short()}" } ?: ""), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-            r.reason?.let { Text("Reason: $it", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
-            if (r.receipts.isEmpty()) Text("No receipt yet.", color = colors.textSecondary, modifier = Modifier.padding(top = 10.dp))
-            r.receipts.forEach { rc ->
-                Spacer(Modifier.height(12.dp))
-                Surface(color = colors.surfaceSubtle, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(10.dp)) {
-                        val pdf = rc.file.path.endsWith(".pdf")
-                        if (pdf) {
-                            OutlinedButton(onClick = { openReceipt(rc.file, "application/pdf") }) { Text("Open PDF receipt") }
-                        } else {
-                            AsyncImage(
-                                model = rc.file,
-                                contentDescription = "Receipt",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp))
-                                    .clickable { openReceipt(rc.file, "image/*") },
-                            )
-                        }
-                        Text("Transaction: ${rc.transactionId ?: "not given"} · amount: ${rc.amount ?: "not given"}", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary, modifier = Modifier.padding(top = 6.dp))
-                        rc.note?.let { Text("Their note: $it", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary) }
-                        Text("Sent ${rc.at.short()}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                    }
-                }
-            }
-            Surface(
-                color = colors.warning.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            ) {
-                Text(
-                    "Check the receipt by hand against your statement before approving. A screenshot alone can be faked.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
-            if (r.status == "pending") {
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { deciding = "approve" }, enabled = !state.busy) { Text("Approve") }
-                    OutlinedButton(onClick = { deciding = "more" }, enabled = !state.busy) { Text("Ask for more") }
-                    OutlinedButton(onClick = { deciding = "reject" }, enabled = !state.busy) { Text("Reject", color = colors.destructive) }
-                }
-            }
-            if (r.status == "approved" || r.person.verified) {
-                TextButton(onClick = { deciding = "remove" }, enabled = !state.busy) { Text("Remove badge", color = colors.destructive) }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text("Private notes (only the team sees these)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(note, { note = it.take(1000) }, modifier = Modifier.weight(1f), placeholder = { Text("Add a note") }, enabled = !state.busy)
-                TextButton(onClick = { vm.note(r.id, r.person.id, note) { note = "" } }, enabled = note.isNotBlank() && !state.busy) { Text("Save") }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("History", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-            val history = state.history
-            if (history == null) Waiting("history" in state.failed) { vm.loadHistory(r.person.id) } else if (history.isEmpty()) Text("Nothing yet.", color = colors.textSecondary)
-            history?.forEach { h ->
-                Text("${h.at.short()} · ${h.action.replace('_', ' ')}" + (h.by?.let { " by @$it" } ?: "") + (h.detail?.let { ": $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, modifier = Modifier.padding(vertical = 2.dp))
-            }
-        }
-    }
-    }
-    deciding?.let { d ->
+    giving?.let { p ->
         AlertDialog(
-            onDismissRequest = { if (!state.busy) deciding = null },
+            onDismissRequest = { if (!state.busy) giving = null },
             containerColor = colors.surfaceElevated,
-            title = { Text(when (d) { "approve" -> "Approve and give the badge?"; "reject" -> "Reject this request?"; "more" -> "Ask for more?"; else -> "Remove the badge?" }) },
+            title = { Text("Give @${p.username} the badge?") },
+            text = { Text("They get Relay Verified for a month.") },
+            confirmButton = {
+                TextButton(enabled = !state.busy, onClick = { vm.setVerified(p.id, query, true, null) { giving = null } }) { Text("Give badge") }
+            },
+            dismissButton = { TextButton(enabled = !state.busy, onClick = { giving = null }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { p ->
+        var reason by remember(p) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) removing = null },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Remove @${p.username}'s badge?") },
             text = {
                 Column {
-                    if (d == "approve") Text("${r.person.name} gets the verified badge and a message in their Relay chat.")
-                    else OutlinedTextField(reason, { reason = it.take(500) }, label = { Text(if (d == "more") "What do you need from them?" else "Reason they'll see") }, enabled = !state.busy)
+                    Text("Their Verified days end now.")
+                    OutlinedTextField(reason, { reason = it.take(500) }, label = { Text("Reason they'll see") }, enabled = !state.busy)
                     AdminErrorBanner(state.error, vm::dismiss, Modifier.padding(top = 8.dp))
                 }
             },
             confirmButton = {
-                TextButton(enabled = !state.busy && (d == "approve" || reason.isNotBlank()), onClick = {
-                    if (d == "remove") vm.setVerified(r.person.id, false, reason) { deciding = null; onClose() }
-                    else vm.decide(r.id, r.person.id, d, reason.ifBlank { null }) { deciding = null; reason = "" }
-                }) { Text("Confirm") }
+                TextButton(enabled = !state.busy && reason.isNotBlank(), onClick = { vm.setVerified(p.id, query, false, reason) { removing = null } }) {
+                    Text("Remove", color = colors.destructive)
+                }
             },
-            dismissButton = { TextButton(enabled = !state.busy, onClick = { deciding = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !state.busy, onClick = { removing = null }) { Text("Cancel") } },
         )
     }
 }
-
 
 // Inbox -------------------------------------------------------------------------------------------------------------------
 

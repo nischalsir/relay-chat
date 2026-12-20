@@ -53,3 +53,11 @@ export async function askWithBackup(models: string[], ask: (model: string) => Pr
   if (failure) throw failure
   return { text: '', model: order[0] }
 }
+
+/** What Relay AI is told about getting Verified by watching ads. */
+export function adsLine(open: boolean | undefined): string | null {
+  if (open === undefined) return null
+  return open
+    ? '- Watching ads for Relay Verified: available now in Settings → Free Verified.'
+    : "- Watching ads for Relay Verified: NOT available yet. Never tell anyone to watch ads now; say it isn't available yet and that inviting a friend works today."
+}

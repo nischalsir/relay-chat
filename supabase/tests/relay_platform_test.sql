@@ -76,7 +76,7 @@ select is((relay_admin_settings() -> 'features' ->> 'faq')::boolean, true, 'othe
 -- Asking: Verified is free now, so nobody is sent to pay -------------------------------------------------
 select pg_temp.act_as('2');
 select send_message('00000000-0000-0000-0000-0000000061b2', pg_temp.chat('2'), 'how do i get verified?');
-select ok(pg_temp.last('2') like 'auto//Relay Verified is free:%Free Verified%', 'Relay explains the free way');
+select ok(pg_temp.last('2') like 'auto//Relay Verified is free%Free Verified%', 'Relay explains the free way');
 select relay_verify();
 select is(pg_temp.request('2'), null, 'and no payment request is made');
 select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, gen_random_uuid(), pg_temp.u('2') || '/x/one.jpg'),

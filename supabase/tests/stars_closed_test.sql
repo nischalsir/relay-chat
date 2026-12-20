@@ -49,7 +49,7 @@ select alike(pg_temp.said('1'), '%3 days of Relay Verified%', 'Relay says so');
 select throws_ok($$ select public.claim_referral('closed_1') $$, 'P0001', 'already_claimed', 'only once');
 reset role;
 
-select alike(pg_temp.ask('1', 'Get verified'), '%Watch short ads in Settings → Free Verified%', 'how to get Verified');
+select alike(pg_temp.ask('1', 'Get verified'), '%Invite a friend%Settings → Free Verified%', 'how to get Verified');
 select is(pg_temp.opens('1'), 'free_verified', 'with a button to the ads page');
 select alike(pg_temp.ask('1', 'buy stars'), '%no longer part of Relay%', 'Stars are gone');
 select alike(pg_temp.ask('1', 'withdraw'), '%no longer part of Relay%', 'so is eSewa');
@@ -58,7 +58,16 @@ select alike(pg_temp.ask('1', 'Invite friends'), '%/u/closed_1?ref=closed_1%', '
 select unalike(pg_temp.ask('1', 'menu'), '%Star%', 'the menu doesn''t mention Stars');
 select is(pg_temp.opens('1'), null, 'and has no button of its own');
 select lives_ok($$ select private.relay_start_paid_verification_plan(pg_temp.u('1'), 3) $$, 'an older app''s plan button');
-select alike(pg_temp.said('1'), '%Watch short ads%', 'gets the new answer');
+select alike(pg_temp.said('1'), '%Invite a friend%isn''t available yet%', 'gets the new answer, without ads while they are off');
+
+-- Relay only tells people to watch ads while ads are on.
+update private.ad_settings set ads_enabled = false, rewarded_verified_enabled = true;
+select unalike(pg_temp.ask('1', 'get verified'), '%Watch short ads%', 'ads off: nobody is told to watch ads');
+select is(pg_temp.opens('1'), 'free_verified', 'the button to the page stays');
+update private.ad_settings set ads_enabled = true, rewarded_verified_enabled = false;
+select unalike(pg_temp.ask('1', 'get verified'), '%Watch short ads%', 'ads for Verified off: the same');
+update private.ad_settings set rewarded_verified_enabled = true;
+select alike(pg_temp.ask('1', 'get verified'), '%Watch short ads%', 'ads on: watching is offered');
 
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select lives_ok($$ select public.relay_ai_reply(pg_temp.u('1'), 'Open Settings → Free Verified and watch short ads.') $$, 'Relay AI explains Verified');
@@ -68,6 +77,9 @@ select is(pg_temp.opens('1'), null, 'other answers have none');
 select is((select count(*)::int from private.messages m where m.media::jsonb ? 'qr'), 0, 'no answer carries a payment QR code');
 select ok(not (public.relay_ai_facts(pg_temp.u('1'))::text ~* 'star|esewa|npr'), 'Relay AI hears nothing about Stars');
 select is((public.relay_ai_facts(pg_temp.u('1')) ->> 'inviteRewardDays')::int, 3, 'and knows the invite reward');
+select is(public.relay_ai_facts(pg_temp.u('1')) ->> 'adsOpen', 'true', 'and that ads are on');
+update private.ad_settings set ads_enabled = false;
+select is(public.relay_ai_facts(pg_temp.u('1')) ->> 'adsOpen', 'false', 'or off');
 select is((select count(*)::int from private.relay_faq f where f.answer ~* '★|esewa|star gift'), 0, 'the help answers are clean');
 select is((select count(*)::int from private.conversations where join_stars > 0), 0, 'every chat is free to join');
 

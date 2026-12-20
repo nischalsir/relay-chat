@@ -47,5 +47,12 @@ Deno.test('starting a channel is three steps: the channel, the ID, then send', (
 })
 
 Deno.test('no guide shows a page that was removed', () => {
-  for (const id of ['buy-stars', 'withdraw-stars', 'get-verified']) assert(!(id in GUIDES), id)
+  for (const id of ['buy-stars', 'withdraw-stars']) assert(!(id in GUIDES), id)
+})
+
+Deno.test('getting Verified shows the Free Verified page, never a payment', () => {
+  const captions = GUIDES['get-verified'].steps.map((s) => s.caption)
+  assertEquals(captions.length, 2)
+  assert(captions[0].includes('Free Verified'))
+  assert(!/star|esewa|pay|wallet/i.test(captions.join(' ')))
 })

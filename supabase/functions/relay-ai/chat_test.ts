@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1'
-import { askWithBackup, historyMessages, type RecentTurn } from './chat.ts'
+import { adsLine, askWithBackup, historyMessages, type RecentTurn } from './chat.ts'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 20, 10, 0) + min * 60_000).toISOString()
 const user = (text: string, min = 0): RecentTurn => ({ role: 'user', text, sent_at: at(min) })
@@ -60,4 +60,11 @@ Deno.test('a wrong key is not tried again', async () => {
 
 Deno.test('when every model fails, it says so', async () => {
   await assertRejects(() => askWithBackup(['big', 'small'], () => Promise.reject(new Error('model_http_500: x'))), Error, 'model_http_500')
+})
+
+Deno.test('nobody is told to watch ads while ads are off', () => {
+  assert(adsLine(false)!.includes('NOT available yet'))
+  assert(adsLine(true)!.includes('available now'))
+  // An older database doesn't say: then nothing is claimed.
+  assertEquals(adsLine(undefined), null)
 })

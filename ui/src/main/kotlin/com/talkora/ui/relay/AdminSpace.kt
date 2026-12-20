@@ -2,6 +2,7 @@ package com.talkora.ui.relay
 
 import com.talkora.core.contracts.AdminOverview
 import com.talkora.core.contracts.AdminSection
+import com.talkora.core.contracts.Profile
 
 /** Admin mode's bottom bar. */
 enum class AdminBottom(val label: String) { HOME("Home"), REQUESTS("Requests"), CONTENT("Content"), TEAM("Team") }
@@ -15,9 +16,9 @@ data class AdminSpace(
     val tiles: List<AdminSection>,
 )
 
-private val REQUESTS = listOf(AdminSection.VERIFICATION, AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS)
+private val REQUESTS = listOf(AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS, AdminSection.VERIFICATION)
 private val CONTENT = listOf(AdminSection.ANNOUNCEMENTS, AdminSection.FESTIVALS, AdminSection.PACKS, AdminSection.FAQ)
-private val TILES = listOf(AdminSection.VERIFICATION, AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS)
+private val TILES = listOf(AdminSection.INBOX, AdminSection.TICKETS, AdminSection.CHANNELS)
 
 fun adminSpace(sections: Set<AdminSection>, owner: Boolean): AdminSpace {
     val requests = REQUESTS.filter { it in sections }
@@ -37,12 +38,15 @@ fun adminSpace(sections: Set<AdminSection>, owner: Boolean): AdminSpace {
 
 /** How many wait in a request section; null for sections that aren't requests or that the admin can't see. */
 fun requestCount(o: AdminOverview, s: AdminSection): Int? = when (s) {
-    AdminSection.VERIFICATION -> o.pending
     AdminSection.INBOX -> o.waiting
     AdminSection.TICKETS -> o.openTickets
     AdminSection.CHANNELS -> o.channelRequests
     else -> null
 }
+
+/** People search leaves me out; an admin can badge their own account too. */
+fun withMe(query: String, me: Profile?, found: List<Profile>): List<Profile> =
+    if (me != null && me.username.startsWith(query, ignoreCase = true) && found.none { it.id == me.id }) listOf(me) + found else found
 
 /** Stays where you are unless that part was taken away. */
 fun keepBottom(current: AdminBottom, space: AdminSpace): AdminBottom = if (current in space.bottoms) current else AdminBottom.HOME
