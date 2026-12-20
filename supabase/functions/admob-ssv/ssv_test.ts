@@ -1,0 +1,96 @@
+import { assertEquals } from 'jsr:@std/assert@1'
+import {
+  derToP1363,
+  isGoogleTestAdUnit,
+  parseRewardKind,
+  verifyAdMobPayload,
+} from './ssv.ts'
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = ''
+  for (const b of bytes) binary += String.fromCharCode(b)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/** Wraps raw 64-byte IEEE P1363 (r || s) into ASN.1 DER, matching what Google AdMob SSV sends. */
+function p1363ToDer(sig: Uint8Array): Uint8Array {
+  const encodeInt = (part: Uint8Array): number[] => {
+    let i = 0
+    while (i < part.length - 1 && part[i] === 0) i++
+    const trimmed = Array.from(part.slice(i))
+    if ((trimmed[0] & 0x80) !== 0) trimmed.unshift(0)
+    return [0x02, trimmed.length, ...trimmed]
+  }
+  const r = encodeInt(sig.slice(0, 32))
+  const s = encodeInt(sig.slice(32, 64))
+  return new Uint8Array([0x30, r.length + s.length, ...r, ...s])
+}
+
+async function makeTestKeyPair() {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify'],
+  )
+  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey))
+  const pubKey = await crypto.subtle.importKey(
+    'spki',
+    spki,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['verify'],
+  )
+  return { privateKey: pair.privateKey, publicKey: pubKey }
+}
+
+Deno.test('SSV accepts valid DER-encoded ECDSA P-256 signature and rejects tampered payloads', async () => {
+  const { privateKey, publicKey } = await makeTestKeyPair()
+  const payload =
+    'ad_network=5450213213286189855&ad_unit=1234567890&custom_data=verified&reward_amount=1&reward_item=verified&timestamp=1700000000000&transaction_id=tx-abc-1&user_id=00000000-0000-0000-0000-0000000000a1'
+
+  const rawSig = new Uint8Array(
+    await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, new TextEncoder().encode(payload)),
+  )
+  const derSig = p1363ToDer(rawSig)
+  const sigB64 = bytesToBase64Url(derSig)
+  const fullQuery = `${payload}&signature=${sigB64}&key_id=999`
+
+  const keys = new Map<string, CryptoKey>([['999', publicKey]])
+
+  assertEquals(await verifyAdMobPayload(fullQuery, sigB64, '999', async () => keys), true)
+
+  // Tampered user_id must fail
+  const tampered = fullQuery.replace('0000000000a1', '0000000000a2')
+  assertEquals(await verifyAdMobPayload(tampered, sigB64, '999', async () => keys), false)
+
+  // Wrong key_id must fail
+  assertEquals(await verifyAdMobPayload(fullQuery, sigB64, '111', async () => keys), false)
+
+  // Missing &signature= delimiter must fail
+  assertEquals(await verifyAdMobPayload(payload, sigB64, '999', async () => keys), false)
+})
+
+Deno.test('derToP1363 rejects malformed ASN.1 bytes', () => {
+  assertEquals(derToP1363(new Uint8Array([0x01, 0x02, 0x03])), null)
+  assertEquals(derToP1363(new Uint8Array(64))?.length, 64)
+})
+
+Deno.test('Google test ad units are detected and blocked in production', () => {
+  assertEquals(isGoogleTestAdUnit('5224354917'), true)
+  assertEquals(isGoogleTestAdUnit('ca-app-pub-3940256099942544/5224354917'), true)
+  assertEquals(isGoogleTestAdUnit('1712485313'), true)
+  assertEquals(isGoogleTestAdUnit('5354046379'), true)
+  assertEquals(isGoogleTestAdUnit('2247696110'), true)
+  assertEquals(isGoogleTestAdUnit('ca-app-pub-1234567890123456/9876543210'), false)
+  assertEquals(isGoogleTestAdUnit('9876543210'), false)
+})
+
+Deno.test('parseRewardKind allows only verified and ai (rejects stars and unknown)', () => {
+  assertEquals(parseRewardKind('verified'), 'verified')
+  assertEquals(parseRewardKind('VERIFIED'), 'verified')
+  assertEquals(parseRewardKind('ai'), 'ai')
+  assertEquals(parseRewardKind('AI'), 'ai')
+  assertEquals(parseRewardKind('stars'), null)
+  assertEquals(parseRewardKind(''), null)
+  assertEquals(parseRewardKind('other'), null)
+})
