@@ -3,6 +3,8 @@ package com.talkora.ui.profile
 import com.talkora.core.contracts.ConversationId
 import com.talkora.core.contracts.MyChannel
 import androidx.lifecycle.viewModelScope
+import com.talkora.ui.components.toUserMessage
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The same sign-in, a different set of screens: like switching to a page you run. */
@@ -37,6 +39,7 @@ fun modeSubtitle(m: AppMode): String = when (m) {
 @dagger.hilt.android.lifecycle.HiltViewModel
 class MyChannelsViewModel @javax.inject.Inject constructor(
     private val channels: com.talkora.core.contracts.ChannelRepository,
+    private val conversations: com.talkora.core.contracts.ConversationRepository,
 ) : androidx.lifecycle.ViewModel() {
     private val _mine = kotlinx.coroutines.flow.MutableStateFlow<List<MyChannel>>(emptyList())
     val mine: kotlinx.coroutines.flow.StateFlow<List<MyChannel>> = _mine
@@ -44,6 +47,20 @@ class MyChannelsViewModel @javax.inject.Inject constructor(
     fun load() {
         viewModelScope.launch {
             (channels.mine() as? com.talkora.core.contracts.AppResult.Success)?.let { _mine.value = it.value }
+        }
+    }
+
+    /** Opens a channel I'm in. One I deleted from my chats comes back first, or it would open empty and nameless. */
+    fun open(id: ConversationId, onOpen: (ConversationId) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            if (conversations.observe(id).first() == null) {
+                val back = channels.follow(id)
+                if (back is com.talkora.core.contracts.AppResult.Failure) {
+                    onError(back.error.toUserMessage())
+                    return@launch
+                }
+            }
+            onOpen(id)
         }
     }
 }

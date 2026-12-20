@@ -645,8 +645,14 @@ private fun AuthenticatedAppShell(
         when (mode) {
             com.talkora.ui.profile.AppMode.Account -> if (inMode) navController.popBackStack()
             is com.talkora.ui.profile.AppMode.Channel -> {
-                if (inMode) navController.popBackStack()
-                navController.navigate(Routes.conversation(mode.id.value)) { launchSingleTop = true }
+                myChannelsVm.open(
+                    mode.id,
+                    onOpen = { id ->
+                        if (inMode) navController.popBackStack()
+                        navController.navigate(Routes.conversation(id.value)) { launchSingleTop = true }
+                    },
+                    onError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                )
             }
             com.talkora.ui.profile.AppMode.Admin -> navController.navigate(Routes.RELAY_ADMIN) { launchSingleTop = true }
         }
@@ -1702,7 +1708,13 @@ private fun AuthenticatedAppShell(
                 com.talkora.ui.chats.ChannelsScreen(
                     vm = hiltViewModel(),
                     onBack = { navController.popBackStack() },
-                    onOpenChannel = { cid -> navController.navigate(Routes.conversation(cid.value)) { popUpTo(Routes.HOME) } },
+                    onOpenChannel = { cid ->
+                        myChannelsVm.open(
+                            cid,
+                            onOpen = { navController.navigate(Routes.conversation(it.value)) { popUpTo(Routes.HOME) } },
+                            onError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                        )
+                    },
                     onApply = { navController.navigate(Routes.CHANNEL_APPLY) },
                     balance = walletSummary?.balance,
                     onBuyStars = { navController.navigate(Routes.WALLET) },
