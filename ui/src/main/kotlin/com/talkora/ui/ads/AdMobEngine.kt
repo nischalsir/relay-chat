@@ -31,10 +31,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -98,6 +100,12 @@ class AdMobEngine @Inject constructor(
         val caps = cm.getNetworkCapabilities(net) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
+
+    /** Waits a moment for an ad to finish loading: true once one is ready to watch, false when there is none. */
+    suspend fun awaitRewardedReady(kind: AdRewardKind, timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) {
+        rewardedLoadState.first { it[kind] == RewardedLoadState.READY }
+        true
+    } ?: false
 
     fun hasSafeUnit(kind: AdRewardKind): Boolean = units.safeRewardedId(kind) != null
 

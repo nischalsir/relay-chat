@@ -55,6 +55,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
         assertEquals("Get Relay Verified free", VERIFIED_AD_POPUP_TITLE)
@@ -75,6 +76,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
         assertFalse(
@@ -86,6 +88,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
         assertFalse(
@@ -97,6 +100,23 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `popup never offers ads when Google has none to give`() {
+        assertFalse(
+            shouldShowVerifiedAdPopup(
+                status = enabledStatus(),
+                now = now,
+                today = today,
+                lastShownDay = null,
+                openedFromNotification = false,
+                inCall = false,
+                appLocked = false,
+                adReady = false,
             ),
         )
     }
@@ -112,6 +132,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
         assertFalse(
@@ -123,6 +144,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
         assertTrue(
@@ -134,6 +156,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
     }
@@ -150,6 +173,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
         assertTrue(
@@ -161,6 +185,7 @@ class AdsRulesTest {
                 openedFromNotification = false,
                 inCall = false,
                 appLocked = false,
+                adReady = true,
             ),
         )
     }
@@ -168,10 +193,10 @@ class AdsRulesTest {
     @Test
     fun `popup never shows when opened from notification, during a call, while locked, or before loaded`() {
         val status = enabledStatus()
-        assertFalse(shouldShowVerifiedAdPopup(status, now, today, null, openedFromNotification = true, inCall = false, appLocked = false))
-        assertFalse(shouldShowVerifiedAdPopup(status, now, today, null, openedFromNotification = false, inCall = true, appLocked = false))
-        assertFalse(shouldShowVerifiedAdPopup(status, now, today, null, openedFromNotification = false, inCall = false, appLocked = true))
-        assertFalse(shouldShowVerifiedAdPopup(status.copy(loaded = false), now, today, null, openedFromNotification = false, inCall = false, appLocked = false))
+        assertFalse(shouldShowVerifiedAdPopup(status, now, today, null, openedFromNotification = true, inCall = false, appLocked = false, adReady = true))
+        assertFalse(shouldShowVerifiedAdPopup(status, now, today, null, openedFromNotification = false, inCall = true, appLocked = false, adReady = true))
+        assertFalse(shouldShowVerifiedAdPopup(status, now, today, null, openedFromNotification = false, inCall = false, appLocked = true, adReady = true))
+        assertFalse(shouldShowVerifiedAdPopup(status.copy(loaded = false), now, today, null, openedFromNotification = false, inCall = false, appLocked = false, adReady = true))
     }
 
     @Test

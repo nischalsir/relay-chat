@@ -697,6 +697,8 @@ private fun AuthenticatedAppShell(
         if (popupEvaluated || !adStatus.loaded || myUserId.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(1_500L)
         if (popupEvaluated) return@LaunchedEffect
+        val adReady = adStatus.settings.adsEnabled &&
+            adsVm.engine.awaitRewardedReady(com.talkora.core.contracts.AdRewardKind.VERIFIED, 8_000L)
         val shouldShow = com.talkora.ui.ads.shouldShowVerifiedAdPopup(
             status = adStatus,
             now = java.time.Instant.now(),
@@ -705,6 +707,7 @@ private fun AuthenticatedAppShell(
             openedFromNotification = openedFromNotification,
             inCall = activeCall != null || groupCall != null,
             appLocked = appLocked,
+            adReady = adReady,
         )
         popupEvaluated = true
         if (shouldShow) {

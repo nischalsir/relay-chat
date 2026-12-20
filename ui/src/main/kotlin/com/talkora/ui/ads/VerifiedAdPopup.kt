@@ -27,6 +27,7 @@ fun verifiedAdPopupMessage(status: AdStatus): String =
  * - Never in a user's first 3 days (72h)
  * - Never when opened from a notification or during a call
  * - Never when ads are off or the daily limit is reached
+ * - Never when no ad is ready to watch
  * - Never while the app is locked or before ad status has loaded
  */
 fun shouldShowVerifiedAdPopup(
@@ -37,10 +38,11 @@ fun shouldShowVerifiedAdPopup(
     openedFromNotification: Boolean,
     inCall: Boolean,
     appLocked: Boolean,
+    adReady: Boolean,
 ): Boolean {
     if (!status.loaded) return false
     if (!status.settings.adsEnabled || !status.settings.rewardedVerifiedEnabled) return false
-    if (status.adsLeftToday <= 0) return false
+    if (status.adsLeftToday <= 0 || !adReady) return false
     if (openedFromNotification || inCall || appLocked) return false
     if (lastShownDay == today.toString()) return false
     val created = status.accountCreatedAt ?: return false
