@@ -98,15 +98,25 @@ export async function loadVerifierKeys(force = false): Promise<Map<string, Crypt
   return map
 }
 
+/** The signed part of a callback as Google signs it: everything before the signature, decoded ("Verified ad", not "Verified%20ad"). */
+function signedText(rawQuery: string): string | null {
+  const end = rawQuery.indexOf('&signature=')
+  if (end <= 0) return null
+  try {
+    return decodeURIComponent(rawQuery.slice(0, end))
+  } catch {
+    return null
+  }
+}
+
 export async function verifyAdMobPayload(
   rawQuery: string,
   signatureB64: string,
   keyId: string,
   getKeys: (force: boolean) => Promise<Map<string, CryptoKey>> = loadVerifierKeys,
 ): Promise<boolean> {
-  const sigIdx = rawQuery.indexOf('&signature=')
-  if (sigIdx <= 0) return false
-  const payload = rawQuery.slice(0, sigIdx)
+  const payload = signedText(rawQuery)
+  if (payload === null) return false
   let rawSig: Uint8Array
   try {
     rawSig = base64ToBytes(signatureB64)
@@ -165,11 +175,16 @@ const unitNumber = (unit: string) => unit.trim().slice(unit.trim().lastIndexOf('
  * The reward in a callback whose signature already checked out, or why it doesn't count.
  * Google signs for every AdMob account with the same keys, so a good signature alone proves nothing about whose ad it was:
  * the ad unit must be one of ours ([ourUnits]: "ca-app-pub-…/111, 222"). Only the part before the signature is signed,
- * so only that part is read.
+ * so only that part is read, and in its signed, decoded form: where a value was escaped isn't signed, so a name that
+ * comes twice may be smuggled in and the whole callback is refused.
  */
 export function signedReward(rawQuery: string, ourUnits: string, allowTestAds = false): SignedReward | { ignored: string } {
-  const end = rawQuery.indexOf('&signature=')
-  const params = new URLSearchParams(end < 0 ? '' : rawQuery.slice(0, end))
+  const pairs = (signedText(rawQuery) ?? '').split('&').map((pair) => {
+    const eq = pair.indexOf('=')
+    return eq < 0 ? [pair, ''] as const : [pair.slice(0, eq), pair.slice(eq + 1)] as const
+  })
+  const params = new Map(pairs)
+  if (params.size !== pairs.length) return { ignored: 'repeated_params' }
   const adUnit = unitNumber(params.get('ad_unit') ?? '')
   if (isGoogleTestAdUnit(adUnit)) {
     if (!allowTestAds) return { ignored: 'test_ad_unit' }

@@ -1,5 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1'
 import {
+  base64ToBytes,
   derToP1363,
   isGoogleTestAdUnit,
   parseRewardKind,
@@ -114,4 +115,27 @@ Deno.test('only the part Google signed is believed', () => {
   const noUser = signed('111', '&custom_data=verified&transaction_id=tx1') + `&user_id=${me}`
   assertEquals(signedReward(noUser, '111'), { ignored: 'missing_or_invalid_params' })
   assertEquals(signedReward(signed('111', `&custom_data=stars&transaction_id=t&user_id=${me}`), '111'), { ignored: 'missing_or_invalid_params' })
+})
+
+// What AdMob's "Verify URL" really sent on 2026-12-20, with Google's public key of that day.
+const GOOGLE_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+nzvoGqvDeB9+SzE6igTl7TyK4JBbglwir9oTcQta8NuG26ZpZFxt+F2NDk7asTE6/2Yc8i1ATcGIqtuS5hv0Q=='
+const GOOGLE_SIGNATURE = 'MEYCIQCGrZvmfCD1xA8ZBCZHF6UN7zSUYFOENzzZ0W8xK3HILgIhALtBrgWMh0LpGjPFH438aZaAYkQaMxMKRvfEDWke5j6u'
+const GOOGLE_QUERY =
+  `ad_network=5450213213286189855&ad_unit=1234567890&reward_amount=1&reward_item=Verified%20ad&timestamp=1797779968861&transaction_id=123456789&signature=${GOOGLE_SIGNATURE}&key_id=3335741209`
+
+Deno.test('a real callback from Google with a space in it checks out', async () => {
+  const key = await crypto.subtle.importKey('spki', base64ToBytes(GOOGLE_KEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
+  const keys = async () => new Map([['3335741209', key]])
+  assertEquals(await verifyAdMobPayload(GOOGLE_QUERY, GOOGLE_SIGNATURE, '3335741209', keys), true)
+  assertEquals(await verifyAdMobPayload(GOOGLE_QUERY.replace('Verified%20ad', 'Verified%20ae'), GOOGLE_SIGNATURE, '3335741209', keys), false)
+  assertEquals(await verifyAdMobPayload('a=%zz&signature=x', GOOGLE_SIGNATURE, '3335741209', keys), false)
+})
+
+Deno.test('nobody can hide a second ad unit or person inside a value', () => {
+  const user = '00000000-0000-0000-0000-0000000000a1'
+  // The signature covers the decoded text, so moving the escapes around keeps it valid: both spellings must be refused.
+  const decoded = `ad_network=1&ad_unit=666&custom_data=x&ad_unit=111&custom_data=verified&transaction_id=t&user_id=${user}`
+  const moved = decoded.replace('&ad_unit=666&custom_data=x', '%26ad_unit%3D666%26custom_data%3Dx')
+  assertEquals(signedReward(decoded + '&signature=s', '111'), { ignored: 'repeated_params' })
+  assertEquals(signedReward(moved + '&signature=s', '111'), { ignored: 'repeated_params' })
 })
