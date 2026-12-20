@@ -44,13 +44,15 @@ type AiContext = {
   limitReached?: boolean
   verified?: boolean
   verifiedUntil?: string | null
-  trialEligible?: boolean
   displayName?: string | null
   username?: string | null
   fee?: number | string | null
   currency?: string
   dailyLimit?: number
   usedToday?: number
+  rewardedAiEnabled?: boolean
+  aiBonusPerAd?: number
+  aiAdsRemainingToday?: number
   remaining?: number | null
   interactionId?: string | null
   recent?: RecentTurn[]
@@ -304,11 +306,13 @@ Deno.serve(async (req) => {
 
   if (ctx.limitReached) {
     const cta = 'Get verified'
-    const limitMsg = `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\nRelay Verified gives you unlimited Relay AI and all Verified perks.`
+    const canWatchAd = Boolean(ctx.rewardedAiEnabled) && (ctx.aiAdsRemainingToday ?? 0) > 0
+    const bonus = ctx.aiBonusPerAd ?? 5
+    const limitMsg = `You've used all ${ctx.dailyLimit ?? DAILY_LIMIT} free Relay AI messages for today (resets at midnight UTC).\n\n${canWatchAd ? `Watch a short ad for ${bonus} more right now. ` : ''}Relay Verified gives you unlimited Relay AI and all Verified perks.`
     const { error: repErr } = await db.rpc('relay_ai_reply', {
       p_user_id: userId,
       p_text: limitMsg,
-      p_chips: [cta, 'Talk to a person'],
+      p_chips: [...(canWatchAd ? [`Watch ad for +${bonus} AI`] : []), cta, 'Talk to a person'],
       p_interaction_id: null,
       p_needs_admin: false,
     })

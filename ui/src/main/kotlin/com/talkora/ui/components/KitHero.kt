@@ -40,8 +40,8 @@ import com.talkora.ui.theme.TalkoraTheme
 import com.talkora.ui.theme.pressScale
 
 /**
- * The kit's coloured hero (from its gift info sheet): a gradient card with 26 corners, a soft pattern of
- * light dots, and its content centred in white. Used by the wallet, the Stars sheet and Relay Verified.
+ * The kit's coloured hero : a gradient card with 26 corners, a soft pattern of
+ * light dots, and its content centred in white. Used by Relay Verified.
  */
 @Composable
 fun KitHeroCard(

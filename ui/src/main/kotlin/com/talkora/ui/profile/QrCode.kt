@@ -123,7 +123,7 @@ object Invite {
     }
 }
 
-/** Remembers a ?ref=<username> invite link across Sign Up / Sign In so both users get 50 ★ automatically. */
+/** Remembers a ?ref=<username> invite link across Sign Up / Sign In so both users get their days of Verified. */
 object PendingInvitePrefs {
     private const val PREFS = "pending_invite"
     private const val KEY_REF = "referrer"
@@ -369,5 +369,21 @@ internal fun CodeCamera(
             disposed.set(true)
             runCatching { boundProvider.getAndSet(null)?.unbindAll() }
         },
+    )
+}
+
+/** What an invite says when it's shared. */
+internal fun inviteText(username: String): String =
+    "Join me on Relay: private, end-to-end encrypted messaging! Use my invite link and we both get 3 days of Relay Verified:\n" + Invite.inviteLink(username)
+
+/** Opens the phone's share list with this person's invite link. */
+fun shareInvite(context: android.content.Context, username: String) {
+    if (username.isBlank()) return
+    context.startActivity(
+        android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, inviteText(username)),
+            "Invite friends to Relay",
+        ),
     )
 }

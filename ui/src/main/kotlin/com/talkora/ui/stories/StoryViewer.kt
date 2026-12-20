@@ -143,15 +143,50 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
     )
     val progress = remember(ring?.owner, story?.message?.id) { Animatable(0f) }
 
+    // Native ad slides between stories (every N stories, controlled by Relay Admin).
+    val adsCtx = com.talkora.ui.ads.LocalAds.current
+    val storyAdsEnabled = adsCtx.status.nativeEnabled(com.talkora.core.contracts.NativeAdPlacement.STORIES) &&
+        adsCtx.engine?.isEnabledInBuild == true
+    val storyAdInterval = adsCtx.status.settings.storyAdInterval.coerceAtLeast(1)
+    var storiesViewedSinceAd by remember { mutableIntStateOf(0) }
+    var adCounter by remember { mutableIntStateOf(0) }
+    var showingAdSlot by remember { mutableStateOf<Int?>(null) }
+    var pendingAdvance by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(storyAdsEnabled, adCounter) {
+        if (storyAdsEnabled) adsCtx.engine.ensureNativeAd(com.talkora.core.contracts.NativeAdPlacement.STORIES, adCounter % 3)
+    }
+
+    fun stepWithOptionalAd(advance: () -> Unit) {
+        if (!storyAdsEnabled) {
+            advance()
+            return
+        }
+        val nextCount = storiesViewedSinceAd + 1
+        val slot = adCounter % 3
+        val readyAd = adsCtx.engine.nativeAdFor(com.talkora.core.contracts.NativeAdPlacement.STORIES, slot)
+        if (nextCount >= storyAdInterval && readyAd != null) {
+            storiesViewedSinceAd = 0
+            pendingAdvance = advance
+            showingAdSlot = slot
+            adCounter++
+        } else {
+            storiesViewedSinceAd = nextCount
+            advance()
+        }
+    }
+
     fun next() {
         val r = ring ?: return onClose()
         if (safeAt < r.stories.size - 1) {
-            at = safeAt + 1
+            val targetAt = safeAt + 1
+            stepWithOptionalAd { at = targetAt }
         } else {
             val nextRing = ((ringAt + 1) until order.size).firstOrNull { ringsByOwner[order[it]]?.stories?.isNotEmpty() == true }
             if (nextRing != null) {
-                startFromEnd = false
-                ringAt = nextRing
+                stepWithOptionalAd {
+                    startFromEnd = false
+                    ringAt = nextRing
+                }
             } else {
                 onClose()
             }
@@ -160,7 +195,9 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
     // A swipe moves to the next or previous person, as on Instagram.
     fun nextRing() {
         val n = ((ringAt + 1) until order.size).firstOrNull { ringsByOwner[order[it]]?.stories?.isNotEmpty() == true }
-        if (n != null) { startFromEnd = false; ringAt = n } else onClose()
+        if (n != null) {
+            stepWithOptionalAd { startFromEnd = false; ringAt = n }
+        } else onClose()
     }
     fun previousRing() {
         val p = (ringAt - 1 downTo 0).firstOrNull { ringsByOwner[order[it]]?.stories?.isNotEmpty() == true }
@@ -182,6 +219,34 @@ internal fun StoryViewer(vm: StoriesViewModel, rings: List<StoryRing>, start: In
         onDismissRequest = { if (panel) panel = false else onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val activeAdSlot = showingAdSlot
+        if (activeAdSlot != null) {
+            val ad = adsCtx.engine?.nativeAdFor(com.talkora.core.contracts.NativeAdPlacement.STORIES, activeAdSlot)
+            if (ad != null) {
+                com.talkora.ui.ads.StoryNativeAdSlide(
+                    nativeAd = ad,
+                    onPrevious = {
+                        showingAdSlot = null
+                        pendingAdvance = null
+                    },
+                    onNext = {
+                        val action = pendingAdvance
+                        showingAdSlot = null
+                        pendingAdvance = null
+                        action?.invoke()
+                    },
+                    onClose = onClose,
+                )
+                return@Dialog
+            } else {
+                LaunchedEffect(activeAdSlot) {
+                    val action = pendingAdvance
+                    showingAdSlot = null
+                    pendingAdvance = null
+                    action?.invoke()
+                }
+            }
+        }
         if (ring == null || story == null) { LaunchedEffect(Unit) { onClose() }; return@Dialog }
         LaunchedEffect(ring.owner, story.message.id) { vm.seen(ring, story) }
         val video = story.message.content is MessageContent.Video

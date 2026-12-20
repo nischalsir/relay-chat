@@ -45,6 +45,10 @@
 }
 -keep,includedescriptorclasses class com.talkora.**$$serializer { *; }
 
+# Google Mobile Ads SDK (AdMob Native & Rewarded ads).
+-keep class com.google.android.gms.ads.** { *; }
+-dontwarn com.google.android.gms.ads.**
+
 # Ktor and OkHttp optional dependencies that are not on Android.
 -dontwarn org.slf4j.**
 -dontwarn org.conscrypt.**

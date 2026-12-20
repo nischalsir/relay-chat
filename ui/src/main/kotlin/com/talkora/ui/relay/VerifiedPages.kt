@@ -2,9 +2,6 @@ package com.talkora.ui.relay
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
@@ -82,27 +79,6 @@ import java.util.Locale
 
 internal val VerifiedAccent = Color(0xFF0095F6)
 private val VerifiedDateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
-
-private fun formatMonthlyFee(info: RelayInfo?): String {
-    val fee = info?.fee ?: return "Monthly plan"
-    val currency = info.currency.ifBlank { "NPR" }
-    val amount = if (fee % 1.0 == 0.0) fee.toLong().toString() else fee.toString()
-    return "$currency $amount/month"
-}
-
-/** Paid Relay Verified plans. Prices match private.relay_plan_fee on the server. */
-enum class VerifiedPlan(val months: Int, val label: String, val discountPercent: Int) {
-    MONTH(1, "1 month", 0),
-    QUARTER(3, "3 months", 15),
-    YEAR(12, "1 year", 30);
-
-    /** Total price for the plan; 3 months and 1 year are rounded like the server does. */
-    fun price(monthlyFee: Double): Double =
-        if (months == 1) monthlyFee else Math.round(monthlyFee * months * (100 - discountPercent) / 100.0).toDouble()
-}
-
-internal fun money(currency: String, amount: Double): String =
-    "$currency ${if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.2f".format(Locale.US, amount)}"
 
 @Composable
 internal fun PlanTag(text: String, tint: Color) {
@@ -189,8 +165,8 @@ private val perkGroups = listOf(
 
 /**
  * Full-screen Relay Verified hub opened when tapping any Verified badge or "Relay Verified" in Settings:
- * - Unverified viewers see the Meta One–inspired showcase with grouped perk cards and "Try free for 1 month" / "Get Verified".
- * - Verified viewers see the dedicated "You're Verified" page with expiry countdown, Renew (+1 month), and live perk controls.
+ * - Unverified viewers see the Meta One–inspired showcase with grouped perk cards and "Get Verified free".
+ * - Verified viewers see the dedicated "You're Verified" page with the days left, "Add days", and live perk controls.
  */
 @Composable
 fun RelayVerifiedDialog(
@@ -199,13 +175,8 @@ fun RelayVerifiedDialog(
     busy: Boolean,
     error: String?,
     myUserId: String?,
-    starBalance: Long = info?.stars ?: 0L,
-    verifiedCosts: Map<Int, Long> = emptyMap(),
-    securingText: String? = null,
-    onBuyStars: (() -> Unit)? = null,
     onDismiss: () -> Unit,
-    onClaimTrial: () -> Unit,
-    onStartPaidVerification: (months: Int) -> Unit,
+    onGetDays: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenRelayChat: () -> Unit,
@@ -221,29 +192,19 @@ fun RelayVerifiedDialog(
                 busy = busy,
                 error = error,
                 myUserId = myUserId,
-                starBalance = starBalance,
-                verifiedCosts = verifiedCosts,
-                securingText = securingText,
-                onBuyStars = onBuyStars,
                 onDismiss = onDismiss,
-                onRenew = onStartPaidVerification,
+                onGetDays = onGetDays,
                 onOpenAppearance = onOpenAppearance,
                 onOpenEditProfile = onOpenEditProfile,
                 onOpenRelayChat = onOpenRelayChat,
             )
         } else {
             UnverifiedShowcasePage(
-                info = info,
                 aboutBadge = aboutBadge,
                 busy = busy,
                 error = error,
-                starBalance = starBalance,
-                verifiedCosts = verifiedCosts,
-                securingText = securingText,
-                onBuyStars = onBuyStars,
                 onDismiss = onDismiss,
-                onClaimTrial = onClaimTrial,
-                onStartPaidVerification = onStartPaidVerification,
+                onGetDays = onGetDays,
             )
         }
     }
@@ -251,44 +212,18 @@ fun RelayVerifiedDialog(
 
 @Composable
 private fun UnverifiedShowcasePage(
-    info: RelayInfo?,
     aboutBadge: BadgeTap?,
     busy: Boolean,
     error: String?,
-    starBalance: Long,
-    verifiedCosts: Map<Int, Long>,
-    securingText: String?,
-    onBuyStars: (() -> Unit)?,
     onDismiss: () -> Unit,
-    onClaimTrial: () -> Unit,
-    onStartPaidVerification: (months: Int) -> Unit,
+    onGetDays: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val trialEligible = info?.trialEligible == true
-    val monthStars = verifiedCosts[1] ?: 100L
-    val feeLabel = "$monthStars ★/month"
     var expandedPerk by remember { mutableStateOf<VerifiedPerk?>(null) }
-    var choosingPlan by rememberSaveable { mutableStateOf(false) }
-    val pageBlur by animateDpAsState(if (choosingPlan) 14.dp else 0.dp, label = "pageBlur")
-
-    if (choosingPlan) {
-        VerifiedPlanSheet(
-            info = info,
-            busy = busy,
-            error = error,
-            starBalance = starBalance,
-            verifiedCosts = verifiedCosts,
-            securingText = securingText,
-            onBuyStars = onBuyStars,
-            onDismiss = { choosingPlan = false },
-            onChoose = onStartPaidVerification,
-        )
-    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .blur(pageBlur)
             .background(colors.groupedBackground),
     ) {
         Column(
@@ -297,7 +232,7 @@ private fun UnverifiedShowcasePage(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // The kit's sheet bar: glass close, the title centred, the free month as a tag.
+            // The kit's sheet bar: glass close, the title centred.
             Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp).height(44.dp)) {
                 com.talkora.ui.components.SoftCircleIconButton(
                     icon = TalkoraIcons.Close, contentDescription = "Close", onClick = onDismiss,
@@ -307,7 +242,6 @@ private fun UnverifiedShowcasePage(
                     "Relay Verified", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary, modifier = Modifier.align(Alignment.Center),
                 )
-                if (trialEligible) com.talkora.ui.components.KitTag("1 month free", VerifiedAccent, Modifier.align(Alignment.CenterEnd))
             }
 
             Column(
@@ -332,7 +266,7 @@ private fun UnverifiedShowcasePage(
                     Spacer(Modifier.height(10.dp))
                     Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.2f)) {
                         Text(
-                            text = if (trialEligible) "Free for 1 month · then from $feeLabel" else "From $feeLabel · 1 month, 3 months or 1 year",
+                            text = "Free · watch short ads or invite a friend",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -496,27 +430,16 @@ private fun UnverifiedShowcasePage(
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (trialEligible) {
-                        Text(
-                            text = "Try Relay Verified free for 1 full month — no payment required today. " +
-                                "Afterwards, renew instantly with Relay Stars from your Wallet.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    // No trial left (or the plan ended): Subscribe opens the plan sheet.
                     com.talkora.ui.components.KitPillButton(
-                        text = if (trialEligible) "Try free for 1 month" else planButtonLabel(info),
-                        onClick = { if (trialEligible) onClaimTrial() else choosingPlan = true },
+                        text = "Get Verified free",
+                        onClick = onGetDays,
                         loading = busy,
                         container = VerifiedAccent,
                         content = Color.White,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (trialEligible) "No auto-charge · Instant activation" else "Instant activation with Relay Stars · No auto-charge",
+                        text = "It can't be bought. Days you earn add up.",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary,
                     )
@@ -534,12 +457,8 @@ private fun YouAreVerifiedPage(
     busy: Boolean,
     error: String?,
     myUserId: String?,
-    starBalance: Long,
-    verifiedCosts: Map<Int, Long>,
-    securingText: String?,
-    onBuyStars: (() -> Unit)?,
     onDismiss: () -> Unit,
-    onRenew: (months: Int) -> Unit,
+    onGetDays: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenRelayChat: () -> Unit,
@@ -561,28 +480,10 @@ private fun YouAreVerifiedPage(
     val progressFraction = remember(daysLeft) {
         daysLeft?.let { (it.toFloat() / 30f).coerceIn(0.03f, 1f) } ?: 1f
     }
-    val standing = verifiedStanding(info)
-    var choosingPlan by rememberSaveable { mutableStateOf(false) }
-    val pageBlur by animateDpAsState(if (choosingPlan) 14.dp else 0.dp, label = "pageBlur")
-
-    if (choosingPlan) {
-        VerifiedPlanSheet(
-            info = info,
-            busy = busy,
-            error = error,
-            starBalance = starBalance,
-            verifiedCosts = verifiedCosts,
-            securingText = securingText,
-            onBuyStars = onBuyStars,
-            onDismiss = { choosingPlan = false },
-            onChoose = onRenew,
-        )
-    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .blur(pageBlur)
             .background(colors.groupedBackground),
     ) {
 
@@ -644,7 +545,7 @@ private fun YouAreVerifiedPage(
                     }
                     Spacer(Modifier.height(18.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        com.talkora.ui.components.HeroActionTile(TalkoraIcons.Star, "Plans", { choosingPlan = true }, Modifier.weight(1f))
+                        com.talkora.ui.components.HeroActionTile(TalkoraIcons.Plus, "Add days", onGetDays, Modifier.weight(1f))
                         com.talkora.ui.components.HeroActionTile(TalkoraIcons.Palette, "Ring", { choosingRing = true }, Modifier.weight(1f))
                         com.talkora.ui.components.HeroActionTile(TalkoraIcons.ChatBubble, "Mentions", { showingMentions = true }, Modifier.weight(1f))
                     }
@@ -659,7 +560,7 @@ private fun YouAreVerifiedPage(
 
                 Spacer(Modifier.height(18.dp))
 
-                // Membership status + Renew card
+                // Days left, and the way to add more
                 Surface(
                     shape = com.talkora.ui.components.GroupedCardShape,
                     color = colors.groupedCard,
@@ -679,23 +580,16 @@ private fun YouAreVerifiedPage(
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.textPrimary,
                                 )
-                                val planName = when (standing) {
-                                    VerifiedStanding.TRIAL -> "Free trial"
-                                    VerifiedStanding.PAID -> VerifiedPlan.entries.firstOrNull { it.months == info.planMonths }?.let { "${it.label} plan" }
-                                    VerifiedStanding.NONE -> null
-                                }
-                                val endDate = formatDate(info.verifiedUntil)
-                                listOfNotNull(planName, endDate?.let { "until $it" }).takeIf { it.isNotEmpty() }?.let { parts ->
+                                formatDate(info.verifiedUntil)?.let { end ->
                                     Text(
-                                        text = parts.joinToString(" · ").replaceFirstChar { it.uppercase() },
+                                        text = "Until $end",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary,
                                     )
                                 }
                             }
-                            // Subscribe on the free trial (or a granted badge), Upgrade on a paid plan.
                             Button(
-                                onClick = { choosingPlan = true },
+                                onClick = onGetDays,
                                 enabled = !busy,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = VerifiedAccent, contentColor = Color.White),
@@ -703,7 +597,7 @@ private fun YouAreVerifiedPage(
                                 modifier = Modifier.height(38.dp),
                             ) {
                                 Text(
-                                    text = planButtonLabel(info),
+                                    text = "Add days",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -987,14 +881,11 @@ private fun PerkActionRow(
 @Composable
 fun VerifiedPerkUpsellSheet(
     perk: VerifiedPerk,
-    info: RelayInfo?,
-    busy: Boolean,
     onDismiss: () -> Unit,
     onGetVerified: () -> Unit,
     onSeeAllPerks: () -> Unit,
 ) {
     val colors = TalkoraTheme.colors
-    val trialEligible = info?.trialEligible == true
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -1031,22 +922,17 @@ fun VerifiedPerkUpsellSheet(
             Spacer(Modifier.height(18.dp))
             Button(
                 onClick = onGetVerified,
-                enabled = !busy,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = VerifiedAccent, contentColor = Color.White),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
             ) {
-                if (busy) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                } else {
-                    Text(
-                        text = if (trialEligible) "Try free for 1 month" else "Get Verified",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                Text(
+                    text = "Get Verified free",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             Spacer(Modifier.height(6.dp))
             TextButton(onClick = onSeeAllPerks) {

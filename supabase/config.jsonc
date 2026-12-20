@@ -474,7 +474,9 @@
     // Called by Supabase Auth with its own signed hook secret, checked inside.
     "signup-check": { "verify_jwt": false },
     // The public profile card page: anyone with the link, answers only for public cards.
-    "profile-card": { "verify_jwt": false }
+    "profile-card": { "verify_jwt": false },
+    // Google's ad reward callback, checked by its signature and our own ad unit numbers inside.
+    "admob-ssv": { "verify_jwt": false }
   },
   "edge_runtime": {
     "enabled": true,

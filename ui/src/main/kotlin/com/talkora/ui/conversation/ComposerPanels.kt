@@ -173,7 +173,6 @@ internal fun StickerPanel(
     val stickerPacks = installed.filter { it.pack.kind == com.talkora.core.contracts.PackKind.STICKERS }
     val verified = com.talkora.ui.relay.LocalVerified.current
     val openPacks = com.talkora.ui.packs.LocalOpenPacks.current
-    // Gifts have their own button beside the composer, which opens the gift panel straight away.
     val baseTabs = listOf("Emoji", "GIFs", "Stickers", "Memes", "Mine")
     var tab by rememberSaveable {
         androidx.compose.runtime.mutableIntStateOf(if (mine.isNotEmpty()) 4 else 0)

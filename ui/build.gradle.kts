@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.play.services.ads)
     api(project(":core:contracts"))
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
@@ -39,10 +40,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)
-    implementation(libs.lottie.compose)
     // Open-source (Apache 2.0) renderer for the 3D gifts.
-    implementation(libs.filament.android)
-    implementation(libs.filament.gltfio)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.transformer)

@@ -66,9 +66,6 @@ object TalkoraIcons {
     val Sticker: ImageVector by lazy {
         lined("Sticker", "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z", "M14 3v4a2 2 0 0 0 2 2h4", "M8 13h0.01", "M16 13h0.01", "M10 16s0.8 1 2 1 2-1 2-1")
     }
-    val Gift: ImageVector by lazy {
-        lined("Gift", "M4 11h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z", "M3 7h18v4H3z", "M12 7v14", "M12 7S10.5 3 8 3a2 2 0 0 0 0 4", "M12 7s1.5-4 4-4a2 2 0 0 1 0 4")
-    }
     val Once: ImageVector by lazy {
         lined("Once", "M12 3a9 9 0 0 1 9 9", "M21 12a9 9 0 0 1-9 9", "M12 21a9 9 0 0 1-9-9", "M3 12a9 9 0 0 1 2.2-5.9", "M7.6 4.2A9 9 0 0 1 9 3.5", "M10.5 9.5 12.5 8v8")
     }
@@ -402,24 +399,6 @@ object TalkoraIcons {
                 quadTo(9.05f, 4.89f, 10.53f, 3.79f)
                 close()
                 moveTo(8.6f, 12.2f); lineTo(11f, 14.6f); lineTo(15.6f, 9.8f)
-            }
-        }
-    }
-
-    /** A wallet: the body, the flap behind it and the clasp on the right. */
-    val Wallet: ImageVector by lazy {
-        strokeIcon("Wallet") {
-            strokePath {
-                moveTo(6.5f, 7f); lineTo(16f, 4.3f); curveTo(16.8f, 4.1f, 17.5f, 4.7f, 17.5f, 5.5f); lineTo(17.5f, 7f)
-                moveTo(6f, 7f); lineTo(18f, 7f)
-                curveTo(19.1f, 7f, 20f, 7.9f, 20f, 9f); lineTo(20f, 17.5f)
-                curveTo(20f, 18.6f, 19.1f, 19.5f, 18f, 19.5f); lineTo(6f, 19.5f)
-                curveTo(4.9f, 19.5f, 4f, 18.6f, 4f, 17.5f); lineTo(4f, 9f)
-                curveTo(4f, 7.9f, 4.9f, 7f, 6f, 7f); close()
-                moveTo(20f, 11f); lineTo(16.5f, 11f)
-                curveTo(15.4f, 11f, 14.5f, 11.9f, 14.5f, 13f)
-                curveTo(14.5f, 14.1f, 15.4f, 15f, 16.5f, 15f); lineTo(20f, 15f)
-                moveTo(16.7f, 13f); lineTo(16.8f, 13f)
             }
         }
     }

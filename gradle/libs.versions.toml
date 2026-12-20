@@ -11,8 +11,6 @@ hiltNavigation = "1.4.0"
 coreKtx = "1.19.1"
 coroutines = "1.11.0"
 coil = "3.6.3"
-lottie = "6.7.1"
-filament = "1.81.2"
 libsignal = "0.86.5"
 desugar = "2.1.5"
 junit = "4.13.2"
@@ -35,6 +33,7 @@ minSdk = "26"
 [libraries]
 # Cuts the person or thing out of a photo for stickers. The model comes from Google Play services.
 mlkit-subject-segmentation = { module = "com.google.android.gms:play-services-mlkit-subject-segmentation", version = "16.0.0-beta1" }
+play-services-ads = { module = "com.google.android.gms:play-services-ads", version = "25.6.0" }
 libphonenumber = { module = "com.googlecode.libphonenumber:libphonenumber", version = "9.0.45" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
@@ -59,9 +58,6 @@ libsignal-android = { module = "org.signal:libsignal-android", version.ref = "li
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
-lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
-filament-android = { module = "com.google.android.filament:filament-android", version.ref = "filament" }
-filament-gltfio = { module = "com.google.android.filament:gltfio-android", version.ref = "filament" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

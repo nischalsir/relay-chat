@@ -186,4 +186,10 @@ object PreviewModule {
 
     @Provides
     fun relayAdmin(r: InMemoryRelay): RelayAdmin = r
+
+    @Provides @Singleton
+    fun ads(): AdsRepository = InMemoryAds()
+
+    @Provides
+    fun adUnits() = AdUnitIds(enabledInBuild = false)
 }

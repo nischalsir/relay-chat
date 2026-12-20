@@ -131,6 +131,7 @@ data class AdminUiState(
     val faq: Faq? = null,
     val settings: RelaySettings? = null,
     val ai: com.talkora.core.contracts.AiSettings? = null,
+    val ads: com.talkora.core.contracts.AdSettings? = null,
     val admins: List<AdminMember>? = null,
     /** What failed to load (a tab's name, "history" or "thread"), so it offers to try again instead of spinning. */
     val failed: Set<String> = emptySet(),
@@ -143,6 +144,7 @@ class RelayAdminViewModel @Inject constructor(
     private val media: MediaRepository,
     private val auth: com.talkora.core.contracts.AuthRepository,
     private val badges: com.talkora.core.contracts.Badges,
+    private val adsRepo: com.talkora.core.contracts.AdsRepository,
 ) : ViewModel() {
     private val me: UserId? get() = (auth.session.value as? com.talkora.core.contracts.SessionState.Ready)?.userId
 
@@ -184,8 +186,9 @@ class RelayAdminViewModel @Inject constructor(
             AdminTab.FAQ -> load(AdminTab.FAQ.name, { admin.faq() }) { s, v -> s.copy(faq = v) }
             AdminTab.SETTINGS -> {
                 load(AdminTab.SETTINGS.name, { admin.settings() }) { s, v -> s.copy(settings = v) }
-                // Optional: an older server has no AI settings, which just hides the section's status.
+                // Optional: an older server has no AI or Ads settings, which just hides the section's status.
                 viewModelScope.launch { (admin.aiSettings() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } } }
+                viewModelScope.launch { (adsRepo.refresh() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ads = v.settings) } } }
             }
             AdminTab.ADMINS -> load(AdminTab.ADMINS.name, { admin.admins() }) { s, v -> s.copy(admins = v) }
             // Festivals, packs and channels load through their own view models.
@@ -255,6 +258,18 @@ class RelayAdminViewModel @Inject constructor(
         }
     }
 
+    fun saveAdSettings(settings: com.talkora.core.contracts.AdSettings) {
+        act("Ad settings saved.", {
+            viewModelScope.launch {
+                (adsRepo.refresh() as? AppResult.Success)?.value?.let { v -> _state.update { it.copy(ads = v.settings) } }
+            }
+        }) {
+            adsRepo.adminSaveSettings(settings).also { r ->
+                if (r is AppResult.Success) _state.update { it.copy(ads = r.value.settings) }
+            }
+        }
+    }
+
     fun saveSettings(s: RelaySettings) {
         settingsProblems(s).firstOrNull()?.let { problem -> _state.update { it.copy(error = problem) }; return }
         act("Settings saved.", { refresh(AdminTab.SETTINGS) }) {
@@ -314,7 +329,7 @@ private fun ticketKind(k: String) = when (k) {
 
 private fun statusLabel(s: String) = when (s) {
     "awaiting_payment" -> "Waiting for payment"
-    "pending" -> "Receipt to check"
+    "pending" -> "Waiting"
     "needs_more" -> "Asked for more"
     "approved" -> "Approved"
     "rejected" -> "Rejected"
@@ -415,7 +430,7 @@ private fun OverviewTab(state: AdminUiState, vm: RelayAdminViewModel, go: (Admin
                 Row(Modifier.padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { section ->
                         val (label, tone) = when (section) {
-                            AdminSection.VERIFICATION -> "Receipts to check" to Tone.WARN
+                            AdminSection.VERIFICATION -> "Old requests" to Tone.WARN
                             AdminSection.INBOX -> "Waiting for a person" to Tone.ACCENT
                             AdminSection.TICKETS -> "Open tickets" to Tone.BAD
                             else -> "Channel requests" to Tone.ACCENT
@@ -1080,6 +1095,8 @@ private fun SettingsTab(state: AdminUiState, vm: RelayAdminViewModel) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         AiSection(state, vm)
         Spacer(Modifier.height(18.dp))
+        AdsSection(state, vm)
+        Spacer(Modifier.height(18.dp))
         Text("Features", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         RelaySettings.FEATURES.forEach { key ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1171,6 +1188,134 @@ private fun AiSection(state: AdminUiState, vm: RelayAdminViewModel) {
         enabled = !state.busy && urlOk && (key.isNotBlank() || model != ai?.model.orEmpty() || url != ai?.baseUrl.orEmpty()),
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     ) { Text("Save AI settings") }
+}
+
+/** Ads & monetization controls: master kill switch, placements, rewarded Verified counts and Relay AI free daily limit. */
+@Composable
+private fun AdsSection(state: AdminUiState, vm: RelayAdminViewModel) {
+    val colors = TalkoraTheme.colors
+    val loaded = state.ads ?: return
+    var cfg by remember(loaded) { mutableStateOf(loaded) }
+    var adsPerReward by remember(loaded) { mutableStateOf(loaded.adsPerReward.toString()) }
+    var verifiedDays by remember(loaded) { mutableStateOf(loaded.verifiedDaysPerReward.toString()) }
+    var dailyVerifiedCap by remember(loaded) { mutableStateOf(loaded.dailyVerifiedAdCap.toString()) }
+    var aiFreeLimit by remember(loaded) { mutableStateOf(loaded.aiDailyFreeLimit.toString()) }
+    var aiBonusPerAd by remember(loaded) { mutableStateOf(loaded.aiBonusPerAd.toString()) }
+    var dailyAiCap by remember(loaded) { mutableStateOf(loaded.dailyAiAdCap.toString()) }
+    var storyInterval by remember(loaded) { mutableStateOf(loaded.storyAdInterval.toString()) }
+    var channelInterval by remember(loaded) { mutableStateOf(loaded.channelAdInterval.toString()) }
+
+    Text("Ads & Monetization", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+    Text(
+        "Control AdMob placements, rewarded Verified counts, and daily Relay AI limits.",
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.textSecondary,
+    )
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Enable ads app-wide", color = colors.textPrimary, modifier = Modifier.weight(1f))
+        com.talkora.ui.components.IosSwitch(cfg.adsEnabled, { cfg = cfg.copy(adsEnabled = it) }, enabled = !state.busy)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Rewarded ads for Relay Verified", color = colors.textPrimary, modifier = Modifier.weight(1f))
+        com.talkora.ui.components.IosSwitch(cfg.rewardedVerifiedEnabled, { cfg = cfg.copy(rewardedVerifiedEnabled = it) }, enabled = !state.busy)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Rewarded ads for extra Relay AI", color = colors.textPrimary, modifier = Modifier.weight(1f))
+        com.talkora.ui.components.IosSwitch(cfg.rewardedAiEnabled, { cfg = cfg.copy(rewardedAiEnabled = it) }, enabled = !state.busy)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Native ads between Stories", color = colors.textPrimary, modifier = Modifier.weight(1f))
+        com.talkora.ui.components.IosSwitch(cfg.nativeStoriesEnabled, { cfg = cfg.copy(nativeStoriesEnabled = it) }, enabled = !state.busy)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Native ads inside Channels", color = colors.textPrimary, modifier = Modifier.weight(1f))
+        com.talkora.ui.components.IosSwitch(cfg.nativeChannelsEnabled, { cfg = cfg.copy(nativeChannelsEnabled = it) }, enabled = !state.busy)
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            adsPerReward, { adsPerReward = it.filter(Char::isDigit).take(2) },
+            label = { Text("Ads per reward (1-50)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            verifiedDays, { verifiedDays = it.filter(Char::isDigit).take(2) },
+            label = { Text("Verified days (1-90)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            dailyVerifiedCap, { dailyVerifiedCap = it.filter(Char::isDigit).take(2) },
+            label = { Text("Verified ads/day (1-50)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            aiFreeLimit, { aiFreeLimit = it.filter(Char::isDigit).take(3) },
+            label = { Text("Free AI/day (0=unlim)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            aiBonusPerAd, { aiBonusPerAd = it.filter(Char::isDigit).take(2) },
+            label = { Text("+AI per ad (1-50)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            dailyAiCap, { dailyAiCap = it.filter(Char::isDigit).take(2) },
+            label = { Text("AI ads/day (1-20)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            storyInterval, { storyInterval = it.filter(Char::isDigit).take(2) },
+            label = { Text("Every N stories (1-15)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            channelInterval, { channelInterval = it.filter(Char::isDigit).take(2) },
+            label = { Text("Every N posts (2-25)") }, singleLine = true, enabled = !state.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+        )
+    }
+    val pAdsPerReward = adsPerReward.toIntOrNull()?.takeIf { it in 1..50 }
+    val pVerifiedDays = verifiedDays.toIntOrNull()?.takeIf { it in 1..90 }
+    val pDailyVerifiedCap = dailyVerifiedCap.toIntOrNull()?.takeIf { it in 1..50 }
+    val pAiFree = aiFreeLimit.toIntOrNull()?.takeIf { it in 0..500 }
+    val pAiBonus = aiBonusPerAd.toIntOrNull()?.takeIf { it in 1..50 }
+    val pDailyAiCap = dailyAiCap.toIntOrNull()?.takeIf { it in 1..20 }
+    val pStoryInt = storyInterval.toIntOrNull()?.takeIf { it in 1..15 }
+    val pChannelInt = channelInterval.toIntOrNull()?.takeIf { it in 2..25 }
+    val valid = pAdsPerReward != null && pVerifiedDays != null && pDailyVerifiedCap != null &&
+        pAiFree != null && pAiBonus != null && pDailyAiCap != null && pStoryInt != null && pChannelInt != null
+    if (!valid) {
+        Text("Check that all ad numbers are inside their allowed ranges.", color = colors.destructive, style = MaterialTheme.typography.bodySmall)
+    }
+    Button(
+        onClick = {
+            if (pAdsPerReward != null && pVerifiedDays != null && pDailyVerifiedCap != null &&
+                pAiFree != null && pAiBonus != null && pDailyAiCap != null && pStoryInt != null && pChannelInt != null
+            ) {
+                vm.saveAdSettings(
+                    cfg.copy(
+                        adsPerReward = pAdsPerReward,
+                        verifiedDaysPerReward = pVerifiedDays,
+                        dailyVerifiedAdCap = pDailyVerifiedCap,
+                        aiDailyFreeLimit = pAiFree,
+                        aiBonusPerAd = pAiBonus,
+                        dailyAiAdCap = pDailyAiCap,
+                        storyAdInterval = pStoryInt,
+                        channelAdInterval = pChannelInt,
+                    ),
+                )
+            }
+        },
+        enabled = !state.busy && valid,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) { Text("Save ad settings") }
 }
 
 // Admins ----------------------------------------------------------------------------------------------------------------------

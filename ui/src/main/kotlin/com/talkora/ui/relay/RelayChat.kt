@@ -94,11 +94,9 @@ import com.talkora.core.contracts.OfficialKind
 import com.talkora.core.contracts.OfficialMessage
 import com.talkora.core.contracts.RelayInfo
 import com.talkora.core.contracts.RelayService
-import com.talkora.core.contracts.TopupCard
 import com.talkora.core.contracts.UserId
 import com.talkora.core.contracts.VerificationCard
 import com.talkora.core.contracts.VerificationStage
-import com.talkora.core.contracts.WithdrawCard
 import com.talkora.ui.components.formatMessageClock
 import com.talkora.ui.components.toUserMessage
 import com.talkora.ui.icons.TalkoraIcons

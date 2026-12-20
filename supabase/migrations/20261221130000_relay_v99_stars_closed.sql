@@ -165,3 +165,18 @@ end $$;
 -- Payment requests still open are closed, so nobody is asked to pay again.
 update private.relay_verifications set status = 'cancelled', decided_at = now()
   where status in ('awaiting_payment', 'needs_more');
+
+-- 7. Questions go to Relay AI, which knows the talk so far; only words that do a job are answered straight away ------
+-- (The ready answers about the app lock, backups and so on are still there for when the AI can't be reached.)
+create or replace function private.relay_shortcut(q text) returns boolean
+language sql immutable set search_path = '' as $$
+  select q = any (array[
+    'menu', 'help', 'new chat', 'reset chat', 'reset ai', 'clear ai', 'reset', 'cancel',
+    'invite earn 50', 'invite and earn', 'invite friends', 'my invite link', 'invite link', 'referral link',
+    'get verified', 'verify me', 'verification status', 'my status',
+    'check update', 'check updates', 'latest version', 'new version', 'app update',
+    'my tickets', 'ticket status', 'my ticket', 'my reports',
+    'talk to a person', 'talk to someone', 'human', 'agent',
+    'report a problem', 'report a bug', 'send feedback'
+  ])
+$$;

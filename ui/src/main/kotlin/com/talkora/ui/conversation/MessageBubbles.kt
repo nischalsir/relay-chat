@@ -126,7 +126,7 @@ fun MessageItemRow(
     latest: Boolean = false,
     /** Optional 1-tap translation state for this message. */
     smart: MessageSmartState? = null,
-    /** The chat is a group: gifts say who they were for, and are checked the group way. */
+    /** The chat is a group: old gifts say who they were for. */
     inGroup: Boolean = false,
     /** Photos and videos sent together, oldest first: drawn as one album in this message's bubble. */
     album: List<Message>? = null,

@@ -545,7 +545,7 @@ class ProfileViewModel @Inject constructor(
             when (val res = extrasRepository.claimReferral(clean)) {
                 is AppResult.Success -> {
                     busy.value = false
-                    val msg = "Invite linked to @$clean! You and @$clean both got 50 ★ bonus Stars."
+                    val msg = "Invite linked to @$clean! You and @$clean both got 3 days of Relay Verified."
                     if (onResult == null) message.value = msg
                     loadReferrals()
                     onResult?.invoke(true, msg)

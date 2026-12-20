@@ -47,7 +47,7 @@ internal class MessageNotifications(private val context: Context, private val so
                 NotificationChannelCompat.Builder(NotificationChannels.SOCIAL, NotificationManagerCompat.IMPORTANCE_HIGH)
                     .setName("Friends, notes & groups").setDescription("Friend requests, note likes, story reactions and group invites").setVibrationEnabled(true).build(),
                 NotificationChannelCompat.Builder(NotificationChannels.WALLET, NotificationManagerCompat.IMPORTANCE_HIGH)
-                    .setName("Stars & rewards").setDescription("Invite rewards (+50 ★), gifts, top-ups and eSewa payouts").setVibrationEnabled(true).build(),
+                    .setName("Rewards").setDescription("Days of Relay Verified from invites and ads").setVibrationEnabled(true).build(),
                 NotificationChannelCompat.Builder(NotificationChannels.SECURITY, NotificationManagerCompat.IMPORTANCE_HIGH)
                     .setName("Security alerts").setDescription("New device sign-ins and account security alerts").setVibrationEnabled(true).build(),
             ),
@@ -250,7 +250,7 @@ internal class MessageNotifications(private val context: Context, private val so
         runCatching { manager.notify(UPDATE_TAG, UPDATE_ID, notification) }
     }
 
-    /** Categorized alert notification (Wallet & Rewards, Social, or Security). */
+    /** Categorized alert notification (Rewards, Social, or Security). */
     @SuppressLint("MissingPermission")
     fun alert(
         category: String,

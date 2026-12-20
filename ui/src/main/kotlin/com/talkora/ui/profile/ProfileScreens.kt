@@ -111,7 +111,6 @@ fun ProfileScreen(
     onAccountSecurityClick: () -> Unit,
     onSignOut: () -> Unit,
     onWalletClick: () -> Unit = {},
-    starBalance: Long? = null,
     onStarredClick: () -> Unit = {},
     onPacksClick: () -> Unit = {},
     onUpdatesClick: () -> Unit = {},
@@ -377,18 +376,7 @@ fun ProfileScreen(
         // The four things reached for most, one tap each.
         val myHandle = me.username
         val invited = uiState.referrals.invitedCount
-        val inviteLinkUrl = if (myHandle.isNotBlank()) Invite.inviteLink(myHandle) else ""
-        val invite = {
-            if (inviteLinkUrl.isNotBlank()) {
-                val text = "Join me on Relay — private, end-to-end encrypted messaging! Use my invite link and we both get 50 ★ Stars:\n$inviteLinkUrl"
-                context.startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-                        "Invite friends to Relay",
-                    ),
-                )
-            }
-        }
+        val invite = { shareInvite(context, myHandle) }
         // The kit's first card: blue action rows for the things reached for most.
         com.talkora.ui.components.SettingsSectionCard(modifier = Modifier.padding(horizontal = 16.dp).padding(top = 24.dp)) {
             com.talkora.ui.components.SettingsActionRow(TalkoraIcons.Edit, "Edit profile", onEditProfile, showDivider = true)
@@ -400,7 +388,7 @@ fun ProfileScreen(
             )
         }
 
-        // Relay Verified and the Stars wallet, as the kit's "My Profile / Wallet" card.
+        // Relay Verified, and the page where its days are earned.
         com.talkora.ui.components.SettingsSectionCard(modifier = Modifier.padding(horizontal = 16.dp).padding(top = 24.dp)) {
             SettingsRow(
                 icon = TalkoraIcons.Verified,
@@ -408,17 +396,19 @@ fun ProfileScreen(
                 value = when {
                     verified.isVerified && daysLeft != null -> "$daysLeft day${if (daysLeft == 1L) "" else "s"} left"
                     verified.isVerified -> "Active"
-                    verified.info?.trialEligible == true -> "Try free"
                     else -> "See perks"
                 },
                 onClick = verified.onOpenVerifiedPage,
                 showDivider = true,
                 tone = com.talkora.ui.relay.VerifiedAccent,
             )
+            val adsCtx = com.talkora.ui.ads.LocalAds.current
             SettingsRow(
-                icon = TalkoraIcons.Wallet,
-                title = "Wallet",
-                value = starBalance?.let { "$it ★" },
+                icon = TalkoraIcons.Verified,
+                title = "Free Verified",
+                value = if (adsCtx.status.settings.adsEnabled && adsCtx.status.settings.rewardedVerifiedEnabled) {
+                    "${adsCtx.status.adsDone}/${adsCtx.status.adsNeeded} ads"
+                } else null,
                 onClick = onWalletClick,
                 tone = SettingsTones.Amber,
             )
@@ -1013,9 +1003,9 @@ fun NotificationSettingsScreen(
                     showDivider = true,
                 )
                 SettingsToggleRow(
-                    icon = TalkoraIcons.Wallet,
-                    title = "Stars & rewards",
-                    subtitle = "Invite bonuses (+50 ★), gifts, top-ups & payouts",
+                    icon = TalkoraIcons.Verified,
+                    title = "Rewards",
+                    subtitle = "Days of Relay Verified from invites and ads",
                     checked = uiState.settings.walletNotifications,
                     onCheckedChange = { checked ->
                         onUpdateSettings { it.copy(walletNotifications = checked) }

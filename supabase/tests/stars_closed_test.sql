@@ -71,5 +71,11 @@ select is((public.relay_ai_facts(pg_temp.u('1')) ->> 'inviteRewardDays')::int, 3
 select is((select count(*)::int from private.relay_faq f where f.answer ~* '★|esewa|star gift'), 0, 'the help answers are clean');
 select is((select count(*)::int from private.conversations where join_stars > 0), 0, 'every chat is free to join');
 
+select ok(not private.relay_shortcut(w), '"' || w || '" is answered by Relay AI')
+  from unnest(array['app lock', 'chat backup', 'change password', 'delete account', 'my stars', 'buy stars', '1 year plan', 'free trial']) w;
+select ok(private.relay_shortcut(w), '"' || w || '" does its job straight away')
+  from unnest(array['menu', 'new chat', 'invite friends', 'get verified', 'verification status', 'check update', 'my tickets',
+    'talk to a person', 'report a problem', 'send feedback']) w;
+
 select * from finish();
 rollback;

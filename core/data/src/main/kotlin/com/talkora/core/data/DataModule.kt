@@ -578,6 +578,21 @@ internal object DataModule {
     @Provides @Singleton
     fun settings(client: SupabaseClient, account: Account, store: SecureStore): SettingsRepository =
         SupabaseSettingsRepository(client, account, store)
+
+    @Provides @Singleton
+    fun supabaseAds(client: SupabaseClient, account: Account) = SupabaseAdsRepository(client, account)
+
+    @Provides
+    fun ads(repo: SupabaseAdsRepository): com.talkora.core.contracts.AdsRepository = repo
+
+    @Provides @IntoSet
+    fun adsStartup(repo: SupabaseAdsRepository, account: Account) = AppStartup {
+        scope.launch {
+            account.state.map { (it as? AccountState.SignedIn)?.userId }.distinctUntilChanged().collectLatest { user ->
+                if (user != null) repo.refresh() else repo.clear()
+            }
+        }
+    }
 }
 
 /**
