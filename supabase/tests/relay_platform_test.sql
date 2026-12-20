@@ -81,8 +81,12 @@ select relay_verify();
 select is(pg_temp.request('2'), null, 'and no payment request is made');
 select throws_ok(format($$ select relay_submit_receipt(%L, %L) $$, gen_random_uuid(), pg_temp.u('2') || '/x/one.jpg'),
   'P0001', 'stars_closed', 'receipts aren''t taken any more');
+select pg_temp.act_as('1');
+select lives_ok($$ select relay_admin_set_verified(pg_temp.u('2'), true) $$, 'a Relay admin can still give the badge');
+select is((select verified from get_badges(array[pg_temp.u('2')])), true, 'and it shows to others');
 
 -- FAQ ------------------------------------------------------------------------------------------------
+select pg_temp.act_as('1');
 select lives_ok($$ select relay_admin_save_faq(null, null, 'How do I send photos?', 'Tap the + next to the message box, then Photos.',
   array['photo', 'picture', 'image']) $$, 'an FAQ is added');
 select relay_admin_save_faq(null, null, 'How do I make video calls?', 'Open the chat and tap the camera button at the top.', array['video call']);
